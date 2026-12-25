@@ -395,6 +395,26 @@ export interface MindMapTopicData {
   paddingY?: number;
 }
 
+/** One occurrence in the rendered text. A cross-page selection has one entry per page. */
+export interface SideChatAnchor {
+  scope: string;
+  occurrence: number;
+  count: number;
+  start: number;
+  end: number;
+}
+
+/** A note attached to this node, independent of conversation versions and DAG context. */
+export interface SideChatThread {
+  id: string;
+  passage: string;
+  anchors?: SideChatAnchor[];
+  turns: { question: string; answer: string }[];
+  side: 'left' | 'right';
+  /** Vertical distance from the top edge in canvas coordinates. */
+  offset: number;
+}
+
 export interface ThoughtData extends Record<string, unknown> {
   /** Canvas topic metadata. Parentage lives solely on the directed branch wires. */
   mindMap?: MindMapTopicData;
@@ -532,8 +552,6 @@ export interface ThoughtData extends Record<string, unknown> {
   responseDurationsMs?: (number | null | undefined)[];
   editedAts?: (string | undefined)[]; // per-version manual-revision times (the human intervened) — generation stamps stay untouched
   // ── node kind (beyond the default Q&A node) ──
-  // 'human' = a dialogue turn (the human asks here); 'prompt' = a machine
-  // processing step (fixed prompt, context only from upstream);
   // 'markdown' / 'file' / 'link' = CONTENT nodes (canvas material: Markdown
   // text, attachments, or a stamped web snapshot). They relay upstream
   // context without writing or generating. Legacy autoLayout leaves them in
@@ -541,7 +559,7 @@ export interface ThoughtData extends Record<string, unknown> {
   // 'frame' = a labeled background region (spatial annotation) — no handles,
   // never in context; explicit canvas layout fits selected regions to their
   // arranged contents, while legacy autoLayout leaves them in place.
-  stepKind?: 'human' | 'prompt' | 'markdown' | 'file' | 'link' | 'frame' | RunnableKind;
+  stepKind?: 'markdown' | 'file' | 'link' | 'frame' | RunnableKind;
   runResult?: RunResult;
   /** Older runs are bounded records, not alternate response versions. */
   runHistory?: RunResult[];
@@ -594,9 +612,9 @@ export interface ThoughtData extends Record<string, unknown> {
   overviewResizeHeight?: number; // explicit canvas height for a reduced card; otherwise fit its content
   /** A height explicitly chosen for this question/answer, including any open disclosures. */
   contentHeightIntent?: { content: string; height: number };
-  instruction?: string; // paradigm body: the prompt (prompt node) or operator guidance (human node)
   tokenCount: number;
   highlights: Highlight[];
+  sideChats?: SideChatThread[];
   highlightMode: 'off' | 'tag' | 'filter'; // off=reading only, tag=mark important, filter=pass highlights only
   summary?: string; // legacy single display summary (pre-versioned nodes)
   /** Display-only summaries, aligned with `responses` by index. Never enter

@@ -1,12 +1,22 @@
 {
   "boundaries": {
+    "src/components/SideChatMarks.tsx": { "[data-chat-marks]": ["side-chat-reading", "reading"] },
+    "src/components/SideChat.tsx": {
+      "[data-side-chat-projection]": "canvas-geometry",
+      ".side-chat-sheet": "canvas-object",
+      "[data-side-chat=window]": ["side-chat-reading", "reading"]
+    },
     "src/components/MindMapTopic.tsx": {
       "[data-mindmap-topic]": "canvas-geometry",
-      ".mind-map-topic-label": "canvas-object",
-      "[data-topic-collapse]": "canvas-object"
+      ".mind-map-topic-label": "topic-title",
+      "[data-topic-collapse]": "topic-action",
+      "[data-topic-add]": "topic-action"
     },
     "src/components/MindMapToolbar.tsx": { "NodeToolbar": "canvas-screen-tools" },
-    "src/lib/canvas-html-native-graph.tsx": { "[data-mindmap-topic]": "canvas-object" },
+    "src/lib/canvas-html-native-graph.tsx": {
+      "[data-mindmap-topic]": "canvas-geometry",
+      ".mind-map-topic-label": "topic-title"
+    },
     "src/components/CanvasAlignmentGuides.tsx": {
       "[data-canvas-alignment-guides]": "canvas-geometry",
       "[data-alignment-size-label]": "canvas-screen-tools"
@@ -56,11 +66,6 @@
     },
     "src/components/OverviewRuler.tsx": {
       "[data-overview-ruler]": "canvas-geometry"
-    },
-    "src/components/ParadigmNode.tsx": {
-      "[data-node-paradigm]": "canvas-geometry",
-      ".paradigm-header": "canvas-object",
-      ".paradigm-content": "canvas-object"
     },
     "src/components/RunnableNode.tsx": {
       "[data-node-detail-level]": "canvas-geometry",

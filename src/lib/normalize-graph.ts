@@ -6,14 +6,14 @@ import { topicInsets, topicMinWidth, topicShapes, topicSizes, topicSpacings } fr
 // One-way cleanup at storage/import boundaries. These names are accepted
 // only to remove retired configuration; no runtime consumes them.
 const RETIRED_NODE_FIELDS = [
-  'isRoot', 'isBranch', 'isEvaluator', 'branchContext', 'fanoutRoles',
+  'instruction', 'isRoot', 'isBranch', 'isEvaluator', 'branchContext', 'fanoutRoles',
   'autoRerun', 'autoRerunRounds', 'evaluatorTrigger',
   'rolePrompt', 'roleMode', 'roleSourceId', 'roleSourceNodeId', 'appliedRole',
 ] as const;
 const RETIRED_EDGE_FIELDS = [
   'isBranchFromSelection', 'branchYRatio', 'isWatch', 'followsTip', 'contextDepth',
 ] as const;
-const CURRENT_KINDS = new Set(['human', 'prompt', 'markdown', 'file', 'link', 'frame', ...RUNNABLE_KINDS]);
+const CURRENT_KINDS = new Set(['markdown', 'file', 'link', 'frame', ...RUNNABLE_KINDS]);
 
 // Only accept native topic metadata on markdown cards. Imported strings
 // ultimately reach a CSS custom property, so restrict colors to hex literals.
@@ -37,6 +37,20 @@ function normalizedTopic(data: ThoughtData) {
   return Object.keys(clean).length === Object.keys(topic).length ? topic : clean;
 }
 
+function normalizedSideChats(chats: ThoughtData['sideChats']) {
+  if (!Array.isArray(chats) || !chats.length) return undefined;
+  const ids = new Set<string>();
+  const valid = chats.filter(chat => {
+    if (!chat || typeof chat.id !== 'string' || !chat.id || ids.has(chat.id)
+      || typeof chat.passage !== 'string' || !Number.isFinite(chat.offset)
+      || (chat.side !== 'right' && chat.side !== 'left') || !Array.isArray(chat.turns)
+      || !chat.turns.every(turn => typeof turn?.question === 'string' && typeof turn.answer === 'string')) return false;
+    ids.add(chat.id);
+    return true;
+  });
+  return valid.length === chats.length ? chats : valid.length ? valid : undefined;
+}
+
 export function normalizeConversationNode(node: ThoughtNode): ThoughtNode {
   const original = node.data;
   // Persisted canvases and imports can contain kinds predating the live type.
@@ -45,6 +59,7 @@ export function normalizeConversationNode(node: ThoughtNode): ThoughtNode {
   const retiredKind = storedKind !== undefined && !legacyMarkdown && !CURRENT_KINDS.has(storedKind);
   const hasExternalPath = original.attachments?.some(att => 'sourcePath' in att);
   const topic = normalizedTopic(original);
+  const conversations = normalizedSideChats(original.sideChats ?? original.bookmarkChats as ThoughtData['sideChats']);
   // Older topics inherited a material card's fixed 120px height on resize.
   // Drop that constraint on import, preserving the chosen width and position.
   if (topic && (node.height != null || node.style?.height != null || node.initialHeight != null
@@ -54,8 +69,12 @@ export function normalizeConversationNode(node: ThoughtNode): ThoughtNode {
       style: node.style ? { ...node.style, height: undefined } : undefined };
   }
   if (!legacyMarkdown && !retiredKind && !hasExternalPath && topic === original.mindMap
+    && conversations === original.sideChats && !('bookmarkChats' in original)
     && !RETIRED_NODE_FIELDS.some(key => key in original)) return node;
   const data: ThoughtData = { ...original };
+  delete data.bookmarkChats;
+  if (conversations) data.sideChats = conversations;
+  else delete data.sideChats;
   if (topic) data.mindMap = topic;
   else delete data.mindMap;
   if (hasExternalPath) data.attachments = original.attachments?.map(att => {
@@ -64,6 +83,15 @@ export function normalizeConversationNode(node: ThoughtNode): ThoughtNode {
     Reflect.deleteProperty(clean, 'sourcePath');
     return clean;
   });
+  // Keep old step text visible without changing an already submitted question.
+  const instruction = original.instruction;
+  if (retiredKind && typeof instruction === 'string' && instruction.trim() && instruction !== data.question) {
+    if (data.askedAt || data.response || data.questions?.length) {
+      data.displaySummary = [data.displaySummary, instruction].filter(Boolean).join('\n\n');
+    } else {
+      data.question = [data.question, instruction].filter(Boolean).join('\n\n');
+    }
+  }
   // Preserve the person's selected words as visible question content,
   // including each question version, instead of hidden context metadata.
   const passage = typeof data.branchContext === 'string' ? data.branchContext.trim() : '';

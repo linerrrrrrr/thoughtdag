@@ -2,14 +2,16 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>ThoughtDAG</title>
   <base href="/oauth/">
   <link rel="icon" type="image/png" href="../design-system/app-icon.png">
   <link rel="stylesheet" href="typography.css">
   <link rel="stylesheet" href="../design-system/cursors.css">
 </head>
-<body data-type-surface="authorization" style="font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0;background:#FAF9F7;color:#1f1d1a">
-  <div style="text-align:center;line-height:1.7">
+<body data-type-surface="authorization" style="font-family:system-ui;display:grid;place-items:center;min-height:100vh;margin:0">
+  <div style="text-align:center;line-height:1.7;padding-inline:1rem;text-wrap:balance">
     <div class="status-icon" aria-hidden="true">
       <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="10"></circle>
@@ -17,7 +19,7 @@
       </svg>
     </div>
     <h2 style="margin:8px 0 4px">授权完成 · Authorized</h2>
-    <p style="color:#6b6558">回到 ThoughtDAG 应用即可，本页可以关闭。<br>Return to the ThoughtDAG app; this tab can be closed.</p>
+    <p>可以关闭本页，返回 ThoughtDAG。<br>You can close this tab and return to ThoughtDAG.</p>
   </div>
 </body>
 </html>

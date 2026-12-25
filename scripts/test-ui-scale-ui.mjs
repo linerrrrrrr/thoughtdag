@@ -18,6 +18,10 @@ const context = await browser.newContext({ viewport: { width: 1440, height: 1000
   locale: 'zh-CN', deviceScaleFactor: 1, reducedMotion: 'reduce' });
 const page = await context.newPage();
 page.setDefaultTimeout(10000);
+// Cold Vite startup and reload may outlast an ordinary control action.
+const navigation = { waitUntil: 'domcontentloaded', timeout: 90000 };
+const ready = () => page.waitForFunction(() => window.__rf && window.__ui && window.__store?.persist.hasHydrated(),
+  undefined, { timeout: navigation.timeout });
 const errors = [], writes = [];
 page.on('pageerror', error => errors.push(error.message));
 await page.routeWebSocket('**', socket => socket.close());
@@ -41,8 +45,8 @@ const bounds = locator => locator.boundingBox();
 const position = id => page.evaluate(id => window.__store.getState().nodes.find(node => node.id === id).position, id);
 
 try {
-  await page.goto(appUrl.href);
-  await page.waitForFunction(() => window.__rf && window.__ui && window.__store?.persist.hasHydrated());
+  await page.goto(appUrl.href, navigation);
+  await ready();
   await page.evaluate(async () => {
     window.__importScaleModule = path => import([...performance.getEntriesByType('resource')].reverse()
       .find(entry => new URL(entry.name).pathname === path)?.name ?? path);
@@ -279,8 +283,8 @@ try {
   for (let i = 0; i < 5; i++) await minus.click();
   assert.ok(await minus.isDisabled());
   assert.equal(await readout.innerText(), '50%');
-  await page.reload();
-  await page.waitForFunction(() => window.__rf && window.__store?.persist.hasHydrated());
+  await page.reload(navigation);
+  await ready();
   await openSettingsSection(page, 'general');
   assert.equal(await readout.innerText(), '50%', 'app zoom is restored before opening settings');
   await restore.click();

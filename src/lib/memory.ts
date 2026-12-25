@@ -18,8 +18,7 @@ import { profileLines, docLines, lineNote, mergeIntoDoc, restoreDoc, addInbox, m
 //     inbox when no topic claims it). Documents are rewritten, not appended;
 //   - writes announce themselves (toast with undo): visible ≠ manual;
 //   - enabled by default unless the explicit-only policy overrides it; use Memory
-//     to curate; every dossier sentence carries its sources;
-//   - paradigm machine steps never receive memories (experimental control).
+//     to curate; every dossier sentence carries its sources.
 
 /** Content type — the constitution keys admission rules off this, in CODE,
     so tuning the judge's wording can never silently move the bar. */

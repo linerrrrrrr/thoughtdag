@@ -1,8 +1,6 @@
 import type { ApprovalRecord, ThoughtData, ThoughtEdge, ThoughtNode } from '../../src/types';
 import { makeNode } from '../../src/lib/import-chat';
 import { buildLocalLadder } from '../../src/lib/ladder-core';
-import { instantiateParadigm } from '../../src/lib/paradigm';
-import { buildRuleOutRuleIn } from '../../src/lib/paradigms/rule-out-rule-in';
 import { recordParts, upstreamFingerprint, upstreamParts } from '../../src/store/context-builder';
 import { html, paragraph, recall } from '../examples/content/fixtures';
 import { initialModel } from '../examples/picker-models';
@@ -118,7 +116,7 @@ function agentSessions(): Graph {
       card('agent-import',0,1,'上周记录了几条路线？','共记录两条。',{...agent,displayName:'导入的会话',importSource:source,source:{question:'上周记录了几条路线？',response:'共记录两条。'},recallItems:[structuredClone(recall)],recall:true}),
       card('agent-child',1,1,'单独核对市集路口。','周六中午在两个路口都等了一轮灯。',{...agent,displayName:'导入的子任务',importSource:{...source,itemIds:['turn-market'],subagent:{agent:'路口核查',of:'turn-river'}}}),
       card('recall-quote',2,1,paragraph,'',{stepKind:'markdown',displayName:'从历史观察摘录',recallSource:{kind:'turn',runner:'thoughtdag',session:recall.session,turn:recall.turn,title:recall.title,file:recall.file,at:observationDate,open:'',cwd:recall.cwd}}),
-      card('agent-ready',2,0,'','',{...agent,displayName:'本地 Agent 提问',instruction:'请申请读取示例访谈笔记，再整理关键发现。',agentOptions:{effort:'medium'}}),
+      card('agent-ready',2,0,'','',{...agent,displayName:'本地 Agent 提问',displaySummary:'请申请读取示例访谈笔记，再整理关键发现。',agentOptions:{effort:'medium'}}),
     ],
     edges:[wire('agent-record','agent-retry'),wire('agent-import','agent-child'),wire('recall-quote','agent-ready',{isCrossLink:true})],
   };
@@ -137,18 +135,6 @@ function presentation(): Graph {
       card('detail-long',2,1,'长标题在窄卡片和不同缩放下会怎样换行？','上午、午后和傍晚的观察记录分开保存。',{displayName:'河岸 Riverside 与市集 Market 两条步行路线的分时段观察记录',displaySummary:'',detailLevel:'summary'},255),
     ],
     edges:[],
-  };
-}
-
-function completedWorkflow(): Graph {
-  return {
-    nodes:[
-      card('operator-complete',0,0.5,'比较两条路线。','',{stepKind:'human',instruction:'填写本次要观察的问题。',displayName:'人工步骤 · 提出问题'}),
-      card('step-compare',1,0,'比较遮荫比例。','河岸遮荫更连续。',{...api,stepKind:'prompt',instruction:'比较两条路线中的阴影覆盖。',displayName:'机器步骤 · 比较'}),
-      card('step-check',1,1,'检查采样条件。','两次观察在同一时段进行。',{...api,stepKind:'prompt',instruction:'核对采样时间、天气和设备。',displayName:'机器步骤 · 核查'}),
-      card('step-conclude',2,0.5,'汇总两项结果。','晴天午后可优先走河岸。',{...api,stepKind:'prompt',instruction:'综合两项结果给出下一次观察计划。',displayName:'机器步骤 · 汇总'}),
-    ],
-    edges:[wire('operator-complete','step-compare'),wire('operator-complete','step-check'),wire('step-compare','step-conclude',{contextOrder:0}),wire('step-check','step-conclude',{contextOrder:1})],
   };
 }
 
@@ -175,7 +161,7 @@ function provenance(): Graph {
 
 function approvals(): Graph {
   const nodes = scenarioQuestions.map((item,index) => card(item.nodeId,index % 3,Math.floor(index / 3),'','',
-    {...agent,displayName:item.title,instruction:item.prompt}));
+    {...agent,displayName:item.title,displaySummary:item.prompt}));
   const outcomes: [ApprovalRecord['outcome'], string][] = [
     ['allowed-once','读取本次观察记录'], ['allowed-session','读取本组采样文件'],
     ['rejected','公开尚未复核的原始笔记'], ['cancelled','补录周末路线'],
@@ -192,9 +178,9 @@ function approvals(): Graph {
 }
 
 const builders: Record<string, () => Graph> = {
-  conversation, material:materials, documents, lifecycle, agent:agentSessions, presentation, workflow:completedWorkflow, provenance, approvals,
+  conversation, material:materials, documents, lifecycle, agent:agentSessions, presentation, provenance, approvals,
 };
-const frameColors = ['sky','green','amber','rose','violet','gray','sky','green','amber'];
+const frameColors = ['sky','green','amber','rose','violet','gray','green','amber'];
 
 export function makeScenarioGraph(): Graph {
   const nodes: ThoughtNode[] = [], edges: ThoughtEdge[] = [];
@@ -214,11 +200,4 @@ export function makeScenarioGraph(): Graph {
     edges.push(...graph.edges);
   }
   return { nodes,edges };
-}
-
-// Incomplete workflow steps deliberately live in their own runnable project.
-// Product run-lock then works normally without disabling follow-ups on the gallery.
-export function makeWorkflowGraph(mode: 'template' | 'run'): Graph {
-  const {nodes,edges} = buildRuleOutRuleIn('zh');
-  return mode === 'template' ? {nodes,edges} : instantiateParadigm(nodes,edges);
 }

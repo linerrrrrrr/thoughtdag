@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUpDown, Link2, LocateFixed, LockKeyhole, Tag, Trash2 } from 'lucide-react';
+import { ArrowDown, Link2, LocateFixed, LockKeyhole, Tag, Trash2 } from 'lucide-react';
 import type { ThoughtEdge } from '../types';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
@@ -84,7 +84,7 @@ function ConnectionForm({ selected, onLocateNode }: ConnectionPropertiesProps) {
   const routeValue = routes.every(route => route === routes[0]) ? routes[0] : '';
   const relationValue = value('relation');
   const symmetric = relationValue === 'association' || relationValue === 'bidirectional';
-  const EndpointIcon = relationValue === 'association' ? Link2 : relationValue === 'bidirectional' ? ArrowUpDown : ArrowDown;
+  const EndpointIcon = symmetric ? Link2 : ArrowDown;
   const mixedLabels = selected.some(edge => readEdgeSettings(edge).label !== readEdgeSettings(selected[0]).label);
   const storedLabel = value('label');
   const mixed = <span className="edge-inspector-mixed">{t('selection.mixedValue')}</span>;

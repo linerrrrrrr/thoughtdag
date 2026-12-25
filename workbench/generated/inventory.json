@@ -327,6 +327,15 @@
     "storyId": "parts-canvas--arrange-items"
   },
   {
+    "key": "AttachedChat",
+    "file": "src/components/SideChat.tsx",
+    "symbol": "AttachedChat",
+    "group": "content",
+    "title": "AttachedChat",
+    "preview": "product-page",
+    "storyId": "parts-content--attached-chat"
+  },
+  {
     "key": "AttachmentBody",
     "file": "src/components/AttachmentHost.tsx",
     "symbol": "AttachmentBody",
@@ -1904,6 +1913,15 @@
     "storyId": "parts-workspace--more-actions"
   },
   {
+    "key": "NodeChatButton",
+    "file": "src/components/NodeChatButton.tsx",
+    "symbol": "NodeChatButton",
+    "group": "canvas",
+    "title": "NodeChatButton",
+    "preview": "product-page",
+    "storyId": "parts-canvas--node-chat-button"
+  },
+  {
     "key": "NodeConnectionHandles",
     "file": "src/components/NodeConnectionHandles.tsx",
     "symbol": "NodeConnectionHandles",
@@ -2287,16 +2305,6 @@
     "category": "画布工具",
     "description": "查看跟随指针的 Markdown 节点图标，按 Esc 收起示例，再从工具栏拖出 Markdown 节点体验实际放置。",
     "storyId": "parts-canvas--palette-drag-preview"
-  },
-  {
-    "key": "ParadigmNode",
-    "file": "src/components/ParadigmNode.tsx",
-    "symbol": "ParadigmNode",
-    "group": "canvas",
-    "title": "范式步骤节点",
-    "category": "画布节点",
-    "description": "切换步骤种类并修改操作提示，查看流程步骤的编辑方式。",
-    "storyId": "parts-canvas--paradigm-node"
   },
   {
     "key": "Paragraph",
@@ -3006,6 +3014,51 @@
     "storyId": "parts-controls--share-dialog"
   },
   {
+    "key": "SideChat",
+    "file": "src/components/SideChat.tsx",
+    "symbol": "SideChat",
+    "group": "content",
+    "title": "SideChat",
+    "preview": "product-page",
+    "storyId": "parts-content--side-chat"
+  },
+  {
+    "key": "SideChatButton",
+    "file": "src/components/SideChat.tsx",
+    "symbol": "SideChatButton",
+    "group": "content",
+    "title": "SideChatButton",
+    "preview": "product-page",
+    "storyId": "parts-content--side-chat-button"
+  },
+  {
+    "key": "SideChatMarks",
+    "file": "src/components/SideChatMarks.tsx",
+    "symbol": "SideChatMarks",
+    "group": "content",
+    "title": "SideChatMarks",
+    "preview": "product-page",
+    "storyId": "parts-content--side-chat-marks"
+  },
+  {
+    "key": "SideChatSettings",
+    "file": "src/components/ui/SideChatSettings.tsx",
+    "symbol": "SideChatSettings",
+    "group": "controls",
+    "title": "SideChatSettings",
+    "preview": "product-page",
+    "storyId": "parts-controls--side-chat-settings"
+  },
+  {
+    "key": "SideChatWindow",
+    "file": "src/components/SideChat.tsx",
+    "symbol": "SideChatWindow",
+    "group": "content",
+    "title": "SideChatWindow",
+    "preview": "product-page",
+    "storyId": "parts-content--side-chat-window"
+  },
+  {
     "key": "SourceGroup",
     "file": "src/components/NodeInputRegion.tsx",
     "symbol": "SourceGroup",
@@ -3074,56 +3127,6 @@
     "category": "Agent 与批准",
     "description": "查看计划的完成项与进行中步骤，展开原始详情。",
     "storyId": "parts-controls--structured-details"
-  },
-  {
-    "key": "StudyCardEditor",
-    "file": "src/components/StudyCards.tsx",
-    "symbol": "StudyCardEditor",
-    "group": "content",
-    "title": "添加记忆卡片",
-    "description": "输入问题和答案，保存后加入复习。",
-    "category": "阅读与展示",
-    "storyId": "parts-content--study-card-editor"
-  },
-  {
-    "key": "StudyCardReview",
-    "file": "src/components/StudyCards.tsx",
-    "symbol": "StudyCardReview",
-    "group": "content",
-    "title": "卡片复习",
-    "description": "先回忆，再显示答案并根据难度选择复习间隔。",
-    "category": "阅读与展示",
-    "storyId": "parts-content--study-card-review"
-  },
-  {
-    "key": "StudyCards",
-    "file": "src/components/StudyCards.tsx",
-    "symbol": "StudyCards",
-    "group": "content",
-    "title": "记忆卡片",
-    "category": "阅读与展示",
-    "description": "查看本节记忆卡片、搜索内容并安排复习。",
-    "storyId": "parts-content--study-cards"
-  },
-  {
-    "key": "StudyDesk",
-    "file": "src/components/StudyPanel.tsx",
-    "symbol": "StudyDesk",
-    "group": "content",
-    "title": "课堂进度",
-    "description": "选择要学习的小节，查看已读状态和答题记录。",
-    "category": "阅读与展示",
-    "storyId": "parts-content--study-desk"
-  },
-  {
-    "key": "StudyPanel",
-    "file": "src/components/StudyPanel.tsx",
-    "symbol": "StudyPanel",
-    "group": "content",
-    "title": "教材学习",
-    "category": "阅读与展示",
-    "description": "从阅读器打开课堂，选择学习目标并查看教材进度。",
-    "storyId": "parts-content--study-panel"
   },
   {
     "key": "SubscriptionUsage",

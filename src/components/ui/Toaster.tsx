@@ -3,8 +3,8 @@ import { useT } from '../../i18n';
 import { useUiStore, type ToastItem } from '../../lib/ui-store';
 
 const KIND_STYLES: Record<ToastItem['kind'], string> = {
-  error: 'border-red-200 bg-red-50 text-red-700',
-  success: 'border-green-200 bg-green-50 text-green-700',
+  error: 'border-danger/25 bg-danger-wash text-danger',
+  success: 'border-success/25 bg-success-wash text-success',
   info: 'border-line bg-card text-ink-muted',
 };
 
@@ -39,7 +39,7 @@ export default function Toaster() {
               {t.action && (
                 <button
                   onClick={() => { t.action!.run(); dismissToast(t.id); }}
-                  className="mt-2 text-control font-medium bg-accent/10 text-accent hover:bg-accent/20 px-2.5 py-1 rounded-tag transition-colors"
+                  className="mt-2 text-control font-medium bg-accent/10 text-accent-strong hover:bg-accent/20 px-2.5 py-1 rounded-tag transition-colors"
                 >
                   {t.action.label}
                 </button>

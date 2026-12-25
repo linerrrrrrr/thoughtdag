@@ -281,7 +281,7 @@ async function routeForParent(model: string | undefined, parentId?: string, chil
   if (!tail || typeof sessionCwd !== 'string' || !sameHostPath(sessionCwd, cwd)
     || tail.data.agentSession?.workspaceRevision !== workspaceRevision) return fresh;
   const d = child?.data;
-  if (d?.instruction || (runtime === 'claude-code' && d?.includedAttachmentIds?.length)
+  if ((runtime === 'claude-code' && d?.includedAttachmentIds?.length)
     || d?.attachments?.some((a) => !a.op) || d?.recall || d?.recallItems?.length
     || (d?.excludedAttachmentIds?.length && nodes.some((n) => n.data.attachments?.some((a) => !a.op && d.excludedAttachmentIds.includes(a.id))))) return fresh;
   const own = tail.data.agentSession;
@@ -317,7 +317,7 @@ async function routeForParent(model: string | undefined, parentId?: string, chil
     if (anchor && (data.generationFailed || isInterruptedResponse(data) || data.includedAttachmentIds?.length
       || (recordedModel && runtimeOf(recordedModel) !== runtime)
       || data.attachments?.some(a => !a.op) || data.recall || data.recallItems?.length)) return fresh;
-    if (data.isLoading || data.archived || data.highlightMode === 'filter' || data.instruction
+    if (data.isLoading || data.archived || data.highlightMode === 'filter'
       || (data.responses?.length && data.responseIndex !== data.responses.length - 1)) return fresh;
     if (data.source) {
       if (data.response !== data.source.response) return fresh;

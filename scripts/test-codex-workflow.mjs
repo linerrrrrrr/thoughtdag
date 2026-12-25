@@ -46,7 +46,7 @@ try {
         if (args.importer.endsWith('llm.ts')) {
           if (args.path === '../prompt-queues') contents = 'export const pauseOwnerQueues=()=>{};';
           if (args.path === '../streaming') contents = `export const activeAbortControllers=new Map();
-            export const runNodeGeneration=async(_set,_get,nodeId,request)=>globalThis.generated.push({nodeId,request}),triggerParadigmCascade=()=>{};`;
+            export const runNodeGeneration=async(_set,_get,nodeId,request)=>globalThis.generated.push({nodeId,request});`;
           if (args.path === '../../lib/ui-store') contents = `export const useUiStore={getState:()=>globalThis.ui},toast=()=>{},recallSnapshot=()=>({recall:false});`;
           if (args.path === '../../lib/stale-judge') contents = 'export const shownStaleIds=()=>new Set();';
           if (args.path === '../../i18n') contents = 'export const t=x=>x,fmt=x=>x;';

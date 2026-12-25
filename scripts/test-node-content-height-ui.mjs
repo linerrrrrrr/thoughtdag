@@ -458,9 +458,9 @@ try {
   await fullyVisible('stream completed');
   check('A pending question fits on its own and the card keeps fitting the entire streaming answer');
 
-  for (const stepKind of [undefined, 'human']) {
-    const label = stepKind ?? 'standalone question';
-    await patch({ stepKind, question: Array(3).fill(q).join('\n\n'), response: '', responses: [''] });
+  {
+    const label = 'standalone question';
+    await patch({ stepKind: undefined, question: Array(3).fill(q).join('\n\n'), response: '', responses: [''] });
     await settle();
     await format({ width: 600, height: 240 });
     await frame(.65);

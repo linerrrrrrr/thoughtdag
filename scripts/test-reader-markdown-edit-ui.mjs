@@ -57,7 +57,7 @@ try {
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui);
   await page.evaluate(() => { window.__ui.getState().setTutorialOpen(false); window.__ui.getState().setReleaseNotesOpen(false); window.__ui.getState().setCanvasDetail('full'); });
 
-  const child = fixture('waiting-step', 'prompt', 'Waiting');
+  const child = fixture('child', undefined, 'Next question');
   child.position = { x: 650, y: 0 };
   const card = node('note-test');
   const canvasSurface = card.locator('[data-markdown-edit-surface]');
@@ -93,7 +93,7 @@ try {
   check('a blank, resized canvas Markdown node opens from empty paper and resumes a draft from the keyboard');
 
   const markdownEditor = node('note-test').locator('[data-markdown-editor]');
-  await page.evaluate(() => { window.__testCascadeCount = 0; window.__store.setState({ rerunNode: async () => { window.__testCascadeCount++; } }); });
+  await page.evaluate(() => { window.__testRerunCount = 0; window.__store.setState({ rerunNode: async () => { window.__testRerunCount++; } }); });
   const source = '# **Reading** and [recall](https://example.org)\n\nSaved paragraph.\n\n| ID | Item |\n| --- | --- |\n| B1 | Example |';
   const nextText = '# *Reading* revisited\n\nA new paragraph.';
   const markedNote = sizedMarkdown(source);
@@ -101,14 +101,14 @@ try {
   await install([child,
     { ...fixture('named-note', 'markdown', '# First line', { displayName: 'My **own** title' }), position: { x: 0, y: 850 } },
     markedNote],
-    [{ id: 'note-edge', source: 'note-test', target: 'waiting-step' }]);
+    [{ id: 'note-edge', source: 'note-test', target: 'child' }]);
   const canvasColumn = await readingColumn(card.locator('.material-preview .markdown-body'));
   await card.locator('td').first().dblclick();
   assert.equal(await canvasInput.inputValue(), source);
   const canvasPresentation = await checkProseEditor(canvasInput, canvasColumn);
   const cancelBox = await markdownEditor.locator('[data-editor-action="cancel"]').boundingBox();
   const saveBox = await markdownEditor.locator('[data-editor-action="save"]').boundingBox();
-  assert.ok(Math.abs(cancelBox.y - saveBox.y) <= 1, 'The workflow hint wraps before separating Cancel and Save');
+  assert.ok(Math.abs(cancelBox.y - saveBox.y) <= 1, 'Cancel and Save stay on the same row');
   await card.screenshot({ path: `${output}/canvas-markdown.png` });
   await canvasInput.press('Escape');
   await canvasSurface.dblclick({ position: await blankPoint() });
@@ -182,7 +182,7 @@ try {
   await reader.locator('[data-reader-markdown-footer]').getByRole('button', { name: '取消', exact: true }).click();
   assert.equal(await markdownSurface.getAttribute('aria-label'), '编辑 Markdown 节点');
   assert.equal((await current('note-test')).question, source);
-  assert.equal(await page.evaluate(() => window.__testCascadeCount), 0);
+  assert.equal(await page.evaluate(() => window.__testRerunCount), 0);
   assert.deepEqual((await current('note-test')).highlights.map(mark => mark.id), ['retained', 'removed']);
   await markdownSurface.click();
   await markdownInput.fill(nextText);
@@ -190,7 +190,7 @@ try {
   assert.equal((await current('note-test')).question, nextText);
   assert.deepEqual((await current('note-test')).highlights.map(mark => mark.id), ['retained']);
   assert.equal(await title.innerText(), 'Reading revisited');
-  assert.equal(await page.evaluate(() => window.__testCascadeCount), 1);
+  assert.equal(await page.evaluate(() => window.__testRerunCount), 0);
   await title.click();
   const menu = reader.locator('[data-reader-material-menu]');
   assert.equal(await menu.locator('[aria-current=true]').innerText(), 'Reading revisited');
@@ -201,7 +201,7 @@ try {
   await markdownInput.press('Control+Enter');
   assert.equal((await current('named-note')).question, '# Replaced heading');
   assert.equal(await title.innerText(), 'My own title');
-  check('reader Markdown node drafts survive Escape, empty edits, closing and switching surfaces; only save advances a workflow and renaming is preserved');
+  check('reader Markdown node drafts survive Escape, empty edits, closing and switching surfaces; save preserves names without sending downstream questions');
 
   await page.evaluate(() => window.__ui.getState().setReaderWidth(380));
   const save = reader.locator('[data-reader-markdown-footer]').getByRole('button', { name: '保存', exact: true });

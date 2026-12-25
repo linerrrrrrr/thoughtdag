@@ -64,7 +64,7 @@ export default function CanvasLibraryDialog({ action, onClose, onFolderCreated, 
         if (name.trim()) await renameProjectFolder(action.folderId, name.trim());
       } else if (action.type === 'new-canvas') {
         if (!name.trim()) return;
-        await createProject(name.trim(), 'chat', { folderId: action.folderId, activate: false });
+        await createProject(name.trim(), { folderId: action.folderId, activate: false });
       } else if (action.type === 'move') {
         if (destination === undefined) return;
         await onMove(action.projectId, destination);

@@ -1,6 +1,7 @@
 // The planner has no package dependencies. It runs before npm ci on GitHub.
 // A suite replaces a single check only when it uses the same fixture and options.
 const covers = {
+  'rules:check': ['visual:check'],
   'test:explicit-context': ['test:turn-context'],
   'test:node-display:ui': ['test:property-detail:ui', 'test:canvas-type-ui', 'test:spacing-ui'],
   'test:runnable-nodes': ['test:node-run-service', 'test:jupyter-runtime', 'test:runnable-observer',
@@ -21,10 +22,13 @@ export function uniqueChecks(checks) {
 const browserChecks = [
   'smoke', 'test-connection-pairs-ui.mjs', 'test:layout-visibility', 'test:canvas-type-ui', 'test:spacing-ui', 'test:design-ui',
   'test-attachment-menu-ui.mjs', 'test-question-draft-surfaces-ui.mjs', 'test-node-input-region-ui.mjs',
+  'test-layer-dismiss-ui.mjs', 'test-edit-dismiss-ui.mjs', 'test-inline-fields-ui.mjs',
+  'test-toolbar-states-ui.mjs', 'test-ui-scale-ui.mjs', 'test:visual-states-ui',
+  'test-node-height-interactions-ui.mjs',
   'test-agent-api-connections-ui.mjs', 'test-status-typography-ui.mjs', 'test-canvas-cursor-ui.mjs',
   'test-document-cursor-ui.mjs', 'test-reader-drag-cursors-ui.mjs', 'test-question-revision-execution-ui.mjs',
   'test-selection-region-ui.mjs', 'test-selection-surface-ui.mjs', 'test-selection-properties-ui.mjs',
-  'test-tooltip-ui.mjs', 'test-study-ui.mjs', 'test-canvas-creation-ui.mjs',
+  'test-tooltip-ui.mjs', 'test-canvas-creation-ui.mjs', 'test-side-chat-ui.mjs',
   'test-edge-routing-settings-ui.mjs', 'test-canvas-connections-ui.mjs',
 ];
 export const sharedServer = new Set([
@@ -84,11 +88,11 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
   const add = (condition, ...names) => { if (condition) checks.push(...names); };
   // Keep data integrity and the interaction contracts independent of feature suites.
   add(!ci && hit(/^scripts\/(?:acceptance-plan|run-acceptance)/, /^\.github\/workflows\/acceptance\.yml$/), 'test:acceptance');
+  add(core || hit(/^docs\/reference\/(?:rule-coverage|design-acceptance)\.md$/), 'rules:check');
+  add(hit(/^scripts\/rule-coverage.*\.(?:mjs|html)$/, /^package\.json$/), 'test:rules');
   add(core, 'lint', 'build', 'test-browser-storage.mjs', 'test:undo', 'test:backup', 'test-node-deletion.mjs', 'test:turn-context',
     'test-node-geometry.mjs', 'smoke', 'test-question-draft-surfaces-ui.mjs');
   add(hit(/^scripts\/fixtures\/browser-checks\.mjs$/), ...(ci ? browserChecks : sharedServer));
-  add(hit(/^src\/(?:components\/(?:Study|MaterialReader|NodeContextMenu)|lib\/study-)/, /^scripts\/test-study-/),
-    'test-study-source.mjs', 'test-study-tutor.mjs', 'test-study-course.mjs', 'test-study-cards.mjs', 'test-study-ui.mjs');
   add(hit(/^runtime\/(?:project|browser)-storage/, /^src\/lib\/disk-storage/, /^scripts\/test-project-storage-entry/, /^vite\.config\.ts$/),
     'test-project-storage-entry.mjs');
   add(workbench || hit(/^src\/(?:components\/.*\.tsx|design-system\/typography-registry\.json|App\.tsx)$/), 'storybook:check');
@@ -102,14 +106,49 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
   add(gate || hit(/^scripts\/(?:check-page-hierarchy|test-page-hierarchy-gate)\.mjs$/), 'test:hierarchy-gate');
 
   const ui = shared || hit(/^src\/(?:components\/|design-system\/|i18n\/)/);
+  const visualPolicy = hit(/^scripts\/(?:(?:check-)?visual-states(?:\.data|\.test)?|rule-coverage\.data)\.mjs$/);
+  const palette = visualPolicy || hit(/^src\/(?:index\.css|lib\/(?:appearance|ui-icons|content-icons|constants)\.ts)$/,
+    /^src\/components\/ConversationSurface\.css$/);
+  const visualUI = palette || shared || workbench || hit(/^src\/.*\.(?:css|tsx)$/, /^scripts\/(?:test-visual-(?:catalog|states-ui)|fixtures\/visual-catalog)\./);
+  add(visualPolicy || hit(/^package\.json$/), 'test:visual');
+  add(visualUI, 'test:visual-catalog', 'test:visual-states-ui');
+  add(palette, 'test:design', 'test:design-ui');
+  add(palette || hit(/^runtime\/(?:design-system|status-pages)\//, /^scripts\/test-visual-hosts-ui\.mjs$/), 'test:visual-hosts');
+  add(palette || hit(/^src\/lib\/canvas-html/, /^scripts\/test-canvas-html-ui\.mjs$/), 'test-canvas-html-ui.mjs', 'test:canvas-html-dark');
   const settings = shared || hit(/^(?:src\/(?:components\/ui\/.*(?:Settings|ConnectionSection)|design-system\/settings-spacing)|scripts\/test-(?:settings-spacing-ui|agent-api-connections-ui))/);
   const cursor = shared || hit(/^(?:runtime\/design-system\/cursors\.css|scripts\/(?:check-cursors|test-.*cursor)|src\/lib\/.*cursor)/);
   add(ui || hit(/^scripts\/test-layout-visibility/), 'test:layout-visibility');
+  const dismiss = hit(/^src\/lib\/use-(?:dismissable-layer|inline-edit-dismiss|session-draft)\.ts$/);
+  add(dismiss || hit(/^src\/components\/(?:Tutorial|PdfDocumentView|ui\/(?:ConfirmDialog|WorkspaceSettings))\.tsx$/,
+    /^scripts\/test-layer-dismiss-ui\.mjs$/), 'test-layer-dismiss-ui.mjs');
+  add(dismiss || hit(/^src\/components\/(?:ThoughtNode|NodeMetadataEditor|focus-panel\/(?:Question|Response)Section|ui\/ConfirmDialog)\.tsx$/,
+    /^src\/lib\/(?:node-draft-key|question-draft|use-question-execution-draft)\.ts$/, /^scripts\/test-edit-dismiss-ui\.mjs$/), 'test-edit-dismiss-ui.mjs');
+  add(dismiss || hit(/^src\/components\/(?:FrameNode|ContentNode|ProjectSwitcher)\.tsx$/, /^src\/lib\/use-markdown-draft\.ts$/,
+    /^scripts\/test-inline-fields-ui\.mjs$/), 'test-inline-fields-ui.mjs');
+  add(hit(/^src\/(?:App\.tsx|index\.css|lib\/(?:canvas-tool-card-store|use-canvas-tool-card|use-responsive-canvas-header)\.ts)$/,
+    /^src\/components\/(?:CanvasToolbarOverflowAction|CanvasLayoutPanel|CanvasDetailControl|CanvasChat)\./,
+    /^scripts\/test-toolbar-states-ui\.mjs$/), 'test-toolbar-states-ui.mjs');
+  add(hit(/^src\/(?:App\.tsx|index\.css|lib\/(?:app-zoom|ui-scale)\.ts)$/, /^scripts\/test-ui-scale-ui\.mjs$/), 'test-ui-scale-ui.mjs');
+  const placement = hit(/^src\/lib\/(?:layout|frames|graph|node-content-height)\.ts$/, /^benchmark\/canvases\/inputs\//);
+  add(placement || hit(/^scripts\/test-layout\.mjs$/), 'test:layout');
+  add(placement || hit(/^src\/lib\/(?:canvas-layout|layout-)[^/]*\.ts$/, /^src\/components\/CanvasLayout/,
+    /^scripts\/test-canvas-layout\.mjs$/), 'test-canvas-layout.mjs');
+  // These suites own a mock stream, queue runtime or isolated disk profile.
+  add(hit(/^src\/components\/(?:Markdown|MarkdownViewportAnchor|ConversationSplit|ThoughtNode|focus-panel\/ResponseSection)\.tsx$/,
+    /^src\/(?:lib\/use-stream-follow|store\/streaming)\.ts$/, /^scripts\/test-answer-stream-ui\.mjs$/), 'test:answer-stream-ui');
+  add(hit(/^src\/(?:(?:components|lib)\/prompt-queue\/|store\/prompt-queues\.ts$)/, /^runtime\/agents\/(?:guidance|http)\.cjs$/,
+    /^scripts\/test-prompt-queue-(?:ui|runtime)\.mjs$/), 'test:prompt-queue');
+  add(hit(/^src\/(?:components\/AgentRulesFile\.tsx|lib\/agents\/canvas-rules\.ts)$/, /^scripts\/test-agent-rules-ui\.mjs$/), 'test:agent-rules');
   add(shared || hit(/^src\/components\/(?:CanvasCreationMenu|ContentNode|ui\/(?:CodeSettings|SettingsNavigation))\.tsx$/,
     /^src\/lib\/(?:runnable-preferences|content|content-icons|menu-keyboard|canvas-insertion)\.ts$/,
     /^scripts\/test-canvas-creation-ui/), 'test-canvas-creation-ui.mjs');
   add(settings, 'test:spacing-ui', 'test-agent-api-connections-ui.mjs');
+  add(shared || hit(/^src\/components\/(?:SideChat|SideChatMarks|NodeChatButton|ContentNode|ThoughtNode|RunnableNode|MaterialReader|ui\/(?:SideChatSettings|WorkspaceSettings|SettingsNavigation))\./,
+    /^src\/lib\/(?:use-)?side-chat[.-]/, /^src\/store\/side-chats\.ts$/, /^scripts\/test-side-chat-ui\.mjs$/), 'test-side-chat-ui.mjs');
   add(canvas || hit(/^(?:src\/components\/(?:Question|NodeConnection)|scripts\/test-node-input-region)/), 'test-node-input-region-ui.mjs');
+  add(hit(/^src\/components\/(?:ThoughtNode|Conversation(?:NodeSplit|Split|Surface)|Node(?:ResizeControls|MetadataEditor|HighlightsSection)|SelectionToolbar)\./,
+    /^src\/lib\/(?:node-(?:content-height|geometry)|use-stable-node-view-height)\./, /^scripts\/test-node-height-interactions/),
+    'test-node-height-interactions-ui.mjs');
   add(canvas || hit(/^(?:src\/design-system\/typography|scripts\/test-canvas-type-scale)/), 'test:canvas-type-ui');
   add(hit(/^(?:src\/(?:components\/ui\/(?:CanvasPropertyDetail|PropertyPreview)|lib\/(?:property-detail|property-preview|design-rule))|scripts\/test-property-detail)/), 'test:node-display:ui');
   add(shared || hit(/^(?:runtime\/status-pages|src\/design-system\/typography|scripts\/test-status-typography)/), 'test-status-typography-ui.mjs');

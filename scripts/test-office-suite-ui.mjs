@@ -10,7 +10,7 @@ import { createOnlyOfficeHost } from '../runtime/onlyoffice-service.mjs';
 import { startNativeOffice, nativeCatalogDigest } from '../runtime/native-office.mjs';
 import managed from '../runtime/managed-documents.cjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
-import { dropFixtureFiles } from './fixtures/original-file-browser.mjs';
+import { assertDocumentOutline, dropFixtureFiles } from './fixtures/original-file-browser.mjs';
 
 const directory = path.resolve(process.env.NATIVE_OFFICE_DIR || '.office-runtime/native');
 const output = path.resolve('local-tests/office-suite-ui');
@@ -183,11 +183,13 @@ try {
     originals[format] = Buffer.from(blob, 'base64');
     await page.evaluate(id => {
       const width = 1050, height = 800;
-      window.__store.setState(state => ({ nodes: state.nodes.map(n => n.id === id
-        ? { ...n, width, height, style: { ...n.style, width, height } } : n) }));
+      // The enlarged fixtures must not cover one another's edges or commands.
+      window.__store.setState(state => ({ nodes: state.nodes.map((n, index) => n.id === id
+        ? { ...n, position: { x: index * (width + 350), y: 0 }, width, height, style: { ...n.style, width, height } } : n) }));
     }, sample.id);
     await waitForPlacement();
     await timed('open-' + format, () => open(sample.id));
+    await timed('selection-outline-' + format, () => assertDocumentOutline(page, sample.id));
     await timed('edit-and-quote-' + format, () => typeInto(sample, format, 'CanvasTest', true));
     await page.screenshot({ path: path.join(output, 'open-' + format + '.png') });
   }
@@ -239,7 +241,7 @@ try {
         const { renderNodeReadingHtml } = await import('/src/lib/canvas-html-content.tsx');
         const { canvasHtmlAssets } = await import('/src/lib/canvas-html-assets.ts');
         const selected = window.__store.getState().nodes.find(n => n.id === id);
-        const content = await renderNodeReadingHtml(selected, false, canvasHtmlAssets(false));
+        const content = await renderNodeReadingHtml(selected, canvasHtmlAssets(false));
         const doc = new DOMParser().parseFromString(content, 'text/html');
         return { pages: doc.querySelectorAll('[data-pdf-page] img[src^="data:image/"]').length,
           text: doc.body.textContent, frames: doc.querySelectorAll('iframe').length };

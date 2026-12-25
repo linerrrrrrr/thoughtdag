@@ -63,7 +63,7 @@ export async function exportActiveProjectHtml(): Promise<void> {
     progress = toast('info', t('richDocument.exporting'), 0);
     const { buildCanvasHtml } = await import('./canvas-html');
     checkProject();
-    const html = await buildCanvasHtml(name, nodes, savedDocxRulerEdges(nodes, edges), project?.kind);
+    const html = await buildCanvasHtml(name, nodes, savedDocxRulerEdges(nodes, edges));
     checkProject();
     downloadFile(`${sanitizeFilename(name)}.html`, html, 'text/html;charset=utf-8');
     toast('success', fmt(t('toast.exported'), { name }));
@@ -77,22 +77,18 @@ export async function exportActiveProjectHtml(): Promise<void> {
 }
 
 // ─── Whole-canvas JSON backup ───────────────────────────────────
-export async function buildCanvasBackup(project: Pick<ProjectMeta, 'name' | 'instantiatedFrom' | 'fileFolders'> & { id: string | null },
+export async function buildCanvasBackup(project: Pick<ProjectMeta, 'name' | 'fileFolders'> & { id: string | null },
   graph: PersistedState & { queueEntries?: PromptQueueEntries; queueResources?: PromptQueueResources },
-  opts?: { sharedReadonly?: boolean; paradigm?: boolean }) {
+  opts?: { sharedReadonly?: boolean }) {
   const { nodes: rawNodes, edges, events, lastNodeNumber } = graph;
   const { nodes, fileFolders } = await portableCanvasFiles(project.id, await inlineVaultedContent(rawNodes), project.fileFolders);
   const promptQueues = await mapPromptResources(graph.promptQueues ?? savePromptQueues(graph.queueEntries ?? {}, graph.queueResources ?? {}), inlineVaultedAttachment);
   return {
     version: EXPORT_FORMAT_VERSION,
-    ...(opts?.paradigm && { kind: 'thoughtdag-paradigm' }),
     name: project.name,
     projectId: project.id,
     fileFolders,
     exportedAt: new Date().toISOString(),
-    // paradigm provenance lives in project meta, not the graph — without
-    // this line a backup round-trip would silently drop it
-    instantiatedFrom: project.instantiatedFrom,
     // a courtesy flag, not a lock: the importing side asks before turning
     // this into an editable copy (a file in someone's hands is theirs)
     ...(opts?.sharedReadonly ? { sharedReadonly: true } : {}),
@@ -121,13 +117,12 @@ export async function writeCanvasWorkspaceCopy(canvasId: string): Promise<string
   const project = activeProject();
   const isCurrent = () => useProjects.getState().activeId === canvasId && !useProjects.getState().switching;
   if (project?.id !== canvasId || !isCurrent()) return null;
-  const paradigm = project.kind === 'paradigm';
-  const payload = await buildCanvasBackup(project, useStore.getState(), { paradigm });
+  const payload = await buildCanvasBackup(project, useStore.getState());
   const { confirmIfSensitive } = await import('./sensitive-scan');
   if (!isCurrent() || !await confirmIfSensitive(payload.nodes) || !isCurrent()) return null;
   const bytes = new TextEncoder().encode(JSON.stringify(payload, null, 2));
   const { path } = await canvasFiles(canvasId, {
-    op: 'treeUpload', path: paradigm ? 'canvas.paradigm.json' : 'canvas.thoughtdag.json',
+    op: 'treeUpload', path: 'canvas.thoughtdag.json',
     uniqueName: true, base64: encodeBytes(bytes),
   });
   const { fileTreeChanged } = await import('./canvas-files');
@@ -151,15 +146,6 @@ export async function importCanvasWorkspaceCopy(canvasId: string, path: string):
  * backup directly, or the conversation list of a ChatGPT/Claude export so
  * the caller can show a picker.
  */
-export async function exportActiveParadigm(): Promise<void> {
-  const project = activeProject() ?? { id: null, name: 'canvas' };
-  const payload = await buildCanvasBackup(project, useStore.getState(), { paradigm: true });
-  const { confirmIfSensitive } = await import('./sensitive-scan');
-  if (!await confirmIfSensitive(payload.nodes)) return;
-  downloadFile(`${sanitizeFilename(project.name)}.paradigm.json`, JSON.stringify(payload), 'application/json');
-  toast('success', fmt(t('toast.exported'), { name: project.name }));
-}
-
 export async function parseImportFile(file: File): Promise<
   { kind: 'own'; ok: boolean } | { kind: 'chat'; conversations: ImportableConversation[] } | { kind: 'error' }
 > {
@@ -263,7 +249,7 @@ export type CanvasImportResult = 'imported' | 'cancelled' | { error: string };
 
 export async function importNativeCanvas(file: File, options?: ProjectPlacement & { quiet?: boolean }, pre?: unknown): Promise<CanvasImportResult> {
   const initialCanvas = useProjects.getState().activeId;
-  type Backup = PersistedState & { name?: string; kind?: string; format?: string; version?: number; sharedReadonly?: boolean; fileFolders?: string[]; instantiatedFrom?: ProjectMeta['instantiatedFrom'] };
+  type Backup = PersistedState & { name?: string; kind?: string; format?: string; version?: number; sharedReadonly?: boolean; fileFolders?: string[] };
   const invalid = (message: string) => {
     if (!options?.quiet) toast('error', message, 9000);
     return { error: message };
@@ -280,8 +266,7 @@ export async function importNativeCanvas(file: File, options?: ProjectPlacement 
   if (parsed.version !== undefined && parsed.version !== EXPORT_FORMAT_VERSION) {
     return invalid(t('library.invalidCanvasVersion'));
   }
-  const paradigm = parsed.kind === 'thoughtdag-paradigm';
-  if (parsed.format !== undefined || (parsed.kind !== undefined && !paradigm) ||
+  if (parsed.format !== undefined || parsed.kind !== undefined ||
       parsed.edges.some(edge => !edge || typeof edge.source !== 'string' || typeof edge.target !== 'string')) {
     return invalid(t('library.invalidCanvasFile'));
   }
@@ -316,10 +301,10 @@ export async function importNativeCanvas(file: File, options?: ProjectPlacement 
       ...(Array.isArray(parsed.events) ? { events: parsed.events } : {}), ...(promptQueues && { promptQueues }) },
     version: PERSIST_VERSION,
   }));
-  const name = (typeof parsed.name === 'string' && parsed.name.trim()) || file.name.replace(/(?:\.(?:thoughtdag|paradigm))?\.json$/i, '') || 'Imported canvas';
+  const name = (typeof parsed.name === 'string' && parsed.name.trim()) || file.name.replace(/(?:\.thoughtdag)?\.json$/i, '') || 'Imported canvas';
   try {
     if (parsed.fileFolders?.length && hasCanvasFileHost()) await canvasFiles(id, { op: 'treeRestore', folders: parsed.fileFolders, canvasName: name });
-    await adoptImportedProject(id, name, paradigm ? 'paradigm' : 'chat', { instantiatedFrom: parsed.instantiatedFrom, fileFolders: parsed.fileFolders }, { ...options, activate: false });
+    await adoptImportedProject(id, name, { fileFolders: parsed.fileFolders }, { ...options, activate: false });
   } catch (error) {
     await idbDel(projectStorageKey(id));
     throw error;

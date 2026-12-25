@@ -101,29 +101,18 @@
   padding-block: min(var(--spacing-section-gap), var(--question-space) / 6);
 }
 
-/* Unanswered and human turns have a single reading or writing area. Keep
-   their source link, edit/send controls and waiting status in the card. */
+/* An unanswered turn has a single reading or writing area. */
 .conversation-node[data-thought-resized] .conversation-question-body {
   display: flex;
   flex: 1;
   flex-direction: column;
   overflow: clip;
 }
-.conversation-question-body > :is(.conversation-question, .conversation-question-editor, .node-question-composer) {
+.conversation-question-body > :is(.conversation-question, .node-question-composer) {
   min-height: 0;
 }
 .conversation-question-body > button { flex: none; }
 .conversation-question-body > button { align-self: flex-start; }
-.conversation-question-body .conversation-question-editor {
-  display: flex;
-  flex-direction: column;
-}
-.conversation-node[data-thought-resized] .conversation-question-body .conversation-question-editor > .question-composer-content {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.conversation-question-body .conversation-question-editor > .question-editor-actions { flex: none; }
 .conversation-node[data-thought-resized] .conversation-question-body .node-question-composer {
   flex: 1 1 auto;
 }

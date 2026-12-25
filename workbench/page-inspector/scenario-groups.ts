@@ -13,7 +13,6 @@ export const scenarioGroups = [
   group('lifecycle', '提问、版本与恢复', ['question-blank', 'question-failed', 'answer-versions', 'question-reasoning', 'answer-archived', 'question-api']),
   group('agent', 'Agent 会话与工具记录', ['agent-record', 'agent-retry', 'agent-import', 'agent-child', 'recall-quote', 'agent-ready']),
   group('presentation', '节点详略与结论', ['detail-summary', 'detail-compact', 'detail-full', 'detail-collapsed', 'detail-auto', 'detail-long']),
-  group('workflow', '人工与机器步骤', ['operator-complete', 'step-compare', 'step-check', 'step-conclude']),
   group('provenance', '上下文、引用与修订', ['source-first', 'source-second', 'context-stale', 'context-reincluded', 'context-pruned', 'context-distilled']),
   group('approvals', 'Agent 提问与授权', [...scenarioQuestions.map(item => item.nodeId), 'approval-history']),
 ];

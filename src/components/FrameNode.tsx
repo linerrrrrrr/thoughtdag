@@ -138,7 +138,7 @@ export default function FrameNode({ id, data, selected }: NodeProps<ThoughtNodeT
               setDraft(data.question);
               setEditing(true);
             }}
-            className="flex-1 min-w-0 truncate font-semibold text-ink-muted/80 select-none text-control"
+            className="flex-1 min-w-0 truncate font-semibold text-ink-muted select-none text-control"
             data-tooltip={data.question || t('frame.titlePlaceholder')} data-tooltip-overflow
           >
             {data.question || <span className="text-ink-faint normal-case tracking-normal">{t('frame.titlePlaceholder')}</span>}
@@ -153,7 +153,7 @@ export default function FrameNode({ id, data, selected }: NodeProps<ThoughtNodeT
           aria-pressed={carry}
           data-frame-carry-toggle
           className={`rounded-control w-6 h-6 flex items-center justify-center transition-colors shrink-0 nodrag ${
-            carry ? 'text-ink-muted hover:text-ink' : 'text-ink-faint/60 hover:text-ink-muted'
+            carry ? 'text-ink-muted hover:text-ink' : 'text-ink-faint hover:text-ink-muted'
           }`}
         >
           {carry ? <Link2 size={13} strokeWidth={1.75} /> : <Link2Off size={13} strokeWidth={1.75} />}

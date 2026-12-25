@@ -201,7 +201,7 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
   const createUntitled = (folderId: string | null) => {
     if (quickCreateDisabled) return;
     void runWork(async () => {
-      const id = await createProject(t('library.untitledCanvas'), 'chat', { folderId, activate: false });
+      const id = await createProject(t('library.untitledCanvas'), { folderId, activate: false });
       setQuery(''); setExpanded(before => new Set(before).add(folderId ?? ''));
       requestAnimationFrame(() => pageRef.current?.querySelector<HTMLButtonElement>(`[data-canvas-library-card="${CSS.escape(id)}"] .canvas-library-card-open`)?.focus({ preventScroll: true }));
     });

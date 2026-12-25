@@ -47,7 +47,7 @@ function ResizableConversation({ nodeId, surface, question, questionActions, que
   const answerRef = useRef<HTMLDivElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Drag | null>(null);
-  const [contentHeight, setContentHeight] = useState({ question: 0, answer: 0, tools: 0, total: 0, branches: 0, branchEditing: false });
+  const [contentHeight, setContentHeight] = useState({ question: 0, answer: 0, tools: 0, total: 0, branches: 0, branchEditing: false, editorMinimum: 0 });
   // A docked action row needs room for the bubble, the divider and a line of answer.
   // In a shorter viewport the actions scroll with the question.
   const dockQuestionActions = contentHeight.total >= 112;
@@ -89,11 +89,16 @@ function ResizableConversation({ nodeId, surface, question, questionActions, que
     if (!questionRef.current || !answerRef.current) return;
     const viewport = questionEditing ? questionRef.current.querySelector<HTMLElement>('.question-composer-viewport') : null;
     const source = viewport?.querySelector<HTMLElement>('.question-composer-content');
+    const composer = surface === 'node' ? viewport?.parentElement : null;
     const measure = () => {
       // Only the text scrolls. Include its clipped portion in the natural size
       // so shrinking the question pane never locks its divider in place.
       const textHeightAdjustment = source && viewport ? source.offsetHeight - viewport.clientHeight : 0;
       const question = (questionRef.current?.offsetHeight ?? 0) + textHeightAdjustment;
+      // Reserve one line and all actions. The outer scroller takes over only
+      // when the editor and the response footer cannot both fit.
+      const editorMinimum = composer && viewport ? composer.clientHeight - viewport.clientHeight
+        + parseFloat(getComputedStyle(viewport).minHeight) - parseFloat(getComputedStyle(composer).paddingBottom) : 0;
       const answer = answerRef.current?.offsetHeight ?? 0;
       const tools = toolsRef.current?.offsetHeight ?? 0;
       const total = rootRef.current?.offsetHeight ?? 0;
@@ -101,8 +106,8 @@ function ResizableConversation({ nodeId, surface, question, questionActions, que
       const branches = group?.offsetHeight ?? 0;
       const branchEditing = !!group?.querySelector('[data-branch-prompt-editor]');
       setContentHeight(current => current.question === question && current.answer === answer && current.tools === tools
-        && current.total === total && current.branches === branches && current.branchEditing === branchEditing
-        ? current : { question, answer, tools, total, branches, branchEditing });
+        && current.total === total && current.branches === branches && current.branchEditing === branchEditing && current.editorMinimum === editorMinimum
+        ? current : { question, answer, tools, total, branches, branchEditing, editorMinimum });
     };
     const observer = new ResizeObserver(measure);
     observer.observe(questionRef.current);
@@ -185,9 +190,13 @@ function ResizableConversation({ nodeId, surface, question, questionActions, que
     if (Math.abs((bounded - effectiveRatio) * available) >= 1) setRatio(nodeId, bounded);
   };
 
+  // In a short card the two panes can overflow their shared viewport. Keep
+  // the response actions outside that scroll, alongside the reading layout.
+  const scrollEditor = surface === 'node' && questionEditing;
   return (
-    <div ref={rootRef} className={`conversation-split${preview?.nodeId === nodeId ? ' conversation-split--dragging' : ''}`}
-      style={{ '--conversation-natural-height': awaitingNodeSize ? 'auto' : `${fullHeight}px`, height: panelHeight } as CSSProperties}
+    <div ref={rootRef} className={`conversation-split${preview?.nodeId === nodeId ? ' conversation-split--dragging' : ''}${scrollEditor ? ' overflow-y-auto! overscroll-contain nowheel' : ''}`}
+      style={{ '--conversation-natural-height': awaitingNodeSize ? 'auto' : `${fullHeight}px`, height: panelHeight,
+        minHeight: scrollEditor ? contentHeight.editorMinimum : undefined } as CSSProperties}
       data-conversation-split={surface} data-conversation-node-id={nodeId}>
       <div id={`${id}-question`} className="conversation-split-question nodrag nopan nowheel"
         data-conversation-split-question data-question-editing={questionEditing || undefined}

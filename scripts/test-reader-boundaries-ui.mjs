@@ -96,10 +96,10 @@ await withInteractionApp(async (page, settle) => {
     const { buildContext, referenceBlockContent } = await window.__importLive('/src/store/context-builder.ts');
     const [node, target, reply] = window.__store.getState().nodes;
     const template = document.createElement('template');
-    template.innerHTML = await renderNodeReadingHtml(node, false, canvasHtmlAssets(false));
+    template.innerHTML = await renderNodeReadingHtml(node, canvasHtmlAssets(false));
     const quoted = template.content.querySelectorAll('[data-reading-question] mark');
     const edges = [{ id: 'context', source: node.id, target: target.id }];
-    return { reply: await renderNodeReadingHtml(reply, false, canvasHtmlAssets(false)),
+    return { reply: await renderNodeReadingHtml(reply, canvasHtmlAssets(false)),
       body: Array.from(quoted, el => [el.textContent, !!el.closest('[data-prompt-guidance-turn]')]),
       message: buildContext(target.id, [node, target], edges).messages[0].content,
       reference: referenceBlockContent({ source: node }) };

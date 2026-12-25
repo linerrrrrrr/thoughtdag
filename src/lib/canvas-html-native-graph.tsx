@@ -6,7 +6,6 @@ import { isRunnableKind } from '../types';
 import RunnableNode from '../components/RunnableNode';
 import ThoughtNodeView from '../components/ThoughtNode';
 import ContentNode from '../components/ContentNode';
-import ParadigmNode from '../components/ParadigmNode';
 import FrameNode from '../components/FrameNode';
 import ThoughtEdgeView from '../components/ThoughtEdgeView';
 import NodeConnectionHandles from '../components/NodeConnectionHandles';
@@ -30,7 +29,6 @@ import { activeSummary } from '../utils';
 import { t } from '../i18n';
 
 type Assets = ReturnType<typeof canvasHtmlAssets>;
-type Kind = 'chat' | 'paradigm';
 const nodeLayer = '.react-flow__nodes', edgeLayer = '.react-flow__edges', labelLayer = '.react-flow__edgelabel-renderer';
 
 /** Preserve what the user actually saw. The template is only used for material
@@ -147,11 +145,9 @@ function markNativeNode(element: HTMLElement, node: ThoughtNode, mounted: boolea
   // While a project is exported, a field can still show a session draft.
   // Keep the same control and fill it with the committed model value.
   const { data } = node;
-  if (data.mindMap) element.querySelector('[data-topic-input]')?.replaceWith(data.question);
   const textFields: [string, string | undefined][] = [
-    ['[data-node-paradigm] input,[data-frame-title-editor]', data.question],
-    ['[data-node-paradigm] textarea', data.instruction],
-    ['[data-markdown-editor] textarea,.node-question-composer textarea,.conversation-question-editor textarea', data.question],
+    ['[data-frame-title-editor]', data.question],
+    ['[data-markdown-editor] textarea,.node-question-composer textarea', data.question],
     ['[data-canvas-response-editor]', data.response],
     ['[data-node-title-input]', getNodeNameSource(data, '')],
     ['[data-node-summary-input]', data.displaySummary ?? activeSummary(data) ?? ''],
@@ -212,7 +208,7 @@ function nativeProjection(snapshot: ThoughtNode[], inputEdges: ThoughtEdge[], la
   return { nodes, edges };
 }
 
-// Material and workflow summaries reveal a preview at the last ladder level.
+// Material and runnable summaries reveal a preview at the last ladder level.
 const readingViews = {
   glyph: { tier: 'glyph', level: 0 },
   map: { tier: 'map', level: 2 },
@@ -222,7 +218,7 @@ const readingViews = {
 
 /** Render missing nodes and the other automatic views in one static pass.
  * The live camera, node locks and editing sessions stay in the application. */
-function missingNativeElements(nodes: ThoughtNode[], edges: ThoughtEdge[], kind: Kind, zoom: number,
+function missingNativeElements(nodes: ThoughtNode[], edges: ThoughtEdge[], zoom: number,
   visibleNodes: Set<string>, visibleEdges: Set<string>, layout: ConnectionLayout | undefined,
   snapshot: SemanticZoomSnapshot, automatic: boolean) {
   const branches = new Set(edges.filter(edge => edge.data?.mindMap).map(edge => edge.target));
@@ -234,20 +230,20 @@ function missingNativeElements(nodes: ThoughtNode[], edges: ThoughtEdge[], kind:
       if (mounted) return null;
       // A topic has one visual form at all zoom levels. Do not render it as
       // a material card, or mount the editable topic's hooks in the export.
-      return <div className="mind-map-topic" data-mindmap-topic data-export-static-topic data-type-surface="canvas-object" data-cursor="neutral"
+      return <div className="mind-map-topic" data-mindmap-topic data-export-static-topic data-type-surface="canvas-geometry" data-cursor="neutral"
         data-root-topic={!branches.has(props.id) || undefined} data-side={props.data.mindMap.side}
         {...topicAppearance(props.data.mindMap)}>
         <CanvasConnectionLayout.Provider value={undefined}><NodeConnectionHandles id={props.id} centered /></CanvasConnectionLayout.Provider>
-        <span className="mind-map-topic-label">{props.data.question}</span>
+        <div className="mind-map-topic-label" data-type-surface="topic-title"><span>{props.data.question}</span></div>
       </div>;
     }
     const adaptive = automatic && !props.data.detailLevel;
     if (mounted && !adaptive) return null;
     const card = isRunnableKind(step) ? <RunnableNode {...props} readOnly />
       : isContentKind(step) ? <ContentNode {...props} />
-      : kind === 'paradigm' ? <ParadigmNode {...props} /> : <ThoughtNodeView {...props} />;
+      : <ThoughtNodeView {...props} />;
     if (!adaptive) return card;
-    const hasPreview = kind === 'paradigm' || isContentKind(step) || isRunnableKind(step);
+    const hasPreview = isContentKind(step) || isRunnableKind(step);
     const active = hasPreview && snapshot.tier === 'map' && snapshot.level === 3 ? 'preview' : snapshot.tier;
     return <>
       {!mounted && card}
@@ -279,14 +275,14 @@ function missingNativeElements(nodes: ThoughtNode[], edges: ThoughtEdge[], kind:
 
 /** Freeze mounted objects immediately and render any missing objects using
  * the same node components, edge component, markers and React Flow wrappers. */
-export async function captureNativeGraph(rawNodes: ThoughtNode[], rawEdges: ThoughtEdge[], kind: Kind = 'chat',
+export async function captureNativeGraph(rawNodes: ThoughtNode[], rawEdges: ThoughtEdge[],
   assets: Assets = canvasHtmlAssets(document.documentElement.dataset.theme === 'dark')) {
   const flow = currentNativeGraph();
   const snapshot = currentNativeZoom() ?? semanticZoomSnapshot(1);
   const projected = flow && rawNodes.length === flow.nodes.length && rawNodes.every(node => flow.nodeLookup.has(node.id)) ? flow : undefined;
   const view = !flow || projected ? document.querySelector<HTMLElement>('#root .react-flow__viewport') : null;
   const prefs = useConnectionLayoutPreferences.getState().settings;
-  const layout = prefs.enabled && kind === 'chat' ? prefs.layout : undefined;
+  const layout = prefs.enabled ? prefs.layout : undefined;
   // A static file has no fold controls. Export the complete map even when
   // the mounted renderer has temporarily hidden some descendants.
   const expandTopics = rawNodes.some(node => node.data.mindMap?.folded);
@@ -313,7 +309,7 @@ export async function captureNativeGraph(rawNodes: ThoughtNode[], rawEdges: Thou
   });
   const labelJobs = [...(view?.querySelector(labelLayer)?.children ?? [])].map(copy);
   if (automatic || visibleNodes.size < byId.size || visibleEdges.size < edgeIds.size) {
-    const missing = missingNativeElements(nodes, edges, kind, flow?.transform[2] ?? 1, visibleNodes, visibleEdges, layout, snapshot, automatic);
+    const missing = missingNativeElements(nodes, edges, flow?.transform[2] ?? 1, visibleNodes, visibleEdges, layout, snapshot, automatic);
     for (const node of missing.querySelectorAll<HTMLElement>(nodeLayer + ' > .react-flow__node[data-id]')) {
       for (const variant of node.querySelectorAll<HTMLElement>(':scope > [data-export-view]')) {
         variant.remove();
@@ -361,7 +357,7 @@ export async function captureNativeGraph(rawNodes: ThoughtNode[], rawEdges: Thou
       sourceHandle: edge.sourceHandle, targetHandle: edge.targetHandle,
       sourceSide: handleSide(edge.sourceHandle), targetSide: handleSide(edge.targetHandle),
       mode: resolveEdgeRoute(edge.data?.route, byId.get(edge.source)?.data.edgeRouteDefault, routing.settings.defaultRoute),
-      lane: routing.lanes.get(edge.id), slots: slots.get(edge.id), mindMap: edge.data?.mindMap,
+      lane: routing.lanes.get(edge.id), arrowSlot: slots.get(edge.id),
     };
   });
   return {

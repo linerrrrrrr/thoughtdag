@@ -35,7 +35,7 @@ export function ApprovalPrompt({ request, compact, draft, onDraft, onAnswer }: D
 
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   const btn = compact ? 'text-control px-2.5 py-1' : 'text-control px-3 py-1.5';
-  const primary = `${btn} ${isApproval ? 'text-amber-950' : 'text-white'} rounded-control bg-action hover:bg-action-strong transition-colors disabled:opacity-50 whitespace-nowrap`;
+  const primary = `${btn} ${isApproval ? 'text-approval-ink' : 'text-white'} rounded-control bg-action hover:bg-action-strong transition-colors disabled:opacity-50 whitespace-nowrap`;
   const secondary = `${btn} text-ink rounded-control border border-line hover:bg-wash transition-colors disabled:opacity-50`;
 
   if (isApproval && request.toolName === 'codex') {
@@ -44,14 +44,14 @@ export function ApprovalPrompt({ request, compact, draft, onDraft, onAnswer }: D
 
   return (
     <div
-      className={`min-w-0 rounded-content border border-amber-400/60 bg-amber-50/80 dark:bg-amber-500/10 ${compact ? 'px-3 py-2.5' : 'px-4 py-3'}`}
+      className={`min-w-0 rounded-content border border-warning/35 bg-warning-wash ${compact ? 'px-3 py-2.5' : 'px-4 py-3'}`}
       onClick={stop}
       onMouseDown={stop}
       onPointerDown={stop}
       data-approval-card={request.id}
       data-question-kind={kind}
     >
-      <div className="flex items-center gap-2 text-control font-semibold text-amber-800 dark:text-amber-300">
+      <div className="flex items-center gap-2 text-control font-semibold text-warning">
         {isApproval ? <ShieldAlert size={14} strokeWidth={1.75} className="shrink-0" /> : <MessageCircleQuestion size={14} strokeWidth={1.75} className="shrink-0" />}
         <span>{isApproval ? t('approval.title') : t('approval.askTitle')}</span>
         <span className="ml-auto font-mono font-normal text-control text-ink-faint truncate max-w-[40%]">{request.name}</span>
@@ -183,7 +183,7 @@ function FormQuestions({ questions, compact, busy, draft, onDraft, onSubmit, onS
         const takesOwn = q.custom || q.options.length === 0;
         return (
           <div key={q.id} className="min-w-0 [overflow-wrap:anywhere]" data-form-question={q.id}>
-            {q.header && <div className="text-control uppercase tracking-wider text-amber-800/80 dark:text-amber-300/80 font-medium">{q.header}</div>}
+            {q.header && <div className="text-control uppercase tracking-wider text-warning font-medium">{q.header}</div>}
             <p className="text-ink leading-relaxed text-control font-medium">
               {q.question}{q.multiSelect && <span className="ml-1.5 font-normal text-ink-faint">· {t('approval.formMulti')}</span>}
             </p>

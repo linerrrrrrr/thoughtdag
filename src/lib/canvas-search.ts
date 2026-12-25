@@ -27,7 +27,7 @@ export function canvasNodeKind(n: ThoughtNode): SearchHit['kind'] {
   const k = n.data.stepKind;
   if (isRunnableKind(k) || k === 'markdown' || k === 'file' || k === 'link' || k === 'frame') return k;
   if (n.data.condensedFrom?.length) return 'distill';
-  return k === 'human' || k === 'prompt' ? k : 'qa';
+  return 'qa';
 }
 
 function countIn(haystack: string, needle: string): number {

@@ -233,9 +233,13 @@ function placeOverlayOfficeFrame(session: OfficeDocumentSession, host: HTMLEleme
     const width = host.clientWidth, height = host.clientHeight;
     let left = Math.max(0, box.left), top = Math.max(0, box.top);
     let right = Math.min(window.innerWidth, box.right), bottom = Math.min(window.innerHeight, box.bottom);
+    let pageRadius = '';
     for (const ancestor of ancestors) {
       const style = getComputedStyle(ancestor);
       if (style.display === 'none' || style.visibility === 'hidden') { right = left; break; }
+      // A body overlay bypasses the page's rounded clip. It shares the
+      // page's local units before scaling, even when partly offscreen.
+      if (ancestor.hasAttribute('data-page-surface')) pageRadius = style.borderRadius;
       const clipX = /(auto|scroll|hidden|clip)/.test(style.overflowX);
       const clipY = /(auto|scroll|hidden|clip)/.test(style.overflowY);
       if (!clipX && !clipY) continue;
@@ -255,6 +259,7 @@ function placeOverlayOfficeFrame(session: OfficeDocumentSession, host: HTMLEleme
       // compensation here because browserZoom remains 1 in the desktop shell.
       left: `${box.left / appZoom}px`, top: `${box.top / appZoom}px`,
       width: `${width}px`, height: `${height}px`,
+      borderRadius: pageRadius,
       transform: `scale(${scaleX / appZoom}, ${scaleY / appZoom})`,
       clipPath: `inset(${Math.max(0, (top - box.top) / scaleY)}px ${Math.max(0, (box.right - right) / scaleX)}px ${Math.max(0, (box.bottom - bottom) / scaleY)}px ${Math.max(0, (left - box.left) / scaleX)}px)`,
       zIndex: `${Number.isFinite(readerZ) && readerZ > 0 ? readerZ + 1 : 4}`,

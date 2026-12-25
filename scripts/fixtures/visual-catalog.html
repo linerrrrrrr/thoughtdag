@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' blob: 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'">
+  <title>Visual state check</title>
+  <style>*, *::before, *::after { transition: none !important; animation-duration: 0s !important }</style>
+</head>
+<body data-type-surface="screen">
+  <div class="wb-isolated-example"></div>
+  <script type="module">
+    import '../../.storybook/offline-preview';
+    import '../../src/index.css';
+    import '../../.storybook/preview.css';
+    import { createElement as el, Suspense } from 'react';
+    import { createRoot } from 'react-dom/client';
+    import { useAppearance } from '../../src/lib/appearance';
+    import { bindDocumentLanguage, useI18n } from '../../src/i18n';
+    import { loadExamples } from '../../workbench/registered';
+
+    const params = new URLSearchParams(location.search);
+    const key = params.get('wb-example');
+    const host = document.querySelector('.wb-isolated-example');
+    host.dataset.example = key;
+    useI18n.setState({lang: 'zh'});
+    bindDocumentLanguage();
+    window.setTheme = theme => useAppearance.getState().setLighting(theme, { persist: false });
+    window.setTheme('light');
+    async function render() {
+      if (key === 'SideChatSettings') {
+        const { default: Panel } = await import('../../src/components/ui/SideChatSettings');
+        return el(Panel);
+      }
+      if (key === 'MindMapProperties') {
+        const { default: Panel } = await import('../../src/components/MindMapProperties');
+        return el(Panel, { nodes: [{ id: 'root', data: { mindMap: { color: '#1E96EB', filled: true } } }] });
+      }
+      const examples = await loadExamples(params.get('group'));
+      return el(examples[key].render);
+    }
+    if (key) render().then(example => createRoot(host).render(el(Suspense, null, example)));
+    else {
+      document.body.style.zoom = '1';
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'width:100vw;height:100vh;border:0';
+      host.replaceWith(frame);
+    }
+  </script>
+</body>
+</html>

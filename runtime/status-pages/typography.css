@@ -1,10 +1,23 @@
-/* These standalone documents can open before the app bundle is available. */
+/* All four hosts serve this stylesheet before the application bundle exists.
+   test-visual-hosts-ui compares these first-paint roles with the app tokens. */
 [data-type-surface="desktop-startup"],
 [data-type-surface="native-document"],
 [data-type-surface="authorization"],
-[data-type-surface="startup-error"] { font-size: 1rem; }
+[data-type-surface="startup-error"] {
+  font-size: 1rem;
+  --color-surface: light-dark(#F4F5F7, #171B22);
+  --color-ink: light-dark(#202632, #E9EDF4);
+  --color-ink-muted: light-dark(#515E70, #BAC3D2);
+  --color-line: light-dark(#CDD3DD, #465164);
+  --color-accent: light-dark(#6B5CE7, #A79FF4);
+  --color-success: light-dark(#14683E, #93CCA0);
+  --color-danger: light-dark(#B91C1C, #F0A29A);
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+}
 [data-type-surface="desktop-startup"] h1 { font-size: 1.375rem; }
 [data-type-surface="desktop-startup"] p { font-size: .78125rem; }
 [data-type-surface="authorization"] h2 { font-size: 1.5rem; }
-[data-type-surface="authorization"] .status-icon { font-size: 2.5rem; }
+[data-type-surface="authorization"] .status-icon { font-size: 2.5rem; color: var(--color-success); }
+[data-type-surface="authorization"] p { color: var(--color-ink-muted); }
 [data-type-surface="startup-error"] pre { font-size: 1em; }

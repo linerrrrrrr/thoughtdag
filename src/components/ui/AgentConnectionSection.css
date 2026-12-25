@@ -5,7 +5,7 @@
   --agent-indent: calc(var(--agent-inset) + var(--agent-icon) + var(--agent-gap));
   --agent-hairline: color-mix(in srgb, var(--color-line) 60%, var(--color-card));
   --agent-hover: color-mix(in srgb, var(--color-wash) 48%, var(--color-card));
-  --agent-warning: color-mix(in oklab, var(--color-warm) 84%, var(--color-ink));
+  --agent-warning: var(--color-warning);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   row-gap: var(--settings-space-row);

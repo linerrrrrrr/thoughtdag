@@ -1,5 +1,8 @@
 {
   "boundaries": {
+    "src/components/SideChat.tsx": {
+      "[data-side-chat=pick]": "portal"
+    },
     "src/components/prompt-queue/PromptQueueDragPreview.tsx": {
       "[data-prompt-drag-preview]": "prompt-queue-drag"
     },

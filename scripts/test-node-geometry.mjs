@@ -224,9 +224,9 @@ try {
     assert.equal(newNodeWidth([node('old-note', 290, 300, { stepKind: 'markdown' }),
       node('note', 600, 300, { stepKind: 'markdown' })], 'markdown'), 445);
   });
-  test('each material, runnable and template kind samples its own widths', () => {
+  test('each material and runnable kind samples its own widths', () => {
     const materials = ['markdown', 'link', 'file'];
-    const kinds = [...materials, 'human', 'prompt', 'python', 'cli', 'notebook-cell'];
+    const kinds = [...materials, 'python', 'cli', 'notebook-cell'];
     const cards = kinds.map((stepKind, i) => node(stepKind, 400 + i * 30, 300, { stepKind }));
     for (const card of cards) assert.equal(newNodeWidth(cards, card.data.stepKind), card.width);
     for (const kind of [undefined, ...kinds]) {

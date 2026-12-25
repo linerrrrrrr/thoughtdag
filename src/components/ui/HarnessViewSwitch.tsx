@@ -20,7 +20,7 @@ export default function HarnessViewSwitch() {
   if (!IN_HARNESS_FRAME || hostBar || hostPanel) return null;
   const close = () => window.parent.postMessage({ source: 'dsh-thoughtdag', type: 'td:close' }, window.location.origin);
   return (
-    <div className="canvas-toolbar-minimal-secondary bg-card border border-line rounded-control h-8 p-0.5 flex items-center" role="group" aria-label="view switch" data-harness-view-switch>
+    <div className="canvas-toolbar-minimal-secondary bg-card border border-line rounded-control h-8 p-0.5 flex items-center" role="group" aria-label={t('harness.viewSwitch')} data-harness-view-switch>
       <CanvasToolbarOverflowAction label={t('harness.viewChat')} icon={<MessageSquare size={14} />}>
       <button
         type="button"

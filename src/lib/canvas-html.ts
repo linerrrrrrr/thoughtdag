@@ -29,7 +29,7 @@ import navigation from 'virtual:thoughtdag-offline-canvas';
 
 /** Freeze the actual application at export time. The file carries its DOM and
  * styles, plus navigation code. Application event handlers never enter the file. */
-export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges: ThoughtEdge[], kind: 'chat' | 'paradigm' = 'chat'): Promise<string> {
+export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges: ThoughtEdge[]): Promise<string> {
   const lang = useI18n.getState().lang === 'zh' ? 'zh-CN' : 'en';
   const assets = canvasHtmlAssets(document.documentElement.dataset.theme === 'dark');
   const { readerMode, readerWidth, readerNodeId, wheelPans } = useUiStore.getState();
@@ -40,7 +40,7 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
   const context = Object.keys(typography.overrides).length ? {
     tokens: readDesignRuleTokens(source), width: source.clientWidth, height: source.clientHeight,
   } : undefined;
-  const [surface, graph] = await Promise.all([captureCanvasSurface(assets), captureNativeGraph(nodes, edges, kind, assets)]);
+  const [surface, graph] = await Promise.all([captureCanvasSurface(assets), captureNativeGraph(nodes, edges, assets)]);
   if (!surface) throw new Error('The canvas is not mounted');
   const flow = surface.root.querySelector<HTMLElement>('.react-flow')!;
   flow.dataset.exportCamera = JSON.stringify(surface.camera);
@@ -70,7 +70,7 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
     relatedByParent.set(edge.source, related);
   }
   for (const node of readableNodes.values()) {
-    const text = await renderNodeReadingHtml(node, kind === 'paradigm' && !isContentKind(node.data.stepKind), assets);
+    const text = await renderNodeReadingHtml(node, assets);
     readings.set(node.id, text);
     const relatedQuestions = [...(relatedByParent.get(node.id) ?? [])];
     const markup = renderToStaticMarkup(createElement(CanvasExportReader, { node, body: text, dock: overlay, relatedQuestions }));
@@ -89,7 +89,7 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
     readers.push(`<template data-reading-dock="${escapeHtml(node.id)}">${dockMarkup}</template>`);
     const strip = renderToStaticMarkup(createElement(CanvasExportReader, { node, body: '', dock: { ...dock, collapsed: true, width: READER_STRIP_WIDTH } }));
     readers.push(`<template data-reading-strip="${escapeHtml(node.id)}">${strip}</template>`);
-    if (kind === 'chat' && !isContentKind(node.data.stepKind) && !isRunnableKind(node.data.stepKind)) {
+    if (!isContentKind(node.data.stepKind) && !isRunnableKind(node.data.stepKind)) {
       const holder = document.createElement('template');
       holder.innerHTML = renderToStaticMarkup(createElement(FocusPanel, { nodeId: node.id, snapshotNode: node }));
       const panel = holder.content.querySelector('[data-focus-panel]');

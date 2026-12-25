@@ -68,8 +68,13 @@
 .material-document-status { flex: none; max-width: 55%; }
 .material-document-status [role='status'] { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .material-document-identity + .nodrag { margin-inline-start: auto; }
-/* Native editors and PDF pages already supply their own inset. */
-.material-file .material-content[data-page-surface] { padding: 0; }
+/* Native editors and PDF pages supply their own inset. Clip only the pages
+   to the inside corners, leaving ports, the ruler and resize targets free. */
+.material-file .material-content[data-page-surface] {
+  padding: 0;
+  overflow: clip;
+  border-radius: 0 0 var(--node-inner-radius) var(--node-inner-radius);
+}
 .material-document-actions { display: flex; align-items: center; gap: 4px; }
 .material-document-actions button { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--radius-control); color: var(--color-ink-faint); }
 .material-document-actions button:hover:not(:disabled) { color: var(--color-accent); }
@@ -77,7 +82,7 @@
 .material-document-actions button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .file-identity { flex: 0 0 58px; min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; border: 1px solid var(--color-material-file-line); border-radius: var(--radius-control); color: var(--color-material-file-ink); background: var(--color-material-file-wash); }
 .file-identity span { font-family: var(--font-mono); font-size: var(--text-meta); line-height: var(--text-meta--line-height); }
-.file-identity[data-file-kind='table'] { color: var(--color-green-700); background: color-mix(in srgb, var(--color-green-600) 7%, var(--color-card)); border-color: color-mix(in srgb, var(--color-green-600) 30%, var(--color-line)); }
+.file-identity[data-file-kind='table'] { color: var(--color-material-table-ink); background: color-mix(in srgb, var(--color-material-table-ink) 7%, var(--color-card)); border-color: color-mix(in srgb, var(--color-material-table-ink) 30%, var(--color-line)); }
 .file-identity[data-file-kind='notebook'], .file-identity[data-file-kind='code'] { color: var(--color-accent-strong); background: color-mix(in srgb, var(--color-accent) 7%, var(--color-card)); border-color: color-mix(in srgb, var(--color-accent) 30%, var(--color-line)); }
 .material-file-name { font-size: var(--text-title); font-weight: 600; line-height: var(--text-title--line-height); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .material-file-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 5px; color: var(--color-ink-faint); font-size: var(--text-meta); line-height: var(--text-meta--line-height); }
@@ -107,11 +112,11 @@
   display: inline-flex; align-items: center; vertical-align: baseline;
   margin: 0 1px; padding: 0 5px; border-radius: var(--radius-tag); line-height: 1.5;
   font-family: var(--font-mono); font-size: var(--text-meta); font-weight: 600;
-  color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  color: var(--color-accent-strong); background: color-mix(in srgb, var(--color-accent) 12%, var(--color-card));
   border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
 }
-.cite-chip:hover { background: color-mix(in srgb, var(--color-accent) 22%, transparent); }
-.cite-chip.unknown, .cite-chip[data-node-cite=""] { color: #C73E2E; background: rgba(199, 62, 46, 0.08); border-color: rgba(199, 62, 46, 0.4); }
+.cite-chip:hover { background: color-mix(in srgb, var(--color-accent) 20%, var(--color-card)); }
+.cite-chip.unknown, .cite-chip[data-node-cite=""] { color: var(--color-danger); background: var(--color-danger-wash); border-color: color-mix(in srgb, var(--color-danger) 40%, transparent); }
 [data-canvas-chat] .markdown-body p { margin-bottom: 0.5em; }
 
 /* Questions share answer typography, with compact paragraph spacing. */

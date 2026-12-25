@@ -36,7 +36,7 @@ export function RunnableOutput({ output, fallback }: { output?: RunOutput[]; fal
     return <pre key={index} className={`runnable-stdout text-body ${item.kind === 'error' ? 'text-danger' : ''}`}>
       {item.kind === 'unsupported' ? t('runnable.unsupportedOutput') : item.text || t('runnable.emptyOutput')}
     </pre>;
-  })}{preview.truncated && <p className="text-meta text-warm">{t('runnable.outputPreviewTruncated')}</p>}</>;
+  })}{preview.truncated && <p className="text-meta text-warning">{t('runnable.outputPreviewTruncated')}</p>}</>;
 }
 
 /** The same document, draft, geometry and execution record back both surfaces. */
@@ -182,10 +182,10 @@ export default function RunnableWorkspace({ id, data, kind, surface, editable, e
             </select>
           </label>}
         </div>
-        {(stale || environmentChanged) && <p className="text-meta text-warm runnable-output-notice" data-runnable-stale>{t(environmentChanged ? 'runnable.environmentStale' : 'runnable.stale')}</p>}
-        {status === 'unknown' && <p className="text-meta text-warm runnable-output-notice">{t(result?.observationDismissed && !live ? 'runnable.trackingEndedHint' : 'runnable.unknownHint')}</p>}
-        {shown?.outputTruncated && <p className="text-meta text-warm runnable-output-notice">{t('runnable.outputTruncatedHint')}</p>}
-        {shown?.outputIncomplete && <p className="text-meta text-warm runnable-output-notice">{t('runnable.outputIncompleteHint')}</p>}
+        {(stale || environmentChanged) && <p className="text-meta text-warning runnable-output-notice" data-runnable-stale>{t(environmentChanged ? 'runnable.environmentStale' : 'runnable.stale')}</p>}
+        {status === 'unknown' && <p className="text-meta text-warning runnable-output-notice">{t(result?.observationDismissed && !live ? 'runnable.trackingEndedHint' : 'runnable.unknownHint')}</p>}
+        {shown?.outputTruncated && <p className="text-meta text-warning runnable-output-notice">{t('runnable.outputTruncatedHint')}</p>}
+        {shown?.outputIncomplete && <p className="text-meta text-warning runnable-output-notice">{t('runnable.outputIncompleteHint')}</p>}
         {shown?.kernelGeneration !== undefined && <p className="text-meta text-ink-muted runnable-output-notice">{fmt(t('runnable.generation'), { n: shown.kernelGeneration })}</p>}
         <div className="runnable-output-scroll nodrag nopan nowheel" data-cursor="text" data-runnable-output tabIndex={0}
           onKeyDown={event => { if (event.key !== 'Escape') event.stopPropagation(); }}>

@@ -98,6 +98,7 @@ export const RulePropertyFields = { ...componentStory('RulePropertyFields'), nam
 export const SearchToggles = { ...componentStory('SearchToggles'), name: "搜索能力开关" };
 export const SettingsNavigation = { ...componentStory('SettingsNavigation'), name: "设置分类导航" };
 export const ShareDialog = { ...componentStory('ShareDialog'), name: "导出画布" };
+export const SideChatSettings = { ...componentStory('SideChatSettings'), name: "SideChatSettings" };
 export const SourcePropertyDetail = { ...componentStory('SourcePropertyDetail'), name: "源函数详情" };
 export const StructuredDetails = { ...componentStory('StructuredDetails'), name: "结构化活动详情" };
 export const TerminalOutput = { ...componentStory('TerminalOutput'), name: "命令运行输出" };

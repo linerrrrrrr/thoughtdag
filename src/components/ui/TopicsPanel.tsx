@@ -168,7 +168,7 @@ export default function TopicsPanel({ onOpened, onChanged }: { onOpened?: () => 
             </button>
           )}
           {!canLabel && !st?.running && <span className="text-ink-faint">{t('topics.needJudge')}</span>}
-          {st?.lastError && <span className="text-amber-600">{fmt(t('topics.lastError'), { e: st.lastError })}</span>}
+          {st?.lastError && <span className="text-warning">{fmt(t('topics.lastError'), { e: st.lastError })}</span>}
         </div>
       )}
       {error && <p className="editor-error mt-2" data-topics-error>{error}</p>}

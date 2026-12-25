@@ -34,24 +34,21 @@ for (const line of ['First page', 'Last page']) pdf.addPage().drawText(line);
 const docx = await createDocxFixture('SCROLL');
 await serveOfficeFixture(page, { pages: ['First page', 'Last page'] });
 
-async function seed(stepKind, data, { paradigm = false, height = 260 } = {}) {
-  await page.evaluate(async ({ stepKind, data, paradigm, height }) => {
+async function seed(stepKind, data, { height = 260 } = {}) {
+  await page.evaluate(async ({ stepKind, data, height }) => {
     // Use the same storage form as a newly imported document. Migrating inline
     // bytes mid-measurement can detach the page viewport under the scroll test.
     if (stepKind === 'file') {
       const { internAttachment } = await import('/src/lib/attachment-vault.ts');
       data.attachments = await Promise.all(data.attachments.map(internAttachment));
     }
-    const projects = window.__projects.getState();
-    window.__projects.setState({ projects: projects.projects.map(project => project.id === projects.activeId
-      ? { ...project, kind: paradigm ? 'paradigm' : 'chat' } : project) });
     const nodes = [{ id: 'scroll-test', type: 'thought', position: { x: 200, y: 160 }, width: 500, ...(height == null ? {} : { height }),
       dragHandle: '.drag-handle', data: { stepKind, detailLevel: 'full', displayName: 'Scroll fixture',
         response: '', responses: [], question: '', responseIndex: 0, tokenCount: 20,
         highlights: [], highlightMode: 'off', attachments: [], ...data } }];
     window.__store.setState({ nodes, edges: [], selectedNodeId: null, selectedNodeIds: [], history: [{ nodes, edges: [] }], historyIndex: 0 });
-  }, { stepKind, data, paradigm, height });
-  await card.locator(paradigm ? '[data-node-paradigm]' : `.material-${stepKind}`).waitFor();
+  }, { stepKind, data, height });
+  await card.locator(`.material-${stepKind}`).waitFor();
 }
 
 async function checkScroll(label, content, fixed) {
@@ -208,12 +205,6 @@ try {
     { height: 420 });
   await checkScroll('DOCX reading pages', card.locator('[data-office-preview] [data-pdf-page]').first(), file());
 
-  for (const kind of ['prompt', 'human']) {
-    await seed(kind, { question: 'Step title', instruction: prose }, { paradigm: true, height: 185 });
-    const controls = [card.locator('.drag-handle'), card.locator('input[type=text]')];
-    if (kind === 'prompt') controls.push(card.getByRole('button', { pressed: false }).last());
-    await checkScroll(`Paradigm ${kind} step`, card.locator('textarea'), controls);
-  }
   await seed('markdown', { question: prose }, { height: null });
   await checkScroll('Automatic note height', card.locator('.markdown-body p').first(), material());
   await checkNaturalHeight(400);

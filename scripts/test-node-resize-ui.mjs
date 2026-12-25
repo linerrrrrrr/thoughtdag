@@ -553,19 +553,15 @@ try {
   assert.deepEqual(geometry(await read('a')), beforeAutomatic, 'Semantic zoom does not change stored full-card geometry');
   check('Summary and compact card edges resize their preview separately, with undo');
 
-  for (const kind of ['frame','python','prompt']) {
+  for (const kind of ['frame','python']) {
     await seed();
     await page.evaluate(kind => {
-      if (kind === 'prompt') window.__projects.setState(s => ({
-        projects: s.projects.map(p => p.id === s.activeId ? {...p,kind:'paradigm'} : p),
-      }));
       const a = window.__store.getState().nodes[0];
       const n = {...a, width: 460, height: 310, selected:false, data:{...a.data,stepKind:kind}};
       window.__store.setState({nodes:[n],edges:[],selectedNodeIds:[],selectedNodeId:null,history:[{nodes:[n],edges:[]}],historyIndex:0});
     },kind);
     await page.evaluate(() => window.__rf.setViewport({x:180,y:40,zoom:1},{duration:0}));
     await settle();
-    if (kind === 'prompt') await node('a').locator('[data-node-paradigm]').waitFor();
     const box = await node('a').boundingBox();
     await page.mouse.move(box.x, box.y + box.height / 2);
     await checkContour('a');
@@ -577,10 +573,7 @@ try {
     near(next.position.x+next.width,initial.position.x+initial.width,kind+' fixed opposite right edge');
     near(next.position.y+next.height,initial.position.y+initial.height,kind+' fixed opposite bottom edge');
   }
-  await page.evaluate(() => window.__projects.setState(s => ({
-    projects: s.projects.map(p => p.id === s.activeId ? {...p,kind:'chat'} : p),
-  })));
-  check('Frame, runnable and orchestration cards resize from their visible contour on the first press');
+  check('Frame and runnable cards resize from their visible contour on the first press');
 
   await seed();
   await setZoom(1);

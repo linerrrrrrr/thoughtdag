@@ -11,7 +11,6 @@ import type { OverviewRulerMark } from './overview-ruler';
 import type { JudgeSettings } from './judge';
 
 interface ReaderJump {
-  study?: boolean;
   officeTarget?: NonNullable<import('../types').ThoughtData['anchor']>['officeTarget'];
   officeQuote?: string;
   editDocument?: boolean;
@@ -36,6 +35,8 @@ export interface ToastItem {
 
 interface ConfirmRequest {
   title?: string;
+  /** Scroll long user content separately from the consequences of the action. */
+  excerpt?: string;
   message: string;
   confirmLabel?: string;
   cancelLabel?: string;
@@ -59,7 +60,7 @@ function saveAgentEffortDefaults(agentEffortDefaults: AgentEffortDefaults) {
   appSettings.setItem(EFFORT_DEFAULTS_KEY, JSON.stringify(agentEffortDefaults));
   return { agentEffortDefaults };
 }
-export type SettingsSection = 'general' | 'nodes' | 'edges' | 'highlights' | 'office' | 'code' | 'providers' | 'agents' | 'judge' | 'tools';
+export type SettingsSection = 'general' | 'nodes' | 'edges' | 'highlights' | 'office' | 'code' | 'providers' | 'sideChat' | 'agents' | 'judge' | 'tools';
 const MCP_KEY = 'thoughtdag.mcpTools';
 try { appSettings.removeItem('thoughtdag.autoRefreshPaused'); } catch { /* Retired preference has no runtime effect. */ }
 const HIDE_ANNOTATIONS_KEY = 'thoughtdag.hideAnnotations';
@@ -222,9 +223,6 @@ interface UiState {
     distillIds: string[];
   };
   setCondenseRun: (patch: Partial<UiState['condenseRun']>) => void;
-  /** Paradigms and other lab features live behind this switch. */
-  advancedMode: boolean;
-  setAdvancedMode: (v: boolean) => void;
   /** Preset to show on the answer-model settings page (landing quick-connect). */
   apiKeyPresetHint: string | null;
   setApiKeyPresetHint: (id: string | null) => void;
@@ -430,8 +428,6 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
   setCondenseHighlightIds: (ids) => set({ condenseHighlightIds: ids }),
   condenseRun: { status: 'idle', current: 0, total: 0, streaming: '', originalIds: [], distillIds: [] },
   setCondenseRun: (patch) => set((s) => ({ condenseRun: { ...s.condenseRun, ...patch } })),
-  advancedMode: appSettings.getItem('thoughtdag.advanced') === '1',
-  setAdvancedMode: (v) => { appSettings.setItem('thoughtdag.advanced', v ? '1' : '0'); set({ advancedMode: v }); },
   apiKeyPresetHint: null,
   setApiKeyPresetHint: (id) => set({ apiKeyPresetHint: id }),
   oauthMintedKey: null,
@@ -522,7 +518,7 @@ export function confirmDialog(opts: Omit<ConfirmRequest, 'resolve'>): Promise<bo
   });
 }
 
-export function confirmDeletion(opts: Pick<ConfirmRequest, 'title' | 'message' | 'confirmLabel'>): Promise<boolean> {
+export function confirmDeletion(opts: Pick<ConfirmRequest, 'title' | 'excerpt' | 'message' | 'confirmLabel'>): Promise<boolean> {
   return confirmDialog({ confirmLabel: t('common.delete'), ...opts, danger: true, initialFocus: 'confirm' });
 }
 

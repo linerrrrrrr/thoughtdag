@@ -220,14 +220,18 @@ async function assertObjectOutlines(ids, inactiveCards = []) {
       const zoom = new DOMMatrixReadOnly(transform).a;
       const accent = new Option().style;
       accent.color = style.getPropertyValue('--color-accent');
-      return { outline: style.outlineStyle, width: parseFloat(style.outlineWidth) * zoom, border: style.borderStyle,
+      return { outline: style.outlineStyle, width: parseFloat(style.outlineWidth) * zoom, zoom, border: style.borderStyle,
         offset: style.outlineOffset, frame: shell.hasAttribute('data-frame-node'), opacity: outer.opacity, outer: outer.outlineStyle,
         color: style.outlineColor, accent: accent.color };
     });
     assert.equal(style.outer, 'none', `${id} has no competing square outline on its wrapper`);
     assert.equal(style.outline, active ? 'solid' : 'none', `${id} ${active ? 'shows' : 'clears'} its selection outline`);
     if (active) {
-      near(style.width, 2, `${id} selection outline in screen pixels`);
+      // At 50% the 1.5px stroke is exactly three canvas pixels. Other zooms
+      // can snap down to a whole canvas pixel before the camera scales it.
+      if (style.zoom === .5) assert.equal(style.width, 1.5, `${id} selection outline in screen pixels`);
+      else assert.ok(style.width > 1.5 - style.zoom && style.width <= 1.5, `${id} selection stroke: ${style.width}px`);
+      assert.equal(style.offset, '0px', `${id} keeps the stroke outside its contents`);
       assert.equal(style.color, style.accent);
       assert.equal(style.opacity, '1', `${id} is not dimmed by a previous selection`);
       strokes.add(`${style.width}/${style.offset}`);

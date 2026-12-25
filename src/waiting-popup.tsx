@@ -51,7 +51,7 @@ export function WaitingPopup({ notice }: { notice: WaitingNotice }) {
             An incoming window must never put Allow under an unrelated click. */}
         {!expanded ? (
           <div className="flex flex-wrap items-center gap-3 pt-1">
-            <Icon aria-hidden size={22} className={approval ? 'text-amber-600' : 'text-accent'} />
+            <Icon aria-hidden size={22} className={approval ? 'text-warning' : 'text-accent'} />
             <h1 className="min-w-32 flex-1 text-title font-semibold">{title}</h1>
             <button type="button" data-waiting-review className="rounded-control bg-action px-4 py-2 text-control font-medium text-white hover:bg-action-strong"
               onClick={() => setExpanded(true)}>{t('approval.noticeReview')}</button>

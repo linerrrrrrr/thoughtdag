@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { degrees, PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib';
-import { documentBrowser } from './fixtures/original-file-browser.mjs';
+import { assertDocumentOutline, documentBrowser } from './fixtures/original-file-browser.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium'].find(existsSync);
 assert.ok(executablePath);
@@ -101,6 +101,7 @@ try {
   });
   await settle();
   assert.equal(await root().locator('[data-pdf-page]').count(), 2);
+  await assertDocumentOutline(page, fixture.id);
   assert.equal(await canvasNode().locator('[data-document-edit], [data-document-copy-editor], [data-rich-document-editor]').count(), 0);
   const before = await page.evaluate(() => window.__rf.getViewport());
   const body = canvasNode().locator('[data-content-body]');

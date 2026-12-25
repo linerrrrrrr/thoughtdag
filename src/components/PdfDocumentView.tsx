@@ -485,7 +485,7 @@ function PdfComment({ annotation, quote, nodeId, attachmentId, isNew, saving, co
       : <textarea value={draft} readOnly={saving} onChange={event => useUiStore.getState().setDraft(key, event.target.value, true)} autoFocus rows={3} aria-label={t('pdfDocument.commentBody')}
         data-editor="body" className="min-h-[80px]" />}
     <div className="editor-actions">
-      {!readOnly && <button type="button" disabled={saving} onClick={onDelete} className="mr-auto pdf-document-tool text-control text-ink-muted hover:text-red-500" data-pdf-delete-annotation><Trash2 size={14} />{t('pdfDocument.delete')}</button>}
+      {!readOnly && <button type="button" disabled={saving} onClick={onDelete} className="mr-auto pdf-document-tool text-control text-ink-muted hover:text-danger" data-pdf-delete-annotation><Trash2 size={14} />{t('pdfDocument.delete')}</button>}
       <button type="button" disabled={saving} onClick={readOnly ? onClose : cancel} data-editor-action="cancel">{t(readOnly ? 'panel.close' : 'common.cancel')}</button>
       {!readOnly && <button type="button" onClick={save} disabled={saving || (isNew && !draft.trim())} data-editor-action="save">{t('common.save')}</button>}
     </div>

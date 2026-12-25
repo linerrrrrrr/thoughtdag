@@ -197,6 +197,17 @@ try {
     }
     await checkFunctions(app, z);
   }
+  const conversationPalette = async surface => surface.locator('.react-flow__node[data-id="qa"] .conversation-node').evaluate(node => {
+    const colors = target => {
+      const style = getComputedStyle(target);
+      return [style.backgroundColor, style.color];
+    };
+    return { card: colors(node), question: colors(node.querySelector('.conversation-user-message')),
+      answer: colors(node.querySelector('[data-conversation-answer]')), scheme: getComputedStyle(document.documentElement).colorScheme };
+  });
+  const exportedPalette = await conversationPalette(app);
+  assert.equal(exportedPalette.scheme, dark ? 'dark' : 'light');
+  assert.notEqual(exportedPalette.question[0], exportedPalette.card[0], 'The user bubble retains its own speaker color');
   await app.evaluate(() => {
     const store = window.__store.getState();
     store.setEdges(store.edges.map(edge => ({ ...edge, selected: true, interactionWidth: 36 })));
@@ -282,7 +293,7 @@ try {
   await app.locator('[data-settings-entry]').waitFor();
   assert.equal(await app.locator('.react-flow__node[data-id="qa"] [data-edit-question]').count(), 1);
   assert.doesNotMatch(await readFile(archive, 'utf8'), /Superseded document body/);
-  const secondary = resolve(output, 'paradigm.html');
+  const secondary = resolve(output, 'reading.html');
   const dockArchive = resolve(output, 'input-dock.html');
   await app.evaluate(async () => {
     const { useConnectionLayoutPreferences } = await import('/src/lib/connection-layout-preferences.ts');
@@ -316,8 +327,8 @@ try {
       data: { question: '', response: '', responses: [], responseIndex: -1, isEditing: false, isLoading: false,
         isCollapsed: false, highlights: [], highlightMode: 'off', tokenCount: 0, attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [] } };
     const node = (id, x, y, data) => ({ ...blank, id, position: { x, y }, data: { ...blank.data, ...data } });
-    const prompt = node('prompt', 20, 40, { displayName: '提取要点', question: '提取要点', stepKind: 'prompt', instruction: '列出材料中的**关键证据**。', detailLevel: 'full' });
-    const human = node('human', 580, 40, { displayName: '人工复核', question: '人工复核', stepKind: 'human', instruction: '核对表格与原文。', detailLevel: 'summary' });
+    const evidence = node('evidence', 20, 40, { displayName: '提取要点', question: '提取要点', response: '列出材料中的**关键证据**。', responses: ['列出材料中的**关键证据**。'], responseIndex: 0, detailLevel: 'full' });
+    const reviewer = node('reviewer', 580, 40, { displayName: '人工复核', question: '核对表格与原文。', detailLevel: 'summary' });
     const link = node('link', 580, 440, { stepKind: 'link', linkUrl: 'https://example.org/article', linkTitle: '原文快照',
       linkSnapshotHtml: '<link rel="stylesheet" href="' + location.origin + '/export-test-style.css"><article class="original-layout"><p>网页中的<strong>原始段落</strong>。</p><div class="end-band"></div></article>', question: '网页中的原始段落。',
       highlights: [{ id: 'quote', text: '网页中的原始段落。' }] });
@@ -330,20 +341,20 @@ try {
       { id: 'legacy-text', name: 'Legacy.docx', type: 'text/plain', size: 15, content: '', editedText: 'Saved legacy document text' },
     ] });
     legacy.width = 1040;
-    const distantReview = node('offscreen-review', 6100, 40, { stepKind: 'human', question: '复核远处的笔记', detailLevel: 'compact' });
+    const distantReview = node('offscreen-review', 6100, 40, { question: '复核远处的笔记', detailLevel: 'compact' });
     useConnectionLayoutPreferences.getState().setSettings({ enabled: false });
-    await createProject('阅读示例', 'paradigm');
+    await createProject('阅读示例');
     // The canvas centers the newest node. Keep that target in the visible group
     // so the export consistently exercises both distant materials.
-    window.__store.getState().setNodes([human, link, note, legacy, distantReview, prompt]);
+    window.__store.getState().setNodes([reviewer, link, note, legacy, distantReview, evidence]);
     window.__store.getState().setEdges([
-      { id: 'review', source: prompt.id, target: human.id, data: { label: '复核', isBidirectional: true } },
-      { id: 'source', source: link.id, target: human.id }, { id: 'notes', source: human.id, target: note.id },
+      { id: 'review', source: evidence.id, target: reviewer.id, data: { label: '复核', isBidirectional: true } },
+      { id: 'source', source: link.id, target: reviewer.id }, { id: 'notes', source: reviewer.id, target: note.id },
       { id: 'distant-source', source: note.id, sourceHandle: section.id, target: distantReview.id, data: { label: '远处的连线', isAssociation: true } },
     ]);
     await window.__rf.setViewport({ x: 36, y: 36, zoom: 1 });
   });
-  await app.locator('.react-flow__node[data-id="prompt"]').waitFor();
+  await app.locator('.react-flow__node[data-id="evidence"]').waitFor();
   // Measure a wrapped section once, then export after both endpoints leave the
   // viewport. Its live reading position differs from its source-text fraction.
   const remoteTick = '.react-flow__node[data-id="offscreen-note"] [data-ruler-kind="section"]';
@@ -367,14 +378,15 @@ try {
   assert.ok(await app.locator('.react-flow__edge[data-id="distant-source"] .react-flow__edge-path')
     .evaluate(el => el.getBoundingClientRect().left > innerWidth));
   await app.locator('[data-toolbar-more]').click();
-  await app.evaluate(() => window.__contextInspection.getState().trace('human', 'review'));
+  await app.evaluate(() => window.__contextInspection.getState().trace('reviewer', 'review'));
   await app.locator('[data-context-edge-id="review"]').waitFor({ state: 'attached' });
-  const [workflow] = await Promise.all([app.waitForEvent('download'), app.locator('[data-menu-export-html]').click()]);
-  await workflow.saveAs(secondary);
+  const [readingDownload] = await Promise.all([app.waitForEvent('download'), app.locator('[data-menu-export-html]').click()]);
+  await readingDownload.saveAs(secondary);
   await editor.close();
   console.log('PASS app export and vaulted document revisions');
 
-  const offline = await browser.newContext({ viewport: { width: 1440, height: 900 }, offline: true, serviceWorkers: 'block' });
+  const offline = await browser.newContext({ viewport: { width: 1440, height: 900 }, offline: true,
+    colorScheme: dark ? 'light' : 'dark', serviceWorkers: 'block' });
   const page = await offline.newPage();
   const errors = [], externalRequests = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -402,6 +414,7 @@ try {
   assert.equal(await page.locator('html').getAttribute('lang'), dark ? 'zh-CN' : 'en');
   assert.equal(await page.locator('html').getAttribute('data-theme'), dark ? 'dark' : 'light');
   assert.equal(await page.locator('html').getAttribute('data-paper'), dark ? 'grid' : 'plain');
+  assert.deepEqual(await conversationPalette(page), exportedPalette, 'The exported theme wins on an opposite-lighting reader device');
   const discussion = card('qa'), files = card('docs');
   assert.equal(await page.locator(authoring).count(), 0);
   assert.deepEqual(await templatesWithAuthoring(), []);
@@ -424,8 +437,12 @@ try {
     const materials = focus.locator('[data-focus-tab="materials"]');
     assert.equal(await conversation.evaluate(el => el.tabIndex), 0);
     assert.equal(await materials.evaluate(el => el.tabIndex), -1);
+    const tabColors = () => focus.locator('[data-focus-tab]').evaluateAll(tabs => tabs.map(tab => getComputedStyle(tab).color));
+    const initialColors = await tabColors();
+    assert.notEqual(initialColors[0], initialColors[1], 'Active and inactive offline tabs must be distinguishable');
     await conversation.press('End');
     assert.equal(await materials.getAttribute('aria-selected'), 'true');
+    assert.deepEqual(await tabColors(), initialColors.reverse(), 'The selected style follows the active offline tab');
     assert.ok(await focus.locator('[data-node-info]').isVisible());
     assert.equal(await focus.getByRole('tabpanel').count(), 1);
     await conversation.click();
@@ -616,6 +633,14 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await read(files);
   await panel.getByRole('dialog').waitFor();
+  // Capture the settled reading surface. A mid-fade image exposes the canvas
+  // through the document even when the final surface is fully opaque.
+  await page.waitForFunction(() => {
+    const layer = document.querySelector('[data-offline-reader]');
+    return layer && getComputedStyle(layer).opacity === '1';
+  });
+  assert.equal(await panel.getByRole('dialog').evaluate(el => getComputedStyle(el).backgroundColor),
+    exportedPalette.card[0], 'The mobile offline reader uses the exported card surface');
   assert.ok(await panel.locator('[data-material-reader-close]').isVisible());
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: resolve(output, 'mobile-reader.png') });
@@ -660,7 +685,9 @@ try {
   const association = offlineFlow.locator('.react-flow__edge[data-id="distant-source"]');
   await association.locator('.react-flow__edge-path').waitFor({ state: 'attached' });
   assert.equal(await association.locator('[data-edge-direction]').count(), 0, 'The exported association has no context arrow');
-  assert.equal(await offlineFlow.locator('[data-edge-direction="review"]').count(), 2, 'Both directions survive export');
+  const review = offlineFlow.locator('[data-graph-edge="review"][data-edge-purpose="bidirectional"]');
+  assert.equal(await review.locator('.react-flow__edge-path').count(), 1);
+  assert.equal(await review.locator('[data-edge-direction], [marker-start], [marker-end]').count(), 0);
   const exportedSection = page.locator(remoteTick);
   for (const [id, width] of [['offscreen-note', 240], ['offscreen-document', 1040]]) {
     assert.equal(await card(id).locator('.content-card').evaluate(el => el.offsetWidth), width,
@@ -692,37 +719,35 @@ try {
       const rect = badge.getBoundingClientRect();
       const path = document.querySelector('.react-flow__edge[data-id="review"] .react-flow__edge-path');
       const matrix = path.getScreenCTM(), length = path.getTotalLength();
-      const arrows = [...document.querySelectorAll('[data-edge-direction="review"]')].map(el => ({
-        tip: new DOMPoint().matrixTransform(el.getScreenCTM()), source: el.dataset.edgeEnd === 'source',
-      }));
-      let distance = Infinity, arrowGap = 0;
-      for (const { tip, source } of arrows) {
-        let gap = Infinity;
-        for (let i = 0; i <= 250; i++) {
-          const point = path.getPointAtLength(length * (source ? i : 500 - i) / 500).matrixTransform(matrix);
-          gap = Math.min(gap, Math.hypot(point.x - tip.x, point.y - tip.y));
-        }
-        arrowGap = Math.max(arrowGap, gap);
+      const directed = document.querySelector('[data-graph-edge="source"] .react-flow__edge-path');
+      const arrow = document.querySelector('[data-edge-direction="source"][data-edge-end="target"]');
+      const tip = new DOMPoint().matrixTransform(arrow.getScreenCTM());
+      const directedMatrix = directed.getScreenCTM(), directedLength = directed.getTotalLength();
+      let distance = Infinity, arrowGap = Infinity;
+      for (let i = 0; i <= 250; i++) {
+        const point = directed.getPointAtLength(directedLength * (500 - i) / 500).matrixTransform(directedMatrix);
+        arrowGap = Math.min(arrowGap, Math.hypot(point.x - tip.x, point.y - tip.y));
       }
       for (let i = 0; i <= 500; i++) {
         const point = path.getPointAtLength(length * i / 500).matrixTransform(matrix);
         distance = Math.min(distance, Math.hypot(point.x - rect.x - rect.width / 2, point.y - rect.y - rect.height / 2));
       }
-      return { width: rect.width, distance, arrowGap, tolerance: length * matrix.a / 1000 + .1 };
+      return { width: rect.width, distance, arrowGap, tolerance: directedLength * directedMatrix.a / 1000 + .1 };
     });
     const factor = customFunctions ? 11 / 12 : Math.min(1, target / .6);
     assert.ok(Math.abs(measurements.width - 22 * factor) < .2, 'Offline inspection badge follows its bounded scale');
     assert.ok(Math.abs(measurements.distance - 16 * factor) < 1, 'Offline inspection badge offset follows the same scale');
-    assert.ok(measurements.arrowGap < measurements.tolerance, 'Both arrowheads follow the exported route at each zoom');
+    assert.equal(await review.locator('[data-edge-direction], [marker-start], [marker-end]').count(), 0);
+    assert.ok(measurements.arrowGap < measurements.tolerance, 'The one-way arrow follows its exported route at each zoom');
   }
   await page.reload();
-  const prompt = card('prompt'), human = card('human'), note = card('offscreen-note');
+  const evidence = card('evidence'), reviewer = card('reviewer'), note = card('offscreen-note');
   assert.equal(await page.locator('.react-flow__node[data-id]').count(), 6);
-  assert.match(await prompt.textContent(), /提取要点/);
-  assert.match(await prompt.textContent(), /列出材料中的\*\*关键证据\*\*/);
+  assert.match(await evidence.textContent(), /提取要点/);
+  assert.match(await evidence.textContent(), /列出材料中的关键证据/);
   assert.match(await card('offscreen-document').locator('[data-document-card]').textContent(), /Saved legacy document text/);
-  assert.equal(await prompt.locator('[data-node-detail-level]').getAttribute('data-node-detail-level'), 'full');
-  assert.equal(await human.locator('[data-node-detail-level]').getAttribute('data-node-detail-level'), 'summary');
+  assert.equal(await evidence.locator('[data-node-detail-level]').getAttribute('data-node-detail-level'), 'full');
+  assert.equal(await reviewer.locator('[data-node-detail-level]').getAttribute('data-node-detail-level'), 'summary');
   const remoteCompact = card('offscreen-review').locator('.node-overview-name');
   for (const target of [1, .22, 1]) {
     await exportCamera.dispatchEvent('wheel', { ctrlKey: true, deltaMode: 0, clientX: 300, clientY: 250,
@@ -731,7 +756,7 @@ try {
     assert.ok(Math.abs(font * target - (customFunctions ? 8 + 3 * target : 10.5)) < .15,
       'The statically rendered compact title follows export zoom');
   }
-  await read(prompt);
+  await read(evidence);
   assert.equal(await reader.locator('strong').textContent(), '关键证据');
   await closeReader();
   await read(note);
@@ -787,7 +812,7 @@ try {
   assert.deepEqual(externalRequests, []);
   assert.deepEqual(errors, []);
   console.log('PASS native canvas navigation, saved attachments, rich content, versions, ordered lists and immutable annotation links');
-  console.log('PASS distant notes, paradigm instructions, web snapshots, read-only input docks and phone layouts without the network');
+  console.log('PASS distant notes, saved answers, web snapshots, read-only input docks and phone layouts without the network');
 } finally {
   await browser?.close();
   await server.close();

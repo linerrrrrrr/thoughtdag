@@ -107,19 +107,6 @@ try {
     }
     assert.deepEqual(resolver.resolve(wires[0], nodes), resolveEdgeAnchors(wires[0], nodes));
   });
-  test('instantiated workflow steps keep automatic faces, even next to a fixed conversation', () => {
-    const nodes = [node('a', 0, 0, 520, 240, { stepKind: 'human' }), node('b', 0, 500),
-      node('c', 0, 1000, 520, 240, { stepKind: 'prompt' })];
-    const resolver = createEdgeAnchorResolver();
-    assert.deepEqual(sides(resolver.resolve(edge('a', 'b'), nodes, undefined, 'sidebar')), ['bottom', 'left']);
-    // The fixed source exits right. Staying outside that column and entering
-    // the workflow's right side is shorter than going around the source body
-    // and then back toward the target's top-center port.
-    assert.deepEqual(sides(resolver.resolve(edge('b', 'c'), nodes, undefined, 'sidebar')), ['right', 'right']);
-    assert.deepEqual(sides(resolver.resolve(edge('a', 'c'), nodes.filter(n => n.id !== 'b'), undefined, 'sidebar')), ['bottom', 'top']);
-    assert.deepEqual(sides(resolver.resolve(edge('a', 'c'), nodes, undefined, 'sidebar')), ['bottom', 'right'],
-      'the intervening card makes a side entry shorter than returning to the center column');
-  });
   test('new fixed-input cards stay anchored at the release point after the first measurement', () => {
     const source = node('a', 700, 500), child = node('b', 0, 0, 300, 150), end = { x: 203, y: 181 };
     const handles = [

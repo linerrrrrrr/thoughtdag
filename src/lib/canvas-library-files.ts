@@ -44,7 +44,7 @@ export async function duplicateLibraryCanvas(projectId: string): Promise<string>
   // Capture identity and the immutable live graph together before awaiting any
   // resource reads; a background save must not omit the latest active edits.
   const graph = projectId === activeId ? useStore.getState() : await readStoredCanvas(projectId);
-  const payload = await buildCanvasBackup({ ...project, name }, graph, { paradigm: project.kind === 'paradigm' });
+  const payload = await buildCanvasBackup({ ...project, name }, graph);
   const result = await importNativeCanvas(new File([], 'copy.thoughtdag.json', { type: 'application/json' }),
     { folderId: project.folderId ?? null, activate: false, quiet: true }, payload);
   if (result !== 'imported') throw new Error(typeof result === 'object' ? result.error : t('library.actionFailed'));
@@ -72,7 +72,7 @@ export function folderArchiveEntries(projects: readonly ProjectMeta[]): { projec
     || b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
   return ordered.map(project => {
     const base = archiveName(project.name, 'canvas');
-    const extension = project.kind === 'paradigm' ? '.paradigm.json' : '.thoughtdag.json';
+    const extension = '.thoughtdag.json';
     let filename = base + extension, number = 1;
     while (used.has(filename.toLowerCase())) filename = `${base} (${++number})${extension}`;
     used.add(filename.toLowerCase());
@@ -104,7 +104,7 @@ export async function exportProjectFolder(folderId: string): Promise<boolean> {
   const hits: SensitiveHit[] = [];
   for (const { project, filename } of entries) {
     const graph = project.id === activeId ? live : await readStoredCanvas(project.id);
-    const payload = await buildCanvasBackup(project, graph, { paradigm: project.kind === 'paradigm' });
+    const payload = await buildCanvasBackup(project, graph);
     if (hits.length < 20) hits.push(...scanNodes(payload.nodes).slice(0, 20 - hits.length));
     root.file(filename, JSON.stringify(payload));
   }

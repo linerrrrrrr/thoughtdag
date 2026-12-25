@@ -372,7 +372,7 @@ export default function MemoryPage({ query, onOpened, onConfigureJudge }: {
                           <span className="text-control text-ink font-medium truncate">{s.name}</span>
                           <span className="text-control text-ink-muted truncate">{s.built ? s.lead : <span className="text-ink-faint italic">{t('mp.notBuilt')}{s.labeled ? ` · ${fmt(t('mp.labeledTurns'), { n: s.labeled })}` : ''}</span>}</span>
                           <span className="text-meta text-ink-faint whitespace-nowrap flex items-center gap-1.5">
-                            {s.built && s.newTurns > 0 && <span className="px-1.5 py-px rounded-tag border border-warm/60 text-warm bg-warm/10">{fmt(t('mp.newTurns'), { n: s.newTurns })}</span>}
+                            {s.built && s.newTurns > 0 && <span className="px-1.5 py-px rounded-tag border border-warm/60 text-warm-ink bg-warm/10">{fmt(t('mp.newTurns'), { n: s.newTurns })}</span>}
                             {s.pending > 0 && <span className="px-1.5 py-px rounded-tag border border-accent/40 text-accent bg-accent/10">{fmt(t('mp.pending'), { n: s.pending })}</span>}
                             {s.built && fmt(t('mp.updatedAt'), { d: day(s.updatedAt) })}
                           </span>

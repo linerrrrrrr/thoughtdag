@@ -95,8 +95,7 @@ export default function ResponseSection({
     }
   };
 
-  // No response yet and nothing in flight (e.g. a fresh ask node or a
-  // paradigm human turn) — the card would be an empty box, so skip it.
+  // Skip the empty answer area for an unsent question.
   if (!data.response && !data.isLoading && !data.isEditingResponse && !data.generationFailed && !activity.length) {
     return null;
   }
@@ -226,7 +225,7 @@ export default function ResponseSection({
 
       {/* Failure status; the question composer owns sending again. */}
       {data.generationFailed && !data.isLoading && (
-        <div className="mt-2 flex items-center gap-2 text-control text-red-600 bg-red-50 border border-red-100 rounded-content px-3 py-2">
+        <div className="mt-2 flex items-center gap-2 text-control text-danger bg-danger-wash border border-danger/25 rounded-content px-3 py-2">
           <AlertTriangle size={14} strokeWidth={1.75} className="shrink-0" />
           {t('common.generationFailed')}
         </div>

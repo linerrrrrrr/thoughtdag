@@ -76,7 +76,7 @@ export default function HeaderActions({ nodeId, isLoading }: { nodeId: string; i
           onClick={() => stopGeneration(nodeId)}
           data-agent-stop
           aria-label={t('actions.stop')}
-          className="text-white bg-red-500 hover:bg-red-600 rounded-control w-8 h-8 flex items-center justify-center transition-colors"
+          className="text-white bg-danger-action hover:bg-danger-action-strong rounded-control w-8 h-8 flex items-center justify-center transition-colors"
         >
           <Square size={12} strokeWidth={1.75} fill="currentColor" />
         </button>

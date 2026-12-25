@@ -85,6 +85,10 @@ body.tdag-connecting .overview-ruler .overview-ruler-mark.connectingfrom { curso
 .conversation-split--dragging, .conversation-split--dragging * { cursor: row-resize !important; }
 .pdf-document-region-layer { cursor: crosshair; }
 [data-highlighter-active], [data-highlighter-active] * { cursor: crosshair !important; }
+html[data-side-chat-picking] :is([data-highlight-turn], [data-reader-highlight-content],
+  [data-document-rich-body], [data-pdf-fallback-text], .material-preview .markdown-body, [data-link-text],
+  [data-reader-body] > .text-body, .runnable-stdout, .runnable-code, .tdag-textlayer span),
+html[data-side-chat-picking] [data-highlighter-active] * { cursor: text !important; }
 
 /* Specialized actions and their availability states. */
 .canvas-layout-choice input[data-connection-layout-choice], .canvas-layout-choice span,

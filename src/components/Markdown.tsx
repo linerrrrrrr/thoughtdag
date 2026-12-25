@@ -77,7 +77,7 @@ function CodePre(props: React.HTMLAttributes<HTMLPreElement>) {
         aria-label={t('common.copyCode')}
         className="absolute top-1.5 right-1.5 w-6 h-6 rounded-control bg-card border border-line text-ink-faint hover:text-accent flex items-center justify-center opacity-0 group-hover/pre:opacity-100 focus-visible:opacity-100 transition-opacity nodrag nopan"
       >
-        {copied ? <Check size={12} strokeWidth={2} className="text-green-600" /> : <ClipboardCopy size={12} strokeWidth={1.75} />}
+        {copied ? <Check size={12} strokeWidth={2} className="text-success" /> : <ClipboardCopy size={12} strokeWidth={1.75} />}
       </button>
     </div>
   );

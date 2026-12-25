@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>ThoughtDAG · 全软件规则覆盖矩阵</title>
+<style>
+* { box-sizing:border-box }
+:root { --bg:#f8f9fc; --paper:#fff; --ink:#22293e; --muted:#5c677e; --line:#dfe3ed; --accent:#5642c9; --tint:#efedff;
+  --yes:#097267; --some:#935500; --no:#bb3044; --skip:#8891a2; }
+@media (prefers-color-scheme:dark) {
+  :root { --bg:#15171e; --paper:#1c202b; --ink:#ebedf5; --muted:#b7bfd3; --line:#353c4f; --accent:#c1b6ff; --tint:#35304f;
+    --yes:#73e0cc; --some:#ffd386; --no:#ff96a6; --skip:#929bb0; }
+}
+body { margin:0; font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--ink) }
+main { max-width:1580px; margin:auto; padding:24px clamp(12px,3vw,48px) }
+header,.controls,.legend,nav,.head { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+header,.head { justify-content:space-between }
+h1,h2,p { margin:0 }
+h1 { font-size:26px; letter-spacing:-.02em }
+h1 small { display:block; color:var(--accent); font-size:14px; letter-spacing:0 }
+h2 { font-size:19px }
+p,summary { color:var(--muted) }
+header+p { margin:8px 0 15px }
+button,select,input { color:inherit; font:inherit; background:var(--paper); border:1px solid var(--line); border-radius:7px; padding:7px 11px; max-width:100%; min-height:36px }
+button,select,summary { cursor:pointer }
+button:hover,summary:hover,button[aria-pressed="true"] { color:var(--accent); background:var(--tint) }
+button[aria-pressed="true"] { border-color:var(--accent); font-weight:600 }
+:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+nav { gap:6px }
+input { width:290px }
+.legend { margin:11px 0; gap:8px 14px; font-size:13px }
+#count { margin-left:auto; color:var(--muted) }
+.scroll { max-height:68vh; overflow:auto; border:1px solid var(--line); border-radius:10px; background:var(--paper); scroll-padding:52px 8px 6px 255px }
+table { border-collapse:separate; border-spacing:0; width:100%; font-size:13px; text-align:left }
+th,td { padding:0; border-bottom:1px solid var(--line); background:var(--paper); vertical-align:middle }
+th { font-weight:600 }
+thead th { position:sticky; top:0; z-index:2; padding:12px 6px; background:var(--bg); text-align:center; white-space:nowrap }
+thead th:first-child,tbody th { position:sticky; left:0; z-index:1; min-width:238px; max-width:238px; width:238px; padding:7px 14px; text-align:left; border-right:1px solid var(--line); overflow-wrap:anywhere }
+thead th:first-child { z-index:3 }
+tbody th small { display:block; color:var(--muted); font-size:12px; font-weight:400 }
+tr:focus-within>*,tbody tr:hover>* { background:var(--tint) }
+.mark { font-size:16px; font-weight:650; line-height:1.2 }
+td button { width:100%; min-width:58px; border-radius:0; border:0; background:transparent; min-height:50px }
+td button:hover { box-shadow:inset 0 0 0 2px var(--accent) }
+.covered { color:var(--yes) }
+.partial { color:var(--some) }
+.gap { color:var(--no); background:color-mix(in srgb,var(--no) 8%, transparent) }
+.na { color:var(--skip) }
+.tests th,.tests td { text-align:left; padding:10px 14px; overflow-wrap:anywhere }
+.tests td { min-width:200px }
+.tests td:nth-child(2) { min-width:315px }
+.totals td { text-align:center; font-variant-numeric:tabular-nums }
+.totals td:last-child { min-width:250px; padding:8px 16px; text-align:left; color:var(--muted) }
+.totals .mark { font-size:14px; text-decoration:underline; text-underline-offset:3px }
+code { font:13px/1.6 Consolas,monospace; overflow-wrap:anywhere }
+footer { margin-top:14px; color:var(--muted); font-size:13px }
+footer summary { width:fit-content }
+dialog { width:min(620px,94vw); max-height:90dvh; padding:0; background:var(--paper); color:var(--ink); border:1px solid var(--line); border-radius:12px; box-shadow:0 12px 48px #0b12322e; overflow:auto }
+dialog::backdrop { background:#11172a66 }
+.head { position:sticky; top:0; padding:12px 18px; border-bottom:1px solid var(--line); background:var(--paper); flex-wrap:nowrap }
+#detail { padding:18px; overflow-wrap:anywhere }
+#detail p { margin:8px 0 }
+#detail h3 { font-size:14px; margin:18px 0 5px }
+#detail code { display:block }
+#empty { padding:26px; text-align:center }
+@media(max-width:680px) {
+  main { padding-top:14px }
+  h1 { font-size:22px }
+  header+p { margin-bottom:10px }
+  .controls { gap:6px }
+  input { width:100% }
+  select,button { padding:5px 7px }
+  .scroll { scroll-padding-left:132px }
+  thead th:first-child,tbody th { min-width:125px; max-width:125px; width:125px; padding:6px 8px }
+  #count { margin:0 }
+  .legend { gap:4px 9px }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1><small>ThoughtDAG</small>全软件规则覆盖矩阵</h1>
+  <nav aria-label="查看范围">
+    <button data-mode="journeys" aria-pressed="true">功能</button>
+    <button data-mode="totals" aria-pressed="false">规则汇总</button>
+    <button data-mode="parts" aria-pressed="false">工作台组件</button>
+    <button data-mode="tests" aria-pressed="false">验收命令</button>
+  </nav>
+</header>
+<p id="summary"></p>
+<div class="controls">
+  <input type="search" id="query" aria-label="搜索" placeholder="搜索功能、组件、文件或检查命令">
+  <select id="area" aria-label="功能分区"></select>
+  <select id="rule" aria-label="规则"></select>
+  <select id="status" aria-label="覆盖状态"></select>
+  <button id="clear">重置筛选</button>
+</div>
+<div class="legend"><span id="legend"></span><span id="count" role="status" tabindex="-1"></span></div>
+<div class="scroll" role="region" tabindex="0" aria-label="可横向和纵向滚动的结果">
+  <table aria-label="规则矩阵"><thead></thead><tbody></tbody></table>
+  <p id="empty" hidden>没有匹配项。请更换关键词或重置筛选。</p>
+</div>
+<footer>
+<details><summary>如何判断覆盖状态</summary>
+<p>已覆盖表示该项约定有实现和对应检查入口。部分覆盖表示只有通用检查或仍缺场景。未覆盖表示已确认的缺口。不适用表示职责由其他任务承担。组件视图继承所属功能的评估，不能推断每个组件都独立通过了测试。</p>
+<p>本地验收计划按命令和已声明的组合检查匹配。可单独运行的测试、专用环境与独立 CI 作业不一定出现在计划里。更改源码后用 <code>npm run rules:report</code> 重新生成。</p>
+</details>
+</footer>
+</main>
+<dialog aria-labelledby="topic">
+  <div class="head"><h2 id="topic"></h2><form method="dialog"><button autofocus>关闭</button></form></div>
+  <div id="detail"></div>
+</dialog>
+<script id="source" type="application/json"><!--COVERAGE--></script>
+<script>
+const $ = selector => document.querySelector(selector);
+const { rules, journeys, inventory, commands, evidence, messages, surfaces, overlays } = JSON.parse($('#source').textContent);
+const labels = { covered:'已覆盖', partial:'部分覆盖', gap:'未覆盖', na:'不适用' };
+const symbols = { covered:'✓', partial:'◐', gap:'!', na:'—' };
+const entries = new Map(inventory.map(item => [item.key, item]));
+const area = $('#area'), rule = $('#rule'), status = $('#status'), query = $('#query');
+const detail = $('#detail'), dialog = $('dialog');
+let mode = 'journeys';
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+function options(field, all, items) {
+  field.replaceChildren(new Option(all,''));
+  for (const [value, label] of Object.entries(items)) field.add(new Option(label, value));
+}
+function sourceNames(row) {
+  return [...new Set([...row.parts.map(key => entries.get(key).file), ...row.files])];
+}
+function show(row, key, item) {
+  const [title, goal, file] = rules[key], cell = row.cells[key];
+  $('#topic').textContent = (item?.title || item?.key || row.name) + ' · ' + title;
+  detail.replaceChildren(el('strong', labels[cell.status], cell.status), el('p', cell.note));
+  detail.append(el('h3','规则依据'), el('p',goal), el('code',file));
+  if (cell.checks.length) {
+    detail.append(el('h3', '检查入口'));
+    for (const test of cell.checks) {
+      const { owner, command } = evidence[test];
+      detail.append(el('code', command), el('p', owner ? '本地计划包含 ' + owner : '本地计划未匹配，需单独验证'));
+    }
+  }
+  if (item) {
+    detail.append(el('h3','组件归属'),el('p',row.name + ' · 沿用该功能的规则评估'),el('code',item.file + ' · ' + item.symbol));
+    if (item.preview === 'product-page') detail.append(el('p','工作台仅链接到产品页，需从实际入口检查。'));
+  } else if (row.parts.length) {
+    detail.append(el('h3','工作台条目'),el('p',row.parts.join('、')));
+  }
+  detail.append(el('h3','相关源码'));
+  for (const name of sourceNames(row)) detail.append(el('code', name));
+  dialog.showModal();
+  dialog.scrollTop = 0;
+}
+function matches(text) { return text.toLowerCase().includes(query.value.trim().toLowerCase()); }
+function render() {
+  const tests = mode === 'tests';
+  const totals = mode === 'totals';
+  const cols = rule.value ? [rule.value] : Object.keys(rules);
+  const head = el('tr'), rows = document.createDocumentFragment();
+  const table = $('table');
+  table.className = tests ? 'tests' : totals ? 'totals' : '';
+  table.setAttribute('aria-label', tests ? '验收命令' : totals ? '规则汇总' : '规则矩阵');
+  let count = 0;
+  if (totals) {
+    const scope = journeys.filter(row => !area.value || row.area === area.value);
+    $('#summary').textContent = '按 ' + scope.length + ' 项功能统计，每项功能在每条规则下只计一次。组件沿用所属功能的判断。';
+    $('#legend').textContent = '点击带下划线的数字查看对应功能。统计反映规则评估，实际运行结果需另行核对。';
+    for (const name of ['规则', ...Object.values(labels), '核对内容']) head.append(el('th',name));
+    for (const [key, [name, goal, file]] of Object.entries(rules)) {
+      if (!matches([name,goal,file].join(' '))) continue;
+      const tr = el('tr');
+      tr.append(el('th',name));
+      for (const [state,label] of Object.entries(labels)) {
+        const n = scope.filter(row => row.cells[key].status === state).length;
+        const td = el('td');
+        if (n) {
+          const button = el('button',String(n),'mark ' + state);
+          button.setAttribute('aria-label',[name,label,n + ' 项功能'].join(' · '));
+          button.onclick = () => {
+            const group = area.value;
+            switchMode('journeys', { group, key, state });
+            $('#count').focus();
+          };
+          td.append(button);
+        } else td.textContent = '0';
+        tr.append(td);
+      }
+      tr.append(el('td',goal));
+      rows.append(tr);
+      count++;
+    }
+  } else if (tests) {
+    const planned = commands.filter(r => evidence[r.check].owner).length;
+    $('#summary').textContent = '设计验收表共 ' + commands.length + ' 条命令，其中 ' + planned + ' 条纳入本地计划。此处只比较命令接入，不表示运行结果。';
+    $('#legend').textContent = '来源为设计验收文档的「现有回归入口」与 check:plan --all。';
+    for (const name of ['影响范围','文档命令','本地计划']) head.append(el('th',name));
+    for (const {area, check, command} of commands) {
+      const {owner} = evidence[check];
+      if (!matches([area,command,owner].join(' ')) || (status.value && status.value !== (owner ? 'in':'out'))) continue;
+      const tr = el('tr');
+      tr.append(el('th',area),el('td',command),el('td', owner || '未匹配',owner ? 'covered':'partial'));
+      rows.append(tr);
+      count++;
+    }
+  } else {
+    $('#summary').textContent = mode === 'parts' ? '按工作台条目展开，状态沿用所属功能。点击单元格查看组件和证据。'
+      : journeys.length + ' 项功能 · ' + inventory.length + ' 个工作台条目 · ' + surfaces + ' 份界面源码 · ' + overlays + ' 项浮层 · ' + messages + ' 对词条';
+    $('#legend').replaceChildren();
+    for (const key of Object.keys(labels)) $('#legend').append(el('span',symbols[key] + ' ' + labels[key] + '　',key));
+    $('#legend').append('点击单元格查看依据与缺口');
+    head.append(el('th',mode === 'parts' ? '工作台组件' : '功能与入口'));
+    for (const k of cols) head.append(el('th',rules[k][0]));
+    for (const row of journeys) {
+      if (area.value && area.value !== row.area) continue;
+      if (status.value && !cols.some(k => row.cells[k].status === status.value)) continue;
+      const info = [row.area,row.name,...cols.flatMap(k => [row.cells[k].note, ...row.cells[k].checks])];
+      const parts = row.parts.map(key=>entries.get(key));
+      const description = item => [item.title, item.key, item.file, item.symbol].join(' ');
+      for (const item of mode === 'parts' ? parts : [null]) {
+        if (!matches([...info,...row.files, item ? description(item) : parts.map(description).join(' ')].join(' '))) continue;
+        const tr = el('tr'), name = item?.title || item?.key || row.name;
+        const label = el('th',name);
+        label.scope = 'row';
+        label.append(el('small', item ? row.name : row.area));
+        tr.append(label);
+        for (const key of cols) {
+          const td = el('td'), state = row.cells[key].status;
+          const button = el('button', symbols[state], 'mark ' + state);
+          button.setAttribute('aria-label', [name,rules[key][0],labels[state]].join(' · '));
+          button.setAttribute('aria-haspopup','dialog');
+          button.onclick = () => show(row, key, item);
+          td.append(button);
+          tr.append(td);
+        }
+        rows.append(tr);
+        count++;
+      }
+    }
+  }
+  $('thead').replaceChildren(head);
+  $('tbody').replaceChildren(rows);
+  $('#count').textContent = '当前显示 ' + count + ' 项';
+  $('#empty').hidden = !!count;
+  $('.scroll').scrollTo(0,0);
+}
+function reset({group = '', key = '', state = ''} = {}) {
+  query.value = '';
+  area.value = group;
+  rule.value = key;
+  const tests = mode === 'tests';
+  query.placeholder = mode === 'totals' ? '搜索规则、核对内容或依据文件' : tests ? '搜索影响范围或验收命令' : '搜索功能、组件、文件或检查命令';
+  area.hidden = tests;
+  rule.hidden = tests || mode === 'totals';
+  status.hidden = mode === 'totals';
+  options(status,tests ? '全部计划状态':'全部覆盖状态',tests ? { in:'已纳入',out:'未匹配' } : labels);
+  status.value = state;
+  render();
+}
+options(area,'全部分区',Object.fromEntries(journeys.map(r=>[r.area,r.area])));
+options(rule,'全部规则',Object.fromEntries(Object.entries(rules).map(([k,v])=>[k,v[0]])));
+function switchMode(next, filters) {
+  mode = next;
+  for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+  reset(filters);
+}
+for (const btn of document.querySelectorAll('nav button')) btn.onclick = () => switchMode(btn.dataset.mode);
+for (const field of [area,rule,status,query]) field.oninput = render;
+$('#clear').onclick = () => reset();
+reset();
+</script>
+</body>
+</html>

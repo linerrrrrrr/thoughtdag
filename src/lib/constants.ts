@@ -51,7 +51,7 @@ export const COLORS = {
   accent: '#6B5CE7',   // continue edges, primary actions
   warm: '#E08A3C',     // warm accents
   trace: '#F59E0B',    // legacy edge and illustration color
-  danger: '#DC2626',   // destructive actions and errors
+  danger: '#B91C1C',   // destructive actions and errors
 } as const;
 
 // Frame palette — FIXED set (no picker): frames are navigation objects, so

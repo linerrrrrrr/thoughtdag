@@ -324,7 +324,8 @@ const BASE_CSS = [
   'html{margin:0;padding:0}html,body{overflow-x:hidden}',
   '::highlight(thoughtdag-ink){background-color:var(--tdag-ink,Mark);color:var(--tdag-ink-text,MarkText)}',
   '::highlight(ruler-destination){background-color:Mark;color:MarkText}',
-  'html[data-tdag-pen] a{pointer-events:none!important}',
+  '::highlight(side-chat){background-color:Highlight;color:HighlightText}',
+  'html:is([data-tdag-pen],[data-side-chat-picking]) a{pointer-events:none!important}',
   // Decks often suppress selection for slide gestures. Here they are static
   // reading surfaces, so a passage must be selectable before turning on the pen.
   'html[data-type-surface] body,html[data-type-surface] body :not(button,input,textarea,select,option){user-select:text!important}',

@@ -67,7 +67,7 @@ export default function DiagnosticsPanel({ onLocate, openPing = 0, showTrigger =
     const finding = fmt(t(KIND_KEY[f.kind] as Parameters<typeof t>[0]), f.params);
     return <div key={`${f.kind}-${i}`} role="group" aria-label={finding} data-diagnostic-finding={i + 1}
       className="px-3 py-2 border-b border-line/50 last:border-0 flex items-start gap-2">
-      <span className={`w-1.5 h-1.5 shape-circle mt-1.5 shrink-0 ${f.tier === 1 ? 'bg-red-400' : 'bg-amber-400'}`} />
+      <span className={`w-1.5 h-1.5 shape-circle mt-1.5 shrink-0 ${f.tier === 1 ? 'bg-danger' : 'bg-warning'}`} />
       <span className="text-control text-ink-muted flex-1 min-w-0">
         {finding}
       </span>
@@ -122,13 +122,13 @@ export default function DiagnosticsPanel({ onLocate, openPing = 0, showTrigger =
           )}
           {tier1.length > 0 && (
             <section aria-label={t('diag.tier1')} data-diagnostic-tier="1">
-              <p className="px-3 pt-2 pb-1 text-control font-semibold text-red-500">{t('diag.tier1')}</p>
+              <p className="px-3 pt-2 pb-1 text-control font-semibold text-danger">{t('diag.tier1')}</p>
               {tier1.map(row)}
             </section>
           )}
           {tier2.length > 0 && (
             <section aria-label={t('diag.tier2')} data-diagnostic-tier="2">
-              <p className="px-3 pt-2 pb-1 text-control font-semibold text-amber-600">{t('diag.tier2')}</p>
+              <p className="px-3 pt-2 pb-1 text-control font-semibold text-warning">{t('diag.tier2')}</p>
               {tier2.map(row)}
             </section>
           )}

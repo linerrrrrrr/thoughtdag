@@ -8,7 +8,22 @@ colors:
   action-strong: "#5141BF"
   warm: "#E08A3C"
   trace: "#F59E0B"
-  danger: "#DC2626"
+  danger: "#B91C1C"
+  danger-wash: "#FEF2F2"
+  danger-action: "#BE2429"
+  danger-action-strong: "#A61D24"
+  success: "#14683E"
+  success-wash: "#EFFAF2"
+  warning: "#854607"
+  warning-wash: "#FFF8E9"
+  info: "#036085"
+  info-wash: "#EAF6FC"
+  approval-action: "#FCC84B"
+  approval-ink: "#422202"
+  warm-ink: "#87420F"
+  highlight: "#FEF3C7"
+  highlight-ink: "#854607"
+  material-table-ink: "#196B3E"
   surface: "#F4F5F7"
   card: "#FFFFFF"
   wash: "#EBEEF3"
@@ -27,7 +42,19 @@ colors:
   dark-accent-strong: "#B9B2F7"
   dark-warm: "#E3A45E"
   dark-trace: "#D9A83E"
-  dark-danger: "#E0796F"
+  dark-danger: "#F0A29A"
+  dark-danger-wash: "#3A2723"
+  dark-success: "#93CCA0"
+  dark-success-wash: "#24382C"
+  dark-warning: "#F2D18C"
+  dark-warning-wash: "#3B3220"
+  dark-info: "#8ED5F4"
+  dark-info-wash: "#213746"
+  dark-approval-action: "#D9A83E"
+  dark-warm-ink: "#F4BB80"
+  dark-highlight: "#4A3E26"
+  dark-highlight-ink: "#F2D18C"
+  dark-material-table-ink: "#93CCA0"
   dark-surface: "#171B22"
   dark-card: "#222833"
   dark-wash: "#2B3240"
@@ -248,6 +275,10 @@ Place the material name at the leading edge and the window controls at the trail
 
 In reading mode the document uses the full height below its header. Ask and the list of related questions sit in the header, alongside access to the source node on the canvas. A thread offers Follow up beside its title. Choosing Ask or Follow up opens one composer at the bottom. Editing a Markdown node opens a compact bottom row with save status, Cancel and Save, reachable while the text scrolls. Dismissing the editor preserves its session draft. Follow the [editing and dismissal contract](docs/reference/interaction-contract.md) for explicit commits and focus.
 
+Side chats save a passage and its replies with the node. A speech bubble with three dots identifies the tool, the saved chats beside the node’s reader action, and the open chat. The window title bar switches between conversations. A separate quote row keeps the selected text in view and offers a shortcut back to the source. The open sheet and its AI settings move with the node and use the full conversation reading scale for prose, controls, and hit areas. The sheet sits above canvas controls and fits the available pane on smaller screens. In the reader the same conversation uses the reading panel's density.
+
+A fine accent line follows the exact passage through wrapping, scrolling and zoom. Three dots interrupt the line once per passage, echoing the chat icon. Hover, keyboard focus and the open chat add a light fill to the matching words. Only the underline accepts clicks, leaving the text available for selection. PDF pages and DOCX previews use the same mark. Page edges and labels remain clear for document actions, including the canvas question bubble and the square comment bubble. The native document editor owns its selection and commands. A hidden or unavailable passage keeps its chat in the node header.
+
 ### Collection pages
 
 Classify a surface by what the user came to do. A screen for finding and opening objects uses the collection profile, including when it opens over the canvas as a modal. The dialog owns focus and dismissal. The collection owns the visual hierarchy inside it. A short confirmation inside that page uses the dialog recipe. In product JSX, identify the collection's main landmark with `data-page-profile="collection"`. The first-question entrance uses `entry` and its registered display title.
@@ -293,7 +324,15 @@ DOM client rectangles and pointer coordinates are screen pixels; UI styles, scro
 
 ## Colors
 
-Primary purple carries mainline edges, selection, and the start-node identity. Filled actions use `action` and `action-strong` with white text; they do not inherit the lighter dark-theme accent.
+Primary purple carries mainline edges, selection, and the start-node identity. Filled primary actions use `action` and `action-strong` with white text.
+
+### Visual states
+
+Use `success`, `info`, `warning` and `danger` for status text and marks. Pair each with its matching `-wash` role for a tinted surface. Preserve a label, shape or icon that identifies the outcome in both themes. Destructive confirmation and stop buttons use white on `danger-action`, with `danger-action-strong` on hover. Approval uses `approval-ink` on `approval-action` inside the warning panel.
+
+Hover, selected, expanded, disabled and busy appearances retain their existing control boundaries. A persistent selection remains distinguishable on hover. Switching themes preserves position, size, icon identity, stroke weight, labels and control state. Only the lighting choice itself changes selection. Shared text and status pairs have a minimum contrast of 4.5 to 1. The accent used for an active outline or icon needs 3 to 1 against its surface.
+
+Preserve source-paper colors, tutorial illustrations, syntax highlighting, data legends and user-assigned graph colors within their own content. Surrounding tools still follow the application theme. The [visual checks](docs/reference/rule-coverage.md#visual-states) exercise these boundaries.
 
 Conversation nodes share one visual identity. A start is derived from the absence of incoming conversation edges; other graph branches use the same node and edge styles. Single and multiple node selections use the same purple context highlight: structural routes and single-node references preserve their solid or dashed identity, and references stop at their source. Multiple selections show the union of their contexts. Archived content is excluded, while paths through an archived node remain visible when they carry a contributing ancestor or reference. Danger colors identify destructive actions. Markdown nodes use warm paper and a muted ochre label; file nodes use cool borders and blue-grey identity marks, with extension-specific icon treatments. The trace token also maps legacy stored colors and supports text highlights and illustrations.
 
@@ -369,7 +408,7 @@ Material cards and overviews use the shared canvas inset. Compact names and thei
 
 ### Component layout and canvas zoom
 
-A question created from an output port inherits the source card's width at creation, including when the source is a material card. A card created on blank canvas takes the arithmetic mean of the existing widths of its own kind across the current canvas, including cards outside the viewport. Frames are excluded. With no matching cards, blank-canvas creation uses 700 canvas units. Placement uses the resulting width. Duplicating cards, applying a paradigm and importing a saved canvas preserve their recorded widths.
+A question created from an output port inherits the source card's width at creation, including when the source is a material card. A card created on blank canvas takes the arithmetic mean of the existing widths of its own kind across the current canvas, including cards outside the viewport. Frames are excluded. With no matching cards, blank-canvas creation uses 700 canvas units. Placement uses the resulting width. Duplicating cards and importing a saved canvas preserve their recorded widths.
 
 Semantic zoom selects the full, summary or compact representation. Within the chosen representation, compare available width and control sizes in the same coordinate space. A camera zoom and a node resize that yield the same available width, content and control scale must yield the same arrangement. Editing and active approval sessions keep their working representation. Screen-space toolbars and readers follow their own container width.
 
@@ -389,9 +428,13 @@ References for these choices include [React Flow contextual zoom](https://reactf
 
 ### Mind map topics
 
-Topics use the rendered title to set their height. The title has a line height of 1.375. Each side has 14 canvas units of horizontal padding and 6 of vertical padding. The inspector allows 4–24 horizontally and 3–12 vertically. The center topic has a 3-unit stroke and each branch has a 2-unit stroke. A new topic or **Fit to text** uses a width up to 360 units. The manual minimum width is 84 units. On restore, keep the topic position and valid width and let the title reflow without the material card height constraint.
+Topics use the rendered title to set their height. The title has a line height of 1.375. Each side has 14 canvas units of horizontal padding and 6 of vertical padding. The inspector allows 4–24 horizontally and 3–12 vertically. Transparent borders reserve 3 canvas units on the center topic and 2 on each branch to preserve wrapping and port placement. A new topic or **Fit to text** uses a width up to 360 units. The manual minimum width is 84 units. On restore, keep the topic position and valid width and let the title reflow without the material card height constraint.
 
-Camera zoom scales the title, padding and stroke together. The selection inspector and floating toolbar stay at interface scale. The center topic controls direction and spacing for its own tree. Compact, standard and relaxed layouts use gaps of 128/80/36, 200/110/45 and 256/152/68 canvas units respectively, measured from the center to the first level, between deeper levels and between siblings. **Fit map** frames the visible branches beside the inspector.
+Camera zoom preserves the topic's line breaks, layout insets, size and ports. At logical zoom `z`, the title and inline editor use the base size times `√z` on screen. When zooming out, the title may use the available padding up to 1.35 times its original canvas size. The saved text continues to define the box while editing. A narrow or multiline title uses less compensation to stay inside its contour.
+
+Topics sit flat on the canvas with a fine outline halfway between the topic color and the card color. Center and branch outlines use two thirds of the default line weight at every zoom. The default branch line is `clamp(0.5, 0.6√z, 0.6)` CSS pixels on screen. At 100%, the outline is 0.4px, the line is 0.6px and a selected or highlighted branch is 1px. A custom edge stroke preference still applies to the lines. Branches carry two-way context and have no arrows. Port marks and add/fold controls stop growing at 100%. Below that, the controls can use up to 1.2 and 1.4 times their original canvas size respectively. The selection inspector and floating toolbar stay at interface scale. Offline canvases share these display rules.
+
+The center topic controls direction and spacing for its own tree. Compact, standard and relaxed layouts use gaps of 128/80/36, 200/110/45 and 256/152/68 canvas units respectively, measured from the center to the first level, between deeper levels and between siblings. **Fit map** frames the visible branches beside the inspector.
 
 ## Toolbar and card visibility
 
@@ -407,7 +450,7 @@ Mixed picks offer All and the types actually picked. Switching types changes the
 
 Selection Properties shows counts in the header and repeats them as section headings only when distinguishing object types. For one or more nodes or frames of the same kind, Arrange follows Size and any Position fields, before object actions. A selection containing both nodes and frames shares one Arrange section above their properties. Connections never participate in arrangement. A new selection starts at the top of the card. Edits to the same selection preserve the scroll position.
 
-Selected nodes and frames share a solid two-screen-pixel accent outline on the object itself, including summary and compact views. The outer range has a thinner line and translucent fill. Fully enclosed frames use the same object outline while drawing, resizing or moving the marquee. The frame fill shows its assigned color. Mixed selections with frames keep the surrounding content readable.
+Selected nodes and frames share a solid accent outline of 1.5 screen CSS pixels, including summary and compact views. Draw the entire stroke outside the rounded boundary without changing the object's bounds. Document pages and editors follow the inside corners below the header. Mind map topics leave a gap between their colored stroke and the selection outline. The outer range has a thinner line and translucent fill. Fully enclosed frames use the same object outline while drawing, resizing or moving the marquee. The frame fill shows its assigned color. Mixed selections with frames keep the surrounding content readable.
 
 When the selection includes a node, the first plain click or tap on another canvas object clears the selection. The next click can select that object or activate its controls. The first click cannot contribute to a double-click action. Selected objects, selection tools, modifier clicks and drag gestures keep their own interactions. The reader stays on its current subject.
 
@@ -476,7 +519,7 @@ The first line of the answer pane shows the selected version’s recorded genera
 
 Live node answers use the same Markdown semantics as completed answers. Give the shared renderer the full accumulated source and let the answer pane bound the visible area. Streaming diagrams use a generation-status placeholder; completed canvas cards retain their existing reading placeholder, while the panel can draw the diagram. Live text follows its own pane until the reader scrolls upward, and returns to following only at the actual tail. The [answer rendering contract](docs/reference/answer-rendering.md) defines source ownership, versioned references, surface policies and verification.
 
-On the canvas, scrolling question or answer text keeps the editing actions and response footer in place. In material cards, the right-hand scrollbar belongs to Markdown node text, web snapshot text, file preview, or document pages. Keep the node name, source and file information, document tools, and editing actions outside that viewport. In paradigm cards, the instruction field scrolls between the step title and its settings.
+On the canvas, scrolling question or answer text keeps the editing actions and response footer in place. In material cards, the right-hand scrollbar belongs to Markdown node text, web snapshot text, file preview, or document pages. Keep the node name, source and file information, document tools, and editing actions outside that viewport.
 
 The focus panel's outer shell touches the top and bottom canvas edges, even for short content. The header and the entire content frame beneath it remain fixed and never scroll. Metadata and status precede the question/answer panes; token estimates, attachments, and recall stay docked at the bottom of the content frame, outside the answer pane. Conversation details have no dedicated context-node list or source-ordering section; multi-source inspection and ordering remain in the canvas node’s Context entry. The metadata/status region and the inspection region each occupy at most (30%) of the available body height and scroll locally when their content exceeds that limit. The middle conversation region fills the space between metadata and the bottom-docked inspection region. Within it, the question and answer panes tighten to their content, with no minimum height that overrides the available space. Any remaining background sits between the answer and the inspection region. Question and answer panes use native scrolling with contained overscroll: movement stops at the current pane's boundary and never transfers into another region, the fixed content frame, or the canvas. Metadata and inspection use the same containment rule. A node without an answer has one locally scrollable reading region and no divider. Nested content remains inside its owning region; repeated boundary input does not accumulate a backlog that delays reversing direction. Horizontal code scrolling and modified wheel gestures retain native behavior. During generation, upward wheel intent pauses live-tail following immediately; only returning to the actual tail resumes it. At narrow widths and short viewport heights, each region's own scrolling keeps its editors and action buttons reachable without moving the outer frame.
 
@@ -490,7 +533,7 @@ Use the semantic radius hierarchy from the frontmatter. Appearance changes never
 
 Conversation, material and template cards use the bounded canvas radius described in Component layout and canvas zoom. Headers and summary ends follow the inside of the shell border. User bubbles use the (8px) content radius with a (4px) lower-right tag corner; assistant answers have no bubble border or background. Code blocks, question editors, and composers use the (8px) content radius, and metadata actions use the (6px) control radius. Conversation metadata fields sit directly in their full-width section with no nested rounded editor. Send controls are circular. The two docked reading surfaces have square corners.
 
-The start node deliberately strengthens its own left border (3px at working scale). This is part of the card boundary and shares its corners, not an independent stripe. Map and compact modes compensate that edge for zoom. Ports sit on the card boundary with larger invisible hit targets. Drag previews use dashes. Filled triangular markers indicate context direction. Continuations have one arrow on a solid line, references have one on a dashed line, and two-way connections have one at each end of a solid line. Visual associations have no arrows.
+The start node deliberately strengthens its own left border (3px at working scale). This is part of the card boundary and shares its corners, not an independent stripe. Map and compact modes compensate that edge for zoom. Ports sit on the card boundary with larger invisible hit targets. Drag previews use dashes. Continuations have one arrow on a solid line and references have one on a dashed line. Two-way connections use a solid line without arrows. Visual associations use a dotted line without arrows. Library previews and offline exports follow the same conventions.
 
 Working ports measure (12px) and overview ports (16px) in canvas coordinates. Resizing uses a continuous 10-screen-pixel band along each edge. The four corners accept diagonal drags. The same edge semantics apply to conversation cards, material cards, runnable steps and frames. Keyboard focus identifies the active edge.
 
@@ -508,7 +551,7 @@ Wiring and resizing keep separate pointer targets. Arrow keys adjust a focused e
 
 Reduced representations use their natural height until the user explicitly changes their height at that level.
 
-Arrowheads use a fixed canvas size independent of stroke thickness, reducing only when a very short connection cannot accommodate one. They sit on their own route before the receiving port, follow the local tangent, and stagger at shared entrances so the port does not cover the direction. Selected and highlighted connections use a restrained (2.5px) canvas-space stroke. Visible strokes follow canvas zoom down to 0.32, then retain that thin screen-space width at smaller scales; their invisible pointer targets remain separate and usable. Edge routes and node positions remain independent of these visual sizes.
+One-way connections use a fixed canvas arrowhead size independent of stroke thickness, reducing it only for very short routes. Arrowheads sit on their own route before the receiving port, follow the local tangent, and stagger at shared entrances so the port does not cover the direction. Selected and highlighted connections use a restrained (2.5px) canvas-space stroke. Ordinary strokes follow canvas zoom down to 0.32, then retain that thin screen-space width at smaller scales. [Mind map branches](#mind-map-topics) follow their topics' stroke curve. All connections keep separate pointer targets. Edge routes and node positions remain independent of these visual sizes.
 
 Edge annotations stay centered on their routes. Their control text, padding, and border shrink together with the canvas below 100% zoom and retain their working size above it. The visible label button receives clicks within its displayed bounds.
 
@@ -530,7 +573,7 @@ Use the same icon for a function wherever it appears, including compact controls
 
 The palette and search results use the node identities in `src/lib/content-icons.ts`. A file page represents a file node, a paperclip attaches a file to a question, and a file's format can supply a more specific icon. For inline disclosures, point the chevron right when collapsed and down when expanded.
 
-- **Actions and navigation:** Filled actions retain white text in both themes. Secondary controls use a fine border and wash hover. The embedded view switch shares the project control's height; its active segment uses ink and card colors. Keyboard focus uses an accent outline.
+- **Actions and navigation:** Filled primary and destructive actions retain white text in both themes. Use the dedicated approval pair for authorization. Secondary controls use a fine border and wash hover. The embedded view switch shares the project control's height. Its active segment uses ink and card colors. Keyboard focus uses an accent outline.
 - **Pointer semantics:** Grab appears only on an enabled drag target; grabbing follows an active drag. Click actions use pointer, prose and inputs use text, inert card padding uses default, drawing a new marquee uses crosshair, and the retained marquee uses pointer across its border and fill. Material scrollers, page gaps, and noninteractive images must not inherit a text cursor; PDF text cursors belong to selectable glyphs, while document editors own their editable surface. Node handles follow actual drag availability, including read-only and preview states. Header controls must opt out of dragging; resize and connection targets keep their dedicated cursors. See the [interaction contract](docs/reference/interaction-contract.md).
 - **Layout inspector:** Follow the More and Selection Properties cards. Use the shared canvas-tool-panel shell, 16px horizontal and 12px vertical content padding, 12px group gaps, and 6px label-to-control spacing. Titles use the shared 16px/24px semibold title role; field labels use 14px medium text. Segmented choices match More's appearance controls: one 6px-radius outer border, internal dividing lines, 14px text, 6px vertical padding, and no padded track or separate rounded tiles. Selected options use accent at 10% opacity with accent text and 500 weight. Cancel and Preview use the shared plain 32px-minimum actions; Apply uses the shared filled action style. The footer uses 8px padding and 4px gaps. Appearance does not change draft, preview, apply, or dismissal behavior.
 - **Question entry:** Answered cards and their reading panels contain no follow-up field, send toolbar, or composer settings. Continue by dragging a connection into an empty question node. The new node owns its input and explicit send action. Ordinary text selection has no question action; the highlighter remains an explicit reading tool. Existing generic composers elsewhere retain their wash surface and control vocabulary.
@@ -545,7 +588,7 @@ The palette and search results use the node identities in `src/lib/content-icons
 - **Focus panel:** The header identifies the reading node and exposes compact actions. The name-and-summary editor precedes the user question; the assistant answer follows on the continuous neutral surface. Token estimates, attachments, and recall follow the conversation with restrained dividers. Context-node lists and source ordering belong to the separate canvas context-source entry, not to conversation details. The reading surface fills the remaining height without a follow-up footer. Active tasks expose Stop in the header and a temporary instruction editor through More; completed tasks have neither. Avoid repeated raised card shells inside it.
 - **Connections:** Automatic mode provides four possible edge sites sharing input/output roles; show used sites and the natural output, revealing candidates on hover or connection drag. Side ports follow the title baseline on ordinary cards and the side center on topics. Automatic routing compares independent entry and exit sides by the usable path, including its length, turns and tight bends. Mind map direction is a preference. Fixed inputs and ruler marks remain pinned. Clicking a line opens a 340px right editing card whose height follows its content; it moves to the bottom on narrow screens. Continuation carries upstream context. A single-node reference carries only the source node’s own content. Two-way connections supply each end with the other node and its upstream context. Each end has its own input order. Mind map branches always use two-way context while retaining a single parent for layout, folding and movement. An association uses a dotted line without an arrowhead to mark a relationship on the canvas and contributes no context. There is no upstream preview or scope selector. Two illustrated routing choices offer curved and elbow paths, with no reset-to-layout action; annotations stay collapsed until needed. With a clear corridor, aligned facing ports remain straight. A shallow offset gives a gentle bend even at full curvature. Reserve room between straight ends and distribute turning across the whole curve. Curved obstacle detours retain continuous tangents, independently of rounded orthogonal routing. Shared exits and entrances retain stable ordering and separate only where geometry requires it. The routing contract and implementation references live in [edge-routing.md](docs/reference/edge-routing.md). Route and annotation changes do not change context content, and no floating action bar obscures the line.
 - **Connection defaults.** Frames have no ports. Ordinary drags between distinct cards create a single-node reference. A material target or a mind map topic at either end defaults to a visual association. Two topics create a two-way hierarchy branch. An incoming wire to a material only supplies context to a downstream reader. It never changes the material or authorizes an edit. Chapter and highlight ticks wired to a material or a topic retain their range independently of the displayed port. They can switch between association and an excerpt reference. Missing selections contribute nothing.
-- **Fixed input layouts:** Settings → Node display contains the persistent Fixed input area preference. A side source rail, top intake band, or detached source dock gives each ordinary conversation node a dedicated input region and one fixed receiving port. Input labels, icons, and controls use the conversation scale in full detail and the overview scale in reduced detail. All upstream edges share that port; source rows are descriptive entries, never additional sockets. A separate output extends the conversation. Side rail and dock use left input/right output; top band uses top input/bottom output. The dock stays within the node's overall footprint. Material cards expose both an input and an output. Paradigm steps retain their workflow behavior. Changing this preference does not rewrite graph geometry, edge purpose, or undo history.
+- **Fixed input layouts:** Settings → Node display contains the persistent Fixed input area preference. A side source rail, top intake band, or detached source dock gives each ordinary conversation node a dedicated input region and one fixed receiving port. Input labels, icons, and controls use the conversation scale in full detail and the overview scale in reduced detail. All upstream edges share that port; source rows are descriptive entries, never additional sockets. A separate output extends the conversation. Side rail and dock use left input/right output; top band uses top input/bottom output. The dock stays within the node's overall footprint. Material cards expose both an input and an output. Changing this preference does not rewrite graph geometry, edge purpose, or undo history.
 - **Files in input regions:** Direct material links, local attachments, and inherited files retain distinct identities and actions. Disconnecting a material removes only the chosen edge; it preserves the file node and its other consumers. Removing a local attachment affects that node's copy, while inherited files expose inclusion/exclusion controls. Source changes may mark an existing answer as out of date where a recorded baseline exists, but never silently regenerate or rewrite the answer. Hiding file entries in the display preference changes visibility only.
 
 ## Editing and dismissal
@@ -557,7 +600,7 @@ Choose the writing surface from the content and its reading context. Native fiel
 | Writing surface | Product entries | Presentation |
 | --- | --- | --- |
 | Short field (`field`) | Names in menus, properties and the canvas library, edge labels, search terms, URLs, model settings, credentials and topic titles | Control type and a compact control boundary. A node title keeps its title role and weight. |
-| Body field (`body`) | Node summaries, attachment extraction and comments, operator guidance in human paradigm steps, memories, approval answers and export captions | Body type, a content corner and an inset writing area. Rows, available height and vertical resizing follow the task. |
+| Body field (`body`) | Node summaries, attachment extraction and comments, memories, approval answers and export captions | Body type, a content corner and an inset writing area. Rows, available height and vertical resizing follow the task. |
 | In-place text (`prose`) | Markdown materials, Markdown answers and titles edited directly on the canvas | Use the reading column, background and text origin. Markdown keeps a transparent writing surface through hover and focus. Canvas titles retain their display type and inset focus outline. |
 | Compound control (`embedded`) | Reader questions, search with an icon or action, names or dimensions with a suffix | The surrounding `data-editor-frame="composer"` or `"field"` owns the fill, padding and focus border. Text inherits the frame’s type. An existing search tool card can supply its own outer boundary. A send action with a separate hit target can sit alongside a body field. |
 | Formatted document or source | DOCX, XLSX, PPTX, runnable source, original PDF/HTML and document previews | Preserve the engine’s page geometry, authored typography, selection and history. Source keeps a monospaced face, whitespace and scrolling. Editable links, annotations and extracted text use the appropriate field above. |
@@ -572,7 +615,7 @@ Native number steppers for page, scale and table settings keep their numeric con
 
 In system forced-colors mode the outlined field uses the system highlight on its existing border. In-place Markdown uses the system text caret and selection colors. PDF annotations on the canvas and in the reader follow the existing annotation controls.
 
-The landing page keeps its original padded question composer. Ordinary questions use the canvas first-question composer in all four entry points. On the canvas and in node details, the text, attachments and action row share a single focus border. Both first questions and revisions offer API and Agent source and model selection. The node and its details use the same toolbar layout at the same available width. The tools, source, model and send controls share one row down to the minimum details width. A revision keeps the selection with its draft until “Submit & generate”. A neutral circular × sits immediately to the left of Send in the footer during revision. Both use the same control-size target and a 16px icon. Hover and keyboard focus on × show “Cancel edit”. Activating × or dismissing the revision with Escape returns focus to that surface’s Edit question button. The machine Prompt step in a paradigm keeps its own editable instruction field and focus ring.
+The landing page keeps its original padded question composer. Ordinary questions use the canvas first-question composer in all four entry points. On the canvas and in node details, the text, attachments and action row share a single focus border. Both first questions and revisions offer API and Agent source and model selection. The node and its details use the same toolbar layout at the same available width. The tools, source, model and send controls share one row down to the minimum details width. A revision keeps the selection with its draft until “Submit & generate”. A neutral circular × sits immediately to the left of Send in the footer during revision. Both use the same control-size target and a 16px icon. Hover and keyboard focus on × show “Cancel edit”. Activating × or dismissing the revision with Escape returns focus to that surface’s Edit question button.
 
 Writable fields use the theme’s ink, line, caret and selection colors. Hover strengthens the boundary. Focus changes the border color on framed fields and leaves the inner control transparent in compound fields. A read-only field can still receive focus for selection and copying. Disabled controls use a subdued fill and native disabled semantics. Edited text keeps the reading surface’s type scale, including the canvas reading curve and the panel’s interface density.
 

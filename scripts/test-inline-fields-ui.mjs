@@ -27,7 +27,9 @@ await page.addInitScript(() => {
 });
 const fixture = (id, type, question, extra = {}) => ({
   id, type: 'thought', position: { x: 0, y: 0 }, selected: true,
-  ...(type === 'frame' ? { width: 640, height: 420 } : {}),
+  // The new-node camera centers the waiting child. Give its parent a real
+  // card width so its center remains clear of the left creation toolbar.
+  ...(type === 'frame' ? { width: 640, height: 420 } : { width: 520 }),
   data: { question, response: '', responses: [], responseIndex: 0, summaries: [], isCollapsed: false, isEditing: false, isEditingResponse: false, isLoading: false, tokenCount: 0, highlights: [], highlightMode: 'tag', attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [], roleMode: 'inherit', ...(type === 'frame' ? { stepKind: 'frame' } : {}), ...extra },
 });
 const install = async (nodes, edges = []) => {
@@ -69,21 +71,21 @@ try {
   assert.equal((await current('frame-test')).question, 'Composing frame');
   check('frame outside commits; Escape cancels; composition Enter does not submit');
 
-  const child = fixture('waiting-step', 'thought', 'Waiting', { stepKind: 'prompt' });
+  const child = fixture('child', 'thought', 'Next question', {});
   child.position = { x: 650, y: 0 };
-  await install([fixture('note-test', 'content', 'Original note', { stepKind: 'markdown' }), child], [{ id: 'note-edge', source: 'note-test', target: 'waiting-step' }]);
+  await install([fixture('note-test', 'content', 'Original note', { stepKind: 'markdown' }), child], [{ id: 'note-edge', source: 'note-test', target: 'child' }]);
   await page.evaluate(() => {
     window.__testRerun = window.__store.getState().rerunNode;
-    window.__testCascadeCount = 0;
-    window.__store.setState({ rerunNode: async () => { window.__testCascadeCount += 1; } });
-    });
+    window.__testRerunCount = 0;
+    window.__store.setState({ rerunNode: async () => { window.__testRerunCount += 1; } });
+  });
   await node('note-test').locator('.markdown-body').dblclick();
   const markdownEditor = node('note-test').locator('[data-markdown-editor]');
   const markdownSurface = node('note-test').locator('[data-markdown-edit-surface]');
   await markdownEditor.locator('textarea').fill('Kept note draft');
   await outside();
   assert.equal((await current('note-test')).question, 'Original note');
-  assert.equal(await page.evaluate(() => window.__testCascadeCount), 0);
+  assert.equal(await page.evaluate(() => window.__testRerunCount), 0);
   await markdownSurface.dblclick();
   assert.equal(await markdownEditor.locator('textarea').inputValue(), 'Kept note draft');
   await markdownEditor.locator('textarea').fill('');
@@ -97,9 +99,9 @@ try {
   await markdownEditor.locator('textarea').fill('Saved note');
   await markdownEditor.getByRole('button', { name: '保存', exact: true }).click();
   assert.equal((await current('note-test')).question, 'Saved note');
-  assert.equal(await page.evaluate(() => window.__testCascadeCount), 1);
+  assert.equal(await page.evaluate(() => window.__testRerunCount), 0);
   await page.evaluate(() => { window.__store.setState({ rerunNode: window.__testRerun }); });
-  check('Markdown node outside keeps even empty drafts without cascade; Escape discards; explicit save advances once');
+  check('Markdown drafts persist outside, Escape discards and saving never sends a downstream question');
 
   await install([fixture('file-test', 'content', '', { stepKind: 'file', attachments: [{
     id: 'image-test', name: 'sample.png', type: 'image/png', size: 68,
@@ -136,7 +138,7 @@ try {
   await projectInput.fill('Outside saved project');
   await outside();
   assert.equal(await projectInput.count(), 0);
-  assert.ok((await switcher.textContent()).includes('Outside saved project'));
+  await switcher.locator('.canvas-project-button').getByText('Outside saved project', { exact: true }).waitFor();
   if (await switcher.getByRole('button', { name: '重命名', exact: true }).count() === 0) await switcher.locator('.canvas-project-button').click();
   await switcher.getByRole('button', { name: '重命名', exact: true }).first().click();
   await projectInput.fill('Cancelled project');

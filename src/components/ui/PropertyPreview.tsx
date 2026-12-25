@@ -339,8 +339,8 @@ function EdgePropertyScene({ rule, context, onSelectRule }: SceneProps) {
   const t = useT();
   const upper = nativeBezier({ x: 80, y: 78 }, { x: 300, y: 106 }, Position.Right, Position.Left, DEFAULT_EDGE_ROUTING_SETTINGS);
   const lower = nativeBezier({ x: 80, y: 142 }, { x: 300, y: 106 }, Position.Right, Position.Left, DEFAULT_EDGE_ROUTING_SETTINGS);
-  const adornments = edgeAdornments(upper.route.path, 0, 2);
-  const badge = edgeAdornments(lower.route.path, 1, 2)?.badge;
+  const adornments = edgeAdornments(upper.route.path, { index: 0, count: 2 });
+  const badge = edgeAdornments(lower.route.path, { index: 1, count: 2 })?.badge;
   const order = badge ? { x: badge.x + badge.normalX * 14, y: badge.y + badge.normalY * 14 } : { x: 260, y: 130 };
   const selected = (id: string) => rule.id === id ? id : undefined;
   return <div className="property-preview-edge">

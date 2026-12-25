@@ -12,15 +12,15 @@ export default function CanvasLibraryPreview({ preview, active = false, large = 
     {preview === undefined ? <LoaderCircle size={17} className="canvas-library-loading" />
       : !preview?.cards.length ? <span className="text-meta">{t(preview?.count === 0 ? 'library.emptyCanvas' : 'library.previewFailed')}</span>
         : <svg viewBox="0 0 220 112" preserveAspectRatio="xMidYMid meet" focusable="false" role="img" aria-label={t('library.previewPanorama')}>
-          <defs><marker id={arrowId} viewBox="0 0 6 6" refX="5" refY="3" markerWidth="3" markerHeight="3" orient="auto-start-reverse">
+          <defs><marker id={arrowId} viewBox="0 0 6 6" refX="5" refY="3" markerWidth="3" markerHeight="3" orient="auto">
             <path d="M0 0 6 3 0 6z" className="canvas-library-map-arrow" />
           </marker></defs>
           {preview.cards.filter(card => card.kind === 'frame').map(card => (
             <rect key={card.id} className="canvas-library-map-frame" x={card.x} y={card.y} width={card.width} height={card.height} rx="2.5" />
           ))}
           {preview.wires.map(wire => <path key={wire.id} className="canvas-library-map-edge" d={wire.path}
-            data-relation={wire.relation} markerStart={wire.relation === 'bidirectional' ? `url(#${arrowId})` : undefined}
-            markerEnd={wire.relation === 'association' ? undefined : `url(#${arrowId})`} />)}
+            data-relation={wire.relation}
+            markerEnd={wire.relation === 'continue' || wire.relation === 'reference' ? `url(#${arrowId})` : undefined} />)}
           {preview.cards.filter(card => card.kind !== 'frame').map(card => {
             const { width, height } = card;
             return <g key={card.id} className={`canvas-library-map-node is-${card.kind}`} transform={`translate(${card.x} ${card.y})`}>

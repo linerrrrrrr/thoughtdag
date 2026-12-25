@@ -254,7 +254,7 @@ try {
     const { buildViewerLink, decodeViewerHash } = await import('/src/lib/viewer.ts');
     const { buildCanvasBackup } = await import('/src/lib/export.ts');
     const state = window.__store.getState(), node = state.nodes.find(n => n.id === id);
-    const html = await renderNodeReadingHtml(node, false, canvasHtmlAssets(false));
+    const html = await renderNodeReadingHtml(node, canvasHtmlAssets(false));
     const record = JSON.parse(canvasRecordPayload().json).nodes.find(n => n.id === id);
     const ctx = buildContext(id, state.nodes, state.edges);
     const share = await decodeViewerHash(new URL(await buildViewerLink([node], [])).hash);

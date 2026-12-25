@@ -21,7 +21,6 @@ import ThoughtNodeView from '../../src/components/ThoughtNode';
 import ContentNode from '../../src/components/ContentNode';
 import RunnableNode from '../../src/components/RunnableNode';
 import FrameNode from '../../src/components/FrameNode';
-import ParadigmNode from '../../src/components/ParadigmNode';
 import NodeConnectionHandles from '../../src/components/NodeConnectionHandles';
 import ThoughtEdgeView from '../../src/components/ThoughtEdgeView';
 import ConfirmDialog from '../../src/components/ui/ConfirmDialog';
@@ -31,7 +30,7 @@ import './canvas.css';
 export const question = '为什么有些笔记更容易找回？';
 export const answer = '按使用情境整理笔记。把原始材料和自己的问题放在一起，再用连线记录它们之间的关系。';
 export const ladder = buildLocalLadder(question, answer, '按使用情境整理笔记。', '笔记检索')!;
-export const project: ProjectMeta = { id: 'storybook-canvas', name: '笔记整理实验', kind: 'chat', createdAt: Date.UTC(2025, 4, 1), updatedAt: Date.UTC(2025, 4, 8) };
+export const project: ProjectMeta = { id: 'storybook-canvas', name: '笔记整理实验', createdAt: Date.UTC(2025, 4, 1), updatedAt: Date.UTC(2025, 4, 8) };
 export const selectionIds = ['observation', 'question'];
 export function useFixtureSelection() {
   const { nodes, edges, selectedNodeIds } = useStore();
@@ -58,15 +57,13 @@ function graph() {
   const frame = node('frame', '阅读与检索', '', -34, -50, 570, 230);
   Object.assign(frame.data, { stepKind: 'frame', frameColor: 'violet' });
   frame.zIndex = -1;
-  const prompt = node('prompt', '提取相互印证的证据', '', 0, 0, 340, 190);
-  prompt.data.stepKind = 'prompt';
   const edges: ThoughtEdge[] = ['observation', 'note'].map(source => ({
     id: source + '-question', type: 'smoothstep', source, target: 'question',
     sourceHandle: anchorHandle('source', 'right'), targetHandle: anchorHandle('target', 'left'),
     data: { contextOrder: source === 'observation' ? 0 : 1 },
   }));
   observation.selected = next.selected = true;
-  return { nodes: [observation, next, material, frame, prompt], edges };
+  return { nodes: [observation, next, material, frame], edges };
 }
 
 export function CanvasFixture({ children }: { children: ReactNode }) {
@@ -100,14 +97,13 @@ export function useFixtureNode(id = 'question') {
   return useStore(s => s.nodes.find(n => n.id === id));
 }
 
-type GraphView = 'diagram' | 'selection' | 'thought' | 'content' | 'frame' | 'paradigm' | 'runnable' | 'sizing';
+type GraphView = 'diagram' | 'selection' | 'thought' | 'content' | 'frame' | 'runnable' | 'sizing';
 const View = createContext<GraphView>('diagram');
 function DiagramNode(props: NodeProps<ThoughtNode>) {
   const view = useContext(View);
   if (view === 'sizing') return props.data.stepKind === 'markdown' ? <ContentNode {...props} /> : <ThoughtNodeView {...props} />;
   if (view === 'thought') return <ThoughtNodeView {...props} />;
   if (view === 'frame' || props.data.stepKind === 'frame') return <FrameNode {...props} />;
-  if (view === 'paradigm') return <ParadigmNode {...props} />;
   if (view === 'content') return <ContentNode {...props} />;
   if (view === 'runnable') return <RunnableNode {...props} />;
   return <div className={`wb-fixture-node drag-handle${props.selected ? ' node-selected' : ''}`} data-type-surface="canvas-geometry">
@@ -116,7 +112,7 @@ function DiagramNode(props: NodeProps<ThoughtNode>) {
 }
 const nodeTypes = { thought: DiagramNode };
 const edgeTypes = { smoothstep: ThoughtEdgeView };
-const byView = { diagram: selectionIds, selection: [...selectionIds, 'frame'], thought: ['question'], content: ['note'], frame: ['frame'], paradigm: ['prompt'], runnable: ['cell'], sizing: selectionIds };
+const byView = { diagram: selectionIds, selection: [...selectionIds, 'frame'], thought: ['question'], content: ['note'], frame: ['frame'], runnable: ['cell'], sizing: selectionIds };
 
 export function Diagram({ view = 'diagram', children, leftDragPans = false, autoPorts = false }: {
   view?: GraphView; children?: ReactNode; leftDragPans?: boolean; autoPorts?: boolean;
@@ -135,9 +131,9 @@ export function Diagram({ view = 'diagram', children, leftDragPans = false, auto
     return provideGraphIdentities(host, root => {
       if (root !== host.querySelector('.react-flow')) return;
       const graph = useStore.getState();
-      return { nodes:graph.nodes.filter(n => ids.includes(n.id)), edges:graph.edges.filter(e => ids.includes(e.source) && ids.includes(e.target)), paradigm:view === 'paradigm' };
+      return { nodes:graph.nodes.filter(n => ids.includes(n.id)), edges:graph.edges.filter(e => ids.includes(e.source) && ids.includes(e.target)) };
     });
-  }, [ids, view]);
+  }, [ids]);
   useLayoutEffect(() => {
     if (view === 'diagram' || view === 'selection' || view === 'sizing') return;
     useStore.setState(state => ({ selectedNodeId: ids[0], selectedNodeIds: ids, nodes: state.nodes.map(n => ({

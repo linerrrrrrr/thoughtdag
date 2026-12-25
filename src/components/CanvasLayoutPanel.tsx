@@ -181,7 +181,7 @@ export default function CanvasLayoutPanel({ flow: rf, ref }: {
         { value: 'curve', label: t('canvasLayout.curve') },
         { value: 'orthogonal', label: t('canvasLayout.orthogonal') },
       ]} />
-    {error && <p className="text-control text-red-600" role="alert">{errorMessage}</p>}
+    {error && <p className="text-control text-danger" role="alert">{errorMessage}</p>}
     {busy && <p className="flex items-center gap-2 text-control text-ink-muted" role="status"><Loader2 size={14} className="animate-spin" />{t('canvasLayout.busy')}</p>}
     </div>
     <div className="canvas-layout-footer flex shrink-0 flex-wrap justify-end gap-1 border-t border-line px-2 py-2">

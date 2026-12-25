@@ -86,7 +86,6 @@ Fluent 2 的提示文案指南区分图标命名和补充信息。W3C 的 WCAG 2
 | 3 | [src/App.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/App.tsx) · 原 1880 行 | 新建 Markdown 节点：连线后进入下游上下文 | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |
 | 4 | [src/App.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/App.tsx) · 原 1887 行 | 新建文件节点：连线后进入下游上下文 | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |
 | 5 | [src/App.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/App.tsx) · 原 1894 行 | 新建分区框：组织画布，不进入上下文 | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |
-| 6 | [src/App.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/App.tsx) · 原 1930 行 | 把这个范式变成可运行的对话画布（在你动手之前不会有任何生成） | 删除：教学性、解释性或重复状态文案占用悬浮层；功能和必要的可访问名称保留。 |
 | 7 | [src/App.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/App.tsx) · 原 1963 行 | 按依赖顺序重跑所有陈旧节点（先确认，逐个追加新版本） | 删除：教学性、解释性或重复状态文案占用悬浮层；功能和必要的可访问名称保留。 |
 | 8 | [src/App.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/App.tsx) · 原 1975 行 | 凝练进行中（第 {i}/{n} 段）· 点击查看 | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |
 | 9 | [src/App.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/App.tsx) · 原 1993 行 | 只读视图 | 保留：仅响应式图标态显示名称；改为 data-tooltip。 |
@@ -144,7 +143,6 @@ Fluent 2 的提示文案指南区分图标命名和补充信息。W3C 的 WCAG 2
 | 116 | [ProjectSwitcher.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/ProjectSwitcher.tsx) · 原 136 行 | 源会话未在本机发现——镜像以档案模式运行，源出现后自动恢复监听 / 此画布订阅 {runner} 会话的更新，点击在地图中查看 | 删除：教学性、解释性或重复状态文案占用悬浮层；功能和必要的可访问名称保留。 |
 | 117 | [ProjectSwitcher.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/ProjectSwitcher.tsx) · 原 208 行 | 归档（从列表隐藏，数据保留） | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |
 | 118 | [ProjectSwitcher.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/ProjectSwitcher.tsx) · 原 262 行 | 关掉窗口后应用在后台继续运行，正在生成的回答不会中断。从托盘图标打开或退出。 | 删除：教学性、解释性或重复状态文案占用悬浮层；功能和必要的可访问名称保留。 |
-| 119 | [ParadigmNode.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/ParadigmNode.tsx) · 原 73 行 | `{t(labelKey as Parameters<typeof t>[0])}` | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |
 | 120 | [NodeTokenUsage.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/NodeTokenUsage.tsx) · 原 91 行 | `{fallback}` | 删除：用户明确指定；独立明细卡使用 10px 圆角、无边框及强阴影，偏离共享卡片轮廓。 |
 | 121 | [NodeOverview.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/NodeOverview.tsx) · 原 30 行 | `{source \|\| name}` | 保留：仅裁切时补全名称；改为 data-tooltip，使用统一文字、表面和边框。 |
 | 122 | [NodeOverview.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/NodeOverview.tsx) · 原 34 行 | `{meta}` | 删除：正文、摘要或描述全文不属于简短提示，避免大块文字跟随悬停。 |
@@ -279,7 +277,7 @@ Fluent 2 的提示文案指南区分图标命名和补充信息。W3C 的 WCAG 2
 - npm run build、npm run lint、npm run design:check、git diff --check 均通过；90 个受管设计 token 一致。构建保留现有大包及静态/动态导入提示。
 - test-tooltip-ui：保留短提示的显隐、裁切补全、键盘与组合输入、点击后不重新弹出、无原生 title、无 token/时间轴预览、时间线定位与总览通过。
 - test-node-status-ui：总量与占比口径、工具次数、零值/缺失思考、标题/总量/工具/占比条拖拽、Tab 跳过静态信息、中英文 × 深浅主题 × 窄卡片通过。
-- test-toolbar-responsive-ui：60 组窗口宽度/语言/阅读面板组合，以及缩放阅读面板、搜索、菜单收纳、焦点恢复、Agent 设置、只读与范式工具栏通过。
+- test-toolbar-responsive-ui：60 组窗口宽度/语言/阅读面板组合，以及缩放阅读面板、搜索、菜单收纳、焦点恢复、Agent 设置、只读工具栏通过。
 - test-conversation-gui-ui：节点/阅读面板显示、名称摘要草稿、显式保存、取消、复制/编辑/重新生成短提示、高亮列表与删除通过。
 - 已查看深色中文和浅色英文窄卡片截图，token 区域无明细浮层，正文与工具栏布局正常。源码清单覆盖全部扫描站点；视觉回归覆盖上述代表场景，不宣称逐一打开了所有窗口。
 

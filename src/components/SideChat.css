@@ -1,0 +1,123 @@
+html[data-side-chat-picking] .react-flow__node.focus-dim,
+.react-flow__node.focus-dim:has([data-node-chats][aria-expanded="true"]) { opacity: 1; }
+::highlight(side-chat) {
+  background-color: color-mix(in srgb, var(--color-accent) 16%, transparent);
+}
+
+/* The strokes are outside the text's line box. Only their thin strip is a
+   button, so clicking links and starting native drags still reach the text. */
+[data-chat-marks] { z-index: 5; }
+[data-chat-mark] {
+  --mark-height: 8px;
+  height: var(--mark-height);
+  translate: 0 -50%;
+  padding: 0;
+  overflow: visible;
+  opacity: .9;
+}
+/* Original PDF and office pages keep a white paper surface in either theme. */
+:root[data-theme="dark"] [data-chat-page] {
+  color: color-mix(in srgb, var(--color-accent) 65%, var(--color-card));
+}
+[data-chat-page] [data-chat-line]::before,
+[data-chat-page] [data-chat-line]::after { opacity: .9; }
+[data-chat-line] {
+  position: absolute;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--mark-height);
+  user-select: none;
+}
+[data-chat-line]::before, [data-chat-line]::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: .7;
+}
+.side-chat-dots {
+  width: 15px;
+  height: 4px;
+  margin-inline: min(3px, 6%);
+  background: radial-gradient(circle, currentColor 1.45px, transparent 1.75px) center / 33.3333% 100%;
+  background-repeat: repeat-x;
+}
+[data-chat-mark]:is(:hover, :focus-visible, [aria-expanded="true"]),
+[data-chat-mark]:is(:hover, :focus-visible, [aria-expanded="true"]) [data-chat-line]::before,
+[data-chat-mark]:is(:hover, :focus-visible, [aria-expanded="true"]) [data-chat-line]::after {
+  opacity: 1;
+}
+[data-chat-mark]:focus-visible { outline-offset: 1px; }
+[data-chat-mark]:disabled [data-chat-line],
+html[data-side-chat-picking] [data-chat-line] { pointer-events: none; }
+/* In a live document editor the native selection belongs to its own Ask command. */
+[data-reader-office]:has([data-office-read]) [data-side-chat-entry="reader"] { display: none; }
+
+/* A retained marquee should not shield readable text during this gesture. */
+html[data-side-chat-picking] :is(.selection-region-hit, .selection-move-surface,
+  [data-highlight-turn] a, [data-reader-highlight-content] a, .material-preview a, [data-document-rich-body] a) {
+  pointer-events: none;
+}
+
+.side-chat-projection {
+  --side-chat-zoom: calc(var(--tdag-zoom, 1) * var(--app-zoom, 1));
+}
+/* Only the open sheet sits above the minimap, palette and zoom controls. */
+[data-canvas-pane] > .react-flow[data-side-chat-expanded] { z-index: auto !important; }
+.react-flow[data-side-chat-expanded] .react-flow__background { z-index: 0; }
+.side-chat-projection { z-index: 20; }
+.side-chat-sheet {
+  position: absolute;
+  left: var(--spacing-surface-inset);
+  top: 0;
+  max-width: calc((var(--side-chat-pane-width, 100vw) - 24px) / var(--side-chat-zoom));
+  pointer-events: auto;
+  user-select: text;
+}
+[data-side-chat-side='left'] > .side-chat-sheet {
+  left: auto;
+  right: var(--spacing-surface-inset);
+}
+.side-chat-sheet > .side-chat-window {
+  --ui-dvh: calc(1dvh / var(--side-chat-zoom) / var(--canvas-conversation-scale, 1));
+  width: auto;
+  max-height: min(480px, (100dvh - 80px) / var(--side-chat-zoom) / var(--canvas-conversation-scale, 1));
+}
+.side-chat-picker, .side-chat-window.fixed {
+  z-index: 90;
+  max-width: calc(100 * var(--ui-vw) - 24px);
+  overflow-wrap: anywhere;
+}
+.side-chat-picker {
+  width: max-content;
+  padding: var(--spacing-control-gap) var(--spacing-control-gap) var(--spacing-control-gap) var(--spacing-surface-inset);
+}
+.side-chat-window {
+  overflow-wrap: anywhere;
+  width: 432px;
+  max-height: min(640px, 100 * var(--ui-dvh) - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.side-chat-source {
+  background-color: color-mix(in srgb, var(--color-accent) 6%, var(--color-card));
+  border-block: 1px solid color-mix(in srgb, var(--color-accent) 13%, transparent);
+}
+.side-chat-window [data-side-chat-quote] {
+  max-height: min(96px, 16 * var(--ui-dvh));
+}
+.side-chat-log {
+  min-height: min(4lh, 16 * var(--ui-dvh));
+  scrollbar-gutter: stable;
+  padding-bottom: var(--spacing-section-gap);
+}
+.side-chat-log .markdown-body { overflow-x: auto; }
+.side-chat-window [role="alert"] { max-height: calc(12 * var(--ui-dvh)); }
+.side-chat-window [data-editor="embedded"] {
+  field-sizing: content;
+  min-height: 1lh;
+  max-height: min(5lh, 20 * var(--ui-dvh));
+}

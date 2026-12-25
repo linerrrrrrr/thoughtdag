@@ -11,7 +11,7 @@ import type { ThoughtEdge, ThoughtNode } from '../types';
 import { useStore } from '../store';
 import { useContextInspection } from '../lib/context-inspection';
 import { arrowTransform, edgeAdornments, edgeArrowSlots } from '../lib/edge-adornments';
-import { edgeDimensionStyles, edgeHitWidth, SELECTED_EDGE_WIDTH } from '../lib/canvas-dimensions';
+import { branchStrokeScale, edgeDimensionStyles, edgeHitWidth, SELECTED_EDGE_WIDTH } from '../lib/canvas-dimensions';
 import { edgeRelation, incomingContextEdges, isFullContextEdge } from '../lib/graph';
 import './ThoughtEdgeView.css';
 
@@ -87,10 +87,13 @@ export default function ThoughtEdgeView({
     : association ? { ...style, stroke: selected ? 'var(--color-accent)' : 'var(--color-ink-muted)',
     strokeDasharray: '2 5', strokeLinecap: 'round' }
     : relation === 'reference' && !style?.strokeDasharray ? { ...style, strokeDasharray: '8 4' } : style;
-  const edgeStyle = selected || active ? { ...baseStyle, strokeWidth: SELECTED_EDGE_WIDTH, opacity: 1 }
+  const emphasized = selected || active;
+  const edgeStyle = emphasized ? { ...baseStyle, strokeWidth: SELECTED_EDGE_WIDTH, opacity: 1 }
     : inspecting ? { ...baseStyle, opacity: activeEdgeId ? 0.45 : 1 } : baseStyle;
-  // Follow the canvas scale down to 32%, then keep a thin, proportional
-  // screen-space minimum without changing the separate interaction path.
+  // Only the painted path follows the stroke curve. Hit testing is independent.
+  const strokeScale = data?.mindMap
+    ? branchStrokeScale[emphasized ? 'emphasized' : 'normal']
+    : edgeDimensionStyles['--edge-stroke-scale'];
   const baseStrokeWidth = edgeStyle?.strokeWidth ?? 'var(--xy-edge-stroke-width, var(--xy-edge-stroke-width-default, 1))';
   const visibleEdgeStyle = {
     ...edgeStyle,
@@ -105,16 +108,16 @@ export default function ThoughtEdgeView({
     siblings.sort((a, b) => (a.data?.contextOrder ?? Number.MAX_SAFE_INTEGER) - (b.data?.contextOrder ?? Number.MAX_SAFE_INTEGER));
     return siblings.findIndex((e) => e.id === id);
   }, [edges, inspecting, inspectedTarget, id, relation]);
-  const slots = edgeArrowSlots(edges).get(id);
-  const adornments = useMemo(() => association ? null : edgeAdornments(path, slots?.target.index ?? 0,
-    slots?.target.count ?? 1, slots?.source, data?.mindMap, inspectSource),
-    [association, path, slots, data?.mindMap, inspectSource]);
+  const slot = edgeArrowSlots(edges).get(id);
+  const showOrder = mergeIndex >= 0;
+  const adornments = useMemo(() => slot || showOrder ? edgeAdornments(path, slot, inspectSource) : null,
+    [path, slot, showOrder, inspectSource]);
   const badge = adornments?.badge;
   const stroke = edgeStyle?.stroke ?? 'var(--color-accent)';
 
   return (
     <g ref={bindEdge} data-graph-edge={id} data-mindmap-edge={data?.mindMap || undefined} data-edge-hit-base={interactionWidth} data-edge-purpose={relation} data-context-edge-active={active || undefined}
-      style={{ '--edge-stroke-scale': edgeDimensionStyles['--edge-stroke-scale'],
+      style={{ '--edge-stroke-scale': strokeScale,
         '--edge-default-hit': `max(var(--edge-hit-base, ${edgeHitWidth(1)}px), calc(${edgeHitWidth(.04) * .04}px / var(--tdag-zoom, 1)))`,
         '--edge-hit-base': interactionWidth === undefined ? undefined : interactionWidth + 'px' } as CSSProperties}>
       <BaseEdge
@@ -122,13 +125,12 @@ export default function ThoughtEdgeView({
         style={visibleEdgeStyle}
         interactionWidth={edgeHitWidth(zoom, interactionWidth)}
       />
-      {adornments && [adornments.arrow, adornments.reverse].map((arrow, index) => arrow && <path
-        key={index} data-edge-direction={id} data-edge-end={index ? 'source' : 'target'}
-        d="M 0 0 L -11 -5 L -11 5 Z"
-        transform={arrowTransform(arrow)}
-        fill={stroke} opacity={edgeStyle?.opacity ?? 1} pointerEvents="none" aria-hidden="true"
-      />)}
-      {inspecting && mergeIndex >= 0 && (
+      {adornments?.arrow && (
+        <path data-edge-direction={id} data-edge-end="target" d="M 0 0 L -11 -5 L -11 5 Z"
+          transform={arrowTransform(adornments.arrow)} fill={stroke} opacity={edgeStyle?.opacity ?? 1}
+          pointerEvents="none" aria-hidden="true" />
+      )}
+      {showOrder && (
         <LabelLayer>
           <div
             className="nodrag nopan"

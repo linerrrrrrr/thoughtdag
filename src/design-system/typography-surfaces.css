@@ -43,9 +43,9 @@
   --canvas-overview-layout-scale: initial;
   --canvas-overview-tight: initial;
 }
-/* Only selection outlines and the ruler's screen-sized targets need camera
-   zoom. Reading surfaces keep their own typography scale. */
-.react-flow__node:not(.selected, [data-selection-preview], :has([data-overview-ruler])),
+/* Keep camera updates local to selection outlines, rulers and map topics.
+   Reading surfaces keep their own typography scale. */
+.react-flow__node:not(.selected, [data-selection-preview], :has([data-overview-ruler], > [data-mindmap-topic])),
 .react-flow__node [data-type-surface='conversation'],
 .react-flow__node [data-type-surface='canvas-object'] {
   --tdag-zoom: initial;
@@ -60,8 +60,24 @@
   --overview-zoom: calc(var(--ui-scale, 1) * var(--canvas-compact-compensation, 1));
 }
 [data-type-surface='canvas-object'] { zoom: 1; }
+/* The original line boxes own wrapping and layout. Only the centered text
+   and its editor follow the square root of the logical camera zoom. */
+[data-type-surface='topic-title'] {
+  --topic-title-scale: min(var(--topic-title-limit, 1), calc(1 / sqrt(var(--tdag-zoom, 1))));
+}
+[data-type-surface='topic-title'] > :is(span, input) {
+  transform: scale(var(--topic-title-scale));
+}
+[data-type-surface='topic-action'] {
+  transform: scale(min(var(--topic-action-limit, 1.4), calc(1 / var(--tdag-zoom, 1))));
+}
+/* An open chat shares the camera while sitting above the canvas controls. */
+[data-type-surface='canvas-geometry'][data-side-chat-projection] {
+  transform: scale(var(--side-chat-zoom));
+}
 /* Content-height measurements are saved in unscaled canvas units. */
 [data-type-surface='canvas-geometry'][data-measure-content-height] { --canvas-conversation-scale: 1; }
+[data-type-surface='side-chat-reading'],
 [data-node-detail-level='full'] > [data-type-surface='conversation'],
 [data-node-detail-level='full'] > .node-reading-frame > [data-type-surface='canvas-object'] {
   zoom: var(--canvas-conversation-scale, 1);

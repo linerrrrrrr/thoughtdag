@@ -3,7 +3,7 @@ import { conclusionOf } from '../lib/turn-insight';
 import { codexVisualCaption, isCodexVisualAnswer } from '../lib/codex-visuals';
 import { useReactFlow, type NodeProps } from '@xyflow/react';
 import { useBatchedNodeInternals } from '../lib/use-batched-node-internals';
-import { AlertTriangle, Archive, BookOpen, Brain, Check, ChevronDown, ChevronRight, Ellipsis, Globe, Hourglass, Loader2, Minimize2, RefreshCw, Square, Trash2, UserRound, Pencil } from 'lucide-react';
+import { AlertTriangle, Archive, BookOpen, Brain, ChevronDown, ChevronRight, Ellipsis, Globe, Loader2, Minimize2, RefreshCw, Square, Trash2, Pencil } from 'lucide-react';
 import 'katex/dist/katex.min.css';
 
 import type { ThoughtNode as ThoughtNodeType } from '../types';
@@ -15,7 +15,6 @@ import { isImeComposing, activeSummary, formatStamp } from '../utils';
 import { questionPresentation } from '../lib/question-presentation';
 import { clipboardFilePaste } from '../lib/clipboard-files';
 import { importNodeFiles, nodeFilesPending, useNodeFilesPending } from '../lib/node-file-import';
-import { isRunLocked } from '../lib/paradigm';
 import { canHighlightConversation, conversationHighlightScope, hasConversationHighlightText, useConversationHighlights, useTextHighlighter } from '../lib/use-text-highlighter';
 import NodeHighlightsSection from './NodeHighlightsSection';
 import { useUiStore, toast } from '../lib/ui-store';
@@ -28,6 +27,8 @@ import { activeWebReferences } from '../lib/web-references';
 import NodeOverview from './NodeOverview';
 import OverviewRuler from './OverviewRuler';
 import NodeDetailsButton from './NodeDetailsButton';
+import NodeChatButton from './NodeChatButton';
+import SideChatMarks from './SideChatMarks';
 import NodeContextMenu from './NodeContextMenu';
 import { nodeShellMetrics } from '../lib/node-shell-metrics';
 import { dockDimensionStyles } from '../lib/canvas-dimensions';
@@ -107,7 +108,6 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const toggleCollapse = useStore((s) => s.toggleCollapse);
   const setEditing = useStore((s) => s.setEditing);
   const editQuestion = useStore((s) => s.editQuestion);
-  const submitHumanTurn = useStore((s) => s.submitHumanTurn);
   const stopGeneration = useStore((s) => s.stopGeneration);
   const setEditingResponse = useStore((s) => s.setEditingResponse);
   const editResponse = useStore((s) => s.editResponse);
@@ -158,41 +158,34 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const fullDetail = fixedDetail === 'full';
   const mapMode = zoomTier !== 'work';
 
-  // ── Paradigm run semantics (instantiated human/prompt steps) ──
-  const isHuman = data.stepKind === 'human';
   const { awaiting, editing: questionEditActive, showEditor: editingQuestionHere, draftBubble, bubbleText } =
     questionPresentation(data, 'canvas', editValue, displayedQuestion);
-  const isAwaitingHuman = awaiting === 'human';
-  // A prompt step that hasn't started yet — the cascade runs it once all its
-  // structural parents complete (triggerParadigmCascade in store/streaming).
-  const isWaitingUpstream = data.stepKind === 'prompt' && !data.response && !data.isLoading && !data.generationFailed;
-  const isParadigmNode = isHuman || data.stepKind === 'prompt';
-  const canvasConnectionLayout = useContext(CanvasConnectionLayout);
-  const connectionLayout = isParadigmNode ? undefined : canvasConnectionLayout;
+  const connectionLayout = useContext(CanvasConnectionLayout);
   const isAwaitingAsk = awaiting === 'ask';
-  const executionDraft = useQuestionExecutionDraft(id, data, !isHuman && !awaiting);
+  const executionDraft = useQuestionExecutionDraft(id, data, !awaiting);
   const checkedModel = executionDraft.pending ? executionDraft.effective : (isAwaitingAsk || awaiting === 'stopped' ? data : undefined);
   const modelUnavailable = useDraftModelUnavailable(editingQuestionHere ? checkedModel : undefined);
   const canResend = awaiting === 'failed' || awaiting === 'stopped';
   const isQuestionComposer = isAwaitingAsk || canResend;
+  const stopped = awaiting === 'stopped';
+  const emptyStop = stopped && (!data.response || isStoppedPlaceholder(data.response));
   const editingResponseHere = data.isEditingResponse && data.responseEditor !== 'panel';
-  // While any paradigm step is incomplete the run is in progress: structure
-  // is fixed (no follow-ups, no deletion) until the performance finishes.
-  const runLocked = useStore((s) => isParadigmNode && isRunLocked(s.nodes));
   // Detail and selection never own an editing session. Only active editors
   // pin the working card; an idle draft (including an unsent first question)
-  // follows the shared zoom tier. Live workflow/approval cards stay visible.
+  // follows the shared zoom tier. Live approval cards stay visible.
   const hasOpenQuestion = !!data.isLoading && (data.pendingApprovals ?? []).some((p) => !p.answered);
   const protectWorkingCard = questionEditActive || editingResponseHere || metadataEditing || modelMenuOpen
-    || hasOpenQuestion || (isParadigmNode && runLocked);
+    || hasOpenQuestion;
   const isCollapsed = data.isCollapsed && !fullDetail && !protectWorkingCard;
   const zoomedOut = mapMode && !protectWorkingCard;
   const overview = zoomedOut || isCollapsed;
   const fitContentHeight = data.fitContentHeight === true && configuredHeight == null;
+  // In fit mode metadata and highlights both participate in the natural
+  // height. Only replacing the question or answer needs a reading snapshot.
   const viewHeight = useStableNodeViewHeight(nodeRef, !overview && configuredHeight == null,
     [id, data.question, editingQuestionHere ? editValue : bubbleText, !editingQuestionHere && draftBubble, data.response, data.responseIndex, data.isLoading, overview, connectionLayout, fitContentHeight,
       data.attachments?.length], configuredWidth,
-    !!(metadataEditing || questionEditActive || editingResponseHere), fitContentHeight);
+    !!((metadataEditing && !fitContentHeight) || questionEditActive || editingResponseHere), fitContentHeight);
   // Glyph tier: the node collapses to one seal — the thinking's skeleton
   const glyphTier = zoomTier === 'glyph' && zoomedOut;
   // Handles move to hug the seal at glyph tier — tell React Flow to re-measure
@@ -204,7 +197,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   useLayoutEffect(() => {
     // Live tails and textareas intentionally bound their own content. Resume
     // the complete-reading limit when the turn or editing session settles.
-    const canLimit = !data.isLoading && !awaiting && !isWaitingUpstream && !draftBubble && !editingQuestionHere && !editingResponseHere && !metadataEditing;
+    const canLimit = !data.isLoading && !awaiting && !draftBubble && !editingQuestionHere && !editingResponseHere && !metadataEditing;
     const unregister = registerNodeContentHeightMeasure(id, width => canLimit
       ? measureConversationContentHeight(nodeRef.current, width) : undefined);
     const root = nodeRef.current;
@@ -255,7 +248,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       cancelNormalization();
       unregister();
     };
-  }, [id, data.question, data.response, data.responseIndex, data.isLoading, awaiting, isWaitingUpstream, draftBubble, editingQuestionHere, editingResponseHere, metadataEditing, zoomedOut, isCollapsed, configuredWidth, configuredHeight, connectionLayout]);
+  }, [id, data.question, data.response, data.responseIndex, data.isLoading, awaiting, draftBubble, editingQuestionHere, editingResponseHere, metadataEditing, zoomedOut, isCollapsed, configuredWidth, configuredHeight, connectionLayout]);
   // Upstream changed since this answer was written (see recomputeStaleness)
   const isStale = useStore((s) => s.staleIds.includes(id) && !staleHiddenByJudge(s, id));
   const staleVerdict = useStore((s) => currentStaleVerdict(s, id));
@@ -286,7 +279,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   // Re-focus an explicitly opened first question after measurement. Idle
   // empty nodes must not claim focus when zoom restores the full card.
   useEffect(() => {
-    if ((!isAwaitingAsk && !isAwaitingHuman) || !questionEditActive) return;
+    if (!isAwaitingAsk || !questionEditActive) return;
     const focusAtActivation = document.activeElement;
     // Activating the composer through one of its controls must leave focus
     // on that control rather than closing its menu on the next frame.
@@ -304,7 +297,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
     };
     frame = requestAnimationFrame(focusWhenVisible);
     return () => cancelAnimationFrame(frame);
-  }, [isAwaitingAsk, isAwaitingHuman, questionEditActive]);
+  }, [isAwaitingAsk, questionEditActive]);
 
   const highlighter = useTextHighlighter({
     nodeId: id,
@@ -372,15 +365,8 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
     const branches = finishBranchDrafts(id, 'submit');
     if (!branches.ok) { toast('error', t('edgeEditor.error.saveFailed')); return; }
     useUiStore.getState().setDraft(questionEditKey, '');
-    if (isHuman) {
-      if (!branches.changed && editValue.trim() === data.question) { setEditing(id, false); return; }
-      // Human turn: record the question only — no generation on this node;
-      // downstream prompt steps answer (and the cascade advances).
-      submitHumanTurn(id, editValue.trim());
-    } else {
-      editQuestion(id, editValue.trim(), executionDraft.pending);
-      executionDraft.clear();
-    }
+    editQuestion(id, editValue.trim(), executionDraft.pending);
+    executionDraft.clear();
   };
 
   const handleResponseEditSubmit = () => {
@@ -440,16 +426,16 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const conclusiveNote = conclusive !== undefined ? fmt(t('takeaway.conclusive'), { l: t(`takeaway.level${conclusive}` as Parameters<typeof t>[0]) }) : undefined;
   // Only the rare, high-signal moves wear a badge — a map where every node
   // has one is a map where none do. insight = the unmarked default.
-  const TYPE_BADGE: Record<string, { glyph: string; cls: string; solid: string; key: string; nudge?: string }> = {
-    ruleout: { glyph: '✕', cls: 'text-red-500 bg-red-50', solid: 'bg-red-500 text-white', key: 'takeaway.ruleout' },
+  const TYPE_BADGE: Record<string, { glyph: string; cls: string; key: string; nudge?: string }> = {
+    ruleout: { glyph: '✕', cls: 'text-danger bg-danger-wash', key: 'takeaway.ruleout' },
     // ⚖'s ink sits low in its em box (tall ascent, glyph rides the baseline),
     // so a centered line box leaves it optically LOW — nudge up to visual
     // center (pixel-measured on macOS system fonts; em unit tracks font size)
-    decision: { glyph: '⚖', cls: 'text-accent bg-accent/10', solid: 'bg-action text-white', key: 'takeaway.decision', nudge: 'block -translate-y-[0.08em]' },
-    pivot: { glyph: '↩', cls: 'text-warm bg-warm/10', solid: 'bg-warm text-white', key: 'takeaway.pivot' },
-    open: { glyph: '?', cls: 'text-amber-600 bg-amber-500/10', solid: 'bg-amber-500 text-white', key: 'takeaway.open' },
+    decision: { glyph: '⚖', cls: 'text-accent-strong bg-accent/10', key: 'takeaway.decision', nudge: 'block -translate-y-[0.08em]' },
+    pivot: { glyph: '↩', cls: 'text-warm-ink bg-warm/10', key: 'takeaway.pivot' },
+    open: { glyph: '?', cls: 'text-warning bg-warning-wash', key: 'takeaway.open' },
     // glyph tier only: steps WITH a takeaway spark; plain steps stay dots
-    insight: { glyph: '✦', cls: 'text-sky-600 bg-sky-500/10', solid: 'bg-sky-500 text-white', key: 'takeaway.insight' },
+    insight: { glyph: '✦', cls: 'text-info bg-info-wash', key: 'takeaway.insight' },
   };
   const badge = takeawayType && takeawayType !== 'insight' && TYPE_BADGE[takeawayType] ? TYPE_BADGE[takeawayType] : null;
   const badgeTitle = badge ? [takeawayConfidence !== undefined ? `${t(badge.key as Parameters<typeof t>[0])} · ${fmt(t('takeaway.judged'), { p: takeawayConfidence.toFixed(2) })}` : t(badge.key as Parameters<typeof t>[0]), conclusiveNote].filter(Boolean).join(' · ') : undefined;
@@ -460,8 +446,8 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
     : (versionSummary ? TYPE_BADGE.insight : null);
   // "Continue last thread" hover: this node is the flight destination
   const isBeacon = useUiStore((s) => s.beaconNodeId === id);
-  const splitEnabled = !isHuman && !isAwaitingAsk && !!(data.response || data.isLoading || editingResponseHere || data.generationFailed || activity.length);
-  const sizedQuestion = !splitEnabled && !isWaitingUpstream && !awaiting && !draftBubble && !editingQuestionHere && configuredHeight != null;
+  const splitEnabled = !isAwaitingAsk && !!(data.response || data.isLoading || editingResponseHere || data.generationFailed || activity.length);
+  const sizedQuestion = !splitEnabled && !awaiting && !draftBubble && !editingQuestionHere && configuredHeight != null;
   useLayoutEffect(() => {
     const input = questionTaRef.current;
     const card = nodeRef.current;
@@ -493,8 +479,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const bubbleButton = editingQuestionHere && <QuestionBubbleButton nodeId={id} editButton={questionEditButtonRef}
     label={t('question.showBubble')} revealFullCard={mapMode || (data.isCollapsed && !fullDetail)} />;
   const questionInput = editingQuestionHere && (
-    <div className="question-composer-content nodrag nopan nowheel" data-editor-frame={isHuman ? 'composer' : undefined}
-      data-cursor="text" onMouseDown={isHuman ? focusComposerBackground : undefined}>
+    <div className="question-composer-content nodrag nopan nowheel" data-cursor="text">
       <QuestionAttachments nodeId={id} />
       <textarea
         value={editValue}
@@ -507,21 +492,42 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
         }}
         onKeyDown={handleEditKeyDown}
         ref={questionTaRef}
-        placeholder={data.instruction || (isQuestionComposer ? t('node.askPlaceholder') : undefined)}
+        placeholder={isQuestionComposer ? t('node.askPlaceholder') : undefined}
         aria-label={t('panel.question')}
         data-canvas-question-editor
-        data-editor={isHuman ? 'embedded' : undefined}
-        className={`nodrag nopan nowheel resize-none ${isHuman ? '' : 'node-ask-textarea question-composer-input'}`}
+        className="nodrag nopan nowheel resize-none node-ask-textarea question-composer-input"
         rows={1}
         autoFocus={!!questionEditActive}
       />
     </div>
   );
   const toggleBody = () => zoomedOut ? setNodeDetail(id, 'full') : fullDetail ? setNodeDetail(id, 'summary') : toggleCollapse(id);
-  const canDelete = !(isParadigmNode && runLocked) && !isViewerMode;
-  const responseActions = !!data.response && !data.isLoading && !editingResponseHere && !isHuman && !isAwaitingAsk && !data.generationFailed;
+  const canDelete = !isViewerMode;
+  const responseActions = !!data.response && !data.isLoading && !editingResponseHere && !isAwaitingAsk && !data.generationFailed;
   const responseFailure = !!data.generationFailed && !data.isLoading;
   const responseFooter = editingResponseHere || responseActions || responseFailure;
+  // Keep the panes mounted so a short disclosure never loses drafts or
+  // scroll positions. A hidden action must not remain in the tab order.
+  const [bodyObscured, setBodyObscured] = useState(false);
+  const checkBody = !overview && fixedHeight != null && (metadataEditing || (splitEnabled && editingQuestionHere));
+  useLayoutEffect(() => {
+    const body = checkBody && nodeRef.current?.querySelector<HTMLElement>('[data-thought-body]');
+    if (!body) return;
+    const split = body.querySelector<HTMLElement>('[data-conversation-split]');
+    const highlights = nodeRef.current?.querySelector('[data-node-highlights]');
+    const measure = () => {
+      const expanded = metadataEditing || !!highlights?.querySelector('[aria-expanded="true"][data-highlight-disclosure]');
+      const clipped = body.scrollHeight > body.clientHeight + 1 || (split ?? body).clientHeight < parseFloat(getComputedStyle(body).lineHeight);
+      setBodyObscured(expanded && clipped);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(body);
+    if (split) observer.observe(split);
+    if (highlights) observer.observe(highlights);
+    return () => observer.disconnect();
+  }, [checkBody, metadataEditing, splitEnabled, editingQuestionHere, responseFooter]);
+  const hideBody = checkBody && bodyObscured;
   const toggleHeaderMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
     const rect = event.currentTarget.getBoundingClientRect();
@@ -538,7 +544,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       data-node-detail-level={overview ? (glyphTier ? 'compact' : 'summary') : 'full'}
       data-node-overview-surface={overview ? (glyphTier ? 'compact' : 'summary') : undefined}
       data-overview-sized={overview && data.overviewResizeHeight !== undefined || undefined}
-      data-node-overview-kind={overview ? (isHuman ? 'human' : isStart ? 'start' : 'thought') : undefined}
+      data-node-overview-kind={overview ? (isStart ? 'start' : 'thought') : undefined}
       data-node-stale={isStale || undefined}
       data-node-detail-locked={data.detailLevel || undefined}
       data-thought-resized={fixedHeight != null || undefined}
@@ -564,8 +570,8 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       }}
       className={glyphTier
         ? `animate-fade-in ${isBeacon ? 'beacon-node ' : ''}${data.archived ? 'opacity-35 saturate-50 ' : ''}${isSelected ? 'glyph-selected ' : ''}`
-        : `thought-node conversation-node relative flex flex-col rounded-node animate-fade-in ${isBeacon ? 'beacon-node ' : ''}${zoomedOut ? 'map-node ' : ''}${condenseLit ? 'condense-lit ' : ''}${data.archived ? 'opacity-35 saturate-50 ' : ''}${isWaitingUpstream ? 'opacity-60 ' : ''}${
-        isHuman ? 'human-node' : isStart ? 'root-node' : 'conversation-step-node'
+        : `thought-node conversation-node relative flex flex-col rounded-node animate-fade-in ${isBeacon ? 'beacon-node ' : ''}${zoomedOut ? 'map-node ' : ''}${condenseLit ? 'condense-lit ' : ''}${data.archived ? 'opacity-35 saturate-50 ' : ''}${
+        isStart ? 'root-node' : 'conversation-step-node'
       } ${data.isLoading ? 'loading-border' : ''} ${isSelected ? 'node-selected' : ''} ${isDropTarget ? 'node-drop-target' : ''}`}
       onClick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) setSelectedNodeId(id); }}
       onDrop={(e) => {
@@ -582,7 +588,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       {data.focusRole === 'down' && !glyphTier && (
         // Context Focus: floating corner tag — the card may have no meta
         // row yet (unanswered follow-up), so it cannot live there
-        <span className="absolute -top-2.5 right-4 z-10 text-control text-accent/80 bg-card border border-line rounded-tag px-2 py-px whitespace-nowrap" data-focus-down data-type-surface="node-badge">
+        <span className="absolute -top-2.5 right-4 z-10 text-control text-accent-strong bg-card border border-line rounded-tag px-2 py-px whitespace-nowrap" data-focus-down data-type-surface="node-badge">
           {t('focus.downstream')}
         </span>
       )}
@@ -590,11 +596,12 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       {headerMenu && <NodeContextMenu {...headerMenu} nodeId={id} onClose={() => setHeaderMenu(null)}
         header={{ trigger: headerMenuButton, card: nodeRef, collapsed: !!(zoomedOut || isCollapsed), toggleBody, canDelete }} />}
       <OverviewRuler id={id} data={data} textSurface={overview ? undefined : 'conversation'} />
+      {!overview && !isCollapsed && !!data.sideChats?.length && <SideChatMarks nodeId={id} chats={data.sideChats} />}
       {connectionLayout && <NodeInputRegion nodeId={id} compact={overview} />}
 
       {/* Keep one cue when the overview has no replay button. */}
       {isStale && overview && (glyphTier || data.isLoading) && (
-        <span className="pointer-events-none absolute top-0 right-3 -translate-y-1/2 size-2 rounded-full bg-amber-500 z-10" role="img" aria-label={t('node.staleBadge')} data-stale-dot data-type-surface="node-badge" />
+        <span className="pointer-events-none absolute top-0 right-3 -translate-y-1/2 size-2 rounded-full bg-warning z-10" role="img" aria-label={t('node.staleBadge')} data-stale-dot data-type-surface="node-badge" />
       )}
       {glyphTier ? (
         <div
@@ -606,11 +613,11 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
         >
           <NodeOverview
             name={nodeName}
-            action={<NodeDetailsButton nodeId={id} />}
+            action={<>{!!data.sideChats?.length && <NodeChatButton nodeId={id} chats={data.sideChats} />}<NodeDetailsButton nodeId={id} /></>}
             source={nodeNameSource}
             compact
             variant={isStart ? 'start' : 'thought'}
-            icon={data.generationFailed ? <AlertTriangle className="text-red-600" /> : data.isLoading ? <Loader2 className="animate-spin" /> : data.digestOf ? <BookOpen /> : glyphSeal ? <span role="img" aria-label={badgeTitle} className={glyphSeal.cls}>{glyphSeal.glyph}</span> : undefined}
+            icon={data.generationFailed ? <AlertTriangle className="text-danger" /> : data.isLoading ? <Loader2 className="animate-spin" /> : data.digestOf ? <BookOpen /> : glyphSeal ? <span role="img" aria-label={badgeTitle} className={glyphSeal.cls}>{glyphSeal.glyph}</span> : undefined}
           />
         </div>
       ) : (
@@ -622,21 +629,23 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           <div className="node-header-identity">
             <button data-node-header-fold onClick={toggleBody}
               aria-label={t(zoomedOut || isCollapsed ? 'node.expandCard' : 'node.collapseCard')} className={`nodrag nopan rounded-control w-7 h-7 flex items-center justify-center transition-colors text-body font-bold ${
-                isHuman ? 'text-warm bg-warm/10 hover:bg-warm/15'
-                  : isStart || isCollapsed ? 'text-accent bg-accent/10 hover:bg-accent/15'
-                    : 'text-ink-faint hover:bg-wash'
+                isStart || isCollapsed ? 'text-accent bg-accent/10 hover:bg-accent/15'
+                  : 'text-ink-faint hover:bg-wash'
               }`}>
               {zoomedOut || isCollapsed ? <ChevronRight size={18} strokeWidth={1.75} /> : <ChevronDown size={18} strokeWidth={1.75} />}
             </button>
           </div>
           <div className="node-header-author">
-            {!isHuman && <NodeExecutionBadge data={data} />}
-            {!isHuman && headerModel && <span className="text-meta text-ink-faint" aria-hidden="true">/</span>}
+            <NodeExecutionBadge data={data} />
+            {headerModel && <span className="text-meta text-ink-faint" aria-hidden="true">/</span>}
             {headerModel && <span className="text-meta font-mono text-ink truncate" data-tooltip={modelHint}
               data-tooltip-overflow={modelHint === shortAuthorLabel || undefined}>
               {shortAuthorLabel}
             </span>}
           </div>
+          {stopped && !overview && (
+            <span className="text-meta text-ink-muted shrink-0" data-node-generation-stopped>{t('node.generationStopped')}</span>
+          )}
           <NodeTokenUsage data={data} />
           <div className="node-header-actions nodrag nopan">
             <button ref={headerMenuButton} type="button" data-node-header-menu data-export-omit="node-menu"
@@ -646,12 +655,13 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
               className="rounded-control w-7 h-7 items-center justify-center text-ink-muted hover:bg-wash">
               <Ellipsis size={16} strokeWidth={1.75} />
             </button>
+            {!!data.sideChats?.length && <NodeChatButton nodeId={id} chats={data.sideChats} />}
             <NodeDetailsButton nodeId={id} />
             {data.isLoading && (
               <button
                 data-node-header-stop data-export-omit="run" onClick={(e) => { e.stopPropagation(); stopGeneration(id); }}
                 aria-label={t('actions.stop')}
-                className="text-white bg-red-500 hover:bg-red-600 rounded-control w-7 h-7 flex items-center justify-center transition-colors"
+                className="text-white bg-danger-action hover:bg-danger-action-strong rounded-control w-7 h-7 flex items-center justify-center transition-colors"
               >
                 <Square size={10} strokeWidth={1.75} fill="currentColor" />
               </button>
@@ -682,7 +692,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
               }}
 
               data-condensed-from
-              className="nodrag nopan text-control bg-accent/10 text-accent hover:bg-accent/20 px-1.5 py-0.5 rounded-tag flex items-center gap-1 font-medium transition-colors"
+              className="nodrag nopan text-control bg-accent/10 text-accent-strong hover:bg-accent/20 px-1.5 py-0.5 rounded-tag flex items-center gap-1 font-medium transition-colors"
             >
               <Minimize2 size={11} strokeWidth={1.75} /> {fmt(t('node.condensedFrom'), { n: String(data.condensedFrom.length) })}
             </button>
@@ -693,24 +703,14 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
 
               data-stale-badge
               aria-description={isViewerMode ? undefined : staleTitle}
-              className="nodrag nopan text-control text-ink-muted hover:bg-amber-500/10 focus-visible:bg-amber-500/10 px-1.5 py-0.5 rounded-tag flex items-center gap-1 transition-colors"
+              className="nodrag nopan text-control text-ink-muted hover:bg-warning-wash focus-visible:bg-warning-wash px-1.5 py-0.5 rounded-tag flex items-center gap-1 transition-colors"
             >
-              <RefreshCw className="text-amber-600" size={11} strokeWidth={1.75} /> {t('node.staleBadge')}
+              <RefreshCw className="text-warning" size={11} strokeWidth={1.75} /> {t('node.staleBadge')}
             </button>
           )}
           {data.archived && (
-            <span className="text-control bg-amber-500/10 text-amber-600 px-1.5 py-0.5 rounded-tag flex items-center gap-1 font-medium" data-tooltip={t('archive.badgeTitle')}>
+            <span className="text-control bg-warning-wash text-warning px-1.5 py-0.5 rounded-tag flex items-center gap-1 font-medium" data-tooltip={t('archive.badgeTitle')}>
               <Archive size={11} strokeWidth={1.75} /> {t('archive.badge')}
-            </span>
-          )}
-          {isHuman && (
-            <span className="text-control bg-warm/10 text-warm px-1.5 py-0.5 rounded-tag flex items-center gap-1 font-medium">
-              <UserRound size={11} strokeWidth={1.75} /> {isAwaitingHuman ? t('paradigm.yourTurn') : t('paradigm.kind.human')}
-            </span>
-          )}
-          {isWaitingUpstream && (
-            <span className="text-control bg-wash text-ink-faint px-1.5 py-0.5 rounded-tag flex items-center gap-1 font-medium">
-              <Hourglass size={11} strokeWidth={1.75} /> {t('paradigm.waitingUpstream')}
             </span>
           )}
         </div>
@@ -726,7 +726,8 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       )}
 
       {!isCollapsed && !zoomedOut && (
-        <div className={`p-surface-inset min-h-0 ${splitEnabled ? 'conversation-node-split-body' : 'conversation-question-body'} nodrag nopan`} data-thought-body data-conversation-split-body={splitEnabled || undefined}
+        <div className={`p-surface-inset min-h-0 ${splitEnabled ? 'conversation-node-split-body' : 'conversation-question-body'} nodrag nopan${hideBody ? ' invisible' : ''}`}
+          inert={hideBody} data-thought-body data-conversation-split-body={splitEnabled || undefined}
           data-sized-question={sizedQuestion || undefined}
           data-has-response-footer={responseFooter || undefined}
           data-cursor="neutral" onMouseUp={highlighter.markSelection}>
@@ -741,7 +742,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
             editing={!!editingQuestionHere} focusOnEdit={!!questionEditActive} source={editingQuestionHere || draftBubble ? editValue : displayedQuestion} />
           <MarkdownViewportAnchor root={nodeRef} reading="[data-conversation-answer]" editor="[data-canvas-response-editor]"
             editing={!!editingResponseHere} streaming={data.isLoading} source={editingResponseHere ? editResponseValue : data.response} />
-          <ConversationSplit nodeId={id} surface="node" enabled={splitEnabled} questionEditing={editingQuestionHere && !isHuman}
+          <ConversationSplit nodeId={id} surface="node" enabled={splitEnabled} questionEditing={editingQuestionHere}
             hasBranches={hasBranches}
             answerEditor={editingResponseHere ? { ref: responseEditorRef, onBlur: responseDismiss.onBlur,
               readingHeight: fixedHeight != null ? responseReadingHeight : undefined } : undefined} question={<>
@@ -749,32 +750,18 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           {/* Question */}
           {editingQuestionHere ? (
             <div ref={questionEditorRef} onBlur={questionDismiss.onBlur}
-              data-cursor={isHuman ? 'neutral' : 'text'} onMouseDown={isHuman ? undefined : focusComposerBackground}
+              data-cursor="text" onMouseDown={focusComposerBackground}
               onFocusCapture={event => {
                 if (awaiting && !questionEditActive && !event.target.closest('[data-node-execution-picker], [data-node-model-picker]')) setEditing(id, true);
               }}
-              className={isHuman ? 'conversation-question-editor' : 'node-question-composer question-composer'}>
+              className="node-question-composer question-composer">
               {splitEnabled ? <div className="question-composer-viewport nowheel">{questionInput}</div> : questionInput}
-              {!isHuman && (
-                <QuestionComposerBar nodeId={id} surface="canvas" canResend={canResend}
-                  bubble={bubbleButton}
-                  draftExecution={executionDraft.pending ? executionDraft.effective : undefined}
-                  onModelOpenChange={setModelMenuOpen} onSubmit={handleEditSubmit}
-                  onCancel={isQuestionComposer ? undefined : cancelQuestionEdit}
-                  disabled={!editValue.trim() || filesPending || modelUnavailable} />
-              )}
-              {isHuman && (
-                <div className="question-editor-actions flex items-center justify-end gap-2 mt-1.5">
-                  {bubbleButton}
-                  <button
-                    onClick={handleEditSubmit}
-                    disabled={!editValue.trim() || filesPending}
-                    className="text-control bg-warm hover:opacity-85 disabled:opacity-30 when-unavailable text-white px-4 py-1.5 rounded-control transition-all flex items-center gap-1.5"
-                  >
-                    <Check size={12} strokeWidth={2.25} /> {t('paradigm.start')}
-                  </button>
-                </div>
-              )}
+              <QuestionComposerBar nodeId={id} surface="canvas" canResend={canResend}
+                bubble={bubbleButton}
+                draftExecution={executionDraft.pending ? executionDraft.effective : undefined}
+                onModelOpenChange={setModelMenuOpen} onSubmit={handleEditSubmit}
+                onCancel={isQuestionComposer ? undefined : cancelQuestionEdit}
+                disabled={!editValue.trim() || filesPending || modelUnavailable} />
             </div>
           ) : (
             // Keep the default preview compact until the user sizes the card.
@@ -810,13 +797,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
               {data.pendingApprovals.map((req) => <ApprovalCard key={req.id} nodeId={id} request={req} compact />)}
             </div>
           )}
-          {/* Response — a human turn / pending ask has none by design; a
-              waiting prompt step shows its pending state instead of an empty box */}
-          {isHuman || isAwaitingAsk ? null : isWaitingUpstream ? (
-            <div className="border-2 border-dashed border-line rounded-content py-3 px-3 text-control text-ink-faint flex items-center gap-2">
-              <Hourglass size={13} strokeWidth={1.75} /> {t('paradigm.waitingUpstream')}
-            </div>
-          ) : data.isLoading ? (
+          {isAwaitingAsk ? null : data.isLoading ? (
             activity.length > 0 ? (
               <AgentActivityView entries={activity} running compact base={data.agentSession?.cwd ?? data.importSource?.cwd} answerData={data} />
             ) : data.agentTrace && data.agentTrace.length > 0 && (!data.response || data.restreaming) ? (
@@ -865,7 +846,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
               data-canvas-response-editor data-editor="prose" data-editor-border="none"
               rows={1}
             />
-          ) : (
+          ) : emptyStop ? null : (
             <>
             <div
               data-highlight-turn="response"
@@ -885,7 +866,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
               <Globe size={11} strokeWidth={1.75} className="shrink-0" />
               {references.slice(0, 3).map((r, i) =>
                 r.url ? (
-                  <a key={i} href={r.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-accent/80 hover:text-accent hover:underline nopan">
+                  <a key={i} href={r.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-accent hover:text-accent-strong hover:underline nopan">
                     [{i + 1}] {r.title.length > 44 ? r.title.slice(0, 44) + '…' : r.title}
                   </a>
                 ) : (
@@ -909,9 +890,6 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           {/* Keep actions for the displayed version below both scrolling panes. */}
           {responseActions && (
             <div className="conversation-actions nowheel flex flex-wrap items-center gap-0.5 text-ink-faint" data-node-response-footer>
-              {awaiting === 'stopped' && !isStoppedPlaceholder(data.response) && (
-                <span className="text-meta text-ink-muted mr-1">{t('node.generationStopped')}</span>
-              )}
               {!isViewerMode && (
                 <button
                   data-export-omit="run" onClick={(e) => { e.stopPropagation(); void rerunNode(id); }}
@@ -921,8 +899,8 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
                   <RefreshCw size={14} strokeWidth={1.75} />
                 </button>
               )}
-              <MessageCopyButton kind="response" key={data.responseIndex} text={data.response} />
-              {!isViewerMode && (
+              {!emptyStop && <MessageCopyButton kind="response" key={data.responseIndex} text={data.response} />}
+              {!isViewerMode && !emptyStop && (
                 <button
                   ref={responseEditButtonRef}
                   onClick={(e) => { e.stopPropagation(); startEditResponse(); }}
@@ -969,7 +947,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
 
           {/* Failure status; the question composer owns sending again. */}
           {responseFailure && (
-            <div className="nowheel mt-2 flex flex-wrap items-center gap-2 text-control text-red-600 bg-red-50 border border-red-100 rounded-content px-3 py-2" data-node-response-footer>
+            <div className="nowheel mt-2 flex flex-wrap items-center gap-2 text-control text-danger bg-danger-wash border border-danger/25 rounded-content px-3 py-2" data-node-response-footer>
               <AlertTriangle size={14} strokeWidth={1.75} className="shrink-0" />
               {t('common.generationFailed')}
               {hasMultipleVersions && <ResponseVersions nodeId={id} index={data.responseIndex} count={data.responses.length} allowDelete={false} />}

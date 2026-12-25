@@ -1,6 +1,7 @@
 import { canvasFunctionStyles } from './canvas-function-styles';
 import { MINIMAP_NODE_CLASS_PREFIX, minimapNodeClass } from './canvas-minimap';
 import { FRAME_HEADER_INSET, frameHeaderScale } from './frame-sizing';
+import { observeTopicTitle } from './mind-map-geometry';
 import { bindOfflineEdges, updateOfflineSidePorts } from './canvas-html-edge-geometry';
 import { readerDockGeometry } from './reader-dock';
 import { observeCanvasSidebarCamera } from './canvas-sidebar-camera';
@@ -13,6 +14,7 @@ import { semanticZoomSnapshot } from './semantic-zoom-state';
 (() => {
   const flow = document.querySelector('.react-flow[data-export-camera]');
   const world = flow.querySelector('.react-flow__viewport');
+  for (const topic of world.querySelectorAll('[data-mindmap-topic]')) observeTopicTitle(topic);
   const initial = JSON.parse(flow.dataset.exportCamera);
   browserZoom.setState(Number(document.documentElement.style.getPropertyValue('--app-zoom')) || 1);
   const clampZoom = value => Math.max(screenZoom(.04), Math.min(screenZoom(2), value));

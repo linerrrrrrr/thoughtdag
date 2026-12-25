@@ -129,9 +129,6 @@ export interface AddQuestionOptions {
 export interface LlmSlice {
   addQuestion: (question: string, opts?: AddQuestionOptions) => void;
   editQuestion: (nodeId: string, question: string, execution?: QuestionExecutionSelection, queued?: QueuedAsk) => void | Promise<void>;
-  /** A paradigm human turn: record the question WITHOUT generating (the
-   *  answers belong to downstream prompt nodes), then advance the cascade. */
-  submitHumanTurn: (nodeId: string, question: string) => void;
   regenerate: (nodeId: string) => void;
   batchMergeSummarize: (nodeIds: string[], deleteAfter?: boolean, intent?: string) => void;
   /** Weave the highlights of the selected nodes into one cited passage.

@@ -26,7 +26,7 @@ export function codexThreadIdForVersion(data: ThoughtData, index = data.response
 }
 
 export function displayedCodexThreadId(data: ThoughtData): string | null {
-  if (data.stepKind && data.stepKind !== 'human' && data.stepKind !== 'prompt') return null;
+  if (data.stepKind) return null;
   return data.isLoading ? codexThreadId(data.liveCodexThreadId) : codexThreadIdForVersion(data);
 }
 

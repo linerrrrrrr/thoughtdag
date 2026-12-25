@@ -14,15 +14,15 @@ Conversation details contain no dedicated context-node list or source-ordering s
 - Drag between two distinct nodes on the same canvas. They can be the same kind. Frames have no ports.
 - Use an `@` mention in an ask box to reference a named node.
 
-These defaults apply to an ordinary drag between existing nodes. Conversations include Chat and Agent. Steps include Python, notebook cells, CLI commands, and human and prompt steps in a paradigm. Materials include documents, files, Markdown and web snapshots. Topics have their own row.
+These defaults apply to an ordinary drag between existing nodes. Conversations include Chat and Agent. Runnable nodes include Python scripts, notebook cells and CLI commands. Materials include documents, files, Markdown and web snapshots. Topics have their own row.
 
-| From ↓ / To → | Conversation or step | Material | Mind map topic |
+| From ↓ / To → | Conversation or runnable node | Material | Mind map topic |
 | --- | --- | --- | --- |
-| Conversation or step | Single-node reference | Association only | Association only |
+| Conversation or runnable node | Single-node reference | Association only | Association only |
 | Material | Single-node reference | Association only | Association only |
 | Mind map topic | Association only | Association only | Two-way parent–child branch |
 
-Use the designated inputs in fixed layouts and in the paradigm editor. Port orientation only affects routing. Saved wires retain their purposes.
+Use the designated inputs in fixed layouts. Port orientation only affects routing. Saved wires retain their purposes.
 
 Click a wire and open **Connection purpose** in **Selection properties**. Suppose A already feeds B. The wire between B and C determines what each receives.
 
@@ -31,7 +31,7 @@ Click a wire and open **Connection purpose** in **Selection properties**. Suppos
 | Association only | Dotted, no arrows | No messages, materials, or attachments |
 | Single-node reference | Dashed, one arrow | C receives only B’s own content |
 | Continue conversation | Solid, one arrow | C receives B and its upstream input A |
-| Two-way context | Solid, two arrows | C receives B and A. B also receives C and its upstream inputs |
+| Two-way context | Solid, no arrows | C receives B and A. B also receives C and its upstream inputs |
 
 Two-way connections can form chains. Each node contributes once even if several paths reach it. Each end has its own input order. Connecting nodes never starts a run.
 

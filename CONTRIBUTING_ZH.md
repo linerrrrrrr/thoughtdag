@@ -31,6 +31,8 @@ npm run dev:vite-server   # Vite 默认使用 5173 端口，LLM 代理默认使�
 
 ### 按改动选择验收
 
+新增功能、工作台组件或独立页面时，同步维护[全软件规则覆盖矩阵](docs/reference/rule-coverage.md)。用 `npm run rules:check` 检查遗漏，运行 `npm run rules:report` 查看功能、组件和验收命令的对应关系。
+
 在仓库根目录先预览，再运行。默认检查相对 `HEAD` 的已暂存、未暂存和未忽略的新文件。已提交的改动用 `--base` 指定基准。
 
 ```bash

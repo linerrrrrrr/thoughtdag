@@ -3,7 +3,7 @@ import { contentSelector, controlSelector, elementLabel, elementType } from './e
 const landmarks = 'article,section,aside,form,nav,main,[role=region],[role=toolbar],[role=dialog],[role=alertdialog],[role=menu],[role=listbox],[role=tablist],[role=tree]';
 const readable = 'p,ul,ol,li,dl,dt,dd,tr,th,td,caption,figcaption,blockquote,pre,code,summary,time,kbd,mark';
 const pageNames:Record<string,string> = {
-  canvas:'综合画布页面',settings:'设置页面',template:'范式编辑页面',run:'范式运行页面',home:'首页',
+  canvas:'综合画布页面',settings:'设置页面',home:'首页',
 };
 
 export function productPageTitle(el:Element) {

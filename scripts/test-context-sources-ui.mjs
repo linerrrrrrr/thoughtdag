@@ -259,7 +259,8 @@ try {
   await row('edge-source-b').hover();
   await page.locator('.react-flow__node[data-id="source-b"].context-source-active').waitFor();
   assert.equal(await row('edge-source-b').getAttribute('data-context-order-item'), 'source-b');
-  assert.equal(await page.locator('[data-edge-direction="edge-source-b"]').count(), 2);
+  assert.equal(await page.locator('[data-graph-edge="edge-source-b"]').getAttribute('data-edge-purpose'), 'bidirectional');
+  assert.equal(await page.locator('[data-edge-direction="edge-source-b"]').count(), 0);
   await row('edge-source-b').locator('[data-ctx-up]').click();
   assert.deepEqual((await snapshot()).edges.find(e => e.id === 'edge-source-b').data,
     { isBidirectional: true, contextOrder: 6, reverseContextOrder: 0 });

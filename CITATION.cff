@@ -20,5 +20,4 @@ abstract: >-
   instrument keeps human-AI collaboration legible: context assembly is
   visible and layered, every generation records an upstream fingerprint,
   stale answers are flagged and can be regenerated individually, and runs
-  export as auditable manifests. Reusable workflow templates (paradigms)
-  let researchers design, run, and re-run reasoning experiments.
+  export as auditable manifests.

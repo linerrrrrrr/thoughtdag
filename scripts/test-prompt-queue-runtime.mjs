@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempDisposable } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -12,15 +12,21 @@ const file = { resourceRevision: 'file-resource', name: 'notes.txt', revision: '
 const request = { target, requestId: 'attempt-1', nativeRunId: 'native-run',
   prompt: '', files: [file] };
 
-test('file-only guidance is verified, admitted once and queryable after host recreation', async () => {
-  await using directory = await mkdtempDisposable(join(tmpdir(), 'thoughtdag-guidance-test-'));
+async function temporaryDirectory(t) {
+  const directory = await mkdtemp(join(tmpdir(), 'thoughtdag-guidance-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  return directory;
+}
+
+test('file-only guidance is verified, admitted once and queryable after host recreation', async t => {
+  const directory = await temporaryDirectory(t);
   let release;
   const gate = new Promise(resolve => { release = resolve; });
   let entered;
   const nativeEntry = new Promise(resolve => { entered = resolve; });
   let nativeCalls = 0;
   let activities = 0;
-  const service = guidance.createGuidanceService(directory.path, async address => {
+  const service = guidance.createGuidanceService(directory, async address => {
     assert.deepEqual(address, { canvasId: target.projectId, namespace: 'scope', nodeId: target.nodeId,
       attachmentId: file.resourceRevision, name: file.name, op: 'read', knownRevision: file.revision });
     return { revision: file.revision, path: 'managed/notes.txt' };
@@ -46,7 +52,7 @@ test('file-only guidance is verified, admitted once and queryable after host rec
   release();
   assert.equal(duplicate.outcome, 'unknown');
   assert.equal(nativeCalls, 1);
-  const restarted = guidance.createGuidanceService(directory.path, () => assert.fail(), () => assert.fail());
+  const restarted = guidance.createGuidanceService(directory, () => assert.fail(), () => assert.fail());
   const receipt = await first;
   assert.deepEqual(await restarted.query(request), receipt);
   assert.equal(receipt.outcome, 'accepted');
@@ -57,10 +63,10 @@ test('file-only guidance is verified, admitted once and queryable after host rec
   assert.equal((await restarted.query({ ...request, target: { ...target, versionKey: 'new-version' } })).outcome, 'unknown');
 });
 
-test('an unconfirmed native request stays unknown and cannot be replayed', async () => {
-  await using directory = await mkdtempDisposable(join(tmpdir(), 'thoughtdag-guidance-test-'));
+test('an unconfirmed native request stays unknown and cannot be replayed', async t => {
+  const directory = await temporaryDirectory(t);
   let calls = 0;
-  const service = guidance.createGuidanceService(directory.path, () => assert.fail(), () => ({
+  const service = guidance.createGuidanceService(directory, () => assert.fail(), () => ({
     guidanceScope: () => ({}),
     prepareGuidance: () => async () => { calls++; throw new Error('native connection dropped'); },
   }));
@@ -71,9 +77,9 @@ test('an unconfirmed native request stays unknown and cannot be replayed', async
   assert.equal(calls, 1);
 });
 
-test('the HTTP transport provides V1 capability and persists a definitive preflight rejection', async () => {
-  await using directory = await mkdtempDisposable(join(tmpdir(), 'thoughtdag-guidance-http-'));
-  const runtime = http.createAgentsHttp({ workspaceRoot: join(directory.path, 'workspaces') });
+test('the HTTP transport provides V1 capability and persists a definitive preflight rejection', async t => {
+  const directory = await temporaryDirectory(t);
+  const runtime = http.createAgentsHttp({ workspaceRoot: join(directory, 'workspaces') });
   const listener = createServer(async (req, res) => {
     const parts = [];
     for await (const part of req) parts.push(part);

@@ -67,7 +67,7 @@ export default function AgentMemoryFiles() {
         <div className="text-control text-ink-faint mt-0.5">{t('memory.agentFilesHint')}</div>
       </div>
       {files === null && <div className="text-control text-ink-faint flex items-center gap-2 py-2"><Loader2 size={13} className="animate-spin" /></div>}
-      {error && <p className="text-control text-red-500 py-1">{error}</p>}
+      {error && <p className="text-control text-danger py-1">{error}</p>}
       {files !== null && files.length === 0 && !error && <p className="text-control text-ink-faint italic py-2" data-agent-memories-none>{t('memory.agentFilesNone')}</p>}
       {[...groups.entries()].map(([runner, list]) => (
         <div key={runner} className="mb-3" data-agent-memories-runner={runner}>

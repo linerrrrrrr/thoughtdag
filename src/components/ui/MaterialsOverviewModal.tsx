@@ -99,7 +99,7 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
       <div ref={layerRef} role="dialog" aria-modal="true" aria-label={t('matov.title')} tabIndex={-1} className="overview-dialog bg-card rounded-panel shadow-lg border border-line max-h-[calc(80*var(--ui-vh))] flex flex-col" onClick={(e) => e.stopPropagation()}>
         <div className="overview-dialog-heading px-5 py-3 border-b border-line shrink-0">
           <div className="overview-dialog-title">
-            <Paperclip size={15} strokeWidth={1.75} className="shrink-0 text-warm" />
+            <Paperclip size={15} strokeWidth={1.75} className="shrink-0 text-material-file-ink" />
             <span className="text-section font-semibold text-ink" data-tooltip={t('matov.title')} data-tooltip-overflow>{t('matov.title')}</span>
             <span className="text-meta text-ink-faint">{fmt(t('matov.count'), { n: entries.length })}</span>
           </div>
@@ -128,7 +128,7 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
                     onClick={() => openReader(e)} aria-label={fmt(t('matov.readRecord'), { entry })}
                     aria-haspopup={e.icon === 'img' ? 'dialog' : undefined} data-overview-file={e.attachment?.id}>
                     <span className={`w-7 h-7 rounded-tag flex items-center justify-center shrink-0 ${
-                      e.icon === 'markdown' ? 'bg-amber-100 text-amber-600' : e.icon === 'link' ? 'bg-cyan-100 text-cyan-700' : 'bg-wash text-ink-muted'
+                      e.icon === 'markdown' ? 'bg-material-markdown text-material-markdown-ink' : e.icon === 'link' ? 'bg-info-wash text-info' : 'bg-wash text-ink-muted'
                     }`}>
                       <Icon size={14} strokeWidth={1.75} />
                     </span>

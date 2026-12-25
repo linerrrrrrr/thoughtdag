@@ -30,6 +30,8 @@ export default function NodeResizeControls({ id, selected, overview = false, fra
   const updateNodeInternals = useUpdateNodeInternals();
   const ref = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
+  const dragged = useRef(false);
+  const firstClickDragged = useRef(false);
   const [active, setActive] = useState<ResizeEdge | null>(null);
   useLayoutEffect(() => () => gesture.current?.resize.finish(true), [id, overview]);
   useLayoutEffect(() => { if (unavailable || multi) gesture.current?.resize.finish(true); }, [unavailable, multi]);
@@ -54,6 +56,7 @@ export default function NodeResizeControls({ id, selected, overview = false, fra
     const original = state.nodes.find(node => node.id === id);
     if (!original || original.selectable === false) return;
     const target = event.currentTarget;
+    dragged.current = false;
     const pointerId = event.pointerId;
     const pick = () => {
       target.focus({ preventScroll: true });
@@ -66,7 +69,10 @@ export default function NodeResizeControls({ id, selected, overview = false, fra
     const { transform, snapGrid, snapToGrid } = flow.getState();
     const resize = startCanvasResize({ flow, originals: [basisFor(original, transform[2])], edge, primaryId: id,
       overviewIds: overview ? new Set([id]) : undefined, grid: snapToGrid ? snapGrid : undefined,
-      pointer: { x: event.clientX, y: event.clientY }, onEngage: deferPick ? pick : undefined, finish: () => {
+      pointer: { x: event.clientX, y: event.clientY }, onEngage: () => {
+        dragged.current = true;
+        if (deferPick) pick();
+      }, finish: () => {
         gesture.current = null;
         setActive(null);
         if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
@@ -109,10 +115,16 @@ export default function NodeResizeControls({ id, selected, overview = false, fra
       aria-label={edge === 'bottom' && !overview && !frame ? t('node.resizeHeight') : t(`resizeEdge.${edge}`)}
       onPointerDown={event => start(event, edge)} onPointerMove={move}
       onPointerUp={event => release(event)} onPointerCancel={event => release(event, true)} onLostPointerCapture={event => release(event, true)}
-      onClick={event => { event.stopPropagation(); if (edge === 'bottom' && event.detail === 0) toggleFitHeight(); }}
+      onClick={event => {
+        event.stopPropagation();
+        if (edge !== 'bottom') return;
+        if (event.detail === 0) toggleFitHeight();
+        if (event.detail === 1) firstClickDragged.current = dragged.current;
+      }}
       onDoubleClick={event => {
         event.stopPropagation();
-        if (edge === 'bottom' && !hasSelectionModifier(event)) toggleFitHeight();
+        // A browser may deliver a double click even if one press was a short drag.
+        if (edge === 'bottom' && !dragged.current && !firstClickDragged.current && !hasSelectionModifier(event)) toggleFitHeight();
       }}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;

@@ -69,7 +69,7 @@
 }
 .input-source-action:hover { color: var(--color-accent-strong); }
 .input-source-row[data-input-excluded] .input-source-copy { opacity: .65; }
-.input-source-change { grid-column: 1 / -1; white-space: normal; color: var(--color-warm); padding: 0 var(--spacing-control-gap) var(--spacing-related); }
+.input-source-change { grid-column: 1 / -1; white-space: normal; color: var(--color-warning); padding: 0 var(--spacing-control-gap) var(--spacing-related); }
 [data-input-compact] .node-input-heading {
   min-height: calc(44px * var(--overview-density));
   gap: var(--overview-gap);

@@ -156,7 +156,11 @@ try {
   const progress = Array.from({ length: 28 }, (_, i) => ({
     ...entries[1], id: `progress-${i}`, text: `正在验证第 ${i + 1} 项。`,
   }));
-  for (const [surface, fitContentHeight] of [[node(), true], [node(), undefined], [panel, undefined]]) {
+  // Append to one stream across all surfaces. Replaying the earlier, shorter
+  // answer would restore the preview height held by the history toggle until
+  // the next delta. That would compare two different reading sizes.
+  let transcript = liveText;
+  for (const [surface, fitContentHeight, step] of [[node(), true, 1], [node(), undefined, 2], [panel, undefined, 3]]) {
     const streamAnswer = text => patch({ fitContentHeight, response: text,
       agentActivity: [...progress, { ...withAnswer.at(-1), text }] });
     const timeline = surface.locator('.activity-scroll');
@@ -170,9 +174,16 @@ try {
       };
     });
     const atBottom = () => timeline.evaluate(el => Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop) < 2);
-    await streamAnswer(liveText);
+    const start = `开始第 ${step} 轮验证。`;
+    transcript += `\n\n${start}`;
+    await streamAnswer(transcript);
     await row(surface, 'progress-27').waitFor();
+    await timeline.getByText(start, { exact: true }).waitFor();
     const before = await heights();
+    if (before.card !== undefined) {
+      assert.equal(await timeline.evaluate(el => el.closest('.conversation-node').style.height), '',
+        'Each canvas sample starts at its natural height without a held preview');
+    }
     assert.ok(await atBottom());
     await timeline.hover();
     await page.mouse.wheel(0, -200);
@@ -184,9 +195,11 @@ try {
       return rect.top >= pane.top - 1 && rect.bottom <= pane.bottom + 1;
     }), 'The whole follow button fits in the visible answer pane');
     const paused = await timeline.evaluate(el => el.scrollTop);
-    const next = `${liveText}\n\n继续验证下一项。`;
-    await streamAnswer(next);
-    await timeline.getByText('继续验证下一项。', { exact: true }).waitFor();
+    const next = `继续验证第 ${step} 轮的下一项。`;
+    transcript += `\n\n${next}`;
+    await streamAnswer(transcript);
+    await timeline.getByText(next, { exact: true }).waitFor();
+    assert.deepEqual(await heights(), before, 'Streaming while paused preserves the timeline and card height');
     assert.equal(await timeline.evaluate(el => el.scrollTop), paused, 'New activity preserves the reading position');
     await follow.click();
     await follow.waitFor({ state: 'hidden' });
@@ -194,8 +207,10 @@ try {
     assert.ok(await atBottom(), 'Follow returns to the latest activity');
     assert.ok(await timeline.evaluate(el => el.getBoundingClientRect().bottom <=
       el.closest('[data-conversation-split-answer]').getBoundingClientRect().bottom + 1), 'The end of the timeline is visible');
-    await streamAnswer(`${next}\n\n验证通过。`);
-    await timeline.getByText('验证通过。', { exact: true }).waitFor();
+    const done = `第 ${step} 轮验证通过。`;
+    transcript += `\n\n${done}`;
+    await streamAnswer(transcript);
+    await timeline.getByText(done, { exact: true }).waitFor();
     assert.deepEqual(await heights(), before, 'Streaming preserves the timeline and card height');
     assert.ok(await atBottom(), 'Following includes the next paragraph and its spacing');
   }

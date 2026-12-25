@@ -444,21 +444,6 @@ try {
   assert.equal(await page.evaluate(() => window.__draftSurfaceSends.length), 4);
   pass('The node menu reveals a bubble even from compact detail with a stopped answer and two image attachments');
 
-  await page.evaluate(id => window.__store.setState(state => ({ nodes: state.nodes.map(node => node.id === id
-    ? { ...node, data: { ...node.data, stepKind: 'human', question: '', response: '', responses: [],
-      responseIndex: -1, questionBubbleVersion: undefined, detailLevel: 'summary', isEditing: true, questionEditor: 'canvas' } }
-    : node) })), nodeId);
-  await canvasInput().blur();
-  await card(nodeId).locator('[data-editor-frame="composer"]').click({ position: { x: 3, y: 12 } });
-  assert.equal(await focused(canvasInput()), true, 'Human-step padding focuses its own editor');
-  await canvasInput().fill('人工步骤的草稿');
-  await card(nodeId).locator('[data-show-question-bubble]').click();
-  assert.equal(await bubble(card(nodeId)).locator('p').innerText(), '人工步骤的草稿');
-  await card(nodeId).locator('[data-edit-question]').click();
-  assert.equal(await canvasInput().inputValue(), '人工步骤的草稿');
-  assert.equal((await data()).question, '');
-  assert.equal(await page.evaluate(() => window.__draftSurfaceSends.length), 4);
-  pass('An active human step can display its draft at overview zoom without completing the step');
   assert.deepEqual(errors, [], 'No page errors');
   assert.deepEqual(writes, [], 'No real API writes');
 } catch (error) {

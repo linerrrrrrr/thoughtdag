@@ -80,6 +80,13 @@ export const RESIZE_HIT_SIZE = 32;
 
 const camera = 'var(--tdag-zoom, 1)';
 const strokeScale = `var(--function-edge-stroke, ${css.edgeStroke(camera)})`;
+// A 2-unit contour and a saved 3-unit branch share one scale at every zoom.
+// Keep a half-pixel minimum on the line so curves remain continuous in overview.
+export const topicStrokeScale = `calc(clamp(0.5, 0.6 * sqrt(${camera}), 0.6) / (3 * ${camera}))`;
+export const branchStrokeScale = {
+  normal: `var(--function-edge-stroke, ${topicStrokeScale})`,
+  emphasized: `var(--function-edge-stroke, calc(5 / ${SELECTED_EDGE_WIDTH} * ${topicStrokeScale}))`,
+};
 const interior = 'var(--node-interior-scale, 1)';
 export const shellDimensionStyles = {
   '--node-inset': css.inset('var(--node-layout-width)', 'var(--spacing-toolbar-inset)', 'var(--spacing-control-gap)', 'var(--spacing-surface-inset)'),

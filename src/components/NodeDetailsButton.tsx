@@ -1,15 +1,12 @@
 import { BookOpen } from 'lucide-react';
 import { useUiStore } from '../lib/ui-store';
 import { useT } from '../i18n';
-import { useProjects } from '../store/projects';
 import { handleDismissableLayerKeyDown } from '../lib/use-dismissable-layer';
 
 /** Reading a node never changes the canvas selection or its format draft. */
 export default function NodeDetailsButton({ nodeId, label = false, className = '', onToggle }: { nodeId: string; label?: boolean; className?: string; onToggle?: () => void }) {
   const t = useT();
   const active = useUiStore((state) => state.panelOpen && state.panelNodeId === nodeId);
-  const isParadigm = useProjects((state) => state.projects.find((project) => project.id === state.activeId)?.kind === 'paradigm');
-  if (isParadigm) return null;
   return <button type="button" data-node-details={nodeId} aria-pressed={active}
     aria-controls={active ? 'canvas-node-details' : undefined}
     aria-label={t('ctx.openPanel')}

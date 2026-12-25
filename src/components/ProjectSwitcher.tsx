@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Archive, ArchiveRestore, Check, ChevronDown, ChevronRight, Dna, Loader2, Minimize2, PanelsTopLeft, Pencil, Plus, RefreshCw, Trash2, FileUp } from 'lucide-react';
+import { Archive, ArchiveRestore, Check, ChevronDown, ChevronRight, Loader2, Minimize2, PanelsTopLeft, Pencil, Plus, RefreshCw, Trash2, FileUp } from 'lucide-react';
 import HarnessViewSwitch from './ui/HarnessViewSwitch';
 import { useProjects, switchProject, createProject, renameProject, setProjectArchived, refreshProjectIndex } from '../store/projects';
 import { useI18n } from '../i18n';
@@ -37,7 +37,6 @@ export default function ProjectSwitcher({ onSwitched, filesAction, children }: {
   const projects = useProjects((s) => s.projects);
   const activeId = useProjects((s) => s.activeId);
   const switching = useProjects((s) => s.switching);
-  const activeIsParadigm = projects.find((p) => p.id === activeId)?.kind === 'paradigm';
   const [requestedOpen, setOpen] = useState(false);
   const open = useCanvasToolCard('projects', requestedOpen, () => setOpen(false), { placement: 'left' });
   const [libraryRequested, setLibraryRequested] = useState(false);
@@ -109,9 +108,7 @@ export default function ProjectSwitcher({ onSwitched, filesAction, children }: {
           >
             {switching
               ? <Loader2 size={16} strokeWidth={1.75} className="animate-spin shrink-0 text-accent" />
-              : activeIsParadigm
-                ? <Dna size={16} strokeWidth={1.75} className="shrink-0 text-accent" />
-                : <PanelsTopLeft size={16} strokeWidth={1.75} className="shrink-0 text-ink-muted" />}
+              : <PanelsTopLeft size={16} strokeWidth={1.75} className="shrink-0 text-ink-muted" />}
             <span className="truncate font-medium">{active?.name ?? '…'}</span>
             <ChevronDown size={14} strokeWidth={1.75} className="shrink-0 text-ink-faint" />
           </button>
@@ -177,7 +174,7 @@ export default function ProjectSwitcher({ onSwitched, filesAction, children }: {
                     </button>
                     <button
                       aria-label={t('switcher.archive')} data-tooltip={t('switcher.archiveHint')}
-                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-ink-faint hover:text-amber-600 p-1 rounded-control transition-all shrink-0"
+                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-ink-faint hover:text-warning p-1 rounded-control transition-all shrink-0"
                       disabled={projectActions.busy} onClick={(e) => { e.stopPropagation(); void projectActions.run(p, 'archive'); }}
                       data-archive-canvas
                     >

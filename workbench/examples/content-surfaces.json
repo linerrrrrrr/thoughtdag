@@ -232,23 +232,5 @@
     "file": "src/components/focus-panel/AttachmentsSection.tsx",
     "symbol": "AttachmentRowButton",
     "group": "content"
-  },
-  {
-    "key": "StudyDesk",
-    "file": "src/components/StudyPanel.tsx",
-    "symbol": "StudyDesk",
-    "group": "content"
-  },
-  {
-    "key": "StudyCardEditor",
-    "file": "src/components/StudyCards.tsx",
-    "symbol": "StudyCardEditor",
-    "group": "content"
-  },
-  {
-    "key": "StudyCardReview",
-    "file": "src/components/StudyCards.tsx",
-    "symbol": "StudyCardReview",
-    "group": "content"
   }
 ]

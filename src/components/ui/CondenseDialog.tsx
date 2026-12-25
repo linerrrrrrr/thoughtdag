@@ -215,7 +215,7 @@ export default function CondenseDialog({ onFocusSegment }: { onFocusSegment?: (n
             </div>
           )}
           <button onClick={() => cancelCondenseRun()} data-condense-cancel
-            className="self-start mt-3 text-control text-ink-muted hover:text-red-600 px-3 py-1.5 rounded-control hover:bg-wash transition-colors">
+            className="self-start mt-3 text-control text-ink-muted hover:text-danger px-3 py-1.5 rounded-control hover:bg-wash transition-colors">
             {t('common.cancel')}
           </button>
         </div>
@@ -223,7 +223,7 @@ export default function CondenseDialog({ onFocusSegment }: { onFocusSegment?: (n
 
       {run.status === 'error' && (
         <div className="flex flex-col gap-2 py-3">
-          <p className="text-control text-red-600">{run.error}</p>
+          <p className="text-control text-danger">{run.error}</p>
           <button onClick={() => useUiStore.getState().setCondenseRun({ status: 'idle', error: undefined })}
             className="self-start text-control text-ink-muted hover:text-ink px-3 py-1.5 rounded-control hover:bg-wash transition-colors">
             {t('common.cancel')}
@@ -233,12 +233,12 @@ export default function CondenseDialog({ onFocusSegment }: { onFocusSegment?: (n
 
       {run.status === 'done' && (
         <div className="flex flex-col gap-3 py-3">
-          <div className="flex items-center gap-2 text-control text-green-700">
+          <div className="flex items-center gap-2 text-control text-success">
             <Check size={16} /> {t('condense.copyReady')}
           </div>
           <p className="text-control text-ink-faint">{t('condense.copyCompareHint')}</p>
           <div className="flex items-center gap-2">
-            <button onClick={focusCopy} className="text-control bg-accent/10 text-accent hover:bg-accent/20 px-3 py-2 rounded-control transition-colors">
+            <button onClick={focusCopy} className="text-control bg-accent/10 text-accent-strong hover:bg-accent/20 px-3 py-2 rounded-control transition-colors">
               {t('condense.viewCopy')}
             </button>
             <button onClick={archiveOriginal} data-condense-archive-original

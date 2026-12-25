@@ -42,6 +42,7 @@ try {
         isEditingResponse: false, isCollapsed: false, tokenCount: 0, highlights: [], attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [] };
       const nodes = ['file-a', 'file-b', 'question', 'frame'].map((id, i) => ({
         id, type: 'thought', position: { x: 95 + (i % 2) * 470, y: 120 + Math.floor(i / 2) * 310 }, width: 430,
+        ...(id === 'frame' && { height: 240 }),
         data: id.startsWith('file') ? { ...data, nodeNumber: i ? 12 : 3, stepKind: 'file', attachments: [
           { id: 'attachment-' + id, name: 'plan.txt', type: 'text/plain', size: 4, content: 'text' }] }
           : { ...data, stepKind: id === 'frame' ? 'frame' : undefined, question: id === 'frame' ? 'Group' : 'Review plan' },
@@ -103,16 +104,8 @@ try {
     assert.equal(await action.count(), 0, 'Frames have no node number');
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'hidden' });
-    await page.evaluate(() => window.__projects.setState(s => ({
-      projects: s.projects.map(p => p.id === s.activeId ? { ...p, kind: 'paradigm' } : p),
-    })));
-    await card('question').locator('[data-node-paradigm]').waitFor();
-    for (const [level, zoom] of levels) {
-      await setLevel(level, zoom);
-      await checkNumber('question', 13, level);
-    }
     assert.deepEqual(errors, []);
-    console.log('PASS hidden numbers, copy from file/conversation/paradigm menus at all detail levels, frame exclusion and dismissal (' + lang + ', ' + colorScheme + ')');
+    console.log('PASS hidden numbers, copy from file/conversation menus at all detail levels, frame exclusion and dismissal (' + lang + ', ' + colorScheme + ')');
     await context.close();
   }
 } finally {

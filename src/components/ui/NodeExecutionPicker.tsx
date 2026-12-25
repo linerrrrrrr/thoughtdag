@@ -19,7 +19,7 @@ export default function NodeExecutionPicker({ nodeId, revision = false, onOpenCh
   const setModel = useStore(state => state.setNodeModel);
   const setAgentOptions = useStore(state => state.setNodeAgentOptions);
   const globalModel = useUiStore(state => state.selectedModel);
-  const editable = !!data && !data.isLoading && data.stepKind !== 'human'
+  const editable = !!data && !data.isLoading
     && (revision || (!data.response && !data.responses.length) || isInterruptedResponse(data));
   const { effective, pickModel, setAgentOptions: stageAgentOptions } = useQuestionExecutionDraft(nodeId, data, revision && editable);
   const models = useModels(editable);

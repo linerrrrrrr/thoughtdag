@@ -8,8 +8,8 @@ import {
 function catalog() {
   return {
     projects: [
-      { id: 'p1', name: 'Canvas one', folderId: 'a', updatedAt: 100, archived: false, kind: 'chat' },
-      { id: 'p2', name: 'Canvas two', folderId: undefined, updatedAt: 200, archived: true, kind: 'paradigm' },
+      { id: 'p1', name: 'Canvas one', folderId: 'a', updatedAt: 100, archived: false },
+      { id: 'p2', name: 'Canvas two', folderId: undefined, updatedAt: 200, archived: true },
     ],
     folders: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }],
     activeId: 'p1',
@@ -24,7 +24,7 @@ test('moving a canvas preserves timestamps, graph identity, active canvas, and a
   assert.equal(result.index.projects[0].folderId, 'b');
   assert.equal(result.index.projects[0].updatedAt, 100);
   assert.equal(result.index.projects[0].name, 'Canvas one');
-  assert.equal(result.index.projects[0].kind, 'chat');
+  assert.equal(result.index.projects[0].archived, false);
   assert.equal(result.index.projects[1], before.projects[1]);
   assert.equal(result.index.activeId, 'p1');
   assert.equal(result.index.extraCatalogField, before.extraCatalogField);
@@ -66,7 +66,7 @@ test('undo retains another window’s rename, graph update, newly created canvas
     projects: [
       { ...moved.index.projects[0], name: 'Renamed elsewhere', updatedAt: 999, archived: true },
       moved.index.projects[1],
-      { id: 'p3', name: 'New elsewhere', folderId: 'c', updatedAt: 300, archived: false, kind: 'chat' },
+      { id: 'p3', name: 'New elsewhere', folderId: 'c', updatedAt: 300, archived: false },
     ],
   };
   const restored = applyLibraryOrganizationUndo(concurrent, moved.undo, 'undo-r1');

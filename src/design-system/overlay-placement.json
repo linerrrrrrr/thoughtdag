@@ -39,7 +39,7 @@
       "title": "画布工具栏与选区",
       "frame": "顶部卡片排在画布标题栏下方。左卡与项目栏左边对齐，右卡与主工具栏右边对齐。文档和代码菜单停靠在左侧创建工具栏旁。画布平移或缩放时，卡片留在对应工具栏旁。",
       "fallback": "随工具栏和窗口重新测量，限制可用宽高。选区卡片给框选类型条留位，其他工具使用自己的停靠位。",
-      "coexistence": "项目、回答模型、新建文档与代码、布局、详细程度、画布聊天、搜索、分区导航、诊断、跨画布任务、更多和选区属性共用一个工具卡位。打开设置或画布库也会替换当前卡片，关闭后旧卡不自动重开。",
+      "coexistence": "项目、回答模型、新建文档与代码、布局、详细程度、画布聊天、小窗聊天、搜索、分区导航、诊断、跨画布任务、更多和选区属性共用一个工具卡位。打开设置或画布库也会替换当前卡片，关闭后旧卡不自动重开。",
       "evidence": [
         "src/lib/use-canvas-panel-position.ts#useCanvasPanelPosition",
         "src/lib/use-canvas-tool-card.ts#useCanvasToolCard"
@@ -120,6 +120,19 @@
           "coexistence": "占工具卡位。可在聊天打开时继续操作画布，打开另一张工具卡会替换聊天。",
           "evidence": [
             "src/components/CanvasChat.tsx#data-canvas-chat"
+          ]
+        },
+        {
+          "id": "side-chat",
+          "name": "小窗聊天与 AI 设置",
+          "entry": "右上角「向画布提问」旁的「小窗聊天」、窄屏「更多」或展开阅读器的同名按钮",
+          "natural": "选文提示停靠在工具栏下方。画布小窗在所属节点旁展开，随节点平移和缩放，拖动标题栏可沿边调整位置或换侧。AI 设置在窗内切换。",
+          "fallback": "右侧不足时优先使用空间更大的左侧。窄屏限制小窗宽高并避让顶部工具栏，长选文和回答分别滚动。详情与展开阅读器内优先停在正文栏旁，空间不足时移至选文上方或下方。",
+          "coexistence": "展开时与其他画布工具卡互斥。点击选文下带三点的细线继续聊天。PDF 和 DOCX 预览保留页边的画布提问和批注，文档标注工具优先。一个节点的多段聊天共用标题栏内的三点对话气泡。",
+          "evidence": [
+            "src/components/SideChat.tsx#data-side-chat",
+            "src/components/SideChatMarks.tsx#data-chat-mark",
+            "src/lib/use-side-chat-position.ts#useSideChatPosition"
           ]
         },
         {
@@ -460,12 +473,30 @@
           "name": "操作确认",
           "entry": "需要确认的删除、清空或其他显式操作",
           "natural": "共用确认框在窗口中央，可叠在发起操作的对话框上。",
-          "fallback": "使用 380 个界面单位的宽度，组件未单设高度回退。",
+          "fallback": "宽度最多 380 个界面单位，四周保留边距。长摘录可以单独滚动，优先保留后果说明与操作按钮。",
           "coexistence": "聚焦顶层确认框。删除确认默认聚焦「删除」或「合并并删除」，其他危险操作默认聚焦「取消」。",
           "evidence": [
             "src/components/ui/ConfirmDialog.tsx#role=\"alertdialog\"",
             "src/lib/ui-store.ts#Promise-style"
           ]
+        },
+        {
+          "id": "office-close",
+          "name": "关闭编辑中的办公文档",
+          "entry": "关闭仍需处理更改的办公文档",
+          "natural": "在窗口中央显示文档名、保存说明及操作。",
+          "fallback": "文件名换行，按钮可折行，内容超过窗口高度时在框内滚动。",
+          "coexistence": "位于文档审阅层上方。外点不关闭，默认聚焦取消，Esc 取消关闭。",
+          "evidence": ["src/components/ui/OfficeCloseDialog.tsx#data-office-close-dialog"]
+        },
+        {
+          "id": "office-review",
+          "name": "办公文档改动审阅",
+          "entry": "助手提出需要逐项确认的文档更改",
+          "natural": "居中展示可勾选的改动列表，下方确认应用。",
+          "fallback": "列表在标题与操作区之间滚动，长内容换行。",
+          "coexistence": "外点不关闭，Esc 取消，只有明确确认才应用选中项。",
+          "evidence": ["src/components/ui/OfficeReviewDialog.tsx#data-office-review"]
         },
         {
           "id": "import-chat",
@@ -635,6 +666,24 @@
             "src/components/CanvasLibraryDialog.tsx#data-library-dialog",
             "src/components/CanvasLibrary.tsx#const showAction"
           ]
+        },
+        {
+          "id": "library-folder-menu",
+          "name": "画布库文件夹操作菜单",
+          "entry": "目录中文件夹的操作按钮",
+          "natural": "与按钮右边缘对齐，优先向下展开。",
+          "fallback": "下方空间不足改向上，保留窗口边距，长菜单内部滚动。",
+          "coexistence": "窗口缩放或外部滚动时收起。进入操作对话框时移交焦点。",
+          "evidence": ["src/components/CanvasLibraryMenu.tsx#anchor.bottom", "src/components/CanvasLibrarySidebar.tsx#<CanvasLibraryMenu"]
+        },
+        {
+          "id": "library-preview",
+          "name": "画布库大图概览",
+          "entry": "画布卡片的概览按钮",
+          "natural": "在画布库内居中，保留后方的浏览位置。",
+          "fallback": "面板宽度不超过 760 个界面单位，超高时内部滚动。",
+          "coexistence": "预览不切换活动画布。重命名先处理内层编辑，操作对话框位于预览上方。",
+          "evidence": ["src/components/CanvasLibraryPreviewDialog.tsx#data-library-preview-dialog", "src/components/CanvasLibrary.css#.canvas-library-preview-dialog {"]
         },
         {
           "id": "condense",
@@ -812,6 +861,15 @@
             "src/components/ui/LadderJobCard.tsx#data-ladder-job",
             "src/lib/ladder-reselect.ts#dismissLadderJob"
           ]
+        },
+        {
+          "id": "queue-drag",
+          "name": "提问队列拖动预览",
+          "entry": "拖动队列中的提示词",
+          "natural": "按起始行的屏幕矩形和指针位移移动，保持源行的阅读缩放。",
+          "fallback": "沿用指针位置。宽高无效时不显示预览。",
+          "coexistence": "预览不接受输入，源队列继续处理手势。",
+          "evidence": ["src/components/prompt-queue/PromptQueueDragPreview.tsx#data-prompt-drag-preview"]
         },
         {
           "id": "palette-drag",

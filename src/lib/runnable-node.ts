@@ -1,7 +1,6 @@
 import { create } from 'zustand';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
-import { triggerParadigmCascade } from '../store/streaming';
 import type { RunnableEnvironment, RunnableKind, RunOutput, RunResult, ThoughtData } from '../types';
 import { t } from '../i18n';
 import { countTokens } from '../utils';
@@ -216,15 +215,11 @@ function recordResult(task: RunnableTask) {
     output, outputs: task.outputs, outputTruncated: task.outputTruncated, outputIncomplete: task.outputIncomplete,
     environment: task.environment, kernelGeneration: task.kernelGeneration, cwd: task.cwd,
   };
-  const updated = updateRunnableNode(task.nodeId, {
+  updateRunnableNode(task.nodeId, {
     response: output, responses: [output], responseIndex: 0,
     tokenCount: countTokens(node.data.question + '\n' + output), runResult,
     runHistory: [...(node.data.runHistory || []), ...(old ? [{ ...old, output: old.output ?? node.data.response }] : [])].slice(-8),
   });
-  const project = useProjects.getState().projects.find(item => item.id === task.canvasId);
-  if (updated && task.status === 'success' && task.source === node.data.question && project?.instantiatedFrom && project.kind !== 'paradigm') {
-    triggerParadigmCascade(useStore.getState, task.nodeId);
-  }
 }
 
 function observe(task: RunnableTask): boolean {

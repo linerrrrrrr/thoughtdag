@@ -130,15 +130,21 @@ try {
       const firstLine = segments[1]?.command === 'L' ? { x: segments[1].numbers[0], y: segments[1].numbers[1] } : null;
       const beforeLast = segments.at(-1)?.command === 'L' ? segments.at(-2)?.numbers.slice(-2) : null;
       const lastLine = beforeLast ? { x: beforeLast[0], y: beforeLast[1] } : null;
-      const arrow = document.querySelector(`[data-edge-direction="${edge.id}"]`);
-      const arrowMatrix = matrix.inverse().multiply(arrow.getScreenCTM());
-      const arrowPoint = { x: arrowMatrix.e, y: arrowMatrix.f };
-      const closest = samples.reduce((best, point, index) => Math.hypot(point.x - arrowPoint.x, point.y - arrowPoint.y)
-        < Math.hypot(samples[best].x - arrowPoint.x, samples[best].y - arrowPoint.y) ? index : best, 0);
-      const arrowBefore = at(length * closest / 1200 - 1), arrowAfter = at(length * closest / 1200 + 1);
-      const actualAngle = Math.atan2(arrowMatrix.b, arrowMatrix.a), expectedAngle = Math.atan2(arrowAfter.y - arrowBefore.y, arrowAfter.x - arrowBefore.x);
-      const arrowError = Math.abs(Math.atan2(Math.sin(actualAngle - expectedAngle), Math.cos(actualAngle - expectedAngle))) * 180 / Math.PI;
+      const group = path.closest('[data-graph-edge]');
+      const purpose = group.dataset.edgePurpose;
+      const arrows = group.querySelectorAll('[data-edge-direction], [marker-start], [marker-end]');
+      const arrow = group.querySelector('[data-edge-end="target"]');
+      let arrowError = null;
+      if (arrow) {
+        const arrowMatrix = matrix.inverse().multiply(arrow.getScreenCTM());
+        const gap = point => Math.hypot(point.x - arrowMatrix.e, point.y - arrowMatrix.f);
+        const closest = samples.reduce((best, point, index) => gap(point) < gap(samples[best]) ? index : best, 0);
+        const arrowBefore = at(length * closest / 1200 - 1), arrowAfter = at(length * closest / 1200 + 1);
+        const actualAngle = Math.atan2(arrowMatrix.b, arrowMatrix.a), expectedAngle = Math.atan2(arrowAfter.y - arrowBefore.y, arrowAfter.x - arrowBefore.x);
+        arrowError = Math.abs(Math.atan2(Math.sin(actualAngle - expectedAngle), Math.cos(actualAngle - expectedAngle))) * 180 / Math.PI;
+      }
       return { id: edge.id, sourceHandle: edge.sourceHandle, targetHandle: edge.targetHandle, d, length, start, end,
+        purpose, arrowCount: arrows.length,
         sourceTip: tip(edge.source, edge.sourceHandle), targetTip: tip(edge.target, edge.targetHandle),
         afterStart: at(0.1), beforeEnd: at(length - 0.1), firstLine, lastLine, hits, arrowError,
         samples: Array.from({ length: 51 }, (_, i) => at(length * i / 50)), scale: matrix.a };
@@ -156,7 +162,12 @@ try {
       assert.ok(dx * normal.x + dy * normal.y > 0, `${handle} must point outward from the card`);
       assert.ok(Math.abs(dx * normal.y - dy * normal.x) < 0.015, `${handle} must preserve its normal`);
     }
-    assert.ok(route.arrowError < 2, `${route.id}: arrow follows the rendered curve (${route.arrowError}°)`);
+    if (route.purpose === 'bidirectional' || route.purpose === 'association') {
+      assert.equal(route.arrowCount, 0, route.id);
+    } else {
+      assert.equal(route.arrowCount, 1, route.id);
+      assert.ok(route.arrowError !== null && route.arrowError < 2, `${route.id}: arrow follows the rendered curve (${route.arrowError}°)`);
+    }
     if (leadLength > 0) {
       assert.ok(route.firstLine && route.lastLine, 'both endpoints have real straight segments');
       for (const [a, b, handle] of [[route.start, route.firstLine, route.sourceHandle], [route.end, route.lastLine, route.targetHandle]]) {
@@ -295,29 +306,14 @@ try {
     await page.locator('[data-graph-edge="download"][data-context-edge-active]').waitFor({ state: 'attached' });
     await page.locator(`[data-context-edge-id="download"][data-merge-order="${order}"]`).waitFor({ state: 'attached' });
   }
-  const assertDirections = async edge => {
-    const directions = await edge.evaluate(group => {
-      const path = group.querySelector('.react-flow__edge-path');
-      const length = path.getTotalLength();
-      return [...group.querySelectorAll('[data-edge-direction]')].map(arrow => {
-        const matrix = path.getScreenCTM().inverse().multiply(arrow.getScreenCTM());
-        const start = arrow.dataset.edgeEnd === 'source';
-        let closest = Infinity, projection;
-        for (let i = 0; i < 500; i++) {
-          const distance = length * (start ? i : 1000 - i) / 1000;
-          const p = path.getPointAtLength(distance), gap = Math.hypot(p.x - matrix.e, p.y - matrix.f);
-          if (gap >= closest) continue;
-          closest = gap;
-          const next = path.getPointAtLength(distance + (start ? -1 : 1));
-          projection = (next.x - p.x) * matrix.a + (next.y - p.y) * matrix.b;
-        }
-        return closest < length / 1000 && projection > 0 ? arrow.dataset.edgeEnd : 'misdirected';
-      }).sort();
-    });
-    assert.deepEqual(directions, ['source', 'target']);
+  const assertTwoWay = async edge => {
+    assert.equal(await edge.getAttribute('data-edge-purpose'), 'bidirectional');
+    assert.equal(await edge.locator('.react-flow__edge-path').evaluate(path => getComputedStyle(path).strokeDasharray), 'none');
+    assert.equal(await edge.locator('[data-edge-direction], [marker-start], [marker-end]').count(), 0);
   };
-  await assertDirections(page.locator('[data-graph-edge="download"]'));
-  check('a two-way edge points toward both ends and inspection honors each end’s own merge order');
+  await assertTwoWay(page.locator('[data-graph-edge="download"]'));
+  assert.equal(await page.locator('[data-edge-direction="extra"][data-edge-end="target"]').count(), 1);
+  check('a two-way edge has no arrows and inspection honors each end’s own merge order');
 
   await page.evaluate(async () => {
     window.__contextInspection.getState().close();
@@ -334,10 +330,10 @@ try {
   });
   await settle();
   const branch = page.locator('[data-mindmap-edge][data-edge-purpose="bidirectional"]');
-  await assertDirections(branch);
+  await assertTwoWay(branch);
   assert.equal(await branch.locator('.react-flow__edge-path').evaluate(path => path.style.stroke), 'rgb(119, 68, 221)');
   await page.screenshot({ path: `${output}/mind-map-branch.png` });
-  check('legacy mind map branches keep their color and gain two directions on a single physical route');
+  check('legacy mind map branches keep their color and two-way context on one arrowless route');
   await page.evaluate(() => {
     const { nodes, edges } = window.__store.getState();
     const material = (id, kind, x, y) => ({ ...nodes[0], id, width: 320, height: 220, measured: undefined,
@@ -354,6 +350,8 @@ try {
     assert.equal(routes.length, 5);
     for (const route of routes) {
       assert.ok(!route.absent, route.id + ' has a visible path');
+      assert.equal(route.purpose, 'bidirectional');
+      assert.equal(route.arrowCount, 0, route.id);
       near(route.start.x, route.sourceTip.x, route.id + ' starts at output x');
       near(route.start.y, route.sourceTip.y, route.id + ' starts at output y');
       near(route.end.x, route.targetTip.x, route.id + ' ends at input x');
@@ -392,9 +390,8 @@ try {
   await expanded.waitForTimeout(300);
   await expanded.screenshot({ path: `${output}/expanded-export.png` });
   attached(await geometry(expanded));
-  assert.equal(await expanded.locator('[data-edge-direction]').count(), 10);
   await foldedContext.close();
-  check('offline HTML restores folded branches, both directions of mixed connections and material input ports');
+  check('offline HTML restores folded branches, arrowless two-way connections and material input ports');
   for (const [from, to] of [['source', 'file'], ['snapshot', 'source'], ['note', 'file']]) {
     const card = id => page.locator(`.react-flow__node[data-id="${id}"]`);
     await card(from).hover();
@@ -436,7 +433,7 @@ try {
     const vertical = routes.find(r => r.id === 'to-below'), shallow = routes.find(r => r.id === 'to-offset');
     for (const route of [vertical, shallow]) {
       assertRoute(route, 10);
-      await assertDirections(surface.locator(`[data-graph-edge="${route.id}"]`));
+      assert.equal(route.purpose, 'bidirectional');
     }
     assert.deepEqual([vertical.sourceHandle, vertical.targetHandle], ['out-bottom', 'in-top']);
     near(vertical.length, vertical.end.y - vertical.start.y, 'stacked branches take the straight route');

@@ -17,7 +17,7 @@
 
 [data-task-monitor-trigger] span { color: var(--color-accent-strong); }
 [data-task-monitor-trigger] [data-awaiting], .task-monitor-row [data-awaiting] {
-  color: color-mix(in srgb, var(--color-warm) 58%, var(--color-ink));
+  color: var(--color-warning);
 }
 
 .canvas-tool-panel[data-task-monitor-panel] { width: 376px; }

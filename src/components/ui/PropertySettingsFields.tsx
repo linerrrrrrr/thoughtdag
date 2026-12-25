@@ -55,7 +55,7 @@ export function PropertySampleFields({ rule, view, context, onChange }: {
           data-rule-input={dimension} aria-invalid={field.invalid}
           onChange={event => onChange({ [dimension]: editNumericDraft(field, event.currentTarget.value, true) })} />
           <span>{t('canvasType.canvasPx')}</span></span>
-        {field.invalid && <span className="text-control text-warm" role="status">{t('canvasType.sizeInvalid')}</span>}
+        {field.invalid && <span className="text-control text-danger" role="status">{t('canvasType.sizeInvalid')}</span>}
       </label>;
     })}
     {axis && <>
@@ -92,7 +92,7 @@ export function PropertySampleFields({ rule, view, context, onChange }: {
               event.currentTarget.value, false);
             onChange({ coordinates: { ...coordinates, [coordinate]: entry }, pair: { ...pair, [coordinate]: entry.value } });
           }} /><span>{t('canvasType.canvasPx')}</span></span>
-        {coordinates[coordinate]?.invalid && <span className="text-control text-warm" role="status">{t('canvasProperty.coordinateInvalid')}</span>}
+        {coordinates[coordinate]?.invalid && <span className="text-control text-danger" role="status">{t('canvasProperty.coordinateInvalid')}</span>}
       </label>}
     </>}
   </div>;

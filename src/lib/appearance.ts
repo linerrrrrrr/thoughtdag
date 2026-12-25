@@ -94,7 +94,7 @@ export function edgePalette(): { accent: string; warm: string; trace: string; da
     accent: read('--color-accent', '#6B5CE7'),
     warm: read('--color-warm', '#E08A3C'),
     trace: read('--color-trace', '#F59E0B'),
-    danger: read('--color-danger', '#DC2626'),
+    danger: read('--color-danger', '#B91C1C'),
   };
 }
 
@@ -104,4 +104,5 @@ export const LEGACY_EDGE_HEX: Record<string, keyof ReturnType<typeof edgePalette
   '#E08A3C': 'warm',
   '#F59E0B': 'trace',
   '#DC2626': 'danger',
+  '#B91C1C': 'danger',
 };

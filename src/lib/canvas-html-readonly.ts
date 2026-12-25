@@ -26,7 +26,7 @@ const labels = [
   '[data-context-sources-trigger]', '[data-node-token-usage]', '[data-condensed-from]', '[data-stale-badge]', '[data-attachment-open]',
   '.input-source-heading', '.input-source-open', '[data-local-path]', '[data-export-reading-label]', '[data-reader-material-picker] > button',
 ].join(',');
-const savedFields = '[data-node-paradigm] input, [data-node-paradigm] textarea, [data-markdown-editor] textarea, [data-frame-title-editor], [data-node-title-input], [data-node-summary-input], [data-canvas-question-editor], [data-canvas-response-editor], [data-pdf-comment-editor] textarea, [data-extraction-editor] textarea';
+const savedFields = '[data-markdown-editor] textarea, [data-frame-title-editor], [data-node-title-input], [data-node-summary-input], [data-canvas-question-editor], [data-canvas-response-editor], [data-pdf-comment-editor] textarea, [data-extraction-editor] textarea';
 
 function asLabel(element: HTMLElement, text?: string) {
   const label = element.ownerDocument.createElement('span');

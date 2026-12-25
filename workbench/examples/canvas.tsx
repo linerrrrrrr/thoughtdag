@@ -53,7 +53,6 @@ export const canvasExamples: Record<string, Example> = {
   ThoughtNodeHeader: example(nodes, '问答节点顶栏', '显示这次问答的来源与状态。点击左侧箭头可展开或收起正文，点击书本图标可打开节点详情。', node.ThoughtHeaderExample, 'ThoughtNode'),
   ContentNode: example(nodes, '材料节点', '在画布上拖动 Markdown 节点，或双击内容进入编辑。', node.ContentExample),
   RunnableNode: example(nodes, '可运行节点', '查看 Notebook 单元格的代码与上次运行的结果，编辑并保存新的代码。', node.RunnableExample),
-  ParadigmNode: example(nodes, '范式步骤节点', '切换步骤种类并修改操作提示，查看流程步骤的编辑方式。', node.ParadigmExample),
   NodeConnectionHandles: example(nodes, '节点连接端口', '从一个节点的输出端口拖到另一个节点，创建新的连线。', node.HandlesExample),
   NodeContextMenu: example(nodes, '节点右键菜单', '在菜单中重命名节点或执行节点操作。关闭后可以再次右键。', node.ContextMenuExample),
   NodeContextSources: example(nodes, '节点上下文来源', '展开汇入节点的两条上游来源，检查顺序与连线。', node.SourcesExample),

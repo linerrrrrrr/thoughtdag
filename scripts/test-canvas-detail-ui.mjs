@@ -489,27 +489,6 @@ try {
   assert.equal(await page.evaluate(() => window.__ui.getState().canvasDetail), 'full');
   check('Mixed selection only edits graph nodes and cannot fall through to global detail');
 
-  await page.evaluate(() => {
-    window.__projects.setState((state) => ({ projects: state.projects.map((project) => project.id === state.activeId ? { ...project, kind: 'paradigm' } : project) }));
-    window.__store.setState((state) => ({ edges: [], nodes: state.nodes.filter((item) => item.id === 'detail-thought').map((item) => ({ ...item, data: { ...item.data, detailLevel: undefined, stepKind: 'prompt', instruction: '保留范式指令，不因为显示设置而改写。' } })) }));
-    window.__store.getState().setSelectedNodeId('detail-thought');
-  });
-  await node().locator('textarea').waitFor();
-  await globalDetail('summary');
-  assert.equal(await detail(), 'summary');
-  await setSingleDetail('summary');
-  await globalDetail('compact');
-  assert.equal(await detail(), 'summary');
-  await page.keyboard.press('Escape');
-  await node().locator('[data-node-overview]').dblclick();
-  const instruction = node().locator('textarea');
-  await instruction.fill('调整后的范式指令');
-  await wheel(instruction);
-  assert.equal(await detail(), 'full', 'Focused paradigm editor stays open');
-  assert.equal(await instruction.inputValue(), '调整后的范式指令');
-  await page.mouse.click(900, 800);
-  assert.equal(await detail(), 'summary', 'Ending the edit restores the locked presentation');
-  check('Paradigm nodes share detail locks and keep focused editors usable');
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
   check('No browser errors or API mutations');

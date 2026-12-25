@@ -16,7 +16,7 @@ import { areaClearEvent, areaFocusEvent, areaQueryEvent, type AreaItem, type Are
 type Flow = ReactFlowInstance<ThoughtNode, ThoughtEdge>;
 type Point = { x: number; y: number };
 
-function nodeItem(node: ThoughtNode, nodes: ThoughtNode[], object:GraphObject, paradigm:boolean): AreaItem {
+function nodeItem(node: ThoughtNode, nodes: ThoughtNode[], object:GraphObject): AreaItem {
   if (object.kind === 'frame') {
     const contents = frameMembers(node,nodes);
     const nested = contents.filter(isFrameNode).length;
@@ -27,7 +27,6 @@ function nodeItem(node: ThoughtNode, nodes: ThoughtNode[], object:GraphObject, p
   if (data.stepKind === 'file') description = data.attachments?.map(file => file.name).join('、') || '用于放置文件材料。';
   else if (data.stepKind === 'link') description = data.linkUrl || '保存网页地址和链接材料。';
   else if (data.stepKind === 'markdown') description = data.displaySummary || '画布上的 Markdown 文本，可作为后续对话的材料。';
-  else if (paradigm) description = data.instruction || '定义编排中的一步及其执行说明。';
   else if (data.isLoading) description = '正在生成回答。';
   else if (data.generationFailed) description = '本次回答生成失败。';
   else {
@@ -82,15 +81,14 @@ function visibleRoute(root: Element, { points }: EdgeSelectionPath, rect: AreaRe
 function collect(root: HTMLElement, flow: Flow, {rect,items}: CanvasAreaQuery, projectId: string) {
   const nodes = flow.getNodes();
   const byId = new Map(nodes.map(node => [node.id,node]));
-  const paradigm = useProjects.getState().projects.find(project => project.id === projectId)?.kind === 'paradigm';
-  const index = graphIdentities(nodes,flow.getEdges(),paradigm);
+  const index = graphIdentities(nodes,flow.getEdges());
   for (const element of root.querySelectorAll<HTMLElement>('.react-flow__node[data-id]')) {
     const node = byId.get(element.dataset.id ?? '');
     if (!node || node.hidden) continue;
     const r = element.getBoundingClientRect();
     if (!r.width || !r.height || r.left < rect.left || r.right > rect.right || r.top < rect.top || r.bottom > rect.bottom) continue;
     const object = index.nodes.get(node.id)!;
-    if (visibleNode(root,element,r,isFrameNode(node))) items.push({...nodeItem(node,nodes,object,paradigm),
+    if (visibleNode(root,element,r,isFrameNode(node))) items.push({...nodeItem(node,nodes,object),
       parentTitle:object.parentId && root.querySelector('.react-flow__node[data-id="' + CSS.escape(object.parentId) + '"]') ? index.nodes.get(object.parentId)?.title : '画布',projectId});
   }
   const paths = snapshotEdgeSelectionPaths(root);
@@ -132,8 +130,7 @@ export function installAreaCanvas() {
   const stopGraph = provideGraphIdentities(window,element => {
     const flow = camera();
     if (!flow || element !== root()) return;
-    const p = useProjects.getState();
-    return {nodes:flow.getNodes(),edges:flow.getEdges(),paradigm:p.projects.find(item => item.id === p.activeId)?.kind === 'paradigm'};
+    return {nodes:flow.getNodes(),edges:flow.getEdges()};
   });
   const query = (event: Event) => {
     const project = useProjects.getState(), canvas = root(), flow = camera();

@@ -259,7 +259,7 @@ try {
       const node = window.__store.getState().nodes.find(item => item.id === id);
       const { highlightFoundIn } = await import('/src/lib/highlight-match.ts');
       const { renderNodeReadingHtml } = await import('/src/lib/canvas-html-content.tsx');
-      const html = await renderNodeReadingHtml(node, false, { embed: async () => {} });
+      const html = await renderNodeReadingHtml(node, { embed: async () => {} });
       const exported = new DOMParser().parseFromString(html, 'text/html').querySelector('[data-reading-answer]');
       return { saved: node.data.highlights.map(item => item.text), found: highlightFoundIn(source, node.data.highlights[0]?.text ?? ''),
         exportedInk: [...exported.querySelectorAll('mark')].map(mark => mark.textContent).join('').replace(/\s+/g, ''),

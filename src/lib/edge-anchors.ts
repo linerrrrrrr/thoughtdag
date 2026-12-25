@@ -31,7 +31,7 @@ const AXIS_BIAS = 48;
 const FIXED_HORIZONTAL = { source: 'right', target: 'left' } as const;
 const FIXED_VERTICAL = { source: 'bottom', target: 'top' } as const;
 export const fixedConnectionSides = (layout: ConnectionLayout) => layout === 'top' ? FIXED_VERTICAL : FIXED_HORIZONTAL;
-export const supportsFixedPorts = (stepKind: unknown) => stepKind !== 'human' && stepKind !== 'prompt' && stepKind !== 'frame';
+export const supportsFixedPorts = (stepKind: unknown) => stepKind !== 'frame';
 
 function rect(node: ThoughtNode): NodeRect {
   return {
@@ -109,7 +109,7 @@ function effectiveRoutingSettings(edge: ThoughtEdge, source: ThoughtNode, prefer
   return settings;
 }
 
-/** Pure geometry resolution. Content, reference and workflow semantics stay on the edge. */
+/** Pure geometry resolution. Edge semantics do not affect port placement. */
 export function resolveEdgeAnchors(
   edge: ThoughtEdge,
   nodes: NodeCollection,

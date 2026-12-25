@@ -175,7 +175,7 @@ export default function RecallResults({ phrase, onOpened, dossiers, onOpenDossie
       <div className="flex items-center gap-3 text-control text-ink-faint px-1 pb-1.5">
         {busy ? <span className="flex items-center gap-1.5"><Loader2 size={11} className="animate-spin" /> {t('recall.searching')}</span>
           : result ? <><span data-recall-summary>{fmt(t('recall.groupSummary'), { s: groups.length, n: result.turns })}</span><span>{t('recall.groupedHint')}</span></> : null}
-        {error && <span className="text-red-500">{error}</span>}
+        {error && <span className="text-danger">{error}</span>}
       </div>
       {result && result.hits.length === 0 && !busy && (
         <p className="text-control text-ink-faint italic px-1 py-2" data-recall-none>{t('recall.none')}</p>

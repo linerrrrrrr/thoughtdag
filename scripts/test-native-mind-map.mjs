@@ -103,16 +103,11 @@ try {
   assert.deepEqual(initial.wires[0], before.wires[0]);
   const [root, first, second, leaf] = initial.topics;
   assert.equal(await page.locator('.react-flow__node [data-mindmap-topic]').count(), 4);
-  const branchTips = page.locator('[data-mindmap-edge] [data-edge-end="source"]');
-  await branchTips.nth(2).waitFor({ state: 'attached' });
-  const spacing = await branchTips.evaluateAll((tips, ids) => {
-    const points = tips.filter(tip => ids.includes(tip.closest('[data-graph-edge]').dataset.graphEdge)).map(tip => {
-      const m = tip.getCTM();
-      return [m.e, m.f];
-    });
-    return points.length === 2 ? Math.hypot(points[0][0] - points[1][0], points[0][1] - points[1][1]) : 0;
-  }, initial.wires.filter(wire => wire[1] === root.id).map(wire => wire[0]));
-  assert.ok(spacing > 12, 'Parent-facing arrows must clear each other and the fold control');
+  const branches = page.locator('[data-mindmap-edge][data-edge-purpose="bidirectional"]');
+  await branches.nth(2).waitFor({ state: 'attached' });
+  assert.equal(await branches.locator('.react-flow__edge-path').count(), 3);
+  const arrowSelector = '[data-edge-direction], [marker-start], [marker-end]';
+  assert.equal(await branches.locator(arrowSelector).count(), 0);
   await page.locator('[data-topic-layout="both"]').click();
   await page.waitForFunction(id => {
     const box = document.querySelector('[data-mindmap-topic][data-node-id="' + id + '"]')?.getBoundingClientRect();
@@ -276,29 +271,129 @@ try {
     await page.evaluate(zoom => window.__rf.setViewport({ x: 376 - zoom * 420, y: 435 - zoom * 400, zoom }), zoom);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   };
-  const readInsets = id => topic(id).evaluate(el => {
+  const near = (actual, expected, name) => assert.ok(Math.abs(actual - expected) < .05, name + ': ' + actual + ' vs ' + expected);
+  const measureTopic = el => {
     const box = el.getBoundingClientRect();
     const label = el.querySelector('.mind-map-topic-label');
     const line = label.getBoundingClientRect(), style = getComputedStyle(el);
-    const zoom = window.__rf.getZoom(), stroke = parseFloat(style.borderTopWidth);
+    const zoom = new DOMMatrix(getComputedStyle(el.closest('.react-flow__viewport')).transform).a;
+    const stroke = parseFloat(style.borderTopWidth);
+    const title = label.querySelector('span'), ink = title.getBoundingClientRect();
+    const screenFont = item => parseFloat(getComputedStyle(item).fontSize) * new DOMMatrix(getComputedStyle(item).transform).a * zoom;
+    const input = label.querySelector('input');
+    const spread = getComputedStyle(el, '::before').boxShadow.match(/[\d.]+px/g)?.at(-1);
     return { top: (line.top - box.top) / zoom - stroke, bottom: (box.bottom - line.bottom) / zoom - stroke,
       width: box.width / zoom, height: box.height / zoom, lines: line.height / zoom / parseFloat(getComputedStyle(label).lineHeight),
-      clipped: label.scrollWidth > label.clientWidth + 1 || Math.abs(el.closest('.react-flow__node').getBoundingClientRect().height - box.height) > 1 };
-  });
-  for (const zoom of [0.22, 0.39, 0.75, 1, 1.5]) {
+      font: screenFont(title), editor: input && screenFont(input), stroke: parseFloat(spread) * zoom,
+      // A compensated title may use the padding. Check its actual painted bounds.
+      clipped: title.scrollWidth > title.clientWidth + 1 || ink.left < box.left || ink.right > box.right
+        || ink.top < box.top || ink.bottom > box.bottom || Math.abs(el.closest('.react-flow__node').getBoundingClientRect().height - box.height) > 1 };
+  };
+  const readInsets = id => topic(id).evaluate(measureTopic);
+  const stableMap = await graph();
+  const wire = page.locator('[data-graph-edge="branch-risk"]');
+  const path = await wire.locator('.react-flow__edge-path').getAttribute('d');
+  for (const zoom of [.04, .22, .39, .5, .75, 1, 1.5, 2]) {
     await setView(zoom);
-    for (const id of ['center', 'risk']) {
-      const box = await readInsets(id);
+    const weight = Math.max(.5, Math.min(.6, .6 * Math.sqrt(zoom)));
+    const boxes = { center: await readInsets('center'), risk: await readInsets('risk') };
+    for (const [id, box] of Object.entries(boxes)) {
       assert.ok(Math.abs(box.top - 6) < 0.1 && Math.abs(box.bottom - 6) < 0.1, JSON.stringify(box));
-      assert.ok(box.height < 45 && !box.clipped && Math.abs(box.lines - 1) < 0.01);
+      assert.ok(box.height < 45 && !box.clipped && Math.abs(box.lines - 1) < 0.01, JSON.stringify(box));
+      near(box.stroke, 2 * weight / 3, id + ' outline at ' + zoom);
+      const baseFont = id === 'center' ? 18 : 16;
+      // Each side of the line can use four of the six padding units.
+      const limit = Math.min(1.35, 1 + 8 / (baseFont * 1.375));
+      near(box.font, baseFont * Math.min(Math.sqrt(zoom), zoom * limit), id + ' title at ' + zoom);
     }
+    const branch = await wire.evaluate(group => {
+      const line = group.querySelector('.react-flow__edge-path');
+      const scale = line.getScreenCTM().a;
+      const width = el => el.computedStyleMap().get('stroke-width').to('px').value * scale;
+      return { path: line.getAttribute('d'), stroke: width(line),
+        hit: width(group.querySelector('.react-flow__edge-interaction')) };
+    });
+    assert.equal(branch.path, path, 'Zoom must not move the ports or reroute the branch');
+    near(branch.stroke, weight, 'branch weight at ' + zoom);
+    near(branch.stroke / boxes.risk.stroke, 1.5, 'branch to outline ratio at ' + zoom);
+    assert.equal(await wire.locator(arrowSelector).count(), 0, 'No branch arrows at ' + zoom);
+    near(branch.hit, Math.max(20 * zoom, 14), 'independent hit path');
     if (zoom === 0.39) await page.screenshot({ path: output + '/zoom-39.png' });
   }
-  console.log('PASS legacy 120px heights, symmetric text padding and stable single lines at five camera zooms');
+  assert.deepEqual(await graph(), stableMap);
+  const selectWire = selected => page.evaluate(selected => {
+    const { edges } = window.__store.getState();
+    window.__store.setState({ edges: edges.map(edge => edge.id === 'branch-risk' ? { ...edge, selected } : edge) });
+  }, selected);
+  await selectWire(true);
+  await setView(1);
+  const selectedWidths = await wire.evaluate(group => ['.react-flow__edge-path', '.react-flow__edge-interaction']
+    .map(selector => group.querySelector(selector).computedStyleMap().get('stroke-width').to('px').value));
+  near(selectedWidths[0], 1, 'selected branch weight');
+  near(selectedWidths[1], 20, 'selected branch hit width');
+  assert.equal(await wire.locator(arrowSelector).count(), 0, 'Selected branches stay arrowless');
+  await selectWire(false);
+  console.log('PASS stable wrapping, geometry, stroke, title and hit path without branch arrows at eight camera zooms');
   await setView(0.72);
   await topic('center').click();
   const panel = page.locator('[data-mindmap-properties]');
   await panel.waitFor();
+  const toolbar = page.locator('[data-mindmap-toolbar]');
+  await toolbar.waitFor();
+  const toolbarHeight = (await toolbar.boundingBox()).height;
+  for (const zoom of [.39, .75, 1, 2]) {
+    await setView(zoom);
+    const controls = await topic('center').evaluate(el => {
+      const bounds = el.getBoundingClientRect();
+      return ['[data-topic-add]', '[data-topic-collapse]', '[data-connection-role="source"][data-connection-side="right"]']
+        .map((selector, i) => {
+          const control = el.querySelector(selector), rect = control.getBoundingClientRect();
+          return { height: rect.height, gap: i ? rect.left - bounds.right : rect.top - bounds.bottom,
+            hit: control.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)) };
+        });
+    });
+    assert.ok(controls.every(c => c.hit), 'Action and port centers are independently reachable at ' + zoom + ': ' + JSON.stringify(controls));
+    assert.ok(controls[0].gap > 0 && controls[1].gap > 0);
+    near(controls[0].height, 23 * Math.min(1, 1.2 * zoom), 'add control');
+    near(controls[1].height, 23 * Math.min(1, 1.4 * zoom), 'collapse control');
+    near((await toolbar.boundingBox()).height, toolbarHeight, 'screen toolbar');
+  }
+  await setView(.5);
+  const collapse = topic('center').locator('[data-topic-collapse]');
+  await collapse.click();
+  await topic('risk').waitFor({ state: 'hidden' });
+  assert.equal(await collapse.innerText(), '3');
+  await action('rename');
+  await page.locator('[data-topic-input]').fill('Private draft');
+  const html = await page.evaluate(async () => {
+    const { buildCanvasHtml } = await import('/src/lib/canvas-html.ts');
+    const { nodes, edges } = window.__store.getState();
+    return buildCanvasHtml('Topics', nodes, edges);
+  });
+  assert.ok(!html.includes('Private draft'));
+  const offline = await browser.newPage({ offline: true });
+  offline.on('pageerror', error => errors.push(error.message));
+  await offline.setContent(html);
+  const exported = offline.locator('[data-export-camera]');
+  const staticBranch = exported.locator('[data-export-node="risk"] [data-export-static-topic]');
+  await staticBranch.waitFor();
+  await offline.evaluate(() => document.fonts.ready);
+  assert.equal(await exported.locator('[data-root-topic] .mind-map-topic-label').innerText(), '中心主题');
+  near((await staticBranch.evaluate(measureTopic)).font, 10.8, 'exported folded topic at 50%');
+  const exportedBranches = exported.locator('[data-mindmap-edge][data-edge-purpose="bidirectional"]');
+  assert.ok(await exportedBranches.locator('.react-flow__edge-path').count() > 0);
+  assert.equal(await exportedBranches.locator(arrowSelector).count(), 0);
+  await exported.dispatchEvent('wheel', { ctrlKey: true, deltaY: -1000, deltaMode: 0 });
+  const enlarged = await staticBranch.evaluate(measureTopic);
+  near(enlarged.font, 16 * Math.sqrt(2), 'exported folded topic at 200%');
+  near(enlarged.stroke, .4, 'exported folded topic stroke');
+  assert.equal(await exportedBranches.locator(arrowSelector).count(), 0);
+  await offline.close();
+  await page.locator('[data-topic-input]').press('Escape');
+  await collapse.click();
+  await topic('risk').waitFor();
+  await setView(.72);
+  console.log('PASS action and port hits, fixed toolbar, offline zoom and export of folded topics during a rename');
   assert.equal(await page.locator('[data-canvas-detail-trigger]').isDisabled(), true);
   assert.equal(await page.locator('[data-node-format-content],[data-node-format-golden-ratio]').count(), 0);
   const choice = value => panel.locator('[data-topic-choice="' + value + '"]');
@@ -328,7 +423,22 @@ try {
   await widthField.fill('100');
   await widthField.press('Enter');
   const wrapped = await readInsets('center');
-  assert.ok(wrapped.lines > 1 && !wrapped.clipped && Math.abs(wrapped.top - 6) < 0.1 && Math.abs(wrapped.bottom - 6) < 0.1);
+  assert.ok(wrapped.lines > 1 && !wrapped.clipped && Math.abs(wrapped.top - 6) < 0.1 && Math.abs(wrapped.bottom - 6) < 0.1, JSON.stringify(wrapped));
+  const fitZoom = await page.evaluate(() => window.__rf.getZoom());
+  await action('rename');
+  const draft = page.locator('[data-topic-input]');
+  await draft.fill('不保存的标题');
+  for (const zoom of [.39, 1, 2]) {
+    await setView(zoom);
+    const box = await readInsets('center');
+    near(box.height, wrapped.height, 'wrapped title keeps its height in the editor');
+    near(box.editor, box.font, 'editor and display type');
+    assert.ok(!box.clipped && await draft.evaluate(input => input === document.activeElement));
+    assert.equal(await draft.inputValue(), '不保存的标题');
+  }
+  await draft.press('Escape');
+  assert.equal((await graph()).topics[0].name, '中心主题');
+  await setView(fitZoom);
   await panel.locator('[data-topic-fit]').click();
   assert.ok((await readInsets('center')).lines < 1.01);
   console.log('PASS inspector spacing, size, fill, padding undo, Escape, wrapping and fit to text');

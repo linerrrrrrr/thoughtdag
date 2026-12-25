@@ -37,7 +37,7 @@ const stubs = {
 try {
   const bundle = join(temp, 'activity.mjs');
   await build({
-    stdin: { contents: `export * from './lib/agent-activity'; export * from './lib/codex-visuals'; export {captureImportedCodexVisuals} from './lib/codex-visual-host'; export {agentCallStream} from './lib/agents/agent-runtime'; export {installAgentsHttpBridge} from './lib/agents/http-bridge'; export {runNodeGeneration, triggerParadigmCascade} from './store/streaming'; export {visibleHighlights} from './lib/highlight-match';`, resolveDir: join(root, 'src'), loader: 'ts' },
+    stdin: { contents: `export * from './lib/agent-activity'; export * from './lib/codex-visuals'; export {captureImportedCodexVisuals} from './lib/codex-visual-host'; export {agentCallStream} from './lib/agents/agent-runtime'; export {installAgentsHttpBridge} from './lib/agents/http-bridge'; export {runNodeGeneration} from './store/streaming'; export {visibleHighlights} from './lib/highlight-match';`, resolveDir: join(root, 'src'), loader: 'ts' },
     bundle: true, platform: 'node', format: 'esm', outfile: bundle, logLevel: 'silent',
     plugins: [{ name: 'isolated-host', setup(b) {
       b.onResolve({ filter: /.*/ }, (args) => {
@@ -62,7 +62,7 @@ try {
   });
   globalThis.window = { location: { origin: 'http://localhost' }, setTimeout, addEventListener() {}, dispatchEvent() {} };
   globalThis.localStorage = { getItem: key => key === 'thoughtdag:managed-document-namespace' ? '11111111-1111-4111-8111-111111111111' : null };
-  const { activeAgentActivity, originalQuestionBeforeInstructions, upsertAgentActivity, settleAgentActivity, recoverInterruptedAgentRun, agentCallStream, installAgentsHttpBridge, runNodeGeneration, triggerParadigmCascade, visibleHighlights, captureImportedCodexVisuals, activeCodexVisuals } = await import(pathToFileURL(bundle));
+  const { activeAgentActivity, originalQuestionBeforeInstructions, upsertAgentActivity, settleAgentActivity, recoverInterruptedAgentRun, agentCallStream, installAgentsHttpBridge, runNodeGeneration, visibleHighlights, captureImportedCodexVisuals, activeCodexVisuals } = await import(pathToFileURL(bundle));
   const item = (id, extra = {}) => ({ id, kind: 'command', status: 'running', command: 'npm run build', startedAt: 100, ...extra });
   const ordered = upsertAgentActivity(upsertAgentActivity([], item('a')), item('b'));
   assert.deepEqual(upsertAgentActivity(ordered, item('a', { output: 'ready', status: 'completed' })).map(x => x.id), ['a', 'b']);
@@ -115,7 +115,7 @@ try {
   await assert.rejects(invoke('stop'), error => error.name === 'AbortError');
   await assert.rejects(invoke('overflow'), /buffer overflowed/);
 
-  const stateFor = () => ({ nodes: [{ id: 'n', data: { question: 'q', response: '', responses: [], responseIndex: -1, isLoading: true, attachments: [], recall: false, stepKind: 'prompt' } }], edges: [], logEvent() {}, settleNode() {}, setSummary() {}, setLadder() {} });
+  const stateFor = () => ({ nodes: [{ id: 'n', data: { question: 'q', response: '', responses: [], responseIndex: -1, isLoading: true, attachments: [], recall: false } }], edges: [], logEvent() {}, settleNode() {}, setSummary() {}, setLadder() {} });
   async function generate(stream, initial = stateFor(), opts = {}, onStart) {
     globalThis.testStream = (...args) => {
       if (onStart) state = onStart(state);
@@ -239,7 +239,7 @@ try {
       promptVersions: ['previous-version'], promptGuidance: [guide('before', 'previous-version')], highlightPrompts: ['first instruction'],
       highlights: [mark('before'), { id: 'legacy', text: 'compatibility', source: 'question' }] });
     const runs = [];
-    initial.nodes.push({ id: 'child', data: { stepKind: 'prompt', question: 'Next', response: '' } });
+    initial.nodes.push({ id: 'child', data: { question: 'Next', response: '' } });
     initial.edges.push({ id: 'next', source: 'n', target: 'child' });
     initial.rerunNode = id => runs.push(id);
     let successes = 0;
@@ -261,13 +261,7 @@ try {
     assert.deepEqual(final().highlights.map(item => item.guidanceId), keepOld ? ['before', 'activity:u2', 'live'] : ['live']);
     assert.deepEqual(visibleHighlights(final()).map(item => item.id), ['live']);
     assert.equal(successes, mode === 'interrupted' ? 0 : 1);
-    assert.deepEqual(runs, mode === 'interrupted' ? [] : ['child']);
-    if (mode === 'interrupted') {
-      const sibling = { id: 'sibling', data: { response: 'finished' } };
-      triggerParadigmCascade(() => ({ ...initial, nodes: [{ id: 'n', data: final() }, initial.nodes[1], sibling],
-        edges: [...initial.edges, { source: 'sibling', target: 'child' }] }), 'sibling');
-      assert.deepEqual(runs, [], 'a later sibling must not resume an interrupted parent');
-    }
+    assert.deepEqual(runs, [], 'finishing a turn must not send a downstream question');
   }
   console.log('PASS instruction and legacy marks survive append, replacement and interruption in the owning versions only');
   const history = stateFor();

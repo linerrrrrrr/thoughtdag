@@ -25,7 +25,6 @@ Branch a side question, connect the paths you need, and choose what the model se
 
 - **Edit the context.** Wires decide which conversation paths reach the next question. Disconnect a path and its nodes stay on the canvas. Preview the request before you send it.
 - **Branch from what you read.** Ask from a passage in an answer, a PDF, an image or a web page, or clip it into its own node with its source.
-- **Study a textbook.** Open Study in the reader, choose a chat model and select Start lesson. The tutor explains each section and asks follow-up questions. Progress, pending questions and cards stay on this device. Open Cards to review due items.
 - **Continue earlier work.** Open local Claude Code, Codex, DeepSeek Harness and Pi sessions as graphs. Recall brings relevant past discussions into a question, with an optional Jev decision layer to rank excerpts.
 
 ## Get started

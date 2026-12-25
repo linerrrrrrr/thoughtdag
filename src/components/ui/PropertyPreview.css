@@ -42,7 +42,7 @@
 .property-preview-measure[data-axis='y'] i { top: 0; bottom: 0; width: 1px; left: 50%; }
 .property-preview-measure[data-axis='y'] b { height: 1px; left: 0; right: 0; top: 0; }
 .property-preview-measure[data-axis='y'] b:last-child { top: auto; bottom: 0; }
-.property-preview-measure[data-overlap] { color: var(--color-warm); background: color-mix(in srgb, var(--color-warm) 12%, transparent); }
+.property-preview-measure[data-overlap] { color: var(--color-warning); background: var(--color-warning-wash); }
 .property-preview-corner { position: absolute; border-top: 2px solid var(--preview-ink); border-left: 2px solid var(--preview-ink); pointer-events: none; }
 .property-preview-target { position: absolute; background: var(--preview-wash); outline: 1px dashed var(--preview-ink); }
 .property-preview-port-context { position: absolute; }

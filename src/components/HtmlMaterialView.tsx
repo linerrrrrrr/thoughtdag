@@ -262,7 +262,8 @@ function PageFrame({ srcdoc, images, page, canvas, attachmentId, highlights, pen
     <div ref={holderRef} className="relative">
       <iframe
         ref={ref}
-        data-html-material data-html-width={rendered.width} data-reading-attachment={attachmentId}
+        data-html-material data-html-page={page} data-html-width={rendered.width} data-reading-attachment={attachmentId}
+        data-highlighter-active={pen?.active || undefined}
         data-html-loaded={(!!pageDocument && Math.abs(height - rendered.height) <= 1) || undefined}
         data-type-surface="native-document" sandbox="allow-same-origin"
         srcDoc={srcdoc}
@@ -282,7 +283,7 @@ function PageFrame({ srcdoc, images, page, canvas, attachmentId, highlights, pen
           {...regionProps}
         >
           {clipping && (
-            <div className="absolute top-2 right-2 flex items-center gap-1.5 text-control text-warm bg-card border border-line rounded-content px-2 py-1">
+            <div className="absolute top-2 right-2 flex items-center gap-1.5 text-control text-warning bg-card border border-line rounded-content px-2 py-1">
               <Loader2 size={11} strokeWidth={1.75} className="animate-spin" />
             </div>
           )}

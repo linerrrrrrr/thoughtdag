@@ -24,7 +24,7 @@ export default function NodeHighlightsSection({ nodeId, highlights, highlightMod
 
   return <section className="node-highlights nodrag nopan" aria-label={t('highlight.title')} data-node-highlights>
     <div className="node-highlights-header">
-      <button type="button" className="node-metadata-toggle" onClick={() => setOpen(!open)}
+      <button type="button" className="node-metadata-toggle select-none" onClick={() => setOpen(!open)}
         aria-expanded={open} aria-controls={contentId} data-highlight-disclosure>
         {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
         <span>{t('highlight.title')}</span>

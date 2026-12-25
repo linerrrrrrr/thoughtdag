@@ -11,6 +11,7 @@ import JSZip from 'jszip';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { chromium } from 'playwright-core';
 import { assertControlLayout } from './fixtures/control-layout.mjs';
+import { assertDocumentOutline } from './fixtures/original-file-browser.mjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 import { alignOfficeCanvas, createOfficeDocumentFixture, inspectOfficeDocument, seedOfficeDocument, readCommittedOfficeDocument } from './fixtures/office-document-fixture.mjs';
 import { assertOfficeCanvasMotion, measureOfficeCanvasMotion } from './fixtures/office-motion.mjs';
@@ -295,6 +296,7 @@ try {
   assert.equal(await document.locator('[data-docx-preview]').count(), 0,
     'The office provider must not display the old extracted-text preview');
   check('An unopened document paints an authenticated PDF reading projection without starting the native editor');
+  await assertDocumentOutline(page, 'office-node');
   const nodeHeader = page.locator('.material-header[data-file-header="office-file"]');
   assert.equal(await nodeHeader.locator('.material-file-name').textContent(), 'Equations.docx');
   assert.equal(await page.locator('.material-content [data-file-header="office-file"]').count(), 0);
@@ -358,6 +360,8 @@ try {
     await page.mouse.click(x, y, { clickCount });
   };
   await input.waitFor();
+  await assertDocumentOutline(page, 'office-node');
+  check('PDF preview and native editor leave the full rounded selection outline visible');
   const instanceHandle = await page.locator('iframe[data-mock-office-native]').elementHandle();
   const nativeContext = await instanceHandle.contentFrame();
   const documentIdentity = await nativeContext.evaluate(() => window.__officeDocumentIdentity);

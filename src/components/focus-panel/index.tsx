@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
+import SideChatMarks from '../SideChatMarks';
 import { useStore } from '../../store';
 import type { ThoughtNode } from '../../types';
 import { usesRecall } from '../../lib/context-policy';
@@ -80,7 +81,7 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode, inactive
   }
 
   const data = node.data;
-  const questionEditing = data.stepKind !== 'human' && questionPresentation(data, 'panel', data.question, data.question).showEditor;
+  const questionEditing = questionPresentation(data, 'panel', data.question, data.question).showEditor;
   const hasMultipleVersions = data.responses.length > 1;
   const hasAnswer = !!(data.response || data.isLoading || data.isEditingResponse
     || data.generationFailed || activeAgentActivity(data).length);
@@ -112,7 +113,8 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode, inactive
           {item === 'conversation' ? t('reader.conversation') : t('panel.materials')}
         </button>)}
       </div>
-      <div className="focus-panel-pages nowheel nopan">
+      <div className="focus-panel-pages nowheel nopan relative">
+        {!inactive && tab === 'conversation' && !!data.sideChats?.length && <SideChatMarks nodeId={node.id} chats={data.sideChats} reader />}
         <div key={`conversation-${nodeId}`} ref={contentRef} data-conversation-scroll-page role="tabpanel" id={`${tabsId}-conversation`}
           aria-labelledby={`${tabsId}-tab-conversation`} inert={tab !== 'conversation'}
           className={`focus-panel-content ${hasAnswer ? 'focus-panel-content--split' : ''}`}>

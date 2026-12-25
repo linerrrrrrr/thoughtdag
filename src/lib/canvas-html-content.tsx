@@ -315,7 +315,7 @@ function anchorReadingRange(range: Range, index: number, color?: string) {
 }
 
 /** Render a node from the snapshot, reading bulky attachments only as needed. */
-export async function renderNodeReadingHtml({ id, data }: ThoughtNode, isParadigmStep: boolean, assets: ReturnType<typeof canvasHtmlAssets>): Promise<string> {
+export async function renderNodeReadingHtml({ id, data }: ThoughtNode, assets: ReturnType<typeof canvasHtmlAssets>): Promise<string> {
   const highlights = visibleHighlights(data).filter(mark => !mark.attachmentId && mark.text);
   let body = '';
   switch (data.stepKind) {
@@ -346,8 +346,7 @@ export async function renderNodeReadingHtml({ id, data }: ThoughtNode, isParadig
     case 'file': body = markdown(data.question ?? '', highlights); break;
     case 'frame': break;
     default:
-      if (data.instruction && (isParadigmStep || data.instruction !== data.question)) body = markdown(data.instruction);
-      if (!isParadigmStep) body += conversation(data);
+      body = conversation(data);
   }
   for (const att of [...(data.attachments ?? []), ...shownGuidance(data).flatMap(record => record.attachments)]) {
     const marks = attachmentHighlights(data, att.id);

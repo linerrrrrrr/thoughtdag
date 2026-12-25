@@ -180,7 +180,7 @@ const ActivityRow = memo(function ActivityRow({ entry, compact, base, questionHi
           <button type="button" className="activity-item-heading" aria-expanded={open} disabled={!hasBody} onClick={(event) => { event.stopPropagation(); setExpanded(!open); }}>
             <span className="activity-item-title">{label}</span>
             {ran && entry.command ? <code className="activity-command-preview">{entry.command.length > 512 ? entry.command.slice(0, 512) + '…' : entry.command}</code> :
-            <span className={`activity-status ${entry.status === 'failed' ? 'text-red-600' : 'text-ink-faint'}`}>
+            <span className={`activity-status ${entry.status === 'failed' ? 'text-danger' : 'text-ink-faint'}`}>
               {isRunning ? <Loader2 size={12} className="activity-spinner" /> : entry.status === 'completed' ? <Check size={12} /> : entry.status === 'interrupted' ? <CirclePause size={12} /> : <X size={12} />}
               <span>{status}</span>
             </span>}

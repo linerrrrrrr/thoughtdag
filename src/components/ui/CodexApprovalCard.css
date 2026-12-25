@@ -1,7 +1,7 @@
 .codex-approval {
   container-type: inline-size;
   min-width: 0;
-  border: 1px solid color-mix(in srgb, var(--color-amber-400) 55%, var(--color-line));
+  border: 1px solid color-mix(in srgb, var(--color-approval-action) 55%, var(--color-line));
   border-radius: var(--radius-content);
   background: var(--color-card);
   color: var(--color-ink);
@@ -26,7 +26,7 @@
 .codex-approval-actions button { min-height: 32px; font-weight: 500; }
 .codex-approval-deny { padding: 5px 12px; border: 1px solid var(--color-line); border-radius: var(--radius-control); background: var(--color-card); }
 .codex-approval-deny:hover:not(:disabled) { background: var(--color-wash); }
-.codex-approval-split { position: relative; display: flex; min-width: 0; border-radius: var(--radius-control); background: var(--color-action); color: var(--color-amber-950); }
+.codex-approval-split { position: relative; display: flex; min-width: 0; border-radius: var(--radius-control); background: var(--color-action); color: var(--color-approval-ink); }
 .codex-approval-allow { flex: 1; min-width: 0; padding: 5px 12px; border-radius: var(--radius-control); }
 .codex-approval-trigger { display: flex; align-items: center; justify-content: center; width: 32px; flex-shrink: 0; border-left: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 0 var(--radius-control) var(--radius-control) 0; }
 .codex-approval-allow:hover:not(:disabled), .codex-approval-trigger:hover:not(:disabled) { background: var(--color-action-strong); }

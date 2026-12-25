@@ -132,7 +132,7 @@ export default function TimelineOverviewModal({ onLocate }: { onLocate: (nodeId:
             <p className="text-control text-ink-faint italic py-1.5">{t('tlov.gedankenLoading')}</p>
           )}
           {gedFailed && !gedLoading && (
-            <p className="text-control text-red-500 py-1">{t('tlov.gedankenFailed')}</p>
+            <p className="text-control text-danger py-1">{t('tlov.gedankenFailed')}</p>
           )}
           {shown && !gedLoading && (
             <div className={`rounded-content bg-wash px-4 py-3 ${stale ? 'opacity-60' : ''}`}>

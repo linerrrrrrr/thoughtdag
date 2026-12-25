@@ -48,7 +48,6 @@ export function graphInspectionKey(el:Element):string | undefined {
   if (!el.matches(nodeCard)) return;
   if (el.hasAttribute('data-frame-node')) return 'FrameNode';
   if (el.hasAttribute('data-runnable-node')) return 'RunnableNode';
-  if (el.hasAttribute('data-node-paradigm')) return 'ParadigmNode';
   if (el.matches('.content-card,.material-markdown,.material-link,.material-file')) return 'ContentNode';
   return 'ThoughtNode';
 }

@@ -131,9 +131,8 @@ function inspectVisible({scope,grid,expectedFrame}) {
       nodeIds.add(graphNode.dataset.id);
       const part = graphNode.firstElementChild;
       const type = part?.getAttribute('data-runnable-node') ??
-        ['frame-node','material-markdown','material-file','material-link','human-node','root-node','conversation-step-node']
-          .find(name=>part?.classList.contains(name) || part?.hasAttribute('data-'+name)) ??
-        (part?.hasAttribute('data-node-paradigm') ? 'paradigm-step' : undefined);
+        ['frame-node','material-markdown','material-file','material-link','root-node','conversation-step-node']
+          .find(name=>part?.classList.contains(name) || part?.hasAttribute('data-'+name));
       if (type) types.add(type);
       if (graphNode.dataset.id.startsWith('scenario-frame-')) frameHits++;
     }
@@ -170,7 +169,7 @@ function inspectVisible({scope,grid,expectedFrame}) {
     instances.push(target);
     pathInstances.set(key,instances);
     if (path.at(-1)?.element !== target) fail('路径末项不等于命中对象',describe(target));
-    const pageTitles = {canvas:'综合画布页面',template:'范式编辑页面',run:'范式运行页面'};
+    const pageTitles = {canvas:'综合画布页面'};
     if (path[0]?.element !== root || path[0]?.title !== pageTitles[root.dataset.wbPageScene])
       fail('未接入画布页面',describe(target)+' → '+path.map(l=>l.title).join(' / '));
     if (new Set(path.map(level=>level.element)).size !== path.length) fail('层级重复',describe(target));
@@ -530,15 +529,6 @@ try {
     await focus(id,true);
     await scan(name,{scope:'.react-flow__node[data-id="'+id+'"]',grid:false,expectedNode:id});
   }
-  for (const scene of ['template','run']) {
-    const name='canvas:'+scene;
-    if (filter && !filter.test(name)) continue;
-    await page.goto(productUrl('light',scene));
-    await q('.react-flow__node').first().waitFor();
-    await page.waitForFunction(()=>!!window.__workbenchOwnership);
-    await settle();
-    await scan(name,{pointer:true});
-  }
   if (wants('narrow:dark','narrow:more')) {
     await page.setViewportSize({width:390,height:820});
     await page.goto(productUrl('dark'));
@@ -549,7 +539,7 @@ try {
   assert.ok(totals.states>0,'No matching scenes');
   if (!filter) {
     for (const group of groups) for (const id of [...group.nodeIds,group.frameId]) assert.ok(seenNodes.has(id),'No physical hit in '+id);
-    for (const kind of ['frame-node','material-markdown','material-file','material-link','human-node','root-node','conversation-step-node','paradigm-step',...runKinds])
+    for (const kind of ['frame-node','material-markdown','material-file','material-link','root-node','conversation-step-node',...runKinds])
       assert.ok(seenTypes.has(kind),'No physical hit on '+kind);
     assert.ok(totals.edgeHits && totals.frameHits && totals.chromeHits && totals.embeddedHits && totals.pointerMoves);
   }

@@ -37,10 +37,9 @@
   outline: 2px solid var(--color-accent);
   outline-offset: 1px;
 }
-/* A snapped port takes priority. On conversation canvases the card body
-   also accepts drops, while orchestration steps only accept a port. */
+/* A snapped port takes priority over a drop on the card body. */
 body.tdag-connecting .react-flow__node > [data-node-detail-level]:has(> [data-new-link-target]:not([data-fixed-input]).connectingto.valid),
-body.tdag-connecting .react-flow__nodes:not(:has(.connectingto.valid)) .react-flow__node > [data-node-detail-level]:not([data-node-paradigm]):hover:has(> [data-new-link-target]:not([data-fixed-input])) {
+body.tdag-connecting .react-flow__nodes:not(:has(.connectingto.valid)) .react-flow__node > [data-node-detail-level]:hover:has(> [data-new-link-target]:not([data-fixed-input])) {
   outline: 2px solid var(--color-accent);
   outline-offset: 3px;
 }

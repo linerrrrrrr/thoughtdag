@@ -143,7 +143,7 @@ export default function NodeMetadataEditor({ id, data, name, preview, overview, 
     <div ref={editorRef} onBlur={dismiss.onBlur} className={`node-metadata node-metadata--${variant}${open ? ' node-metadata--editing nowheel' : ''} nodrag nopan`}
       data-node-metadata data-node-metadata-editor={open || undefined}>
       <button ref={triggerRef} type="button" onClick={() => open ? close() : begin()} disabled={!open && data.isLoading}
-        className="node-metadata-toggle"
+        className="node-metadata-toggle select-none"
         aria-expanded={open} aria-controls={editorId} data-node-metadata-toggle>
         {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
         <span>{t('node.metadata')}</span>

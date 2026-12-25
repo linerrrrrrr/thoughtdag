@@ -34,8 +34,8 @@ const settle = async () => {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.waitForTimeout(180);
 };
-const seed = async ({ kind, width = 520, height, question = '请解释这个问题。', response = '这是一段完整回答。', extra = {}, mode = 'chat', legacyStyle } = {}) => {
-  await page.evaluate(({ id, kind, width, height, question, response, extra, mode, legacyStyle }) => {
+const seed = async ({ kind, width = 520, height, question = '请解释这个问题。', response = '这是一段完整回答。', extra = {}, legacyStyle } = {}) => {
+  await page.evaluate(({ id, kind, width, height, question, response, extra, legacyStyle }) => {
     const data = { question, response, responses: [response], responseIndex: 0, detailLevel: 'full',
       isCollapsed: false, isEditing: false, isEditingResponse: false, isLoading: false,
       highlights: [], highlightMode: 'tag', attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [],
@@ -46,12 +46,11 @@ const seed = async ({ kind, width = 520, height, question = '请解释这个问�
       ...(legacyStyle ? { style: legacyStyle } : {}), data }];
     window.__store.setState({ nodes, edges: [], selectedNodeIds: [], selectedNodeId: null,
       history: [{ nodes, edges: [] }], historyIndex: 0 });
-    window.__projects.setState(state => ({ projects: state.projects.map(project => project.id === state.activeId ? { ...project, kind: mode } : project) }));
     window.__ui.getState().setTutorialOpen(false);
     window.__ui.getState().setReleaseNotesOpen(false);
     window.__ui.getState().setPanelOpen(false);
     window.__ui.getState().setCanvasDetail('full');
-  }, { id, kind, width, height, question, response, extra, mode, legacyStyle });
+  }, { id, kind, width, height, question, response, extra, legacyStyle });
   await node().waitFor();
   await page.evaluate(() => window.__rf.setViewport({ x: 120, y: 120, zoom: 1 }, { duration: 0 }));
   await settle();
@@ -217,8 +216,10 @@ try {
         const header = node().locator('.material-header');
         assert.ok(await header.evaluate(el => {
           const [identity, actions] = el.children;
-          const end = identity.getBoundingClientRect().right;
-          return end <= actions.getBoundingClientRect().left && actions.scrollWidth <= actions.clientWidth;
+          const title = identity.getBoundingClientRect(), tools = actions.getBoundingClientRect();
+          // Narrow single-file cards place the actions on a second line.
+          const separate = title.right <= tools.left || (el.hasAttribute('data-file-header') && title.bottom <= tools.top);
+          return separate && actions.scrollWidth <= actions.clientWidth && tools.bottom <= el.getBoundingClientRect().bottom;
         }), kind + ' header leaves room for its actions');
         await header.locator('[data-open-export-reader]').click({ trial: true });
       }
@@ -242,12 +243,6 @@ try {
     { id: 'image-1', name: 'image.png', type: 'image/png', size: 68, content: png, extractedText: '识别文字', extractedBy: 'manual' },
   ] } });
   await openAndClose('image extraction automatic edit', '[data-extract-toggle]', '[data-extract-toggle]');
-  // Switching the workflow step type changes its actual content. An automatic
-  // card may follow that content, while an explicitly sized card stays fixed.
-  await seed({ mode: 'paradigm', height: 400, extra: { stepKind: 'human', instruction: '步骤说明' } });
-  const paradigmBefore = await snapshot();
-  await node().locator('[data-node-paradigm] .drag-handle button').nth(1).click();
-  compare('paradigm fixed kind switch', paradigmBefore, await snapshot());
 
   assert.deepEqual(errors, [], 'No browser exceptions');
   assert.deepEqual(failures, [], 'Temporary view states must preserve node geometry');

@@ -639,17 +639,6 @@ try {
   assert.equal(await renderedPosition(),moved,'Refreshing must keep edited geometry');
   await verifyTitle(newTitle);
 
-  await scenes.selectOption('template');
-  const template = node('p-q').locator('[data-node-paradigm]');
-  await template.waitFor();
-  const step = template.locator('input');
-  if (!await step.isVisible()) await template.locator('[data-node-overview]').dblclick();
-  await step.waitFor();
-  assert.ok(await step.isEditable());
-  await scenes.selectOption('run');
-  const human = product.locator('.human-node [data-canvas-question-editor]').first();
-  await human.waitFor();
-  assert.ok(await human.isEditable());
   await scenes.selectOption('home');
   await product.locator('[data-landing-page]').waitFor();
   await pick.click();

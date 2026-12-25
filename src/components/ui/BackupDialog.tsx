@@ -31,7 +31,7 @@ export default function BackupDialog() {
       <div ref={layerRef} role="dialog" aria-modal="true" aria-label={t('backup.dialogTitle')} tabIndex={-1} className="bg-surface rounded-panel shadow-lg border border-line w-[min(440px,calc(92*var(--ui-vw)))] p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between mb-1">
           <div className="text-title font-semibold text-ink flex items-center gap-2">
-            <FolderSync size={15} strokeWidth={1.75} className={dir ? 'text-emerald-600' : 'text-accent'} /> {t('backup.dialogTitle')}
+            <FolderSync size={15} strokeWidth={1.75} className={dir ? 'text-success' : 'text-accent'} /> {t('backup.dialogTitle')}
           </div>
           <button onClick={close} aria-label={fmt(t('common.closeNamed'), { name: t('backup.dialogTitle') })} className="w-7 h-7 rounded-control text-ink-faint hover:bg-wash hover:text-ink flex items-center justify-center transition-colors">
             <X size={15} strokeWidth={1.75} />
@@ -57,7 +57,7 @@ export default function BackupDialog() {
               <button onClick={() => void enableAutoBackup()} className="text-control border border-line text-ink-muted hover:bg-wash px-3 py-2 rounded-control transition-colors">
                 {t('backup.changeFolder')}
               </button>
-              <button onClick={() => { void disableAutoBackup(); }} className="text-control border border-line text-ink-muted hover:bg-wash hover:text-red-600 px-3 py-2 rounded-control transition-colors">
+              <button onClick={() => { void disableAutoBackup(); }} className="text-control border border-line text-ink-muted hover:bg-wash hover:text-danger px-3 py-2 rounded-control transition-colors">
                 {t('backup.stop')}
               </button>
             </div>

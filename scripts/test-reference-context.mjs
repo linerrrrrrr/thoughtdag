@@ -648,7 +648,7 @@ try {
     .replace("import { placeNewNodes } from '../../lib/layout';", 'const placeNewNodes = (nodes: unknown[]) => nodes;')
     .replace("import { COLORS } from '../../lib/constants';", 'const COLORS = { accent: "purple", warm: "orange" };')
     .replace("from '../context-builder';", `from '${contextUrl}';`)
-    .replace(/import \{[^\n]+\} from '\.\.\/streaming';/, 'const activeAbortControllers = new Map(); const triggerParadigmCascade = () => {}; const runNodeGeneration = async (_set: unknown, _get: unknown, _id: string, opts: unknown) => { globalThis.__capturedGeneration = opts; };')
+    .replace(/import \{[^\n]+\} from '\.\.\/streaming';/, 'const activeAbortControllers = new Map(); const runNodeGeneration = async (_set: unknown, _get: unknown, _id: string, opts: unknown) => { globalThis.__capturedGeneration = opts; };')
     .replace(/import \{[^\n]+\} from '\.\.\/\.\.\/lib\/ui-store';/, 'const useUiStore = { getState: () => ({ webSearchEnabled: false, scholarSearchEnabled: false }) }; const toast = () => {}; const recallSnapshot = () => ({});')
     .replace("import { shownStaleIds } from '../../lib/stale-judge';", 'const shownStaleIds = () => [];')
     .replace("import { getCachedModels, rememberDraftExecutionModel } from '../../lib/use-models';", 'const getCachedModels = () => ({ models: [{ id: "codex/codex/new", efforts: ["high"] }] }); const rememberDraftExecutionModel = model => { globalThis.__lastSubmittedModel = model; };')
@@ -752,21 +752,18 @@ try {
   });
 
   await asyncTest('rewriting a question removes obsolete instruction marks and retains matching answers and attachments', async () => {
-    for (const human of [false, true]) {
-      const source = node('source', {
-        stepKind: human ? 'human' : undefined, question: 'Original\n\nKeep **this detail**.', response: 'Original answer',
-        responses: human ? [] : ['Original answer'], highlights: [
-          { id: 'original', source: 'question', text: 'Original' },
-          { id: 'instruction', source: 'question', text: 'this detail' },
-          { id: 'answer', text: 'Original' }, { id: 'file', text: 'Original', attachmentId: 'file' },
-        ],
-      });
-      const store = makeStore({ nodes: [source], edges: [] });
-      const revised = 'Please retain this detail.';
-      if (human) store.get().submitHumanTurn('source', revised);
-      else await store.get().editQuestion('source', revised);
-      assert.deepEqual(store.get().nodes[0].data.highlights.map(mark => mark.id), ['instruction', 'answer', 'file']);
-    }
+    const source = node('source', {
+      question: 'Original\n\nKeep **this detail**.', response: 'Original answer',
+      responses: ['Original answer'], highlights: [
+        { id: 'original', source: 'question', text: 'Original' },
+        { id: 'instruction', source: 'question', text: 'this detail' },
+        { id: 'answer', text: 'Original' }, { id: 'file', text: 'Original', attachmentId: 'file' },
+      ],
+    });
+    const store = makeStore({ nodes: [source], edges: [] });
+    const revised = 'Please retain this detail.';
+    await store.get().editQuestion('source', revised);
+    assert.deepEqual(store.get().nodes[0].data.highlights.map(mark => mark.id), ['instruction', 'answer', 'file']);
   });
 
   test('inherited attachment list matches material/continuation layers and excludes reference files', () => {

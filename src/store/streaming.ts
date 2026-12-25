@@ -1,6 +1,5 @@
 import type { StoreApi } from 'zustand';
-import { isRunnableKind } from '../types';
-import { getContextPath, isConversationStart, isStructuralEdge } from '../lib/graph';
+import { getContextPath, isConversationStart } from '../lib/graph';
 import { upstreamFingerprint, upstreamParts, recordParts, recordsForAgent, recordsWithTools, type MessageSource } from './context-builder';
 import { appendHighlightPrompt } from '../lib/highlight-prompt';
 import { resolveNodeNumberReferences } from '../lib/node-numbers';
@@ -721,7 +720,6 @@ export async function runNodeGeneration(
     if (ordinary && memorySignal && !memorySignal.aborted) {
       judgeMemory(question, response, memorySource);
     }
-    triggerParadigmCascade(get, nodeId);
   } catch (err) {
     flushStream();
     if (!isCurrent()) return; // superseded: the abort was ours to swallow
@@ -769,43 +767,5 @@ export async function runNodeGeneration(
     } finally {
       task.finish();
     }
-  }
-}
-
-/**
- * Paradigm cascade: an instantiated paradigm executes itself forward. When a
- * node completes, every STRUCTURAL child tagged stepKind 'prompt' that has
- * never produced a response starts automatically — but only once ALL of its
- * structural parents are complete (a human parent counts as complete when its
- * question is filled; failed parents block until retried). Human nodes are
- * never auto-run, so the run pauses wherever the paradigm put a person.
- * Each prompt node is filled at most once (only empty nodes fire) — no loops.
- * Ordinary canvases are untouched: nothing there carries stepKind 'prompt'.
- */
-export function triggerParadigmCascade(get: Get, completedNodeId: string): void {
-  const { nodes, edges } = get();
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const isComplete = (id: string): boolean => {
-    const n = byId.get(id);
-    if (!n || n.data.isLoading) return false;
-    if (isRunnableKind(n.data.stepKind)) return n.data.runResult?.status === 'success' && n.data.runResult.source === n.data.question;
-    if (n.data.stepKind === 'human') return !!n.data.question.trim();
-    // Content nodes: complete when they hold material. An EMPTY Markdown/file/
-    // link in a paradigm is a material slot — the cascade waits for the
-    // human to fill it, same pause semantics as a human turn.
-    if (n.data.stepKind === 'markdown' || n.data.stepKind === 'link') return !!n.data.question.trim();
-    if (n.data.stepKind === 'file') return (n.data.attachments?.length ?? 0) > 0;
-    return !!n.data.response && !n.data.generationFailed && !isInterruptedResponse(n.data);
-  };
-  for (const edge of edges) {
-    if (edge.source !== completedNodeId || !isStructuralEdge(edge)) continue;
-    const child = byId.get(edge.target);
-    if (!child || child.data.stepKind !== 'prompt') continue;
-    if (child.data.response || child.data.isLoading || child.data.generationFailed) continue;
-    const parentIds = edges.filter((e) => e.target === child.id && isStructuralEdge(e)).map((e) => e.source);
-    if (!parentIds.every(isComplete)) continue; // fan-in: wait for all parents
-    // rerunNode sets isLoading synchronously before awaiting, so a sibling
-    // completion arriving next tick sees the child as busy — no double fire.
-    void get().rerunNode(child.id);
   }
 }

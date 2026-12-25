@@ -530,7 +530,7 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
       </div>}
       <div className="canvas-files-actions">
         <button type="button" disabled={busy} onClick={() => { setPicker({ source: selected }); select(parent(selected)); }}>{t('canvasFiles.move')}</button>
-        {!current.folder && /\.(?:thoughtdag|paradigm)\.json$/i.test(selected) && <button type="button" disabled={busy}
+        {!current.folder && /\.thoughtdag\.json$/i.test(selected) && <button type="button" disabled={busy}
           onClick={() => void run(() => importCanvasWorkspaceCopy(canvasId, selected))}>{t('canvasFiles.importCopy')}</button>}
         {!current.folder && <button type="button" className="canvas-files-add" disabled={busy} onClick={() => addFileNode(selected)}>
           <Plus size={14} aria-hidden />{t('canvasFiles.addNode')}

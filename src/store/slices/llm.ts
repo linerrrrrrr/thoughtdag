@@ -7,7 +7,7 @@ import { COLORS } from '../../lib/constants';
 import { newNodeWidth } from '../../lib/node-geometry';
 import type { ContextMessage } from '../../lib/api';
 import { buildContext, buildIncomingContext, buildQuestionContext } from '../context-builder';
-import { runNodeGeneration, triggerParadigmCascade } from '../streaming';
+import { runNodeGeneration } from '../streaming';
 import { abortNodeRun } from '../running-tasks';
 import { canvasIdFor } from '../canvas-sessions';
 import { useUiStore, toast, recallSnapshot } from '../../lib/ui-store';
@@ -133,30 +133,6 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     // user turn even though the graph compiler skips empty node fields.
     if (!question) ctx.messages.push({ role: 'user', content: question });
     await runNodeGeneration(set, get, id, { question, messages: ctx.messages, images: ctx.images, sources: ctx.sources, highlightPrompt: ctx.highlightPrompt });
-  },
-
-  submitHumanTurn: (nodeId: string, question: string) => {
-    if (condenseGuard()) return;
-    const q = question.trim();
-    if (!q) return;
-    get().pushHistory();
-    get().logEvent('ask', nodeId, { chars: q.length, human: true });
-    // Report how many downstream answers used the previous paradigm input.
-    const prevQuestion = get().nodes.find((n) => n.id === nodeId)?.data.question;
-    if (prevQuestion && prevQuestion !== q) {
-      const staleCount = getDescendantIds(nodeId, get().edges)
-        .filter((id) => get().nodes.find((n) => n.id === id)?.data.response).length;
-      if (staleCount > 0) toast('info', fmt(t('toast.editMakesStale'), { n: staleCount }), 7000);
-    }
-    set((state) => ({
-      edges: withMentionEdges(nodeId, q, state.nodes, state.edges),
-      nodes: state.nodes.map((n) =>
-        n.id === nodeId ? { ...n, data: { ...n.data, question: q, askedAt: new Date().toISOString(), isEditing: false,
-          highlights: pruneHighlights(resolvedHighlights(n.data), undefined, q) } } : n
-      ),
-    }));
-    get().pushHistory();
-    triggerParadigmCascade(get, nodeId);
   },
 
   editQuestion: async (nodeId, question, execution, queued) => {

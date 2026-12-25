@@ -19,7 +19,7 @@ export function AgentTrace({ entries, compact }: { entries: AgentTraceEntry[]; c
       <ol className="space-y-0.5">
         {shown.map((e) => (
           <li key={e.id} className="flex items-center gap-1.5 text-control font-mono text-ink-muted min-w-0">
-            {e.status === 'running' ? <Loader2 size={11} className="animate-spin shrink-0 text-accent" /> : e.status === 'ok' ? <Check size={11} className="shrink-0 text-emerald-600" /> : <X size={11} className="shrink-0 text-red-500" />}
+            {e.status === 'running' ? <Loader2 size={11} className="animate-spin shrink-0 text-accent" /> : e.status === 'ok' ? <Check size={11} className="shrink-0 text-success" /> : <X size={11} className="shrink-0 text-danger" />}
             <span className="shrink-0 text-ink">{e.name}</span>
             <span className="truncate">{e.query}</span>
           </li>

@@ -251,7 +251,8 @@ pin costs for preferred-side or previous-port stability.
 
 - Create a branch, drag it around its parent, release, zoom out and back in,
   then reopen the canvas and export to offline HTML. Check attached tips,
-  both arrow directions, branch identity and stable routes at each stage.
+  arrowless two-way branches, branch identity and stable routes at each stage.
+  On a shared port, only one-way arrivals reserve space for arrowheads.
   Additional candidate scoring can affect initial display and drag release.
   Compare pan and edit timings on the same fixture and machine.
 - Sweep opposite sides, signed offsets, spans and slider extremes. Require

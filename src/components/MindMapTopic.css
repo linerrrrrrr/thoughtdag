@@ -1,6 +1,11 @@
-/* The topic itself is the canvas object. All strokes and controls follow
-   its local transform except the screen-sized React Flow toolbar. */
+/* The transparent border reserves a constant box for wrapping and ports.
+   Paint the fractional stroke separately so CSS border snapping cannot
+   change the measured size as the camera moves. */
 .mind-map-topic {
+  --topic-border: 2px;
+  --topic-outline: color-mix(in srgb, var(--topic-color) 50%, var(--color-card));
+  --topic-mark-scale: min(1, calc(1 / var(--tdag-zoom, 1)));
+  --node-selection-offset: calc(4px * var(--topic-mark-scale));
   position: relative;
   width: 100%;
   padding: var(--topic-pad-y) var(--topic-pad-x);
@@ -9,20 +14,20 @@
   justify-content: center;
   color: var(--color-ink);
   background: var(--color-card);
-  border: 2px solid color-mix(in srgb, var(--topic-color) 78%, var(--color-card));
+  border: var(--topic-border) solid transparent;
   border-radius: 8px;
-  box-shadow: 0 4px 12px rgb(20 32 55 / 11%);
   text-align: center;
-  transition: box-shadow 140ms ease;
+}
+.mind-map-topic::before {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--topic-border));
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 calc(2px * var(--topic-stroke-scale)) var(--topic-outline);
+  pointer-events: none;
 }
 .mind-map-topic[data-root-topic] {
-  border-width: 3px;
-  border-color: color-mix(in srgb, var(--topic-color) 58%, var(--color-card));
-  box-shadow: 0 6px 12px rgb(20 32 55 / 14%);
-}
-.mind-map-topic[data-topic-selected] {
-  outline: calc(1.5px / var(--tdag-zoom, 1)) solid var(--color-accent);
-  outline-offset: calc(4px / var(--tdag-zoom, 1));
+  --topic-border: 3px;
 }
 .mind-map-topic[data-topic-filled] {
   background: color-mix(in srgb, var(--topic-color) 14%, var(--color-card));
@@ -30,6 +35,7 @@
 .mind-map-topic[data-topic-shape="rectangle"] { border-radius: 2px; }
 .mind-map-topic[data-topic-shape="pill"] { border-radius: 999px; }
 .mind-map-topic-label {
+  position: relative;
   display: block;
   min-width: 0;
   width: 100%;
@@ -48,9 +54,20 @@
   font-size: var(--text-heading);
   font-weight: 600;
 }
-.mind-map-topic-label input {
+.mind-map-topic-label > span {
   display: block;
-  width: 100%;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+/* Keep the saved text in flow during a rename, including wrapped titles. */
+.mind-map-topic-label input + span { visibility: hidden; }
+.mind-map-topic-label input {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: calc((100% + 2 * max(0px, var(--topic-pad-x) - 6px)) / var(--topic-title-scale));
   font: inherit;
   padding: 0;
   border: 0;
@@ -59,25 +76,45 @@
   text-align: center;
   outline: none;
 }
-.mind-map-topic:focus-within { border-color: var(--topic-color); }
+.mind-map-topic:focus-within { --topic-outline: var(--topic-color); }
 .mind-map-topic > [data-topic-add], .mind-map-topic > [data-topic-collapse] {
+  --topic-action-size: 23px;
   position: absolute;
   display: grid;
   place-items: center;
-  z-index: 5;
-  border-radius: 50%;
-  min-width: 23px;
-  height: 23px;
-  padding: 0 3px;
+  z-index: 14;
+  border-radius: 999px;
+  min-width: var(--topic-action-size);
+  height: var(--topic-action-size);
+  padding: 0 2px;
   font-size: var(--text-control);
+  line-height: 1;
   font-weight: 600;
   background: var(--color-card);
   color: color-mix(in srgb, var(--topic-color) 75%, var(--color-ink));
-  border: 2px solid var(--topic-color);
+  border: 1px solid var(--topic-outline);
 }
-.mind-map-topic > [data-topic-add] { bottom: -34px; left: calc(50% - 11px); }
-.mind-map-topic > [data-topic-collapse] { left: calc(100% + 18px); }
-.mind-map-topic[data-side="left"] > [data-topic-collapse] { left: auto; right: calc(100% + 18px); }
+.mind-map-topic > [data-topic-add] {
+  /* The button and its gap fit in the 36-unit compact sibling spacing. */
+  --topic-action-limit: 1.2;
+  left: 50%;
+  top: calc(100% + var(--topic-border));
+  translate: -50% calc(clamp(14px, 20px / var(--tdag-zoom, 1), 22px) - 50%);
+}
+/* Long branch counts grow away from the port on either side. */
+.mind-map-topic > [data-topic-collapse] {
+  --topic-action-radius: calc(var(--topic-action-size) / 2);
+  --topic-fold-offset: calc(clamp(18px, 27px / var(--tdag-zoom, 1), 27px) - var(--topic-action-radius));
+  left: calc(100% + var(--topic-border));
+  translate: var(--topic-fold-offset) 0;
+  transform-origin: var(--topic-action-radius) center;
+}
+.mind-map-topic[data-side="left"] > [data-topic-collapse] {
+  left: auto;
+  right: calc(100% + var(--topic-border));
+  translate: calc(-1 * var(--topic-fold-offset)) 0;
+  transform-origin: calc(100% - var(--topic-action-radius)) center;
+}
 .mind-map-topic:not(:hover, :focus-within, [data-topic-selected]) > [data-topic-collapse][aria-expanded="true"] {
   visibility: hidden;
 }
@@ -88,4 +125,24 @@
 }
 .mind-map-topic:not(:hover, :focus-within, [data-topic-selected]) > .react-flow__handle:not(.tdag-port-receiving) {
   opacity: 0;
+}
+/* Keep the port's measured rectangle and ::after hit area in canvas units.
+   Only the colored square and its rim stop growing at working zoom. */
+@layer utilities {
+  .mind-map-topic > .tdag-handle {
+    background: transparent !important;
+    border-color: transparent !important;
+  }
+}
+.mind-map-topic > .tdag-handle::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: calc(100% * var(--topic-mark-scale));
+  height: calc(100% * var(--topic-mark-scale));
+  background: var(--color-accent);
+  box-shadow: 0 0 0 calc(2px * var(--topic-mark-scale)) var(--color-card);
+  pointer-events: none;
 }

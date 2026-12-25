@@ -178,7 +178,7 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
             {turn.text && <div className="max-w-[92%] bg-wash text-ink rounded-content px-3 py-2 markdown-body text-body break-words" data-cursor="text" onClick={onAnswerClick} onMouseOver={onAnswerOver} onMouseOut={onAnswerOut} data-chat-answer>
               <Markdown diagrams={turn === live ? 'deferred' : undefined}>{answerForCanvas(turn.text, mapOf(turn), nodes, lang, 'alias')}</Markdown>
             </div>}
-            {turn.error && <div className="max-w-[92%] text-control text-red-500 bg-red-50 rounded-content px-3 py-2 break-words">{turn.error}</div>}
+            {turn.error && <div className="max-w-[92%] text-control text-danger bg-danger-wash rounded-content px-3 py-2 break-words">{turn.error}</div>}
             {turn === live && !turn.text && <div className="flex items-center gap-1.5 text-control text-ink-faint" role="status"><Loader2 size={12} className="animate-spin" /> {t('chat.thinking')}</div>}
             {!turn.error && turn !== live && (
               <div className="flex items-center gap-2 text-control text-ink-faint pl-1">

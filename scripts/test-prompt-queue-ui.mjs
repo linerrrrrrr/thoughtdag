@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtempDisposable } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -8,17 +8,17 @@ import { assertControlLayout } from './fixtures/control-layout.mjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 
 const deletePromptLabel = '删除提示词';
-await using directory = await mkdtempDisposable(join(tmpdir(), 'thoughtdag-prompt-queue-ui-'));
-process.env.THOUGHTDAG_HOME = directory.path;
+const directory = await mkdtemp(join(tmpdir(), 'thoughtdag-prompt-queue-ui-'));
+process.env.THOUGHTDAG_HOME = directory;
 process.env.THOUGHTDAG_DISK_STORAGE = '0';
 const executablePath = process.env.CHROME_PATH || [
   chromium.executablePath(), 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium', '/usr/bin/google-chrome',
 ].find(existsSync);
-const server = await createTestServer({ logLevel: 'error', server: { hmr: false } });
-let browser;
+let server, browser;
 const apiCalls = [];
 try {
+  server = await createTestServer({ logLevel: 'error', server: { hmr: false } });
   await server.listen();
   browser = await chromium.launch({ executablePath, headless: true });
   const page = await browser.newPage({ viewport: { width: 1700, height: 940 } });
@@ -350,11 +350,15 @@ try {
   assert.equal(apiCalls.length, 3);
   assert.deepEqual(pageErrors, []);
   console.log('PASS canvas gesture, widths and zoom, placeholder and row actions, IME, deletion and drag undo, serial generation, interrupted stream, paused restore, queue-only PDF vault and backup');
-  await checkLateGuidance(browser, url, directory.path);
+  await checkLateGuidance(browser, url, directory);
 } finally {
   for (const { settle } of apiCalls) settle();
-  await browser?.close();
-  await server.close();
+  try {
+    await browser?.close();
+    await server?.close();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 }
 
 async function checkBottomDock(page, host, hostId, queue, rows, body, drag) {

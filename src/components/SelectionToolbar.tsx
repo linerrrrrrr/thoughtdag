@@ -10,7 +10,7 @@ import { effectiveNodeGeometry, nodeGeometryMinimum, type NodeGeometryPatch } fr
 import { pixelDimension } from '../lib/node-content-height';
 import { updateSummaries } from '../lib/ladder-reselect';
 import { selectionMarkdown, downloadMarkdown } from '../lib/export';
-import { isImeComposing } from '../utils';
+import { awaitingInput, isImeComposing } from '../utils';
 import { useT, fmt } from '../i18n';
 import SelectionArrangeMenu, { type ViewportRectGetter } from './SelectionArrangeMenu';
 import FrameSettings, { FrameObjectActions, FrameSelectionActions } from './FrameSettings';
@@ -56,8 +56,11 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
   const anyLocked = lockedCount > 0;
   const allLocked = lockedCount === selectedNodes.length;
   const fitted = draft.height === undefined && selectedNodes.every(node => node.data.fitContentHeight);
+  const previous = fitted && selectedNodes.length === 1 ? selectedNodes[0].data.heightBeforeFit : undefined;
+  const previousHeight = previous?.height ?? pixelDimension(previous?.styleHeight);
   const fitLabel = selectedNodes.every(node => isRunnableKind(node.data.stepKind)) ? 'format.fitCode'
-    : selectedNodes.every(node => !node.data.stepKind || node.data.stepKind === 'prompt') ? 'format.fitAnswer' : 'format.fitContent';
+    : selectedNodes.some(node => awaitingInput(node.data) === 'stopped') ? 'format.fitHeight'
+    : selectedNodes.every(node => !node.data.stepKind) ? 'format.fitAnswer' : 'format.fitContent';
   const dirty = Object.keys(draft).length > 0;
   const canEditPosition = allowPosition && selectedNodes.length === 1;
   const geometries = selectedNodes.map(effectiveNodeGeometry);
@@ -151,7 +154,7 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
       <label htmlFor={id} className="block text-control text-ink-muted">{t(fieldLabels[name])}</label>
       <div data-editor-frame="field" className="flex min-w-0 items-center h-9 p-0">
         <input data-editor="embedded" id={id} type="text" inputMode="decimal" data-node-format-field={name}
-          {...automatic ? { value: '', placeholder: t('format.automaticHeight') } : display} autoComplete="off"
+          {...automatic ? { value: '', placeholder: t(fitted ? 'format.fitHeight' : 'format.automaticHeight') } : display} autoComplete="off"
           aria-invalid={error?.field === name ? true : undefined}
           aria-describedby={error?.field === name ? errorId : undefined}
           aria-keyshortcuts={dimension ? 'ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown' : undefined}
@@ -207,6 +210,8 @@ function GeometryEditor({ selectedNodes, allowPosition }: { selectedNodes: Thoug
           </span>
         </button>
         <button type="button" className={sizeActionClass} data-node-format-fit-content
+          data-tooltip={previous ? previousHeight === undefined ? t('format.restoreAutoHeight')
+            : fmt(t('format.restoreFixedHeight'), { n: numericText(previousHeight) }) : undefined}
           onClick={() => commit({ heightPreset: 'toggleFit' })}>
           {/* Both labels size the same grid cell so a second click always hits the toggle. */}
           <span className={sizeActionLabel} aria-hidden={fitted}>

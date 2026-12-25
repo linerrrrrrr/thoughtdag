@@ -21,15 +21,17 @@
   pointer-events: none !important;
 }
 
-/* Paint the actual rounded shell, in screen pixels, for every detail level.
-   During a range gesture only the provisional hits own a selection outline. */
+/* Keep the entire stroke outside the rounded shell so positioned content
+   cannot cover its inner half. The outline does not change node geometry.
+   During a range gesture only the provisional hits own a selection outline.
+   Mind map topics leave a gap to show their own colored stroke. */
 .react-flow .react-flow__node[data-selection-preview] > [data-type-surface='canvas-geometry'],
-.react-flow:not([data-previewing-selection]) .react-flow__node > :is(.node-selected, .glyph-selected):not(.node-drop-target, .beacon-node),
+.react-flow:not([data-previewing-selection]) .react-flow__node > :is(.node-selected, .glyph-selected, [data-topic-selected]):not(.node-drop-target, .beacon-node),
 .react-flow:not([data-previewing-selection]) .react-flow__node:is(.selected, .frame-in-marquee) > [data-frame-node] {
   --selection-pixel: var(--frame-selection-pixel, calc(1px / var(--tdag-zoom, 1)));
   border-color: transparent;
-  outline: calc(2 * var(--selection-pixel)) solid var(--color-accent);
-  outline-offset: calc(-1 * var(--selection-pixel));
+  outline: calc(1.5 * var(--selection-pixel)) solid var(--color-accent);
+  outline-offset: var(--node-selection-offset, 0px);
 }
 
 /* Runtime activity stays readable on the canvas and in both reading views. */
@@ -74,17 +76,17 @@
 .activity-plan-pending { width: 11px; height: 11px; border: 1px solid var(--color-line-strong); flex-shrink: 0; }
 .activity-files summary { overflow-wrap: anywhere; margin-block: 6px; }
 .activity-diff { max-height: 260px; overflow: auto; padding: 8px; font-size: var(--text-control); line-height: var(--text-control--line-height); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--color-surface); }
-.activity-diff-add { color: var(--color-green-700); }
-.activity-diff-remove { color: var(--color-red-700); }
+.activity-diff-add { color: var(--color-success); }
+.activity-diff-remove { color: var(--color-danger); }
 .agent-activity button:focus-visible, .agent-activity summary:focus-visible, .agent-activity pre:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .activity-spinner { animation: spin 1.2s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .activity-spinner { animation: none; } }
 
 /* Security confirmations use the amber palette for actions and keyboard focus. */
 [data-approval-card][data-question-kind='confirm'] {
-  --color-accent: var(--color-amber-800);
-  --color-action: var(--color-amber-400);
-  --color-action-strong: color-mix(in srgb, var(--color-amber-400) 88%, var(--color-amber-950));
+  --color-accent: var(--color-warning);
+  --color-action: var(--color-approval-action);
+  --color-action-strong: color-mix(in srgb, var(--color-approval-action) 88%, var(--color-approval-ink));
 }
 
 /* ─── Design tokens ─────────────────────────────────────────────
@@ -192,11 +194,30 @@
   --color-material-file-wash: #EBF1F7;
   --color-warm: #E08A3C;         /* explore branches               */
   --color-trace: #F59E0B;        /* text highlights, legacy edges, illustrations */
-  --color-danger: #DC2626;        /* destructive actions and errors */
+  /* Status ink follows appearance. Solid destructive actions retain white labels. */
+  --color-danger: #B91C1C;
+  --color-danger-wash: #FEF2F2;
+  --color-danger-action: #BE2429;
+  --color-danger-action-strong: #A61D24;
+  --color-success: #14683E;
+  --color-success-wash: #EFFAF2;
+  --color-warning: #854607;
+  --color-warning-wash: #FFF8E9;
+  --color-info: #036085;
+  --color-info-wash: #EAF6FC;
+  --color-approval-action: #FCC84B;
+  --color-approval-ink: #422202;
+  --color-warm-ink: #87420F;
+  --color-highlight: #FEF3C7;
+  --color-highlight-ink: #854607;
+  --color-material-table-ink: #196B3E;
 }
 
 :root {
   color-scheme: light;
+  /* Keep the original-document highlight bridge in sync with Markdown. */
+  --color-amber-100: var(--color-highlight);
+  --color-amber-800: var(--color-highlight-ink);
   --ruler-track-color: color-mix(in srgb, var(--color-line) 80%, var(--color-surface));
   --ruler-chapter-color: #3267C8;
   --ruler-section-color: var(--color-ink-faint);
@@ -241,30 +262,24 @@
   --color-accent-strong: #B9B2F7;
   --color-warm: #E3A45E;
   --color-trace: #D9A83E;
-  --color-danger: #E0796F;
+  --color-danger: #F0A29A;
+  --color-danger-wash: #3A2723;
+  --color-success: #93CCA0;
+  --color-success-wash: #24382C;
+  --color-warning: #F2D18C;
+  --color-warning-wash: #3B3220;
+  --color-info: #8ED5F4;
+  --color-info-wash: #213746;
+  --color-approval-action: #D9A83E;
+  --color-warm-ink: #F4BB80;
+  --color-highlight: #4A3E26;
+  --color-highlight-ink: #F2D18C;
+  --color-material-table-ink: #93CCA0;
   --canvas-dot: #384254;
   --canvas-grid-fine: rgb(186 195 210 / 0.06);
   --canvas-grid-major: rgb(186 195 210 / 0.14);
-  /* the tailwind semantic slices the UI actually uses, recomposed for dark
-     (utilities compile to var(--color-*), so this remaps them globally) */
-  --color-red-50: #3A2723;
-  --color-red-100: #47302A;
-  --color-red-200: #5C3B33;
-  --color-red-500: #E0796F;
-  --color-red-600: #E88A80;
-  --color-red-700: #F0A29A;
-  --color-green-50: #2A3A30;
-  --color-green-200: #3F5A48;
-  --color-green-600: #7FBF8E;
-  --color-green-700: #93CCA0;
-  --color-amber-50: #3B3220;
-  --color-amber-100: #4A3E26;
-  --color-amber-200: #5E4E2C;
+  /* Retain the legacy amber frame identity in dark mode. */
   --color-amber-400: #D9A83E;
-  --color-amber-500: #D9A83E;
-  --color-amber-600: #E2B558;
-  --color-amber-700: #EAC272;
-  --color-amber-800: #F2D18C;
 }
 
 /* code highlighting flips with the theme (github.css is light-only) */
@@ -451,7 +466,7 @@ code, pre {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--color-amber-500);
+  background: var(--color-warning);
 }
 .canvas-header:not([data-toolbar-density="full"]) :is([data-agent-cwd], [data-agent-permission-chip]) { width: 32px; padding-inline: 0; justify-content: center; }
 .canvas-header:not([data-toolbar-density="full"]) :is([data-agent-cwd], [data-agent-permission-chip]) > :is(span, .lucide-chevron-down) { display: none; }
@@ -795,11 +810,6 @@ textarea:where(:not([data-editor])):focus-visible {
 
 .root-node { border-color: color-mix(in srgb, var(--color-accent) 30%, var(--color-line)); }
 
-/* Instantiated paradigm human turn: the person acts here */
-.human-node {
-  border-color: color-mix(in srgb, var(--color-warm) 45%, var(--color-line));
-}
-
 /* Compact softly squared ports with generous hit areas. The invisible target
    stays ~3x larger than the visible port, and the
    -lg variant compensates when the canvas is zoomed out (wiring across
@@ -848,7 +858,7 @@ textarea:where(:not([data-editor])):focus-visible {
 
 /* User highlights use a translucent fill. */
 .markdown-body mark.highlight-mark {
-  @apply bg-amber-100 text-amber-800 px-0.5 rounded-none;
+  @apply bg-highlight text-highlight-ink px-0.5 rounded-none;
 }
 /* Syntax tokens split a single selection into several marks. Keep code columns aligned. */
 .markdown-body pre mark.highlight-mark {
@@ -969,12 +979,12 @@ body.tdag-connecting, body.tdag-connecting * {
 
 /* ── Timeline bar (map/glyph tiers): recently-edited dots breathe ── */
 @keyframes tdag-timeline-glow {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(107, 92, 231, 0.45); }
-  50% { box-shadow: 0 0 0 5px rgba(107, 92, 231, 0); }
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 45%, transparent); }
+  50% { box-shadow: 0 0 0 5px transparent; }
 }
 .tdag-timeline-pulse { animation: tdag-timeline-glow 2s ease-in-out infinite; }
 .tdag-timeline { animation: fadeIn 0.25s ease; }
-.tdag-timeline-scroll { scrollbar-width: thin; scrollbar-color: var(--color-line, #e6e4ee) transparent; }
+.tdag-timeline-scroll { scrollbar-width: thin; scrollbar-color: var(--color-line) transparent; }
 .tdag-noscrollbar { scrollbar-width: none; }
 .tdag-noscrollbar::-webkit-scrollbar { display: none; }
 

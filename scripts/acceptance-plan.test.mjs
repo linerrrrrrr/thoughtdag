@@ -20,6 +20,82 @@ test('empty changes and prose skip application checks, design tokens keep their 
   assert.deepEqual(planChecks(['DESIGN.md']).checks, ['test:design']);
 });
 
+test('coverage follows core changes and can validate its reference pages without application jobs', () => {
+  for (const ci of [false, true]) {
+    for (const file of ['docs/reference/rule-coverage.md', 'docs/reference/design-acceptance.md']) {
+      const plan = planChecks([file], { ci });
+      assert.deepEqual(plan.checks, ['rules:check']);
+      assert.deepEqual(enabled(plan), []);
+    }
+    const component = planChecks(['src/components/ui/Button.tsx'], { ci }).checks;
+    assert.ok(component.includes('rules:check') && !component.includes('test:rules'));
+    for (const file of ['scripts/rule-coverage.mjs', 'scripts/rule-coverage.data.mjs', 'scripts/rule-coverage.test.mjs',
+      'scripts/rule-coverage.html', 'package.json']) {
+      const checks = planChecks([file], { ci }).checks;
+      assert.ok(checks.includes('rules:check') && checks.includes('test:rules'), file);
+    }
+  }
+});
+
+test('visual changes run real product and catalog samples, with separate host checks', () => {
+  for (const ci of [false, true]) {
+    const checks = name => planChecks([name], { ci }).checks;
+    const surface = checks('src/components/ui/ConfirmDialog.tsx');
+    for (const key of ['rules:check', 'test:visual-catalog', 'test:visual-states-ui']) assert.ok(surface.includes(key), key);
+    assert.ok(!surface.includes('test:canvas-html-dark'));
+    assert.ok(checks('runtime/status-pages/authorized.html').includes('test:visual-hosts'));
+    assert.ok(checks('src/lib/canvas-html-viewer.js').includes('test:canvas-html-dark'));
+    for (const source of ['src/index.css', 'scripts/check-visual-states.mjs', 'scripts/visual-states.data.mjs']) {
+      for (const key of ['test:design-ui', 'test:visual-states-ui', 'test:visual-catalog',
+        'test:visual-hosts', 'test-canvas-html-ui.mjs', 'test:canvas-html-dark']) {
+        assert.ok(checks(source).includes(key), source + ' → ' + key);
+      }
+    }
+    assert.ok(checks('scripts/visual-states.data.mjs').includes('test:visual'));
+  }
+  assert.ok(sharedServer.has('test:visual-states-ui'));
+  assert.ok(!sharedServer.has('test:visual-catalog'));
+  assert.deepEqual(uniqueChecks(['rules:check', 'visual:check']), ['rules:check']);
+});
+
+test('shared editing, toolbar and scale regressions use the isolated browser server', () => {
+  const editing = ['test-layer-dismiss-ui.mjs', 'test-edit-dismiss-ui.mjs', 'test-inline-fields-ui.mjs'];
+  const toolbar = 'test-toolbar-states-ui.mjs', scale = 'test-ui-scale-ui.mjs';
+  const targets = [...editing, toolbar, scale];
+  for (const check of targets) assert.ok(sharedServer.has(check), check);
+  for (const ci of [false, true]) {
+    const selected = (...paths) => planChecks(paths, { ci }).checks.filter(check => targets.includes(check));
+    for (const hook of ['use-dismissable-layer', 'use-inline-edit-dismiss', 'use-session-draft']) {
+      assert.deepEqual(selected('src/lib/' + hook + '.ts'), editing);
+    }
+    for (const check of targets) assert.deepEqual(selected('scripts/' + check), [check]);
+    assert.deepEqual(selected('src/lib/use-canvas-tool-card.ts'), [toolbar]);
+    assert.deepEqual(selected('src/lib/ui-scale.ts'), [scale]);
+    assert.deepEqual(selected('src/App.tsx', 'src/index.css'), [toolbar, scale]);
+    assert.deepEqual(selected('src/components/ui/ConfirmDialog.tsx'), editing.slice(0, 2));
+    assert.deepEqual(selected('src/components/ProjectSwitcher.tsx'), [editing[2]]);
+    assert.deepEqual(selected('src/components/ui/Button.tsx'), []);
+  }
+});
+
+test('layout, streaming, queue and Agent rules match their owners and keep standalone fixtures', () => {
+  for (const [check, files] of [
+    ['test:layout', ['src/lib/layout.ts', 'scripts/test-layout.mjs']],
+    ['test-canvas-layout.mjs', ['src/lib/canvas-layout.ts', 'src/lib/layout-engine.ts', 'scripts/test-canvas-layout.mjs']],
+    ['test:answer-stream-ui', ['src/components/Markdown.tsx', 'src/lib/use-stream-follow.ts', 'src/store/streaming.ts', 'scripts/test-answer-stream-ui.mjs']],
+    ['test:prompt-queue', ['src/components/prompt-queue/PromptQueueRow.tsx', 'src/lib/prompt-queue/model.ts', 'src/store/prompt-queues.ts',
+      'runtime/agents/guidance.cjs', 'scripts/test-prompt-queue-runtime.mjs', 'scripts/test-prompt-queue-ui.mjs']],
+    ['test:agent-rules', ['src/components/AgentRulesFile.tsx', 'src/lib/agents/canvas-rules.ts', 'scripts/test-agent-rules-ui.mjs']],
+  ]) {
+    assert.ok(!sharedServer.has(check));
+    for (const ci of [false, true]) {
+      for (const file of files) assert.ok(planChecks([file], { ci }).checks.includes(check), file);
+      assert.equal(planChecks(files, { ci }).checks.filter(name => name === check).length, 1);
+      assert.ok(!planChecks(['src/components/ui/Button.tsx'], { ci }).checks.includes(check));
+    }
+  }
+});
+
 test('connection gestures run for both ends, the editor, and the stored graph', () => {
   for (const path of ['src/App.tsx', 'src/components/ContentNode.tsx', 'src/components/NodeConnectionHandles.tsx',
     'src/lib/edge-edit.ts', 'src/lib/graph.ts', 'src/lib/mind-map.ts', 'src/store/slices/nodes.ts',
@@ -101,9 +177,19 @@ test('changed feature surfaces run their interaction checks', () => {
     ['src/lib/node-execution.ts', 'test-question-revision-execution-ui.mjs'],
     ['src/lib/use-node-selection-click.ts', 'test-selection-region-ui.mjs'],
     ['src/components/SelectionSpringPad.tsx', 'test-selection-properties-ui.mjs'],
+    ['src/components/ThoughtNode.tsx', 'test-node-height-interactions-ui.mjs'],
+    ['src/components/NodeResizeControls.tsx', 'test-node-height-interactions-ui.mjs'],
     ['src/design-system/StyleGuide.tsx', 'test:design-ui'],
     ['src/components/ui/GlobalTooltip.tsx', 'test-tooltip-ui.mjs'],
     ['src/components/CanvasCreationMenu.tsx', 'test-canvas-creation-ui.mjs'],
+    ['src/components/SideChat.tsx', 'test-side-chat-ui.mjs'],
+    ['src/components/NodeChatButton.tsx', 'test-side-chat-ui.mjs'],
+    ['src/components/SideChatMarks.tsx', 'test-side-chat-ui.mjs'],
+    ['src/lib/side-chat-anchors.ts', 'test-side-chat-ui.mjs'],
+    ['src/lib/side-chat-marks.ts', 'test-side-chat-ui.mjs'],
+    ['src/components/ui/SideChatSettings.tsx', 'test-side-chat-ui.mjs'],
+    ['src/lib/side-chat-selection.ts', 'test-side-chat-ui.mjs'],
+    ['src/store/side-chats.ts', 'test-side-chat-ui.mjs'],
     ['src/components/ui/CodeSettings.tsx', 'test-canvas-creation-ui.mjs'],
   ]) assert.ok(planChecks([file]).checks.includes(check), file);
 });

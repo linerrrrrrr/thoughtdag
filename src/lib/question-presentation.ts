@@ -24,6 +24,6 @@ export function questionPresentation(data: ThoughtData, surface: 'canvas' | 'pan
   const bubble = data.questionBubbleVersion !== undefined;
   const showEditor = !isViewerMode && (editing || (!!awaiting && !bubble));
   const draftBubble = !isViewerMode && !data.isLoading && bubble && data.questionBubbleVersion === (data.responseIndex ?? -1)
-    && (draft !== data.question || awaiting === 'ask' || awaiting === 'human');
+    && (draft !== data.question || awaiting === 'ask');
   return { awaiting, editing, showEditor, draftBubble, bubbleText: draftBubble ? draft : savedText };
 }

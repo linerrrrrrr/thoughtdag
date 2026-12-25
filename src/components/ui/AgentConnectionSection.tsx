@@ -96,7 +96,7 @@ export default function AgentConnectionSection() {
     </div>
     <div className="agent-connection-fields" data-agent-connection-settings>
       {canvas && <AgentCwdChip key={canvas.id + String(hasWorkspace)} canvas={canvas} />}
-      {canvas && canvas.kind !== 'paradigm' && <section className="agent-group" aria-labelledby={rulesId} data-agent-rules>
+      {canvas && <section className="agent-group" aria-labelledby={rulesId} data-agent-rules>
         <header className="agent-group-heading">
           <h4 id={rulesId} className="text-title font-semibold">{t('agent.rules')}</h4>
           {canvas.agentRulesNodeId && <button type="button" className="agent-inline-action text-ink-muted"

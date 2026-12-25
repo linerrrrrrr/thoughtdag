@@ -37,7 +37,8 @@ const VERSION: (keyof ThoughtData)[] = ['question', 'questions', 'responses', 'r
 const sameVersion = (a: ThoughtData, b: ThoughtData) => VERSION.every((k) => same(a[k], b[k]));
 
 function sameReadingSettings(a: ThoughtData, b: ThoughtData): boolean {
-  return a.questionHeightRatio === b.questionHeightRatio && a.detailLevel === b.detailLevel && a.fitContentHeight === b.fitContentHeight
+  return same(a.sideChats, b.sideChats)
+    && a.questionHeightRatio === b.questionHeightRatio && a.detailLevel === b.detailLevel && a.fitContentHeight === b.fitContentHeight
     && a.overviewResizeHeight === b.overviewResizeHeight && a.lockAspectRatio === b.lockAspectRatio
     && a.keepOverviewHeight === b.keepOverviewHeight && same(a.contentHeightIntent, b.contentHeightIntent)
     && same(a.heightBeforeFit, b.heightBeforeFit);
@@ -45,7 +46,7 @@ function sameReadingSettings(a: ThoughtData, b: ThoughtData): boolean {
 
 function restoreReadingSettings(live: ThoughtData, target: ThoughtData): ThoughtData {
   if (sameReadingSettings(live, target)) return live;
-  return { ...live, questionHeightRatio: target.questionHeightRatio, detailLevel: target.detailLevel,
+  return { ...live, sideChats: target.sideChats, questionHeightRatio: target.questionHeightRatio, detailLevel: target.detailLevel,
     fitContentHeight: target.fitContentHeight, heightBeforeFit: target.heightBeforeFit, lockAspectRatio: target.lockAspectRatio,
     overviewResizeHeight: target.overviewResizeHeight, keepOverviewHeight: target.keepOverviewHeight,
     contentHeightIntent: target.contentHeightIntent };

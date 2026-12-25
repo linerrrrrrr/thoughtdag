@@ -156,12 +156,12 @@ function JudgeSources() {
         {test && !modelChanged && !changed && (test.ok
           ? <span className="text-control text-ink-muted font-mono" data-judge-test-result>{fmt(t('judge.available'), { model: test.r.model || providerLabel(test.r.provider), ms: test.r.ms, c: t(test.r.calibrated ? 'judge.calibrated' : 'judge.uncalibrated') })}</span>
           : <span className="text-control text-danger" data-judge-test-result>{fmt(t('judge.unavailable'), { e: test.error })}</span>)}
-        {tripped && <span className="text-control text-amber-600" data-judge-tripped>{fmt(t('judge.trippedNow'), { s: Math.max(1, Math.round((tripped.until - Date.now()) / 1000)) })}</span>}
+        {tripped && <span className="text-control text-warning" data-judge-tripped>{fmt(t('judge.trippedNow'), { s: Math.max(1, Math.round((tripped.until - Date.now()) / 1000)) })}</span>}
         {changed && <>
           <button type="button" className="min-h-8 rounded-control px-3 py-1 text-control text-ink-muted hover:bg-wash" onClick={cancelConnection}>{t('common.cancel')}</button>
           <button type="button" data-judge-apply className="min-h-8 rounded-control px-3 py-1 text-control bg-action text-white hover:bg-action-strong" onClick={applyConnection}>{t('judge.applyConnection')}</button>
         </>}
-        <button type="button" onClick={() => void runTest()} disabled={testing || !configured || modelChanged || changed} className="min-h-8 text-control px-3 py-1 rounded-control bg-accent/10 text-accent hover:bg-accent/20 disabled:opacity-50 flex items-center gap-1.5" data-judge-test>
+        <button type="button" onClick={() => void runTest()} disabled={testing || !configured || modelChanged || changed} className="min-h-8 text-control px-3 py-1 rounded-control bg-accent/10 text-accent-strong hover:bg-accent/20 disabled:opacity-50 flex items-center gap-1.5" data-judge-test>
           {testing && <Loader2 size={14} className="animate-spin" aria-hidden="true" />} {t('judge.test')}
         </button>
       </div>

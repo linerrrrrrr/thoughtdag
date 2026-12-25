@@ -62,7 +62,7 @@ export function contentHeightKey(data: Pick<ThoughtData, 'question' | 'response'
 export function intendedContentHeight(data: ThoughtData, resizing = false): number | undefined {
   // Earlier versions let a question alone grow without a ceiling. Keep the
   // saved height on restore, but apply the live limit on the next resize.
-  if (resizing && data.question && !data.response && (!data.stepKind || data.stepKind === 'human')
+  if (resizing && data.question && !data.response && !data.stepKind
     && !(data.agentActivity ?? data.agentActivities?.[data.responseIndex])?.length) return;
   const intent = data.contentHeightIntent;
   return intent && Number.isFinite(intent.height) && intent.height > 0 && intent.content === contentHeightKey(data)
@@ -101,7 +101,7 @@ export function measureConversationContentHeight(root: HTMLElement | null, width
   }
 }
 
-/** A submitted human step or a standalone question has no split. Count its
+/** A standalone question has no split. Count its
  * actual rows and clipped prose without changing either scroll position. */
 function readQuestionCardHeight(root: HTMLElement): number | undefined {
   const question = root.querySelector<HTMLElement>('.conversation-question-body > [data-conversation-question]');

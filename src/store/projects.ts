@@ -8,11 +8,9 @@ import { discardCanvas, getCanvasStore, onBackgroundCanvasIdle } from './canvas-
 import { flushPendingWrites } from '../lib/persistence';
 import { finishCanvasGeometry } from '../lib/canvas-geometry-session';
 import { resetMemoryWriteCaps } from '../lib/memory';
-import { buildRuleOutRuleIn } from '../lib/paradigms/rule-out-rule-in';
 import { toast } from '../lib/ui-store';
 import { t } from '../i18n';
 import type { AgentPermissionMode, AgentRuntime, ThoughtData } from '../types';
-import { normalizeConversationGraph } from '../lib/normalize-graph';
 import { ensureCanvasWorkspace } from '../lib/canvas-workspace';
 import { captureImportedCodexVisuals } from '../lib/codex-visual-host';
 import { ensureAgentHost } from '../lib/agents/host';
@@ -42,10 +40,6 @@ export interface ProjectMeta {
   name: string;
   createdAt: number;
   updatedAt: number;
-  /** 'chat' (default) = conversation canvas; 'paradigm' = orchestration view, no LLM. */
-  kind?: 'chat' | 'paradigm';
-  /** Provenance: which paradigm this run canvas was instantiated from. */
-  instantiatedFrom?: { name: string; at: string };
   /** Legacy selection still used by independent embedded harness sessions. */
   agentCwd?: string;
   /** Local canvas metadata, never read from a graph or an imported session. */
@@ -82,11 +76,6 @@ export async function setProjectArchived(id: string, archived: boolean): Promise
   await patchProject(id, { archived });
 }
 
-/** Stamp paradigm provenance on a project (persisted with the meta list). */
-export async function markInstantiatedFrom(projectId: string, paradigmName: string): Promise<void> {
-  await patchProject(projectId, { instantiatedFrom: { name: paradigmName, at: new Date().toISOString() } });
-}
-
 interface ProjectsState {
   projects: ProjectMeta[];
   folders: ProjectFolder[];
@@ -113,10 +102,21 @@ type ProjectIndex = {
   projectOrderRevision?: string;
 };
 
+// Strip obsolete project modes when reading old catalogs and on the next edit.
+function normalizeIndex(index: ProjectIndex): ProjectIndex {
+  return { ...index, projects: index.projects.map(project => {
+    if (!('kind' in project) && !('instantiatedFrom' in project)) return project;
+    const cleaned = { ...project };
+    Reflect.deleteProperty(cleaned, 'kind');
+    Reflect.deleteProperty(cleaned, 'instantiatedFrom');
+    return cleaned;
+  }) };
+}
+
 async function editIndex(change: (index: ProjectIndex) => ProjectIndex): Promise<ProjectIndex> {
   const saved = await updateStoredValue<ProjectIndex>(META_KEY, current => {
     if (!current) throw new Error('Canvas catalog is unavailable');
-    try { return change(current); }
+    try { return change(normalizeIndex(current)); }
     catch (error) {
       if (error instanceof LibraryOrganizationError) throw new Error(t('library.actionFailed'));
       throw error;
@@ -138,7 +138,7 @@ export async function refreshProjectIndex(): Promise<void> {
   const index = await idbGet<ProjectIndex>(META_KEY);
   // A local edit may have finished while the read was in flight.
   if (index && before === useProjects.getState().projects) {
-    useProjects.setState({ projects: index.projects, folders: index.folders ?? [], projectOrder: index.projectOrder });
+    useProjects.setState({ projects: normalizeIndex(index).projects, folders: index.folders ?? [], projectOrder: index.projectOrder });
   }
 }
 
@@ -194,6 +194,7 @@ export function bootProjects(): Promise<void> {
       });
       if (legacy) await idbDel(meta.activeId === id ? LEGACY_KEY : projectStorageKey(id));
     }
+    meta = normalizeIndex(meta);
     if (!meta.projects.some((p) => p.id === meta.activeId)) {
       meta.activeId = meta.projects[0].id;
     }
@@ -269,9 +270,9 @@ export async function switchProject(id: string): Promise<void> {
 }
 
 // ─── CRUD ───────────────────────────────────────────────────────
-export async function createProject(name = 'Untitled', kind: 'chat' | 'paradigm' = 'chat', options?: ProjectPlacement): Promise<string> {
+export async function createProject(name = 'Untitled', options?: ProjectPlacement): Promise<string> {
   const id = crypto.randomUUID();
-  await registerProject(id, name, kind, undefined, options);
+  await registerProject(id, name, undefined, options);
   return id;
 }
 
@@ -401,8 +402,7 @@ export async function deleteProject(id: string): Promise<void> {
 async function registerProject(
   id: string,
   name: string,
-  kind: 'chat' | 'paradigm' = 'chat',
-  extras?: Partial<Pick<ProjectMeta, 'instantiatedFrom' | 'fileFolders'>>,
+  extras?: Pick<ProjectMeta, 'fileFolders'>,
   options?: ProjectPlacement,
 ): Promise<void> {
   const now = Date.now();
@@ -410,9 +410,8 @@ async function registerProject(
     checkFolder(index, options?.folderId);
     return {
       ...index, projects: [...index.projects, {
-        id, name, createdAt: now, updatedAt: now, kind,
+        id, name, createdAt: now, updatedAt: now,
         // Imported graph metadata must never grant host directories or permission modes.
-        ...(extras?.instantiatedFrom && { instantiatedFrom: extras.instantiatedFrom }),
         ...(extras?.fileFolders && { fileFolders: extras.fileFolders }),
         ...(options?.folderId && { folderId: options.folderId }),
       }],
@@ -426,15 +425,6 @@ async function registerProject(
 }
 
 export const adoptImportedProject = registerProject;
-
-// Seed a new paradigm project with the built-in rule-out/rule-in score and
-// switch to it (shared by the landing page and the project switcher).
-export async function createBuiltinParadigm(lang: 'en' | 'zh'): Promise<void> {
-  const { name, nodes, edges } = normalizeConversationGraph(buildRuleOutRuleIn(lang));
-  const id = crypto.randomUUID();
-  await idbSet(projectStorageKey(id), JSON.stringify({ state: { nodes, edges }, version: 1 }));
-  await adoptImportedProject(id, name, 'paradigm');
-}
 
 if (import.meta.env.DEV) {
   Object.assign(window, { __projects: useProjects });

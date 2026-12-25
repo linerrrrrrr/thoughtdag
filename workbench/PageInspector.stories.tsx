@@ -11,7 +11,7 @@ import { ModelServiceControl } from './page-inspector/ModelServiceControl';
 import { AreaInspection, type AreaResultSelection } from './page-inspector/AreaInspection';
 import './page-inspector/inspector.css';
 
-const scenes = {canvas:'综合画布',template:'范式编辑',run:'范式运行',home:'首页',settings:'设置'} as const;
+const scenes = {canvas:'综合画布',home:'首页',settings:'设置'} as const;
 type Scene = keyof typeof scenes;
 const ProductPage = lazy(() => import('./page-inspector/ProductPage').then(module => ({default:module.ProductPage})));
 

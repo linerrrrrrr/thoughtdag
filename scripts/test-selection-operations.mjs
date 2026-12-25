@@ -34,7 +34,6 @@ try {
       export * from './lib/frames';
       export { overviewRulerMarks } from './lib/overview-ruler';
       export { splitLegacyFileNodes } from './lib/single-file-nodes';
-      export { instantiateParadigm } from './lib/paradigm';
       import { create } from 'zustand';
       import { createNodeSlice } from './store/slices/nodes';
       import { createHistorySlice } from './store/slices/history';
@@ -48,7 +47,7 @@ try {
       builder.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({ contents: stubs[args.path], loader: 'js' }));
     } }],
   });
-  const { makeStore, frameMembers, resolveCarriedNodeIds, nodeRect, overviewRulerMarks, splitLegacyFileNodes, instantiateParadigm } = await import(pathToFileURL(bundle).href);
+  const { makeStore, frameMembers, resolveCarriedNodeIds, nodeRect, overviewRulerMarks, splitLegacyFileNodes } = await import(pathToFileURL(bundle).href);
   const node = (id, x = 0, y = 0) => ({ id, type: 'thought', position: { x, y }, width: 200, height: 100, data: {
     question: id, response: 'answer', responses: ['answer'], responseIndex: 0,
     isCollapsed: false, isLoading: false, isEditing: false, isEditingResponse: false,
@@ -117,7 +116,7 @@ try {
     assert.equal(state().nodes[0].data.canvasGroupId, 'retired');
     assert.equal(state().nodes[1].data.previousCanvasGroupId, 'older');
   });
-  await test('copies and paradigm instances retain widths recorded on older canvases', () => {
+  await test('copies retain widths recorded on older canvases', () => {
     const store = start();
     const originals = [
       { ...node('styled'), width: undefined, style: { width: '490px' }, measured: { width: 410 } },
@@ -127,7 +126,6 @@ try {
     store.setState({ nodes: originals, edges: [] });
     for (const original of originals) store.getState().duplicateNode(original.id);
     assert.deepEqual(store.getState().nodes.slice(3).map(n => n.width), [490, 625, 1200]);
-    assert.deepEqual(instantiateParadigm(originals, []).nodes.map(n => n.width), [490, 625, 1200]);
   });
   await test('version changes revalidate each mark against its own side of the active turn', () => {
     for (const action of ['editResponse', 'navigateVersion', 'deleteVersion']) {

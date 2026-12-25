@@ -28,6 +28,25 @@ try {
     question: `Question ${id}`, response: `Answer ${id}`, responses: [`Answer ${id}`], responseIndex: 0,
     highlights: [], attachments: [], ...extra,
   } });
+  const oldSteps = {
+    nodes: [
+      node('submitted', { stepKind: 'human', askedAt: '2025-01-01', instruction: 'Enter a city', question: 'Nanjing', response: '', responses: [] }),
+      node('finished', { stepKind: 'prompt', instruction: 'Question finished' }),
+      node('unused', { stepKind: 'prompt', question: 'Compare', instruction: 'Compare both routes', response: '', responses: [] }),
+    ],
+    edges: [{ id: 'next', source: 'submitted', target: 'finished' }, { id: 'later', source: 'finished', target: 'unused' }],
+  };
+  const plain = normalizeConversationGraph(oldSteps);
+  assert.deepEqual(plain.edges, oldSteps.edges);
+  assert.ok(plain.nodes.every(n => !('stepKind' in n.data) && !('instruction' in n.data)));
+  assert.deepEqual(plain.nodes.map(n => n.data.question), ['Nanjing', 'Question finished', 'Compare\n\nCompare both routes']);
+  assert.equal(plain.nodes[0].data.displaySummary, 'Enter a city');
+  assert.deepEqual(plain.nodes[1].data.responses, ['Answer finished']);
+  assert.equal(plain.nodes[2].data.response, '');
+  assert.deepEqual(normalizeConversationGraph(plain), plain);
+  assert.equal(oldSteps.nodes[0].data.instruction, 'Enter a city');
+  console.log('PASS old steps become ordinary turns, retain text and answers, and stay stable across reloads');
+
   const origin = { runner: 'codex', sessionId: 'original', itemIds: [] };
   const imported = [node('before', { importSource: origin }), node('annotation', { stepKind: 'markdown', importSource: origin }),
     node('after', { importSource: origin }), node('outside')];

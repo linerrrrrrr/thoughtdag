@@ -1,7 +1,6 @@
 import { isRunnableKind, type Attachment, type RunnableKind, type ThoughtData, type ThoughtNode } from '../types';
 import { generateId, countTokens } from '../utils';
 import { useStore } from '../store';
-import { triggerParadigmCascade } from '../store/streaming';
 import { placeNewNodes } from './layout';
 import type { InsertionTarget } from './canvas-insertion';
 import { COLORS } from './constants';
@@ -87,7 +86,6 @@ export function spawnContentNode(
   st.setNodes(init?.findRoom ? placeNewNodes(nodes, st.edges, [node.id], node.position) : nodes);
   if (kind === 'file' && init?.attachment) st.logEvent('material-add', node.id, { type: init.attachment.type });
   st.pushHistory();
-  if (node.data.question && !isRunnableKind(kind)) triggerParadigmCascade(getState, node.id);
   return node.id;
 }
 
@@ -161,7 +159,7 @@ export function clipboardTextToMarkdown(text: string): string {
   return text;
 }
 
-/** Add files to a content node; a filled material slot advances a waiting run. */
+/** Add files to a content node. */
 /** One judge call turns a material's extracted text into the micro
     topic + one-line takeaway the map surfaces show — so a dropped PDF reads
     as "review methodology guide", not "smith2024.pdf". Fire-and-forget;
@@ -234,7 +232,6 @@ export async function ingestFiles(nodeId: string, files: FileList | File[]): Pro
           toast('info', t('content.filesInSeparateNodes'));
           notified = true;
         }
-        triggerParadigmCascade(useStore.getState, destinationId);
         // Images auto-extract on arrival: one VLM call, cached forever as
         // the image's companion text (same slot PDFs use)
         if (att.type.startsWith('image/')) void extractImage(destinationId, att.id, { automatic: true });
@@ -244,8 +241,6 @@ export async function ingestFiles(nodeId: string, files: FileList | File[]): Pro
         const target = useStore.getState().nodes.find(node => node.id === destinationId);
         if (!target?.data.attachments?.some(att => att.id === attId)) return;
         useStore.getState().setAttachmentData(destinationId, attId, patch);
-        // PDF text arrives late — re-check readiness after extraction
-        triggerParadigmCascade(useStore.getState, destinationId);
         if (patch.extractedText) {
           const att = useStore.getState().nodes.find((n) => n.id === destinationId)?.data.attachments?.find((a) => a.id === attId);
           generateMaterialSummary(destinationId, att?.name ?? '', patch.extractedText);
@@ -576,7 +571,6 @@ export async function fetchLinkIntoNode(nodeId: string, url: string): Promise<vo
       tokenCount: countTokens(text),
     });
     useStore.getState().settleNode(nodeId, linkPending);
-    triggerParadigmCascade(useStore.getState, nodeId);
   } catch (err) {
     patch({ linkTitle: `⚠ ${err instanceof Error ? err.message : 'fetch failed'}` });
     useStore.getState().settleNode(nodeId, linkPending);

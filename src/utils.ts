@@ -25,14 +25,10 @@ export function generateId(): string {
   return `node-${Date.now()}-${idCounter++}`;
 }
 
-/** A node accepting ITS OWN question: an empty ask node, a failed or stopped attempt,
-    or a paradigm human turn. Everywhere this is non-null, question inputs fill
-    THIS node (editQuestion / submitHumanTurn) instead of spawning a child —
-    the canvas card and the focus panel share this single source. */
-export function awaitingInput(data: ThoughtData): 'ask' | 'failed' | 'stopped' | 'human' | null {
-  if (data.stepKind === 'human' && !data.question) return 'human';
-  if (data.stepKind !== 'human' && !data.isLoading && data.generationFailed) return 'failed';
-  if (!data.isLoading && (!data.stepKind || data.stepKind === 'prompt') && isInterruptedResponse(data)) return 'stopped';
+/** When set, the card and panel edit the current question in place. */
+export function awaitingInput(data: ThoughtData): 'ask' | 'failed' | 'stopped' | null {
+  if (!data.isLoading && data.generationFailed) return 'failed';
+  if (!data.isLoading && !data.stepKind && isInterruptedResponse(data)) return 'stopped';
   if (!data.stepKind && !data.question && !data.response && !data.isLoading) return 'ask';
   return null;
 }

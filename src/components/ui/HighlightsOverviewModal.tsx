@@ -109,7 +109,7 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
       <div ref={layerRef} role="dialog" aria-modal="true" aria-label={t('hlov.title')} tabIndex={-1} className="overview-dialog bg-card rounded-panel shadow-lg border border-line max-h-[calc(80*var(--ui-vh))] flex flex-col" onClick={(e) => e.stopPropagation()}>
         <div className="overview-dialog-heading px-5 py-3 border-b border-line shrink-0">
           <div className="overview-dialog-title">
-            <Highlighter size={15} strokeWidth={1.75} className="shrink-0 text-amber-500" />
+            <Highlighter size={15} strokeWidth={1.75} className="shrink-0 text-highlight-ink" />
             <span className="text-section font-semibold text-ink" data-tooltip={t('hlov.title')} data-tooltip-overflow>{t('hlov.title')}</span>
             <span className="text-meta text-ink-faint">{fmt(t('hlov.count'), { n: entries.length })}</span>
           </div>
@@ -138,10 +138,10 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
                     aria-label={fmt(t('hlov.selectRecord'),{entry})}
                     checked={picked.has(e.hlId)}
                     onChange={() => togglePick(e.hlId)}
-                    className="mt-1 accent-amber-500 shrink-0"
+                    className="mt-1 accent-highlight-ink shrink-0"
                   />
                   <span className="overview-highlight-excerpt text-body text-ink" tabIndex={0} data-cursor="text" data-tooltip={e.text} data-tooltip-overflow>
-                    <mark className="bg-amber-100 text-amber-800 px-0.5 rounded-tag">{e.text}</mark>
+                    <mark className="bg-highlight text-highlight-ink px-0.5 rounded-tag">{e.text}</mark>
                   </span>
                   {sort === 'time' && (
                     <button className={`${chip} max-w-[min(14em,35%)] truncate`} onClick={() => { close(); onLocate(e.nodeId); }} data-tooltip={e.nodeTitle} data-tooltip-overflow aria-label={locate}>
@@ -179,7 +179,7 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
                 placeholder={t('toolbar.intentPlaceholder')}
                 className="min-w-0 flex-1"
               />
-              <button onClick={weavePicked} className="text-control bg-amber-500 hover:bg-amber-400 text-white px-3 py-2 rounded-control transition-colors shrink-0">
+              <button onClick={weavePicked} className="text-control bg-action hover:bg-action-strong text-white px-3 py-2 rounded-control transition-colors shrink-0">
                 {fmt(t('hlov.weavePicked'), { n: picked.size })}
               </button>
             </div>

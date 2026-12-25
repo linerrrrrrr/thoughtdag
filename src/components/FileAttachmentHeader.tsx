@@ -20,7 +20,7 @@ export default function FileAttachmentHeader({ attachment, onRemove, statusRef, 
   const RemoveIcon = inNodeHeader ? FileMinus : X;
   const remove = !isViewerMode && onRemove && <button type="button" data-attachment-remove data-export-omit="edit" onClick={event => { event.stopPropagation(); onRemove(); }}
     aria-label={t('actions.removeAttachment')}
-    className="w-8 h-8 shrink-0 rounded-control flex items-center justify-center text-ink-faint hover:bg-wash hover:text-red-500">
+    className="w-8 h-8 shrink-0 rounded-control flex items-center justify-center text-ink-faint hover:bg-wash hover:text-danger">
     <RemoveIcon size={15} strokeWidth={1.75} />
   </button>;
   if (inNodeHeader) {

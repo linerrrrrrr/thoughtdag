@@ -12,7 +12,6 @@ const bundle = path.join(folder, 'observer.mjs');
 const stubs = {
   '../store': 'export const useStore = globalThis.__runnableObserverFixture.store;',
   '../store/projects': 'export const useProjects = globalThis.__runnableObserverFixture.projects;',
-  '../store/streaming': 'export const triggerParadigmCascade = () => {};',
   '../i18n': 'export const t = key => key;',
   '../utils': 'export const countTokens = value => value.length;',
   './content': 'export const saveContentNodeSource = globalThis.__runnableObserverFixture.save;',

@@ -31,6 +31,8 @@ To avoid accidentally leaving new files out of a commit, run `npm run hooks:inst
 
 ### Select checks for a change
 
+When adding a feature, workbench entry or standalone page, update the [rule coverage matrix](docs/reference/rule-coverage.md). Use `npm run rules:check` to find missing entries and `npm run rules:report` to inspect each feature, component and check.
+
 Preview the plan, then run it. Both commands include staged, unstaged and untracked files relative to `HEAD`, excluding ignored files. Use a base revision to include commits.
 
 ```bash

@@ -155,7 +155,7 @@ export default function RelatedSection({ question, answer }: { question: string;
               ))}
             </div>
           )}
-          {error && <p className="text-control text-red-500">{error}</p>}
+          {error && <p className="text-control text-danger">{error}</p>}
           <div className="nowheel">
             {busy && <div className="text-control text-ink-faint flex items-center gap-1 px-1"><Loader2 size={10} className="animate-spin" /> {t('recall.searching')}</div>}
             {!busy && hits && hits.length === 0 && (terms.length > 0 || picked.length > 0) && <p className="text-control text-ink-faint italic px-1" data-related-none>{t('panel.relatedNone')}</p>}

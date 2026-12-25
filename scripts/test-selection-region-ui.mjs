@@ -965,6 +965,60 @@ try {
     await page.evaluate(() => window.__store.getState().undo());
     assert.deepEqual(await nodeGeometry(), before, 'The complete drag is undone in one step');
   });
+  await probe('mind map topics keep their colors and selection outlines while drawing and resizing a marquee', async () => {
+    await fixture();
+    await page.evaluate(async () => {
+      (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark');
+      const graph = window.__store.getState();
+      const nodes = graph.nodes.slice(0, 2).map((node, i) => ({
+        ...node, width: 160, height: undefined, measured: undefined, position: { x: 240 + 360 * i, y: 240 + 120 * i },
+        data: { ...node.data, stepKind: 'markdown', mindMap: i ? { color: '#db5685', side: 'right' }
+          : { color: '#0ea5e9', layout: 'right', filled: true } },
+      }));
+      const edges = [{ ...graph.edges[0], data: { mindMap: true, isBidirectional: true } }];
+      window.__store.setState({ nodes, edges, history: [{ nodes, edges }], historyIndex: 0 });
+      await window.__rf.setViewport({ x: 80, y: 70, zoom: 1 }, { duration: 0 });
+    });
+    const paint = () => Promise.all(['a', 'b'].map(id => node(id).locator('[data-mindmap-topic]').evaluate(topic => {
+      const s = getComputedStyle(topic);
+      return { border: s.borderTop, stroke: getComputedStyle(topic, '::before').boxShadow,
+        fill: s.backgroundColor, outline: s.outline, offset: s.outlineOffset };
+    })));
+    const idle = await paint();
+    let preview;
+    await marquee({ x: 260, y: 240, width: 650, height: 300 }, async () => {
+      await node('b').and(page.locator('[data-selection-preview]')).waitFor();
+      preview = await paint();
+    });
+    await selected(['a', 'b'], []);
+    const active = await paint();
+    assert.deepEqual(preview, active, 'Releasing the marquee preserves the preview paint');
+    for (const [i, topic] of active.entries()) {
+      assert.equal(topic.border, idle[i].border);
+      assert.equal(topic.stroke, idle[i].stroke);
+      assert.equal(topic.fill, idle[i].fill);
+      assert.match(topic.outline, /solid/);
+      assert.equal(topic.offset, '4px', 'The selection ring leaves the colored topic stroke visible');
+    }
+    const corner = await rangePoint('bottom-right');
+    await page.mouse.down();
+    try {
+      await page.mouse.move(corner.x - 25, corner.y - 20, { steps: 6 });
+      await node('b').and(page.locator('[data-selection-preview]')).waitFor();
+      await page.screenshot({ path: `${output}/topic-selection-preview.png` });
+      assert.deepEqual(await paint(), active, 'Resizing keeps both topic strokes and outer rings');
+      await page.mouse.move(corner.x - 180, corner.y - 20, { steps: 6 });
+      await node('b').and(page.locator('[data-selection-preview]')).waitFor({ state: 'detached' });
+      assert.deepEqual(await paint(), [active[0], idle[1]], 'Only a fully enclosed topic keeps the ring');
+      await page.keyboard.press('Escape');
+    } finally { await page.mouse.up(); }
+    assert.deepEqual(await paint(), active, 'Escape restores both rings');
+    await page.evaluate(() => window.__rf.setViewport({ x: 80, y: 70, zoom: .5 }, { duration: 0 }));
+    for (const id of ['a', 'b']) {
+      const width = await node(id).locator('[data-mindmap-topic]').evaluate(el => getComputedStyle(el).outlineWidth);
+      assert.equal(width, '3px', 'Root and branch selection rings measure 1.5 screen pixels at 50%');
+    }
+  });
   await probe('all four marquee sides and corners resize the drawn boundary at canvas zoom', async () => {
     await fixture(); await singleNodeMarquee();
     const geometry = await nodeGeometry(), { zoom } = await viewport();

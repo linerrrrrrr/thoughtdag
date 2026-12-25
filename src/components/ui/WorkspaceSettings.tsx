@@ -13,6 +13,7 @@ import {
 } from '../../lib/runtime-providers';
 import { useT, fmt, useI18n } from '../../i18n';
 import JudgeSettings from './JudgeSettings';
+import SideChatSettings from './SideChatSettings';
 import { judgeConfigured } from '../../lib/judge';
 import { apiVisionModels } from '../../lib/background-model';
 import { modelExecutionKind } from '../../lib/node-execution';
@@ -332,6 +333,7 @@ export default function WorkspaceSettings() {
               {section === 'nodes' && <NodePreferences />}
               {section === 'edges' && <EdgeRoutingControls />}
               {section === 'highlights' && <HighlightPromptSettings />}
+              {section === 'sideChat' && <SideChatSettings />}
               {section === 'agents' && <>
                 <AgentConnectionSection />
                 {data?.planChat && <PlanChatSettings data={data} actions={planActions} />}
@@ -527,9 +529,9 @@ export default function WorkspaceSettings() {
                   </>)}
 
                   <p className="text-control text-ink-faint bg-wash rounded-content px-3 py-2">{t('provider.privacy')}</p>
-                  {error && <p className="text-control text-red-600">{error}</p>}
+                  {error && <p className="text-control text-danger">{error}</p>}
                 </>)}
-                {!adding && error && <p className="text-control text-red-600">{error}</p>}
+                {!adding && error && <p className="text-control text-danger">{error}</p>}
               </div>}
               {apiPage && !adding && data?.planChat && <PlanChatSettings data={data} actions={planActions} />}
             </div>

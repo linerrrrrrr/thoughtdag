@@ -2,12 +2,12 @@ import { appSettings, get, set } from '../../src/lib/disk-storage';
 import { numberCanvasNodes } from '../../src/lib/node-numbers';
 import type { PersistedState } from '../../src/store/types';
 import { bootProjects, projectStorageKey, switchProject, useProjects, type ProjectFolder, type ProjectMeta } from '../../src/store/projects';
-import { makeRouteAssociation, makeScenarioGraph, makeWorkflowGraph, scenarioGroups } from './scenario-graph';
+import { makeRouteAssociation, makeScenarioGraph, scenarioGroups } from './scenario-graph';
 
-export type PageScene = 'home' | 'canvas' | 'settings' | 'template' | 'run';
+export type PageScene = 'home' | 'canvas' | 'settings';
 export const galleryProjectId = 'wb-scenario-canvas';
-const projectIds = { canvas:galleryProjectId, home:'wb-scenario-home', template:'wb-scenario-template', run:'wb-scenario-run' };
-const names = { canvas:'节点组合全景', home:'首页演练', template:'调查流程 · 范式模板', run:'调查流程 · 运行实例' };
+const projectIds = { canvas:galleryProjectId, home:'wb-scenario-home' };
+const names = { canvas:'节点组合全景', home:'首页演练' };
 type Sample = keyof typeof projectIds;
 type Index = {projects:ProjectMeta[];folders?:ProjectFolder[];activeId:string};
 const indexKey = 'thoughtdag:projects';
@@ -60,14 +60,13 @@ export async function prepareScenarioProjects(scene: PageScene) {
     // Keep project switches, names and edits made through the real library.
     // Recreate a deleted built-in project only when visiting its own scene.
     if (projects.some(p => p.id === id) || (current && type !== sample)) continue;
-    const graph = type === 'canvas' ? makeScenarioGraph() : type === 'home' ? {nodes:[],edges:[]} : makeWorkflowGraph(type);
+    const graph = type === 'canvas' ? makeScenarioGraph() : {nodes:[],edges:[]};
     await set(projectStorageKey(id),{version:1,state:{...graph,events:[]}});
     if (type === 'canvas') {
       appSettings.setItem(routeAssociationInstalled,'1');
       if (scenarioGroups.some(group => group.id === 'approvals')) appSettings.setItem(approvalsInstalled,'1');
     }
-    projects.push({id,name:names[type],createdAt:now,updatedAt:now,kind:type === 'template' ? 'paradigm' : 'chat',
-      ...(type === 'run' ? {instantiatedFrom:{name:names.template,at:new Date(now).toISOString()}} : {})});
+    projects.push({id,name:names[type],createdAt:now,updatedAt:now});
   }
   if (projects.some(project => project.id === galleryProjectId)) await upgradeGallery();
   await set(indexKey,{projects,folders:current?.folders ?? [],activeId});

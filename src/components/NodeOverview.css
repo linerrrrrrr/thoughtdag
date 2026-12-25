@@ -45,7 +45,7 @@
 .react-flow__node > [data-type-surface='canvas-geometry'][data-node-detail-level] {
   border-radius: var(--node-outer-radius);
 }
-[data-node-detail-level] :is(.material-header, .material-content, .paradigm-header, .paradigm-content) {
+[data-node-detail-level] :is(.material-header, .material-content) {
   padding-inline: var(--node-inset);
 }
 
@@ -63,7 +63,6 @@
   border-left-width: calc(2px * var(--overview-zoom));
   border-left-color: var(--color-accent);
 }
-.react-flow .react-flow__node > [data-node-overview-kind='human'] { border-color: color-mix(in srgb, var(--color-warm) 45%, var(--color-line)); }
 .react-flow .react-flow__node > [data-node-overview-kind='markdown'], [data-rule-pair-card][data-node-overview-kind='markdown'] { background: var(--color-material-markdown); border-color: var(--color-material-markdown-line); }
 .react-flow .react-flow__node > [data-node-overview-kind='file'] { border-color: var(--color-material-file-line); }
 /* Even the two side strokes must fit inside the requested material width. */
@@ -71,7 +70,6 @@
   border-inline-width: min(var(--node-shell-stroke, 1px), round(down, var(--node-shell-width, 520px) / 2, 1px));
 }
 [data-node-overview-kind='file'] > .node-overview--compact { overflow: clip; }
-.react-flow .react-flow__node > [data-node-overview-surface][data-node-paradigm] { border-style: dashed; }
 .react-flow .react-flow__node > [data-node-overview-surface].beacon-node {
   border-color: var(--color-accent);
   outline: calc(1px * var(--overview-zoom)) solid var(--color-accent);

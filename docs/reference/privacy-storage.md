@@ -34,7 +34,7 @@ After confirmation, **Delete** moves the file or entire folder to the system tra
 
 ## Share or edit the graph
 
-Use the JSON copy action in **Canvas files** to write `canvas.thoughtdag.json` into the current folder. Paradigm canvases use `canvas.paradigm.json`. Each subsequent copy receives a new filename. The JSON includes node text, positions, edges, node properties, events and attached files. Send it to a reader or edit it with an AI tool, then select the edited file and import it as a new canvas. Include any loose files that readers also need.
+Use the JSON copy action in **Canvas files** to write `canvas.thoughtdag.json` into the current folder. Each subsequent copy receives a new filename. The JSON includes node text, positions, edges, node properties, events and attached files. Send it to a reader or edit it with an AI tool, then select the edited file and import it as a new canvas. Include any loose files that readers also need.
 
 Codex starts in the canvas's `.thoughtdag/work/` directory for drafts and intermediate files. Requested deliverables can be saved in the visible canvas folder. **Settings → Agent execution → Working directory** shows the actual working path.
 

@@ -1,4 +1,4 @@
-import { Blocks, Highlighter, Monitor, PanelsTopLeft, Spline } from 'lucide-react';
+import { Blocks, Highlighter, MessageCircle, Monitor, PanelsTopLeft, Spline } from 'lucide-react';
 import { creationIcons } from '../../lib/content-icons';
 import { AgentSourceIcon, JudgeIcon, ModelIcon } from '../../lib/ui-icons';
 import { useT } from '../../i18n';
@@ -10,7 +10,8 @@ const groups = [
     { id: 'highlights', icon: Highlighter }, { id: 'office', icon: creationIcons.document }, { id: 'code', icon: creationIcons.code },
   ] },
   { title: 'settings.execution', items: [
-    { id: 'providers', icon: ModelIcon }, { id: 'agents', icon: AgentSourceIcon },
+    { id: 'providers', icon: ModelIcon }, { id: 'sideChat', icon: MessageCircle },
+    { id: 'agents', icon: AgentSourceIcon },
     { id: 'judge', icon: JudgeIcon }, { id: 'tools', icon: Blocks },
   ] },
 ] as const;

@@ -705,10 +705,10 @@ async function checkExistingFileEntries(page, folderId) {
   const before = await activeGraph(page);
   await openLibrary(page);
   await folder(page, folderId).click();
-  await pickFiles(page, [file('sample.paradigm.json', { ...graph('sample-paradigm', 'A saved workflow'),
-    name: 'Acceptance paradigm', kind: 'thoughtdag-paradigm' })]);
+  await pickFiles(page, [file('sample.thoughtdag.json', { ...graph('sample-canvas', 'A saved question'),
+    name: 'Acceptance canvas' })]);
   await page.waitForFunction(folderId => window.__projects.getState().projects.some(project =>
-    project.name === 'Acceptance paradigm' && project.kind === 'paradigm' && project.folderId === folderId), folderId);
+    project.name === 'Acceptance canvas' && project.folderId === folderId), folderId);
   assert.deepEqual(await activeGraph(page), before, 'A library import keeps the old editor active');
   await page.keyboard.press('Escape');
   await library(page).waitFor({ state: 'hidden' });
@@ -733,7 +733,7 @@ async function checkExistingFileEntries(page, folderId) {
   await chooser.setFiles({ name: 'restored.thoughtdag.json', mimeType: 'application/json', buffer: saved });
   await page.waitForFunction(id => window.__projects.getState().activeId !== id, before.id);
   assert.deepEqual((await activeGraph(page)).questions, before.questions, 'Switcher backup import restores the exported graph');
-  console.log('PASS paradigm import into current scope, existing single-canvas export and switcher backup import');
+  console.log('PASS canvas import into current scope, existing single-canvas export and switcher backup import');
 }
 
 process.env.THOUGHTDAG_DISK_STORAGE = '0';
@@ -839,7 +839,10 @@ try {
   const empty = file('空白.thoughtdag.json', { version: 1, name: '空白画布', nodes: [], edges: [] });
   const interview = graph('first-interview', '点选加入的第一份');
   interview.nodes.push({ ...interview.nodes[0], id: 'related-interview', position: { x: 750, y: 100 } });
+  interview.nodes.push({ ...interview.nodes[0], id: 'peer-interview', position: { x: 750, y: 650 } });
   interview.edges.push({ id: 'related', source: 'first-interview', target: 'related-interview', data: { isAssociation: true } });
+  interview.edges.push({ id: 'shared', source: 'first-interview', target: 'peer-interview', data: { isBidirectional: true } });
+  interview.edges.push({ id: 'next', source: 'related-interview', target: 'peer-interview' });
   const first = file('第一份.thoughtdag.json', { ...interview, name: named });
   await pickFiles(page, [empty, first]);
   await waitForCards(page, 4);
@@ -864,6 +867,12 @@ try {
   const related = library(page).locator('.canvas-library-map-edge[data-relation="association"]');
   await related.waitFor({ state: 'attached' });
   assert.equal(await related.getAttribute('marker-end'), null);
+  const shared = library(page).locator('.canvas-library-map-edge[data-relation="bidirectional"]');
+  assert.equal(await shared.getAttribute('marker-start'), null);
+  assert.equal(await shared.getAttribute('marker-end'), null);
+  const directed = library(page).locator('.canvas-library-map-edge[data-relation="continue"]');
+  assert.equal(await directed.getAttribute('marker-start'), null);
+  assert.match(await directed.getAttribute('marker-end'), /^url\(#/);
   await page.screenshot({ path: join(output, 'light-zh-desktop.png') });
   const openExport = () => library(page).locator('[data-library-export]').click();
   await openExport();

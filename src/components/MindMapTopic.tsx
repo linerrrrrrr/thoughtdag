@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { topicAppearance } from '../lib/mind-map-geometry';
+import { observeTopicTitle, topicAppearance } from '../lib/mind-map-geometry';
 import type { NodeProps } from '@xyflow/react';
 import { Minus, Plus } from 'lucide-react';
 import type { ThoughtNode } from '../types';
@@ -49,15 +49,15 @@ export default function MindMapTopic({ id, data, selected, dragging, draggable }
   const foldLabel = topic.folded ? (zh ? '展开分支' : 'Expand branch') : (zh ? '折叠分支' : 'Collapse branch');
   const showTools = editable && !editing && selected && active && !dragging && !preview;
   return <>
-  <div data-cursor={editable ? 'draggable' : 'neutral'} data-mindmap-topic data-node-id={id} data-type-surface="canvas-geometry"
+  <div ref={observeTopicTitle} data-cursor={editable ? 'draggable' : 'neutral'} data-mindmap-topic data-node-id={id} data-type-surface="canvas-geometry"
     data-root-topic={!parent || undefined} data-side={topic.side} data-topic-selected={selected || undefined}
     className="mind-map-topic drag-handle" {...topicAppearance(topic)}
     onDoubleClick={event => {
       if (!(event.target as Element).closest('button, input, .react-flow__handle')) start();
     }}>
     <CanvasConnectionLayout.Provider value={undefined}><NodeConnectionHandles id={id} centered /></CanvasConnectionLayout.Provider>
-    <div className="mind-map-topic-label" data-type-surface="canvas-object">
-      {editing ? <input ref={input} className="nodrag nopan" data-topic-input defaultValue={data.question}
+    <div className="mind-map-topic-label" data-type-surface="topic-title">
+      {editing && <input ref={input} className="nodrag nopan" data-topic-input data-export-omit="edit" defaultValue={data.question}
         aria-label={zh ? '主题文字' : 'Topic text'} onBlur={edit.onBlur} onKeyDown={e => {
           if (isImeComposing(e)) return;
           if (e.key === 'Enter' || e.key === 'Tab') {
@@ -66,15 +66,16 @@ export default function MindMapTopic({ id, data, selected, dragging, draggable }
             save();
             if (e.key === 'Tab') addTopic(id, e.shiftKey && !!parent);
           }
-        }} /> : data.question}
+        }} />}
+      <span>{data.question}</span>
     </div>
     {editable && !editing && count > 0 && <button type="button" data-topic-collapse data-export-omit="edit"
-      data-type-surface="canvas-object" data-tooltip={foldLabel} aria-label={foldLabel} aria-expanded={!topic.folded}
+      data-type-surface="topic-action" data-tooltip={foldLabel} aria-label={foldLabel} aria-expanded={!topic.folded}
       className="nodrag nopan" onClick={e => { e.stopPropagation(); foldTopic(id); }}>
       {topic.folded ? count : <Minus size={14} />}
     </button>}
     {showTools &&
-      <button type="button" data-topic-add data-export-omit="edit" className="nodrag nopan"
+      <button type="button" data-topic-add data-export-omit="edit" data-type-surface="topic-action" className="nodrag nopan"
         aria-label={zh ? '添加子主题' : 'Add child topic'} data-tooltip={zh ? '添加子主题 · Tab' : 'Add child · Tab'}
         onClick={e => { e.stopPropagation(); addTopic(id); }}><Plus size={15}/></button>
     }

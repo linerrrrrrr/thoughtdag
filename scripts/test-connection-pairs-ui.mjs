@@ -10,8 +10,6 @@ await withInteractionApp(async (page, settle) => {
       const { buildContentNode } = await window.__importLive('/src/lib/content.ts');
       const { useConnectionLayoutPreferences } = await window.__importLive('/src/lib/connection-layout-preferences.ts');
       useConnectionLayoutPreferences.setState({ settings: { enabled: mode === 'fixed', layout: 'sidebar', showAttachments: true } });
-      window.__projects.setState(s => ({ projects: s.projects.map(p => p.id === s.activeId
-        ? { ...p, kind: mode === 'template' ? 'paradigm' : 'chat' } : p) }));
       const make = (id, kind, x) => {
         const topic = kind === 'topic';
         const node = buildContentNode('markdown', { x, y: 200 }, { question: 'SOURCE_' + id });
@@ -72,7 +70,7 @@ await withInteractionApp(async (page, settle) => {
   };
 
   const materials = ['file', 'link', 'markdown'];
-  const roles = ['chat', 'agent', 'python', 'notebook-cell', 'cli', 'human', 'prompt', ...materials, 'topic'];
+  const roles = ['chat', 'agent', 'python', 'notebook-cell', 'cli', ...materials, 'topic'];
   for (const from of roles) {
     for (const to of roles) {
       const expected = from === 'topic' && to === 'topic' ? 'bidirectional'
@@ -80,7 +78,7 @@ await withInteractionApp(async (page, settle) => {
       await expectDrag(from, to, expected);
     }
   }
-  console.log('PASS all 121 directed pairs including distinct nodes of the same role');
+  console.log('PASS all', roles.length ** 2, 'directed pairs including distinct nodes of the same role');
   assert.equal((await edges())[0].data.mindMap, true);
   await drag(port('b', 'source', 'left'), card('a'));
   assert.equal((await edges()).length, 1, 'reverse hierarchy gestures cannot create cycles');
@@ -101,7 +99,8 @@ await withInteractionApp(async (page, settle) => {
   assert.doesNotMatch(await incoming('b'), /SOURCE_a/);
   assert.ok((await change('bidirectional')).ok);
   await settle();
-  assert.equal(await page.locator('[data-edge-direction]').count(), 2);
+  assert.equal(await page.locator('[data-edge-purpose="bidirectional"] .react-flow__edge-path').count(), 1);
+  assert.equal(await page.locator('[data-edge-direction]').count(), 0);
   assert.match(await incoming('a'), /FILE_b/);
   assert.match(await incoming('b'), /SOURCE_a/);
   await drag(port('b', 'source', 'left'), card('a'));
@@ -119,13 +118,9 @@ await withInteractionApp(async (page, settle) => {
   await expectDrag('topic', 'chat', 'association', '[data-node-input-region]', 'fixed');
   await expectDrag('chat', 'topic', 'association', 'body', 'fixed');
   await expectDrag('chat', 'python', 'reference', 'port', 'fixed');
-  await expectDrag('human', 'prompt', null, 'body', 'template');
-  await expectDrag('human', 'prompt', null, 'blank', 'template');
-  await expectDrag('human', 'prompt', 'reference', 'port', 'template');
-  await expectDrag('file', 'prompt', 'reference', 'port', 'template');
   assert.ok((await change('continue')).ok);
   assert.equal((await edges())[0].role, 'continue');
-  console.log('PASS frames, fixed input restrictions and explicit template dependencies');
+  console.log('PASS frames, fixed input restrictions and explicit purpose changes');
 
   for (const kind of ['chapter', 'highlight']) {
     const mark = () => card('a').locator(`[data-ruler-kind="${kind}"]`).last();

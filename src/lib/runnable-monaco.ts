@@ -45,7 +45,7 @@ export function syncCodeEditorAppearance(host: HTMLElement, instance: monaco.edi
   const warm = color('--color-warm', dark ? '#E3A45E' : '#E08A3C');
   const line = color('--color-line', dark ? '#465164' : '#CDD3DD');
   const card = color('--color-card', dark ? '#222833' : '#FFFFFF');
-  const danger = color('--color-danger', dark ? '#E0796F' : '#DC2626');
+  const danger = color('--color-danger', dark ? '#F0A29A' : '#B91C1C');
   const signature = [dark, ink, muted, background, accent, warm, line, card, danger].join('|');
   if (themeSignature !== signature) {
     themeSignature = signature;

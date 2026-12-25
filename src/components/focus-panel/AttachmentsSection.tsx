@@ -39,7 +39,7 @@ export default function AttachmentsSection({
   return (
     <div className="panel-card px-4 py-3">
       <details open className="group">
-        <summary className="text-control font-semibold text-warm hover:text-warm/80 transition-colors flex items-center gap-1.5 select-none">
+        <summary className="text-control font-semibold text-warm-ink hover:text-ink transition-colors flex items-center gap-1.5 select-none">
           <ChevronRight size={12} strokeWidth={1.75} className="transition-transform group-open:rotate-90" />
           {t('attach.title')}
           {hasContent && (
@@ -67,12 +67,12 @@ export default function AttachmentsSection({
                     {/* Render mode toggle for PDFs with >10 pages */}
                     {att.type === 'application/pdf' && att.numPages != null && att.numPages > 10 && !att.isExtracting && (
                       <div className="mt-1 flex items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 text-control text-amber-600"><AlertTriangle size={13} strokeWidth={1.75} aria-hidden />{fmt(t('attach.pagesWarning'), { n: att.numPages, tok: (att.numPages * 1500).toLocaleString() })}</span>
+                        <span className="inline-flex items-center gap-1 text-control text-warning"><AlertTriangle size={13} strokeWidth={1.75} aria-hidden />{fmt(t('attach.pagesWarning'), { n: att.numPages, tok: (att.numPages * 1500).toLocaleString() })}</span>
                         <button
                           data-export-omit="edit" onClick={() => setAttachmentRenderMode(nodeId, att.id, att.renderMode === 'full' ? 'text-only' : 'full')}
                           className={`text-control px-2 py-0.5 rounded-tag transition-colors ${
                             att.renderMode === 'full'
-                              ? 'bg-accent/10 text-accent'
+                              ? 'bg-accent/10 text-accent-strong'
                               : 'bg-line text-ink-muted'
                           }`}
                         >
@@ -88,7 +88,7 @@ export default function AttachmentsSection({
                           data-export-omit="edit" onClick={() => setAttachmentRenderMode(nodeId, att.id, att.renderMode === 'full' ? 'text-only' : 'full')}
                           className={`text-control px-2 py-0.5 rounded-tag transition-colors ${
                             att.renderMode === 'full'
-                              ? 'bg-accent/10 text-accent'
+                              ? 'bg-accent/10 text-accent-strong'
                               : 'bg-line text-ink-muted'
                           }`}
                         >
@@ -100,7 +100,7 @@ export default function AttachmentsSection({
                   {!isViewerMode && <button
                     data-export-omit="edit" onClick={() => removeAttachment(nodeId, att.id)}
                     aria-label={t('actions.removeAttachment')}
-                    className="text-ink-faint hover:text-red-500 transition-colors shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                    className="text-ink-faint hover:text-danger transition-colors shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                   >
                     <X size={14} strokeWidth={1.75} />
                   </button>}
@@ -119,12 +119,12 @@ export default function AttachmentsSection({
                 const isOverridden = includeSet.has(att.id); // re-included despite ancestor exclusion
                 const isEffectivelyExcluded = isExcludedSelf || (excludedByAncestor && !isOverridden);
                 return (
-                  <div key={JSON.stringify([sourceNodeId, att.id])} className={`flex items-center gap-2 rounded-content px-3 py-2 transition-all ${isEffectivelyExcluded ? 'bg-red-50/50 opacity-50' : 'bg-wash'}`}>
+                  <div key={JSON.stringify([sourceNodeId, att.id])} className={`flex items-center gap-2 rounded-content px-3 py-2 transition-all ${isEffectivelyExcluded ? 'bg-danger-wash' : 'bg-wash'}`}>
                     <AttachmentRowButton attachment={att} owner={sourceNodeId} origin={nodeId} excluded={isEffectivelyExcluded}>
                       <span className="flex items-center gap-1 text-meta text-ink-faint">
                         <span className="truncate" data-tooltip={sourceQuestion} data-tooltip-overflow>← {sourceQuestion}</span>
-                        {excludedByAncestor && !isOverridden && !isExcludedSelf && <span className="shrink-0 text-amber-500">• {t('attach.excludedUpstream')}</span>}
-                        {isOverridden && <span className="shrink-0 text-green-500">• {t('attach.reIncluded')}</span>}
+                        {excludedByAncestor && !isOverridden && !isExcludedSelf && <span className="shrink-0 text-warning">• {t('attach.excludedUpstream')}</span>}
+                        {isOverridden && <span className="shrink-0 text-success">• {t('attach.reIncluded')}</span>}
                       </span>
                     </AttachmentRowButton>
                     <button
@@ -132,9 +132,9 @@ export default function AttachmentsSection({
                       aria-pressed={!isEffectivelyExcluded}
                       className={`inline-flex items-center gap-1 text-control px-2 py-1 rounded-control transition-colors shrink-0 ${
                         isEffectivelyExcluded
-                          ? 'bg-red-100 text-red-500 hover:bg-red-200'
+                          ? 'bg-danger/5 text-danger hover:bg-danger/10'
                           : isOverridden
-                          ? 'bg-green-100 text-green-600 hover:bg-green-200'
+                          ? 'bg-success-wash text-success hover:bg-success/10'
                           : 'bg-line text-ink-muted hover:bg-accent/10 hover:text-accent'
                       }`}
                       data-tooltip={excludedByAncestor && !isOverridden ? t('attach.titleExcludedUpstream') : isOverridden ? t('attach.titleReIncluded') : isExcludedSelf ? t('attach.titleInclude') : t('attach.titleExclude')}

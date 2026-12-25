@@ -20,6 +20,8 @@ import { useMarkdownDraft, useMarkdownEditSurface } from '../lib/use-markdown-dr
 import { attachmentFileAccept } from '../lib/attachments';
 import { HighlightedMarkdown } from './Markdown';
 import NodeOverview from './NodeOverview';
+import NodeChatButton from './NodeChatButton';
+import SideChatMarks from './SideChatMarks';
 import OverviewRuler from './OverviewRuler';
 import NodeConnectionHandles from './NodeConnectionHandles';
 import NodeResizeControls from './NodeResizeControls';
@@ -49,7 +51,7 @@ import { NODE_CSS_WIDTH } from '../lib/constants';
 import { usePdfImportProgress } from '../lib/pdf-import-progress';
 
 // Markdown, files and link snapshots can relay incoming context to downstream
-// nodes. They never generate. A paradigm waits for empty material slots.
+// nodes. They never generate.
 
 /** Where an unresized Markdown node stops growing: the answer box's cap. */
 const MARKDOWN_BODY_MAX = 400;
@@ -193,7 +195,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
 
   const KindIcon = emptyDocument ? creationIcons.emptyDocument : nodeKindIcons[agentRules ? 'rules' : kind];
   const headerIcon = <KindIcon size={14} strokeWidth={1.75}
-    className={`shrink-0 ${kind === 'markdown' ? 'text-amber-600' : kind === 'link' ? 'text-accent' : 'text-ink-muted'}`} />;
+    className={`shrink-0 ${kind === 'markdown' ? 'text-material-markdown-ink' : kind === 'link' ? 'text-accent' : 'text-ink-muted'}`} />;
 
   const nodeName = getNodeDisplayName(data, emptyDocument ? materialLabel : t(kind === 'file' ? 'glyph.file' : kind === 'link' ? 'glyph.link' : 'glyph.markdown'));
   const nodeNameSource = getNodeNameSource(data, nodeName);
@@ -243,7 +245,8 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
         data-overview-sized={data.overviewResizeHeight !== undefined || undefined}
         onClick={(event) => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) setSelectedNodeId(id); }} data-glyph-node
         onDoubleClick={openOverview}>
-        <NodeOverview name={nodeName} source={nodeNameSource} compact icon={headerIcon} variant={kind} fileTypes={kind === 'file' ? fileTypes : undefined} />
+        <NodeOverview name={nodeName} source={nodeNameSource} compact icon={headerIcon} variant={kind} fileTypes={kind === 'file' ? fileTypes : undefined}
+          action={!!data.sideChats?.length && <NodeChatButton nodeId={id} chats={data.sideChats} />} />
         <OverviewRuler id={id} data={data} />
         <NodeConnectionHandles id={id} muted large />
         {!isViewerMode && <NodeResizeControls id={id} selected={isSelected} overview />}
@@ -273,6 +276,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
         <div className="drag-handle overflow-hidden">
           <NodeOverview
             name={nodeName}
+            action={!!data.sideChats?.length && <NodeChatButton nodeId={id} chats={data.sideChats} />}
             source={nodeNameSource}
             preview={kind === 'markdown' ? markdownBody : kind === 'link' ? data.question : undefined}
             previewAlways={!!fixedDetail}
@@ -295,7 +299,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       onClick={openClipSource}
       data-tooltip={t('content.clipSourceTitle')}
       data-clip-source data-open-export-reader={clipSourceId ?? undefined} data-export-page={clipAnchor?.page}
-      className="nodrag nopan text-control font-mono text-warm bg-warm/10 hover:bg-warm/20 px-1.5 py-0.5 rounded-tag truncate max-w-[180px] transition-colors shrink"
+      className="nodrag nopan text-control font-mono text-warm-ink bg-warm/10 hover:bg-warm/20 px-1.5 py-0.5 rounded-tag truncate max-w-[180px] transition-colors shrink"
     >
       {clipSourceName} &middot; p.{clipAnchor!.page}
     </button>
@@ -309,6 +313,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
     <BookOpen size={13} strokeWidth={1.75} />
   </button>;
   const headerActions = <>
+    {!!data.sideChats?.length && <NodeChatButton nodeId={id} chats={data.sideChats} />}
     {singleFile && readerButton}
     {(kind === 'file' || (kind === 'link' && data.linkSnapshotHtml)) &&
       <div ref={setDocumentActionsHost} className="material-document-actions" />}
@@ -375,6 +380,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       }}
       onDragOver={(e) => { if (kind === 'file') { e.preventDefault(); e.stopPropagation(); } }}
     >
+      {!!data.sideChats?.length && <SideChatMarks nodeId={id} chats={data.sideChats} />}
       <div ref={markdownSurfaceRef} className="node-reading-frame" data-cursor="inherit" data-document-card={singleDocument?.id}
         {...(canStartMarkdownEdit && markdownPreviewProps)}>
       {/* Header: drag handle, material identity and actions. */}
@@ -434,7 +440,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
                 className="min-h-0 nopan nowheel"
               />
               <div data-export-omit="edit" className="editor-actions">
-                <p id={`markdown-edit-hint-${id}`} className="material-edit-hint editor-hint">{t(markdownDraft.canContinueWorkflow ? 'content.materialSaveHint' : 'content.draftExitHint')}</p>
+                <p id={`markdown-edit-hint-${id}`} className="material-edit-hint editor-hint">{t('content.draftExitHint')}</p>
                 <button onClick={cancel} data-editor-action="cancel">{t('common.cancel')}</button>
                 <button onClick={commit} data-editor-action="save">{t('common.save')}</button>
               </div>
@@ -462,7 +468,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
             <div className="min-h-0 flex-auto flex flex-col gap-1.5">
               {data.linkTitle && (
                 <div className="shrink-0 flex items-center justify-between gap-2">
-                  <div className={`material-link-title min-w-0 text-title font-semibold ${linkFailed ? 'text-red-600' : 'text-ink'}`} data-tooltip={data.linkTitle} data-tooltip-overflow>{data.linkTitle}</div>
+                  <div className={`material-link-title min-w-0 text-title font-semibold ${linkFailed ? 'text-danger' : 'text-ink'}`} data-tooltip={data.linkTitle} data-tooltip-overflow>{data.linkTitle}</div>
                   {linkFailed && data.linkUrl && (
                     <button data-export-omit="run" onClick={(e) => { e.stopPropagation(); void fetchLinkIntoNode(id, data.linkUrl!); }}
                       className="shrink-0 text-control bg-wash hover:bg-line text-ink-muted px-3 py-1.5 rounded-control transition-colors flex items-center gap-1.5">

@@ -53,7 +53,7 @@ const assertFieldFocus = async (input, target, position) => {
 };
 const none = async () => {
   await page.waitForTimeout(400);
-  assert.equal(await page.locator('.canvas-tool-panel:visible, [data-settings-panel], [data-canvas-chat]').count(), 0,
+  assert.equal(await page.locator('.canvas-tool-panel:visible, [data-settings-panel], [data-canvas-chat], [data-side-chat]').count(), 0,
     'replaced panels must stay closed after their replacement closes');
 };
 const selectFormat = async () => {
@@ -157,6 +157,9 @@ try {
   assert.equal(await card('canvas-search').isVisible(), true);
   assert.equal(await page.evaluate(() => window.__store.getState().selectedNodeId), 'b');
   await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 0.85 }, { duration: 0 }));
+  await page.locator('.react-flow__node[data-id="a"] [data-node-details-header]').click();
+  assert.deepEqual(await page.evaluate(() => window.__store.getState().selectedNodeIds), [],
+    'the first click outside the search result clears the previous node selection');
   await selectFormat();
   assert.equal(await card('canvas-search').count(), 0);
   await card('canvas-detail-trigger').click(); await one('canvas-detail-panel');
@@ -243,7 +246,14 @@ try {
   assert.equal(chat.x + chat.width, toolbar.x + toolbar.width);
   assert.equal(chat.y, header.y + header.height + 16 * uiScale);
   await card('chat-input').fill('保留画布问答草稿');
+  const sideChat = page.locator('[data-side-chat-entry="toolbar"]');
+  await sideChat.click();
+  await card('side-chat').waitFor();
+  assert.equal(await sideChat.getAttribute('aria-expanded'), 'true');
+  assert.equal(await card('canvas-chat').count(), 0);
+  assert.deepEqual(await card('top-toolbar').boundingBox(), toolbar);
   await card('toolbar-more').click(); await one('toolbar-more-panel');
+  assert.equal(await sideChat.getAttribute('aria-expanded'), 'false');
   assert.equal(await card('canvas-chat').count(), 0);
   assert.equal(await card('chat-entry').getAttribute('aria-pressed'), 'false');
   await page.keyboard.press('Escape');

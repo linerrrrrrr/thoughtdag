@@ -86,7 +86,6 @@ async function backupPayload(): Promise<{ name: string; json: string } | null> {
     projectId: activeId,
     fileFolders,
     exportedAt: new Date().toISOString(),
-    instantiatedFrom: activeMeta?.instantiatedFrom,
     nodes: stripTransient(nodes),
     lastNodeNumber,
     edges: savedDocxRulerEdges(rawNodes, edges),

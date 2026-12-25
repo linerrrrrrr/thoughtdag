@@ -582,6 +582,65 @@ try {
       await dialog.waitFor({ state: 'detached' });
     }
   }
+  // Keep the consequences and both choices visible while a long excerpt scrolls.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await appearance('zh', 'light');
+  const deletion = page.evaluate(async () => {
+    const { confirmDeletion } = await window.__importLive('/src/lib/ui-store.ts');
+    return confirmDeletion({
+      title: '删除摘录',
+      excerpt: Array.from({ length: 32 }, (_, i) => `第 ${i + 1} 行`).join('\n'),
+      message: '删除后无法恢复此摘录。',
+    });
+  });
+  const confirm = page.getByRole('alertdialog');
+  await confirm.waitFor();
+  const choices = ['button:first-of-type', 'button:last-of-type'];
+  for (const [width, height] of [[1280, 720], [320, 360]]) {
+    await page.setViewportSize({ width, height });
+    await settle();
+    await check(confirm, `Delete excerpt / ${width}×${height}`, {
+      selector: 'h3, p:last-of-type, button', required: ['h3', 'p:last-of-type', ...choices],
+    }, async () => {
+      const warning = confirm.locator('p').last();
+      const excerpt = confirm.locator('p').first();
+      assert.ok(await confirm.getByRole('button', { name: '删除', exact: true }).evaluate(el => el === document.activeElement));
+      assert.equal(await warning.innerText(), '删除后无法恢复此摘录。');
+      assert.ok(await warning.evaluate(el => el.scrollHeight <= el.clientHeight));
+      assert.ok(await excerpt.evaluate(el => el.clientHeight > 0 && el.scrollHeight > el.clientHeight));
+    });
+  }
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => {
+    const el = document.activeElement;
+    return el.matches('[role="alertdialog"] p') && el.scrollTop > 0;
+  });
+  await page.keyboard.press('Escape');
+  await confirm.waitFor({ state: 'detached' });
+  assert.equal(await deletion, false, 'Escape cancels deletion');
+
+  await appearance('en', 'dark');
+  await page.evaluate(async () => {
+    document.documentElement.style.setProperty('--app-zoom', '1.5');
+    const { confirmDialog } = await window.__importLive('/src/lib/ui-store.ts');
+    void confirmDialog({ title: 'file'.repeat(60) + '.docx', message: 'Long message\n'.repeat(80),
+      danger: true, confirmLabel: 'Discard and restart' });
+  });
+  await confirm.waitFor();
+  await settle();
+  await check(confirm, 'Long filename and message / 320×360 / 150%', { selector: 'button', required: choices }, async () => {
+    assert.ok(await confirm.getByRole('button').first().evaluate(el => el === document.activeElement));
+    for (const selector of ['h3', 'p']) {
+      assert.ok(await confirm.locator(selector).evaluate(el => el.clientHeight > 0 && el.scrollHeight > el.clientHeight
+        && el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().top >= 0));
+    }
+  });
+  await page.setViewportSize({ width: 320, height: 240 });
+  await settle();
+  await check(confirm, 'Focused actions after a window resize / 320×240 / 150%', { selector: 'button', required: choices });
+  await page.keyboard.press('Escape');
+  await confirm.waitFor({ state: 'detached' });
   assert.deepEqual(errors, [], 'Browser errors');
   assert.equal(failures.length, 0, failures.join('\n\n'));
 } finally {

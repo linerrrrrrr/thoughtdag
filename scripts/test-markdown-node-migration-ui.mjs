@@ -72,7 +72,6 @@ try {
     const { readStoredCanvas } = await import('/src/lib/canvas-library-files.ts');
     const { canvasLibraryPreview } = await import('/src/lib/canvas-library-preview.ts');
     const { importNativeCanvas, buildCanvasBackup, nodesToMarkdown } = await import('/src/lib/export.ts');
-    const { instantiateParadigm } = await import('/src/lib/paradigm.ts');
     const stored = await readStoredCanvas('unopened');
     const original = window.__store.getState().nodes[0];
     const importFile = payload => importNativeCanvas(new File([JSON.stringify(payload)], 'old.thoughtdag.json'), { quiet: true });
@@ -83,8 +82,7 @@ try {
     const roundTrip = window.__store.getState().nodes[0];
     return {
       legacyImport, currentImport, libraryKind: canvasLibraryPreview(stored.nodes, stored.edges).cards[0].kind,
-      kinds: [original, stored.nodes[0], imported.nodes[0], backup.nodes[0], roundTrip,
-        instantiateParadigm(graph.nodes, graph.edges).nodes[0]].map(n => n.data.stepKind),
+      kinds: [original, stored.nodes[0], imported.nodes[0], backup.nodes[0], roundTrip].map(n => n.data.stepKind),
       roundTrip, exportedText: nodesToMarkdown([roundTrip], 'Selection'),
       multiNodeText: nodesToMarkdown([{ ...roundTrip, data: { ...roundTrip.data, question: 'Last paragraph' } }, roundTrip], 'Selection'),
       withAttachment: nodesToMarkdown([{ ...roundTrip, data: { ...roundTrip.data, attachments: [{ name: 'source.pdf' }] } }], 'Selection'),
@@ -93,7 +91,7 @@ try {
   assert.equal(migrated.legacyImport, 'imported');
   assert.equal(migrated.currentImport, 'imported');
   assert.equal(migrated.libraryKind, 'material');
-  assert.deepEqual(migrated.kinds, Array(6).fill('markdown'));
+  assert.deepEqual(migrated.kinds, Array(5).fill('markdown'));
   assert.equal(migrated.roundTrip.id, savedNode.id);
   assert.deepEqual(migrated.roundTrip.position, savedNode.position);
   assert.equal(migrated.roundTrip.width, savedNode.width);
@@ -103,7 +101,7 @@ try {
   assert.doesNotMatch(migrated.exportedText, /## Q:|\(no response\)/);
   assert.ok(migrated.multiNodeText.includes('Last paragraph\n\n---\n\n' + source), 'The separator must not turn the preceding paragraph into a heading');
   assert.ok(migrated.withAttachment.includes(source) && migrated.withAttachment.endsWith('source.pdf'));
-  console.log('PASS stored canvas, unopened library preview, legacy/current JSON round trip, Markdown export and paradigm');
+  console.log('PASS stored canvas, unopened library preview, legacy/current JSON round trip, and Markdown export');
 
   await page.locator('.react-flow__pane').evaluate((pane, body) => {
     const dataTransfer = new DataTransfer();

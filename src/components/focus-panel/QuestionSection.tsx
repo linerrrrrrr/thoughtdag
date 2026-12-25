@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import type { Highlight, ThoughtData } from '../../types';
-import { Check, Pencil } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 import { useStore } from '../../store';
 import MarkdownViewportAnchor from '../MarkdownViewportAnchor';
 import { useProjects } from '../../store/projects';
@@ -47,22 +47,20 @@ export default function QuestionSection({
   penActive: boolean;
 }) {
   const editQuestion = useStore((s) => s.editQuestion);
-  const submitHumanTurn = useStore((s) => s.submitHumanTurn);
   const setEditing = useStore((s) => s.setEditing);
   const t = useT();
   const filesPending = useNodeFilesPending(nodeId);
   const { question, attachments } = data;
-  const isHuman = data.stepKind === 'human';
   const projectId = useProjects(state => state.activeId);
   const draftKey = nodeDraftKey('question-edit', projectId, nodeId);
   const [editValue, setEditValue] = useSessionDraft(draftKey, data.initialDraftText ?? question);
   const { awaiting, editing: isEditing, showEditor, draftBubble } =
     questionPresentation(data, 'panel', editValue, displayQuestion);
-  const executionDraft = useQuestionExecutionDraft(nodeId, data, !isHuman && !awaiting);
+  const executionDraft = useQuestionExecutionDraft(nodeId, data, !awaiting);
   const checkedModel = executionDraft.pending ? executionDraft.effective : (awaiting === 'ask' || awaiting === 'stopped' ? data : undefined);
   const modelUnavailable = useDraftModelUnavailable(showEditor ? checkedModel : undefined);
   const canResend = awaiting === 'failed' || awaiting === 'stopped';
-  const placeholder = awaiting ? data.instruction || t('node.askPlaceholder') : undefined;
+  const placeholder = awaiting ? t('node.askPlaceholder') : undefined;
   const sectionRef = useRef<HTMLElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const branchEditorRef = useRef<HTMLDivElement>(null);
@@ -106,13 +104,8 @@ export default function QuestionSection({
     const branches = finishBranchDrafts(nodeId, 'submit');
     if (!branches.ok) { toast('error', t('edgeEditor.error.saveFailed')); return; }
     useUiStore.getState().setDraft(draftKey, '');
-    if (isHuman) {
-      if (!branches.changed && editValue.trim() === question) { setEditing(nodeId, false); return; }
-      submitHumanTurn(nodeId, editValue.trim());
-    } else {
-      editQuestion(nodeId, editValue.trim(), executionDraft.pending);
-      executionDraft.clear();
-    }
+    editQuestion(nodeId, editValue.trim(), executionDraft.pending);
+    executionDraft.clear();
   };
 
   const handleEditKeyDown = (e: React.KeyboardEvent) => {
@@ -142,12 +135,11 @@ export default function QuestionSection({
       <HandoffLine nodeId={nodeId} data={data} />
       <NodeHighlightMessages nodeId={nodeId} editorRef={branchEditorRef} />
       {showEditor ? (
-        <div ref={editorRef} onBlur={dismiss.onBlur} className={isHuman ? 'focus-message-editor' : 'focus-message-editor question-composer'}
-          data-cursor={isHuman ? 'neutral' : 'text'} onMouseDown={isHuman ? undefined : focusComposerBackground}
+        <div ref={editorRef} onBlur={dismiss.onBlur} className="focus-message-editor question-composer"
+          data-cursor="text" onMouseDown={focusComposerBackground}
           onFocusCapture={() => { if (awaiting && !isEditing) setEditing(nodeId, true, 'panel'); }}>
-          <div className={isHuman ? undefined : 'question-composer-viewport'}>
-            <div className="question-composer-content" data-editor-frame={isHuman ? 'composer' : undefined}
-              data-cursor="text" onMouseDown={isHuman ? focusComposerBackground : undefined}>
+          <div className="question-composer-viewport">
+            <div className="question-composer-content" data-cursor="text">
               <QuestionAttachments nodeId={nodeId} />
               <textarea
                 value={editValue}
@@ -163,28 +155,16 @@ export default function QuestionSection({
                 ref={autoGrowTa}
                 placeholder={placeholder}
                 aria-label={t('panel.question')}
-                data-editor={isHuman ? 'embedded' : undefined} className={isHuman ? 'resize-none' : 'question-composer-input'}
-                rows={isHuman ? 3 : 1}
+                className="question-composer-input"
+                rows={1}
                 autoFocus={isEditing}
               />
             </div>
           </div>
-          {isHuman ? (
-            <div className="editor-actions mt-1.5">
-              <div className="mr-auto flex min-w-0 flex-wrap items-center gap-1" data-cursor="native">{bubbleButton}</div>
-              <button type="button" onMouseDown={e => e.preventDefault()} onClick={handleEditSubmit}
-                disabled={!editValue.trim() || filesPending || modelUnavailable}
-                data-question-send
-                className="text-control bg-action hover:bg-action-strong disabled:opacity-30 when-unavailable text-white px-3.5 py-1.5 rounded-control transition-colors flex items-center gap-1.5">
-                <Check size={12} strokeWidth={2.25} aria-hidden />{t('common.confirm')}
-              </button>
-            </div>
-          ) : (
-            <QuestionComposerBar nodeId={nodeId} surface="panel" canResend={canResend} bubble={bubbleButton}
-              draftExecution={executionDraft.pending ? executionDraft.effective : undefined}
-              onSubmit={handleEditSubmit} onCancel={awaiting ? undefined : cancelEdit}
-              disabled={!editValue.trim() || filesPending || modelUnavailable} />
-          )}
+          <QuestionComposerBar nodeId={nodeId} surface="panel" canResend={canResend} bubble={bubbleButton}
+            draftExecution={executionDraft.pending ? executionDraft.effective : undefined}
+            onSubmit={handleEditSubmit} onCancel={awaiting ? undefined : cancelEdit}
+            disabled={!editValue.trim() || filesPending || modelUnavailable} />
         </div>
       ) : (
         <div className="focus-user-turn">

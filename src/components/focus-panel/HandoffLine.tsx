@@ -26,7 +26,7 @@ export default function HandoffLine({ nodeId, data }: { nodeId: string; data: Th
   return (
     <div className="rounded-content border border-line bg-card px-3 py-2 text-control space-y-1" data-handoff-line>
       <div className="flex items-center gap-2 min-w-0">
-        <Wrench size={13} strokeWidth={1.75} className="text-warm shrink-0" />
+        <Wrench size={13} strokeWidth={1.75} className="text-warm-ink shrink-0" />
         <span className="text-ink-muted truncate flex-1 min-w-0">
           {fmt(t('handoff.tools'), { n: c.toolSteps, tok: c.tool.toLocaleString() })}
         </span>
@@ -34,7 +34,7 @@ export default function HandoffLine({ nodeId, data }: { nodeId: string; data: Th
           onClick={() => setToolRecordForwarded(nodeId, c.toolForwarded !== 'all')}
           disabled={isViewerMode || explicitOnly}
 
-          className={`text-control px-2 py-0.5 rounded-tag shrink-0 transition-colors ${on ? 'bg-warm/15 text-warm hover:bg-warm/25' : 'bg-line text-ink-muted hover:bg-warm/10 hover:text-warm'}`}
+          className={`text-control px-2 py-0.5 rounded-tag shrink-0 transition-colors ${on ? 'bg-warm/15 text-warm-ink hover:bg-warm/25' : 'bg-line text-ink-muted hover:bg-warm/10 hover:text-warm-ink'}`}
           data-handoff-toggle={forwarded}
         >
           {label}

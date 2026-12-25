@@ -10,7 +10,7 @@ const internal = name => name.toLowerCase() === '.thoughtdag' || name.startsWith
 const keyOf = key => JSON.stringify([key.nodeId, key.attachmentId]);
 const identity = stat => stat.ino ? [stat.dev, stat.ino, stat.birthtimeNs].join(':') : '';
 const itemStamp = stat => [identity(stat), stat.mode, stat.size, stat.ctimeNs, stat.mtimeNs].join('/');
-const copySuffix = rel => rel.match(/\.(?:thoughtdag|paradigm)\.json$/i)?.[0];
+const copySuffix = rel => rel.match(/\.thoughtdag\.json$/i)?.[0];
 const parentOf = rel => rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
 const join = (parent, name) => parent ? parent + '/' + name : name;
 const underneath = (rel, parent) => rel === parent || rel.startsWith(parent + '/');

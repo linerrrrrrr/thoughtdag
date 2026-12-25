@@ -190,7 +190,14 @@ await withInteractionApp(async (page, settle) => {
   await history('undo');
   await pen(original).click();
   await select(source, '#intro');
+  // The first press on another card clears the selection without operating its tools.
+  assert.equal(await page.evaluate(() => window.__store.getState().selectedNodeId), 'original');
   await pen(snapshot).click();
+  await settle();
+  assert.equal(await checked(snapshot), false);
+  assert.equal(await page.evaluate(() => window.__store.getState().selectedNodeId), null);
+  await pen(snapshot).click();
+  assert.equal(await checked(snapshot), true);
   assert.equal((await marks('snapshot')).length, 0);
   assert.equal((await marks()).length, 6);
   await select(frame(snapshot), '#code');
@@ -326,7 +333,7 @@ await withInteractionApp(async (page, settle) => {
     const { canvasHtmlAssets } = await window.__importLive('/src/lib/canvas-html-assets.ts');
     const node = window.__store.getState().nodes.find(n => n.id === 'original');
     const template = document.createElement('template');
-    template.innerHTML = await renderNodeReadingHtml(node, false, canvasHtmlAssets(false));
+    template.innerHTML = await renderNodeReadingHtml(node, canvasHtmlAssets(false));
     const file = template.content.querySelector('[data-reading-file="sample"]');
     return {
       active: file.querySelectorAll('iframe, script').length,

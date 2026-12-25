@@ -287,15 +287,6 @@ try {
   await page.keyboard.press('Escape');
   assert.equal(await item('settings-entry').evaluate(element => element === document.activeElement), true);
   console.log('PASS narrow layouts reach both connections from Settings and return focus to its toolbar button');
-  await page.evaluate(async () => {
-    const { useProjects } = await window.__importLive('/src/store/projects.ts');
-    useProjects.setState(state => ({ projects: state.projects.map(project => ({ ...project, kind: 'paradigm' })) }));
-  });
-  for (const width of [1440, 760, 390, 320]) {
-    await page.setViewportSize({ width, height: 1000 });
-    await page.waitForTimeout(300);
-    await fits(`paradigm at ${width}`);
-  }
   const viewerHash = await page.evaluate(async () => {
     const { buildViewerLink } = await window.__importLive('/src/lib/viewer.ts');
     const { nodes, edges } = window.__store.getState();
@@ -310,7 +301,7 @@ try {
     return { left: toolbar.left, right: toolbar.right, availableRight: header.right, height: toolbar.height };
   });
   assert.ok(viewer.left >= inset && viewer.right <= viewer.availableRight + 1 && Math.abs(viewer.height - 50 * uiScale) <= 1, JSON.stringify(viewer));
-  console.log('PASS paradigm and read-only toolbars also fit narrow windows');
+  console.log('PASS read-only toolbar also fits narrow windows');
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
   console.log('PASS resizing preserves the open tool; no runtime errors or implicit API writes');

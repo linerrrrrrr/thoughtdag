@@ -5,16 +5,16 @@ import { edgeRelation } from '../../src/lib/graph';
 import { isRunnableKind, type ThoughtEdge, type ThoughtNode } from '../../src/types';
 import { graphQueryEvent, type GraphIndex, type GraphObject, type GraphQuery } from './graph-ownership';
 
-function nodeIdentity(node: ThoughtNode, paradigm:boolean):GraphObject {
+function nodeIdentity(node: ThoughtNode):GraphObject {
   const { data } = node;
   if (isFrameNode(node)) {
     return {id:node.id,kind:'frame',typeLabel:'画布分区',title:'画布分区 · ' + (data.question || '未命名'),cardKey:'FrameNode'};
   }
-  const labels = { file:'文件节点', link:'链接节点', markdown:'Markdown 节点', human:'人工步骤', prompt:'提示词步骤',
+  const labels = { file:'文件节点', link:'链接节点', markdown:'Markdown 节点',
     python:'Python 脚本', 'notebook-cell':'Notebook 单元格', cli:'CLI 命令' };
-  const typeLabel = data.stepKind && data.stepKind !== 'frame' ? labels[data.stepKind] : paradigm ? '编排步骤' : '问答节点';
+  const typeLabel = data.stepKind && data.stepKind !== 'frame' ? labels[data.stepKind] : '问答节点';
   const title = typeLabel + ' · ' + getNodeNameSource(data,'未命名');
-  const cardKey = isRunnableKind(data.stepKind) ? 'RunnableNode' : isContentKind(data.stepKind) ? 'ContentNode' : paradigm ? 'ParadigmNode' : 'ThoughtNode';
+  const cardKey = isRunnableKind(data.stepKind) ? 'RunnableNode' : isContentKind(data.stepKind) ? 'ContentNode' : 'ThoughtNode';
   return {id:node.id,kind:'node',typeLabel,title,cardKey};
 }
 
@@ -49,8 +49,8 @@ function distinguishPositions(group:GraphObject[], nodes:Map<string,ThoughtNode>
   }
 }
 
-export function graphIdentities(nodes:ThoughtNode[], edges:ThoughtEdge[], paradigm:boolean):GraphIndex {
-  const index:GraphIndex = {nodes:new Map(nodes.filter(node => !node.hidden).map(node => [node.id,nodeIdentity(node,paradigm)])),edges:new Map()};
+export function graphIdentities(nodes:ThoughtNode[], edges:ThoughtEdge[]):GraphIndex {
+  const index:GraphIndex = {nodes:new Map(nodes.filter(node => !node.hidden).map(node => [node.id,nodeIdentity(node)])),edges:new Map()};
   const frames = nodes.filter(node => !node.hidden && isFrameNode(node));
   const parents = new Map<string,ThoughtNode[]>();
   for (const frame of frames) {
@@ -93,7 +93,7 @@ export function graphIdentities(nodes:ThoughtNode[], edges:ThoughtEdge[], paradi
 }
 
 export function provideGraphIdentities(host:EventTarget, read:(root:Element) =>
-  {nodes:ThoughtNode[]; edges:ThoughtEdge[]; paradigm:boolean} | undefined) {
+  {nodes:ThoughtNode[]; edges:ThoughtEdge[]} | undefined) {
   let cached:GraphIndex | undefined;
   let cachedRoot:Element | undefined;
   function query(event:Event) {
@@ -102,7 +102,7 @@ export function provideGraphIdentities(host:EventTarget, read:(root:Element) =>
     if (!cached || cachedRoot !== detail.root) {
       const graph = read(detail.root);
       if (!graph) return;
-      cached = graphIdentities(graph.nodes, graph.edges, graph.paradigm);
+      cached = graphIdentities(graph.nodes, graph.edges);
       cachedRoot = detail.root;
       queueMicrotask(() => { cached = undefined; cachedRoot = undefined; });
     }

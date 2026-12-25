@@ -18,7 +18,7 @@ import {
   applyEdgeChanges,
   BackgroundVariant,
 } from '@xyflow/react';
-import { ArrowRight, Brain, CircleHelp, Download, ExternalLink, FileDown, Eye, FolderSync, Frame, Highlighter, History as HistoryIcon, Loader2, MessageCircleQuestion, Minimize2, MoreHorizontal, Paperclip, Redo2, Rewind, Search, Share2, Settings, SlidersHorizontal, Star, Stethoscope, Trash2, Undo2, Workflow } from 'lucide-react';
+import { Brain, CircleHelp, Download, ExternalLink, FileDown, Eye, FolderSync, Frame, Highlighter, History as HistoryIcon, Loader2, MessageCircleQuestion, Minimize2, MoreHorizontal, Paperclip, Redo2, Rewind, Search, Share2, Settings, SlidersHorizontal, Star, Stethoscope, Trash2, Undo2, Workflow } from 'lucide-react';
 import './index.css';
 import { nodeKindIcons } from './lib/content-icons';
 import MindMapTopic from './components/MindMapTopic';
@@ -34,7 +34,6 @@ import CanvasCreationMenu from './components/CanvasCreationMenu';
 import CanvasDetailControl from './components/CanvasDetailControl';
 import { CanvasPromptQueues, type QueueReveal } from './components/prompt-queue/CanvasPromptQueues';
 import { ensurePromptQueue, supportsPromptQueue } from './store/prompt-queues';
-import ParadigmNode from './components/ParadigmNode';
 import { useAppearance, edgePalette, LEGACY_EDGE_HEX } from './lib/appearance';
 import { useCanvasViewportStyles } from './lib/use-canvas-viewport-styles';
 import { observeCanvasSidebarCamera } from './lib/canvas-sidebar-camera';
@@ -58,7 +57,7 @@ import { hasCanvasFileHost } from './lib/canvas-file-layout';
 import { canvasToolViewport, useCanvasPanelPosition, useFocusPanelSpace } from './lib/use-canvas-panel-position';
 import { CanvasToolbarOverflowContext, restoreCanvasToolbarFocus, useResponsiveCanvasHeader } from './lib/use-responsive-canvas-header';
 import CanvasToolbarOverflowAction from './components/CanvasToolbarOverflowAction';
-import { useCanvasSelectionCard, useCanvasToolCard } from './lib/use-canvas-tool-card';
+import { useCanvasSelectionCard, useCanvasToolCard, useCanvasToolCards } from './lib/use-canvas-tool-card';
 import { applyRegionSelection, leaveRegionForObjectPick, useCanvasEditing } from './lib/canvas-editing';
 import { useContextInspection } from './lib/context-inspection';
 import { CanvasQuickLayoutContext, quickCanvasLayout } from './lib/canvas-layout-preferences';
@@ -80,6 +79,7 @@ import HighlightsOverviewModal from './components/ui/HighlightsOverviewModal';
 import MaterialsOverviewModal from './components/ui/MaterialsOverviewModal';
 import SearchBar from './components/SearchBar';
 import CanvasChat from './components/CanvasChat';
+import SideChat, { SideChatButton } from './components/SideChat';
 import { REPO_URL, useGithubStars, formatStars } from './lib/github-stars';
 import DiagnosticsPanel from './components/DiagnosticsPanel';
 import MaterialReader from './components/MaterialReader';
@@ -104,10 +104,7 @@ import { useCanvasMarquee } from './lib/use-canvas-marquee';
 import { nodeDetailScope } from './lib/node-detail';
 import type { ArrangeRect } from './lib/arrange-selection';
 import { nodeLayerIndices } from './lib/node-layer';
-import { useProjects, switchProject, adoptImportedProject, markInstantiatedFrom } from './store/projects';
-import { projectStorageKey } from './store/projects';
-import { set as idbSet } from './lib/disk-storage';
-import { instantiateParadigm } from './lib/paradigm';
+import { useProjects, switchProject } from './store/projects';
 import { isContentKind, spawnContentNode, ingestFiles, fetchLinkIntoNode, clipboardTextToMarkdown } from './lib/content';
 import { openCanvasRules } from './lib/agents/canvas-rules';
 import { createQuestionDraft } from './lib/question-draft';
@@ -119,7 +116,7 @@ import { isOfficeDocument } from './lib/office-formats';
 import { isHtmlFile } from './lib/attachments';
 import { incomingContextEdges, isConversationStart, isStructuralEdge } from './lib/graph';
 import { contextFocusForSelection } from './lib/context-focus';
-import { exportActiveParadigm, exportActiveProjectHtml, exportActiveProjectJson, exportEventLogCsv } from './lib/export';
+import { exportActiveProjectHtml, exportActiveProjectJson, exportEventLogCsv } from './lib/export';
 import { buildExampleGraph } from './lib/example-graph';
 import { EDGE_ARROW_GEOMETRY } from './lib/constants';
 import { newNodeWidth, renderResizeNodes, repeatsNodeMeasurements } from './lib/node-geometry';
@@ -161,18 +158,15 @@ import { TimelineBar } from './components/ui/TimelineBar';
 import TimelineOverviewModal from './components/ui/TimelineOverviewModal';
 import { useReactFlow } from '@xyflow/react';
 
-// Material, runnable and frame cards use the same renderer in every project.
-// Conversation and orchestration cards follow the active project kind.
 // memo matters at scale: a 555-node canvas re-rendering every visible card
 // on each React Flow store tick is the difference between smooth and stuck
 const NodeDispatch = memo(function NodeDispatch(props: Parameters<typeof ThoughtNode>[0]) {
-  const isParadigm = useProjects((s) => s.projects.find((p) => p.id === s.activeId)?.kind === 'paradigm');
   const projectId = useProjects(s => s.activeId);
   if (props.data?.mindMap) return <MindMapTopic key={projectId} {...props} />;
   if (props.data?.stepKind === 'frame') return <FrameNode key={projectId} {...props} />;
   if (isRunnableKind(props.data?.stepKind)) return <RunnableNode key={projectId} {...props} />;
   if (isContentKind(props.data?.stepKind)) return <ContentNode key={projectId} {...props} />;
-  return isParadigm ? <ParadigmNode key={projectId} {...props} /> : <ThoughtNode key={projectId} {...props} />;
+  return <ThoughtNode key={projectId} {...props} />;
 });
 const nodeTypes = { thought: NodeDispatch };
 const canvasSnapGrid: [number, number] = [22, 22];
@@ -443,12 +437,11 @@ function Canvas() {
   const condenseRunState = useUiStore((s) => s.condenseRun);
   const condenseBuilding = condenseRunState.status === 'building';
   const condenseProgressLabel = condenseBuilding ? fmt(t('condense.entryBuilding'), { i: condenseRunState.current, n: condenseRunState.total }) : '';
-  const isParadigm = useProjects((s) => s.projects.find((p) => p.id === s.activeId)?.kind === 'paradigm');
 
-  const showLanding = !hasNodes && !isParadigm && !isViewerMode;
+  const showLanding = !hasNodes && !isViewerMode;
   const [hasCopiedNodes, setHasCopiedNodes] = useState(false);
   const fixedLayout = useConnectionLayoutPreferences(({ settings }) =>
-    settings.enabled && !isParadigm ? settings.layout : undefined);
+    settings.enabled ? settings.layout : undefined);
 
   const loadExample = useCallback(() => {
     const { nodes: exNodes, edges: exEdges } = buildExampleGraph(lang);
@@ -475,26 +468,6 @@ function Canvas() {
     // the example canvas is the classroom: first visit opens the lesson
     if (!appSettings.getItem('thoughtdag.tutorialDone')) setTutorialOpen(true);
   }, [lang, setTutorialOpen]);
-
-  // ── Orchestration (paradigm) mode helpers ──
-  const addStep = useCallback((kind: 'human' | 'prompt') => {
-    const st = useStore.getState();
-    const last = st.nodes[st.nodes.length - 1];
-    const pos = last ? { x: last.position.x, y: last.position.y + 340 } : { x: 120, y: 80 };
-    const id = generateId();
-    st.pushHistory();
-    st.setNodes([...st.nodes, {
-      id, type: 'thought', position: pos, width: newNodeWidth(st.nodes, kind), dragHandle: '.drag-handle',
-      data: {
-        question: '', instruction: '', stepKind: kind,
-        response: '', responses: [], responseIndex: -1,
-        isCollapsed: false, isEditing: false, isEditingResponse: false, isLoading: false,
-        tokenCount: 0, highlights: [], highlightMode: 'tag',
-        attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [],
-      },
-    }]);
-    st.pushHistory();
-  }, []);
 
   // After a project switch (from the switcher or the landing shortcuts):
   // reset the recenter baseline and refit the viewport.
@@ -705,9 +678,7 @@ function Canvas() {
         return;
       }
       setHasCopiedNodes(false);
-      const meta = useProjects.getState();
-      const isPara = meta.projects.find((p) => p.id === meta.activeId)?.kind === 'paradigm';
-      if (store.nodes.length === 0 && !isPara) return; // the landing owns external paste
+      if (store.nodes.length === 0) return; // the landing owns external paste
       const pos = insertionAt(lastMouse.current, true);
       const text = dt.getData('text/plain').trim();
       const files = Array.from(dt.files);
@@ -745,26 +716,12 @@ function Canvas() {
     };
   }, [insertionAt]);
 
-  const instantiate = useCallback(async () => {
-    const st = useStore.getState();
-    if (st.nodes.length === 0) return;
-    const { nodes: cNodes, edges: cEdges } = instantiateParadigm(st.nodes, st.edges);
-    const meta = useProjects.getState();
-    const pname = meta.projects.find((p) => p.id === meta.activeId)?.name ?? 'Paradigm';
-    const id = crypto.randomUUID();
-    await idbSet(projectStorageKey(id), JSON.stringify({ state: { nodes: cNodes, edges: cEdges }, version: 1 }));
-    await adoptImportedProject(id, `▶ ${pname}`, 'chat');
-    await markInstantiatedFrom(id, pname); // provenance rides in the backup
-    prevNodeCount.current = useStore.getState().nodes.length;
-    setTimeout(() => rfInstance.current?.fitView({ duration: 400, padding: 0.15 }), 150);
-  }, []);
-
   // First visit lands on the LANDING page — the example canvas is one
   // labeled click away there, not an ambush.
   useEffect(() => {
     // The seeded flag is write-only in app code; it stays as the hook
     // scripts/smoke.mjs uses to suppress the landing flow in tests.
-    if (nodes.length === 0 && !isParadigm && !appSettings.getItem('thoughtdag.seeded')) {
+    if (nodes.length === 0 && !appSettings.getItem('thoughtdag.seeded')) {
       appSettings.setItem('thoughtdag.seeded', 'yes');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -785,7 +742,7 @@ function Canvas() {
 
   const nativeMove = useRef<{ grid: boolean; autoPan: boolean; session?: ReturnType<typeof startCanvasMove> } | null>(null);
   // Apply React Flow changes against the LIVE store state, never the render
-  // closure: a click that both mutates a node (e.g. submitting a human turn)
+  // closure: a click that both mutates a node
   // and emits a selection change in the same tick would otherwise clobber
   // the mutation with the stale pre-render snapshot.
   const onNodesChange: OnNodesChange = useCallback(
@@ -905,6 +862,9 @@ function Canvas() {
   const [edgeMenu, setEdgeMenu] = useState<{ x: number; y: number; edgeId: string } | null>(null);
   const [nodeMenu, setNodeMenu] = useState<{ x: number; y: number; nodeId: string } | null>(null);
   const clearFromPane = () => {
+    // Preserve an open chat during camera drags in either mouse mode.
+    const card = useCanvasToolCards.getState().active;
+    if (card?.name === 'side-chat') card.suspend();
     const editing = useCanvasEditing.getState();
     if (editing.selectionRegion || !layoutOpen) {
       editing.setSelectionRegion(null);
@@ -968,7 +928,7 @@ function Canvas() {
   }, []);
 
   const onOutputDoubleClick = useCallback((event: React.MouseEvent) => {
-    if (event.button !== 0 || isViewerMode || isParadigm || layoutPreview) return;
+    if (event.button !== 0 || isViewerMode || layoutPreview) return;
     const port = event.target instanceof Element
       ? event.target.closest<HTMLElement>('[data-connection-role="source"].connectablestart') : null;
     const parentId = port?.dataset.nodeid;
@@ -983,7 +943,7 @@ function Canvas() {
     if (parent.data.mindMap) { addTopic(parent.id); return; }
     if (supportsPromptQueue(parent) && parent.data.isLoading) revealPromptQueue(project.activeId, parentId);
     else createQuestionDraft({ parentId, sourceHandle, extensionSide: side });
-  }, [isParadigm, layoutPreview, revealPromptQueue]);
+  }, [layoutPreview, revealPromptQueue]);
 
   // Wire-drag must never start a text selection in the cards it crosses
   const onConnectStart = useCallback<NonNullable<React.ComponentProps<typeof ReactFlow>['onConnectStart']>>((event, start) => {
@@ -1007,7 +967,6 @@ function Canvas() {
     document.body.classList.remove('tdag-connecting');
     const queueOrigin = queueGesture.current;
     queueGesture.current = null;
-    if (isParadigm) return;
     if (connectionState.isValid) return; // landed on a handle — onConnect owns it
     if (connectionState.fromHandle?.type !== 'source' || !connectionState.fromNode) return;
     const parentId = connectionState.fromNode.id;
@@ -1047,7 +1006,7 @@ function Canvas() {
       // The pointer already chose a visible location; keep this viewport and zoom.
       prevNodeCount.current = useStore.getState().nodes.length;
     }
-  }, [isParadigm, fixedLayout, addCrossLink, revealPromptQueue]);
+  }, [fixedLayout, addCrossLink, revealPromptQueue]);
 
   // Reading and formatting have independent targets. Single clicks only select.
   const attachmentNavigation = useAttachmentNavigation(pendingAttachments);
@@ -1059,7 +1018,7 @@ function Canvas() {
   const selectedNode = nodes.find((nd) => nd.id === selectedNodeId);
   const selectionClick = useNodeSelectionClick(canvasSelection, selectedNode);
   const readingNode = nodes.find((node) => node.id === panelNodeId);
-  const panelOpen = panelMode && panelFits && !!readingNode && !isParadigm && hasReadingPanel(readingNode);
+  const panelOpen = panelMode && panelFits && !!readingNode && hasReadingPanel(readingNode);
   useEffect(() => {
     // Closing leaves session drafts intact and never reopens on a wider window.
     if (panelMode && !panelFits) useUiStore.setState({ panelOpen: false, panelNodeId: null });
@@ -1143,7 +1102,7 @@ function Canvas() {
       const key = e.key.toLowerCase();
       const target = e.target instanceof Element ? e.target : document.body;
       const inField = ownsLocalKeys(target);
-      if (selectedNodeId && !inField && !isParadigm && !isViewerMode && !e.metaKey && !e.ctrlKey && !e.altKey
+      if (selectedNodeId && !inField && !isViewerMode && !e.metaKey && !e.ctrlKey && !e.altKey
         && !hasModalDismissableLayer() && !useCanvasEditing.getState().layoutPreview
         && !target.closest('button, a, [role="button"], [role="menuitem"], [role="dialog"]')
         && useStore.getState().nodes.some(n => n.id === selectedNodeId && n.data.mindMap)) {
@@ -1220,7 +1179,7 @@ function Canvas() {
       {
         const activeNode = useStore.getState().nodes.find(node => node.id === selectedNodeId);
         if (!inField && !target.closest('button, a, summary, [role="button"]') && selectedNodeId && activeNode && !isFrameNode(activeNode)
-          && !isParadigm && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          && !e.metaKey && !e.ctrlKey && !e.altKey) {
           const { nodes: ns, edges: es } = useStore.getState();
           // Space: collapse/expand the selected node
           if (e.key === ' ') {
@@ -1291,7 +1250,7 @@ function Canvas() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [undo, redo, selectedNodeId, selectedNodeIds, setSelectedNodeId, setSelectedNodeIds, edges, deleteEdges, isParadigm, centerNode]);
+  }, [undo, redo, selectedNodeId, selectedNodeIds, setSelectedNodeId, setSelectedNodeIds, edges, deleteEdges, centerNode]);
 
   const handleSubmit = (execution?: AddQuestionOptions['execution']) => {
     const attachments = landingAttachmentsRef.current;
@@ -1548,11 +1507,11 @@ function Canvas() {
   }, []);
   const onNodeDoubleClick = useCallback<NodeMouseHandler<ThoughtNodeType>>((event, node) => {
     const target = event.target as Element;
-    if (isParadigm || !hasReadingPanel(node) || !target.closest('[data-node-details-header]')
+    if (!hasReadingPanel(node) || !target.closest('[data-node-details-header]')
       || target.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"], .nodrag')) return;
     const ui = useUiStore.getState();
     ui.setPanelOpen(!(ui.panelOpen && ui.panelNodeId === node.id), node.id);
-  }, [isParadigm]);
+  }, []);
 
   return (
     <div className="relative w-full h-full" inert={settingsOpen} data-canvas-workspace data-searching={searching || undefined}>
@@ -1563,7 +1522,7 @@ function Canvas() {
         onDoubleClick={(e) => {
           // Double-click on empty canvas → drop an ask node right there
           // Node headers handle their own reading gesture.
-          if ((e.target as HTMLElement).classList.contains('react-flow__pane') && !isParadigm) {
+          if ((e.target as HTMLElement).classList.contains('react-flow__pane')) {
             spawnAskNode(insertionAt({ x: e.clientX, y: e.clientY }));
           }
         }}
@@ -1571,7 +1530,7 @@ function Canvas() {
           if (e.dataTransfer.types.includes(treeMime) || e.dataTransfer.types.includes('application/thoughtdag-content') || e.dataTransfer.types.includes('Files')) {
             e.preventDefault();
             e.dataTransfer.dropEffect = 'copy';
-            if (!hasNodes && !isParadigm && e.dataTransfer.types.includes('Files')) setIsDraggingLanding(true);
+            if (!hasNodes && e.dataTransfer.types.includes('Files')) setIsDraggingLanding(true);
           }
         }}
         onDragLeave={(e) => {
@@ -1591,7 +1550,7 @@ function Canvas() {
           const el = e.target as HTMLElement;
           // Landing (empty canvas): dropping a document means "start from
           // this material" — file nodes + the reader, not attachments
-          if (!hasNodes && !isParadigm && e.dataTransfer.files.length > 0) {
+          if (!hasNodes && e.dataTransfer.files.length > 0) {
             e.preventDefault();
             setIsDraggingLanding(false);
             startFromDocuments(Array.from(e.dataTransfer.files));
@@ -1748,8 +1707,9 @@ function Canvas() {
         <ZoomTierTag onGeometryFlow={bindGeometryFlow} />
         <NativeGraphSource />
         <CanvasWheelZoom />
+        {!isViewerMode && hasNodes && <SideChat key={`side-chats:${activeProjectId}`} projectId={activeProjectId} />}
         {!isViewerMode && geometryActive && <CanvasAlignmentGuides />}
-        {!isParadigm && !isViewerMode && Object.keys(queueEntries).length > 0 && <CanvasPromptQueues canvas={canvasRef} projectId={activeProjectId}
+        {!isViewerMode && Object.keys(queueEntries).length > 0 && <CanvasPromptQueues canvas={canvasRef} projectId={activeProjectId}
           reveal={queueReveal} revealedSequence={revealedQueueSequence} disabled={!!layoutPreview} />}
         {!isViewerMode && <SelectionRegion leftDragPans={leftDragPans} canResize={canvasNodesDraggable} />}
         {canvasNodesDraggable && (!layoutOpen || selectionRegion) && <SelectionResizeControls key={activeProjectId} projectPositions={setGroupOffset} leftDragPans={leftDragPans} onNodeContextMenu={onNodeContextMenu} />}
@@ -1787,28 +1747,6 @@ function Canvas() {
       </CanvasEdgeRouting.Provider>
 
       {/* Initial input */}
-      {!hasNodes && isParadigm && (
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <div className="text-center pointer-events-auto">
-            <p className="text-control text-ink-muted mb-1 font-medium">{t('paradigm.emptyTitle')}</p>
-            <p className="text-control text-ink-faint mb-4 max-w-sm">{t('paradigm.emptyHint')}</p>
-            <div className="flex items-center justify-center gap-2">
-              <button
-                onClick={() => addStep('human')}
-                className="text-control border-2 border-dashed border-warm/60 text-warm hover:bg-warm/10 px-4 py-2.5 rounded-control transition-colors flex items-center gap-1.5"
-              >
-                <nodeKindIcons.human size={15} strokeWidth={1.75} /> {t('paradigm.addHuman')}
-              </button>
-              <button
-                onClick={() => addStep('prompt')}
-                className="text-control border-2 border-dashed border-accent/50 text-accent hover:bg-accent/10 px-4 py-2.5 rounded-control transition-colors flex items-center gap-1.5"
-              >
-                <nodeKindIcons.prompt size={15} strokeWidth={1.75} /> {t('paradigm.addPrompt')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       {isViewerMode && !hasNodes && (
         <div className="absolute inset-0 flex items-center justify-center">
           <div className="text-center max-w-[420px] px-6">
@@ -1856,7 +1794,7 @@ function Canvas() {
       {!isViewerMode && (
         <div className="canvas-toolbar canvas-palette" role="group" aria-label={t('palette.title')}
           data-content-palette data-landing={showLanding || undefined}>
-          {hasNodes && !isParadigm && (
+          {hasNodes && (
             <button type="button"
               onClick={() => spawnAskNode(insertionAt(null))}
               draggable
@@ -1867,7 +1805,7 @@ function Canvas() {
               <nodeKindIcons.qa size={17} strokeWidth={1.75} aria-hidden />
             </button>
           )}
-          {hasNodes && !isParadigm && <button type="button" data-create-mindmap
+          {hasNodes && <button type="button" data-create-mindmap
             onPointerDown={event => paletteDrag(event, spawnMap)}
             onClick={event => { if (event.detail === 0) spawnMap(null); }}
             data-cursor="draggable" aria-label={t('palette.mindmap')} data-tooltip={t('palette.mindmap')}
@@ -1879,11 +1817,11 @@ function Canvas() {
             onClick={event => { if (event.detail === 0) spawnContentNode('markdown', insertionAt(null)); }}
             data-cursor="draggable"
             aria-label={t('palette.markdownTitle')}
-            className="w-9 h-9 rounded-control flex items-center justify-center text-amber-600 hover:bg-amber-500/10 transition-colors"
+            className="w-9 h-9 rounded-control flex items-center justify-center text-warning hover:bg-warning-wash transition-colors"
           >
             <nodeKindIcons.markdown size={17} strokeWidth={1.75} aria-hidden />
           </button>}
-          {hasNodes && !isParadigm && activeProjectId && <button type="button" data-create-agent-rules
+          {hasNodes && activeProjectId && <button type="button" data-create-agent-rules
             onPointerDown={event => paletteDrag(event, point => void openCanvasRules(activeProjectId, flowPosAt(point)))}
             onClick={event => { if (event.detail === 0) void openCanvasRules(activeProjectId, flowPosAt(null)); }}
             data-cursor="draggable" aria-label={t('agent.rulesEntry')}
@@ -1917,39 +1855,10 @@ function Canvas() {
           </button>
         </CanvasToolbarOverflowAction>
       )}>
-        {!isParadigm && <ModelPicker />}
+        <ModelPicker />
         <TaskMonitor onLocate={locateTask} />
         <div className="canvas-toolbar-group canvas-toolbar-context">
-        {isParadigm && (
-          <>
-            <CanvasToolbarOverflowAction label={t('paradigm.addHuman')} icon={<nodeKindIcons.human size={14} />}>
-            <button
-              onClick={() => addStep('human')}
-              className="bg-card border border-warm/40 rounded-control h-8 px-3 flex items-center gap-1.5 hover:bg-warm/10 transition-colors text-warm text-control font-medium"
-            >
-              <nodeKindIcons.human size={14} strokeWidth={1.75} /> {t('paradigm.addHuman')}
-            </button>
-            </CanvasToolbarOverflowAction>
-            <CanvasToolbarOverflowAction label={t('paradigm.addPrompt')} icon={<nodeKindIcons.prompt size={14} />}>
-            <button
-              onClick={() => addStep('prompt')}
-              className="bg-card border border-accent/40 rounded-control h-8 px-3 flex items-center gap-1.5 hover:bg-accent/10 transition-colors text-accent text-control font-medium"
-            >
-              <nodeKindIcons.prompt size={14} strokeWidth={1.75} /> {t('paradigm.addPrompt')}
-            </button>
-            </CanvasToolbarOverflowAction>
-            <CanvasToolbarOverflowAction label={t('paradigm.instantiate')} icon={<ArrowRight size={14} />}>
-            <button
-              onClick={() => void instantiate()}
-
-              className="bg-ink text-card rounded-control h-8 px-3 flex items-center gap-1.5 hover:bg-ink/85 transition-colors text-control font-medium"
-            >
-              <ArrowRight size={14} strokeWidth={1.75} aria-hidden /> {t('paradigm.instantiate')}
-            </button>
-            </CanvasToolbarOverflowAction>
-          </>
-        )}
-        {!isParadigm && <WaitingPill />}
+        <WaitingPill />
         {/* Keep transient status separate from the canvas view controls. */}
         {condenseBuilding && !isViewerMode && (
           <CanvasToolbarOverflowAction label={condenseProgressLabel} icon={<Loader2 size={14} className="animate-spin" />}>
@@ -2040,6 +1949,7 @@ function Canvas() {
             <MessageCircleQuestion size={16} strokeWidth={1.75} />
           </button>
         )}
+        <SideChatButton />
         {hasNodes && (
           <button
             onClick={() => setSearchOpen(true)}
@@ -2051,7 +1961,7 @@ function Canvas() {
             <Search size={16} strokeWidth={1.75} />
           </button>
         )}
-        {hasNodes && !isParadigm && (
+        {hasNodes && (
           <DiagnosticsPanel showTrigger={false} openPing={diagPing} onLocate={(id) => {
             const n = useStore.getState().nodes.find((x) => x.id === id);
             if (n) {
@@ -2119,6 +2029,7 @@ function Canvas() {
                   className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash flex items-center gap-2.5">
                   <MessageCircleQuestion size={14} className="text-ink-faint shrink-0" />{t('chat.entryTitle')}
                 </button>}
+                {hasNodes && <SideChatButton location="menu" onChoose={() => setMoreOpen(false)} />}
               </div>
               {backupCapable() && <button type="button" data-menu-backup
                 onClick={() => { setMoreOpen(false); useUiStore.getState().setBackupDialogOpen(true); }}
@@ -2155,13 +2066,13 @@ function Canvas() {
                   <Paperclip size={14} strokeWidth={1.75} className="text-ink-faint shrink-0" /> {fmt(t('matov.entry'), { n: materialCount })}
                 </button>
               )}
-              {!isParadigm && !isViewerMode && <button type="button" data-menu-mindmap
+              {!isViewerMode && <button type="button" data-menu-mindmap
                 onClick={() => { setMoreOpen(false); spawnMap(null); }}
                 className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash flex items-center gap-2.5">
                 <Network size={15} strokeWidth={1.75} aria-hidden /> {t('palette.mindmap')}
               </button>}
               {hasNodes && <div className="border-t border-line/60 my-1" />}
-              {hasNodes && !isParadigm && !isViewerMode && (
+              {hasNodes && !isViewerMode && (
                 <button
                   onClick={() => { setMoreOpen(false); useUiStore.getState().setCondenseDialogOpen(true); }}
                   className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash transition-colors flex items-center gap-2.5"
@@ -2170,7 +2081,7 @@ function Canvas() {
                   <Minimize2 size={14} strokeWidth={1.75} className="text-ink-faint shrink-0" /> {t('condense.title')}…
                 </button>
               )}
-              {hasNodes && !isParadigm && (
+              {hasNodes && (
                 <button
                   onClick={() => { setMoreOpen(false); setDiagPing((v) => v + 1); }}
                   className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash transition-colors flex items-center gap-2.5"
@@ -2179,7 +2090,7 @@ function Canvas() {
                   <Stethoscope size={14} strokeWidth={1.75} className="text-ink-faint shrink-0" /> {t('toolbar.menuDiagnose')}
                 </button>
               )}
-              {hasNodes && !isParadigm && (
+              {hasNodes && (
                 <button
                   onClick={() => { setMoreOpen(false); useUiStore.getState().setShareDialogOpen(true); }}
                   className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash transition-colors flex items-center gap-2.5"
@@ -2205,11 +2116,11 @@ function Canvas() {
               )}
               {hasNodes && (
                 <button
-                  onClick={() => { setMoreOpen(false); if (isParadigm) exportActiveParadigm(); else exportActiveProjectJson(); }}
+                  onClick={() => { setMoreOpen(false); exportActiveProjectJson(); }}
                   className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash transition-colors flex items-center gap-2.5"
                   data-menu-export
                 >
-                  <FileDown size={14} strokeWidth={1.75} className="text-ink-faint shrink-0" /> {isParadigm ? t('paradigm.exportParadigm') : t('switcher.exportBackup')}
+                  <FileDown size={14} strokeWidth={1.75} className="text-ink-faint shrink-0" /> {t('switcher.exportBackup')}
                 </button>
               )}
               {hasEvents && (
@@ -2319,7 +2230,7 @@ function Canvas() {
 
       {/* Edge context menu */}
       {nodeMenu && (
-        <NodeContextMenu x={nodeMenu.x} y={nodeMenu.y} nodeId={nodeMenu.nodeId} conversationCanvas={!isParadigm} onClose={() => setNodeMenu(null)} />
+        <NodeContextMenu x={nodeMenu.x} y={nodeMenu.y} nodeId={nodeMenu.nodeId} onClose={() => setNodeMenu(null)} />
       )}
       <MaterialsOverviewModal onLocate={(nid) => {
         const n = useStore.getState().nodes.find((x) => x.id === nid);
@@ -2432,7 +2343,7 @@ function ContinueLastThread() {
     let best: (typeof nodes)[number] | null = null;
     let bestAt = '';
     for (const n of nodes) {
-      if (n.data.stepKind && n.data.stepKind !== 'human' && n.data.stepKind !== 'prompt') continue;
+      if (n.data.stepKind) continue;
       const at = [n.data.lastGeneratedAt, n.data.askedAt, n.data.createdAt,
         ...(n.data.editedAts ?? [])].filter(Boolean).sort().pop() as string | undefined;
       if (at && at > bestAt) { bestAt = at; best = n; }
