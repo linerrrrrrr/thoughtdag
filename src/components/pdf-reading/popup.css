@@ -1,0 +1,260 @@
+.canvas-popup .colors-title,
+.canvas-popup .opacity,
+.canvas-popup .reverse {
+  display: flex;
+  align-items: center;
+}
+.canvas-popup .colors-title {
+  justify-content: space-between;
+  padding: 0 0 7px 8px;
+  gap: 8px;
+}
+.canvas-popup .colors-title b {
+  font-size: var(--text-control);
+  font-weight: 600;
+}
+.canvas-popup .reverse {
+  gap: 5px;
+  padding: 6px 8px;
+  font-size: var(--text-control);
+  border-radius: 6px;
+  color: var(--color-ink-muted);
+}
+.canvas-popup .reverse:hover,
+.canvas-popup .choices button:hover {
+  background: var(--color-wash);
+}
+.canvas-popup .reverse[aria-pressed='true'],
+.canvas-popup .choices button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  color: var(--color-accent-strong);
+}
+.canvas-popup .choices button {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 33px;
+  grid-template-columns: 66px 1fr 16px;
+  padding: 0 8px;
+  font-size: var(--text-control);
+  text-align: left;
+  border-radius: 6px;
+}
+.canvas-popup .choices i {
+  display: block;
+  height: 14px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgb(26 35 47/0.08);
+}
+.canvas-popup .choices button[aria-pressed='true']:hover {
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+.canvas-popup .opacity {
+  border-top: 1px solid var(--color-line);
+  margin-top: 7px;
+  padding: 12px 8px 5px;
+  font-size: var(--text-control);
+  gap: 12px;
+  justify-content: space-between;
+}
+.canvas-popup .opacity input {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+.canvas-popup .opacity output {
+  font-variant-numeric: tabular-nums;
+  min-width: 34px;
+  text-align: right;
+}
+.canvas-popup .palette-key {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: var(--text-meta);
+  line-height: 18px;
+  color: var(--color-ink-faint);
+  padding: 4px 8px;
+}
+.canvas-popup .quick-days,
+.canvas-popup .day-modes,
+.canvas-popup .month-heading,
+.canvas-popup .calendar-foot,
+.canvas-popup .read-dot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.canvas-popup .quick-days {
+  gap: 4px;
+  justify-content: space-between;
+}
+.canvas-popup .quick-days button,
+.canvas-popup .day-modes button {
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: var(--text-control);
+  color: var(--color-ink-muted);
+}
+.canvas-popup .quick-days button:hover,
+.canvas-popup .day-modes button:hover {
+  background: var(--panel-hover);
+}
+.canvas-popup .quick-days button[aria-pressed='true'] {
+  background: var(--panel-selection);
+  color: var(--color-accent-strong);
+  font-weight: 500;
+}
+.canvas-popup .day-modes {
+  padding: 2px;
+  background: var(--color-field);
+  border-radius: 8px;
+  margin: 10px 0 8px;
+}
+.canvas-popup .day-modes button {
+  flex: 1;
+  font-size: var(--text-control);
+}
+.canvas-popup .day-modes button[aria-pressed='true'] {
+  background: var(--color-card);
+  color: var(--color-accent-strong);
+  font-weight: 600;
+}
+.canvas-popup .month-heading {
+  padding: 0 4px;
+}
+.canvas-popup .month-heading strong {
+  font-size: var(--text-control);
+  font-weight: 600;
+}
+.canvas-popup .calendar-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px 0;
+  text-align: center;
+}
+.canvas-popup .calendar-label {
+  font-size: var(--text-meta);
+  line-height: 28px;
+  color: var(--color-ink-faint);
+}
+.canvas-popup .day-cell {
+  height: 34px;
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.canvas-popup .day-cell[data-fill='true'] {
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+.canvas-popup .day-cell[data-start='true'],
+.canvas-popup .day-cell:nth-child(7n + 1) {
+  border-top-left-radius: 7px;
+  border-bottom-left-radius: 7px;
+}
+.canvas-popup .day-cell[data-end='true'],
+.canvas-popup .day-cell:nth-child(7n) {
+  border-top-right-radius: 7px;
+  border-bottom-right-radius: 7px;
+}
+.canvas-popup .day-cell[data-fill='true'][data-start='true'] {
+  background: linear-gradient(90deg, transparent 49%, color-mix(in srgb, var(--color-accent) 12%, transparent) 49%);
+}
+.canvas-popup .day-cell[data-fill='true'][data-end='true'] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--color-accent) 12%, transparent) 51%, transparent 51%);
+}
+.canvas-popup .day-cell button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 7px;
+  color: var(--color-ink);
+  font-size: var(--text-control);
+}
+.canvas-popup .day-cell button[data-near='true'] {
+  color: var(--color-ink-faint);
+}
+.canvas-popup .day-cell button:enabled:hover {
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  color: var(--color-accent-strong);
+}
+.canvas-popup .day-cell button[aria-current='date'] {
+  color: var(--color-accent-strong);
+  font-weight: 650;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 42%, transparent);
+}
+.canvas-popup .day-cell button[data-active='true']::after,
+.canvas-popup .read-dot i {
+  content: '';
+  display: block;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
+.canvas-popup .day-cell button[data-active='true']::after {
+  position: absolute;
+  bottom: 3px;
+}
+.canvas-popup .day-cell button[data-edge='true'],
+.canvas-popup .day-cell button[data-edge='true']:hover {
+  background: var(--color-action);
+  box-shadow: none;
+  color: white;
+  font-weight: 600;
+}
+.canvas-popup .day-cell button[data-edge='true'][data-active='true']::after {
+  background: currentColor;
+}
+.canvas-popup .day-cell button:focus-visible {
+  z-index: 2;
+}
+.canvas-popup .calendar-foot {
+  padding: 10px 5px 0;
+  border-top: 1px solid var(--color-line);
+  margin-top: 10px;
+  font-size: var(--text-meta);
+  color: var(--color-ink-muted);
+}
+.canvas-popup .read-dot {
+  gap: 7px;
+}
+.canvas-popup .read-dot i {
+  width: 5px;
+  height: 5px;
+}
+.canvas-popup .date-instruction {
+  color: var(--color-ink-muted);
+}
+.canvas-popup {
+  position: fixed;
+  z-index: 300;
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: var(--menu-available-height, calc(100 * var(--ui-vh) - 20px));
+  padding: 12px;
+  border: 1px solid var(--color-line);
+  color: var(--color-ink);
+  border-radius: var(--radius-content);
+  background: var(--color-card);
+  box-shadow: var(--shadow-lg);
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  width: min(336px, calc(100 * var(--ui-vw) - 24px));
+}
+.canvas-popup.colors-pop {
+  width: min(300px, calc(100 * var(--ui-vw) - 24px));
+  padding: 8px;
+}
+.canvas-popup .pop-title {
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}

@@ -11,7 +11,8 @@ import './DocumentOverview.css';
 interface OverviewProps {
   markdown?: MarkdownSource;
   thumbnails?: boolean;
-  scene: Scene; view: ReadingSurface; pdf: PdfSource; scroll: number; width: number;
+  scene: Pick<Scene, 'bands' | 'colors'> & { tree: { nodes: ReadonlyMap<string, { title: string }> } };
+  view: ReadingSurface; pdf: PdfSource; scroll: number; width: number;
   room: number; height: number; onScroll: (y: number) => void; disabled: boolean;
 }
 interface Point { y: number; at: number; global: boolean }

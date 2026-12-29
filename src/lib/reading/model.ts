@@ -1,4 +1,5 @@
 import type { Cue } from '../video';
+import type { PdfJournalEntry, PdfProgress } from './pdf-journal';
 
 /** Coordinates are UTF-16 offsets in a whitespace-free reading copy, or seconds
  * on a media timeline. They never depend on zoom, scrolling or font metrics. */
@@ -42,6 +43,8 @@ export interface ReadingRecord {
   paused?: boolean;
   reads?: ReadMark[];
   gestures?: number;
+  pdfJournal?: PdfJournalEntry[];
+  pdfProgress?: PdfProgress;
 }
 export type ReadingRecords = Record<string, ReadingRecord>;
 

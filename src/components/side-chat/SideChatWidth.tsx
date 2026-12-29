@@ -8,7 +8,7 @@ const min = 256, max = 960;
 const limit = (n: number) => Math.max(min, Math.min(max, n));
 type Drag = { pointer: number; x: number; start: number; zoom: number; next?: number };
 
-export function SideChatWidth({ owner, host, saved }: { owner: string; host: HTMLElement; saved?: number }) {
+export function SideChatWidth({ owner, host, saved, reading }: { owner: string; host: HTMLElement; saved?: number; reading?: boolean }) {
   const t = useT();
   const flow = useReactFlow();
   const bar = useRef<HTMLDivElement>(null);
@@ -65,7 +65,7 @@ export function SideChatWidth({ owner, host, saved }: { owner: string; host: HTM
     drag.next = limit(drag.start + Math.round(delta / drag.zoom));
     paint(drag.next);
   }
-  return <div role="separator" aria-label={t('sideChat.resize')} aria-description={t('sideChat.resizeHint')}
+  return <div role="separator" aria-label={t(reading ? 'sideChat.resizePanels' : 'sideChat.resize')} aria-description={t('sideChat.resizeHint')}
     tabIndex={0} aria-orientation="vertical" aria-valuemin={min} aria-valuemax={max} aria-valuenow={width}
     ref={bar} data-side-width="" data-active={active || undefined} data-cursor="resize-width"
     onPointerDown={e => {

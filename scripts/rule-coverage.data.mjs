@@ -196,7 +196,7 @@ export const journeys = [
   row(chat, '复制回答与切换版本', 'DeleteResponseVersion ManualCopy MessageCopyButton ResponseVersions', {
     ...ui, layers: layer, data, read: partial('已覆盖消息复制和版本切换，需核对剪贴板受限宿主。', 'test-response-actions-ui.mjs'),
   }),
-  row(chat, '选文侧聊与停靠', 'MountedSideChats ReturnToSide SideChatActions SideChatBody SideChatComposer SideChatMenu SideChatPick SideChatSelection SideChatSlot SideChatTurn SideChatWidth SideDestination SideRail SideSwitch SideWindow', {
+  row(chat, '选文侧聊与停靠', 'MountedSideChats ReturnToSide SideChatActions SideChatBody SideChatComposer SideChatFrame SideChatMenu SideChatPick SideChatSelection SideChatSlot SideChatTurn SideChatWidth SideDestination SideRail SideSwitch SideWindow', {
     ...ui, layers: layer, read: reading,
     scale: partial('检查缩放时侧聊宽度、与来源的间距和对齐。窄屏另验。', 'test:side-chat'),
     edit: partial('切换侧聊和停靠时保留草稿。输入法与退出边界另验。', 'test:side-chat'),
@@ -245,6 +245,13 @@ export const journeys = [
     layers: partial('检查分组和待办菜单、拖动取消及清单说明的显隐，另需复核资料选择器。', 'test:todo-ui'),
     run: covered('聊天与生成分别触发，核对实际发送范围及草稿采用前后的清单。', 'test:todo-ui'),
   }, ['src/lib/use-todo-reorder.ts', 'src/lib/magnetic-sort/use-magnetic-sort.ts']),
+  row(reader, 'PDF 阅读辅助与侧边统计', 'CanvasPopup ColorMenu HeatMap HistoryEntry HistoryView PdfActivityCard ReadingDock ReviewPanel TimeFilter Timeline', {
+    ...ui, graph, data,
+    layers: covered('统计卡片与会话互切，日期弹窗、卡片与目录按层退出。', 'test-pdf-reading-dock-ui.mjs'),
+    keys: partial('核对目录键盘导航、逐字推进与阅读框等距滚动，更多输入法组合待复核。', 'test-pdf-reading-layout-ui.mjs', 'test-pdf-reading-dock-ui.mjs'),
+    layout: partial('核对纸面边界、主题、窄 PDF 工具和侧栏宽度，触屏目标另验。', 'test-pdf-reading-layout-ui.mjs', 'test-pdf-reading-dock-ui.mjs'),
+    read: covered('划读计次、阅读框与逐字推进、推算区间去重、日期聚合和热力图。', 'test:reading', 'test-reading-ui.mjs', 'test-pdf-reading-dock-ui.mjs'),
+  }, ['src/lib/reading/pdf-gestures.js', 'src/lib/reading/pdf-lens.js', 'src/components/pdf-reading/useHeat.ts']),
   row(reader, '划读与停留统计', 'ReadingEntry ReadingMeter ReadingHistory', {
     ...ui, graph,
     layers: partial('划读菜单与模式逐层退出，保留阅读器。边角定位另验。', 'test-reading-ui.mjs'),
@@ -276,7 +283,7 @@ export const journeys = [
     ...ui, read: reading, data, scale: partial('核对画布与阅读器间的原文定位。', 'test-document-viewport-ui.mjs'),
     perf: partial('需复核多文档冻结和恢复的峰值与延迟。', 'test-pdf-freeze-ui.mjs'),
   }, ['src/lib/canvas-pdf-scheduler.ts']),
-  row(reader, 'PDF 原文与批注', 'PdfComment PdfDocumentView PdfOriginalPage PdfPageSurface PdfLayerPicker PdfPageTools', {
+  row(reader, 'PDF 原文与批注', 'PdfComment PdfDocumentView PdfOriginalPage PdfPageSurface PdfLayerPicker PdfPageTools HighlightBranchLink HighlightExcerpt PdfHighlightList', {
     ...ui, type: cursorChecks('文字页、扫描页、荧光笔切换、摘图选框移动与八个缩放手柄。', 'test-document-cursor-ui.mjs', 'test-pdf-document-ui.mjs', 'test-pdf-clip-ui.mjs'),
     layers: partial('摘图操作条在窄栏和页边可点击，批注选层与其他浮层共存仍需复核。', 'test-pdf-clip-ui.mjs', 'test-pdf-stacks-ui.mjs'),
     edit: covered('批注草稿外点保留、Esc 取消、显式保存与重叠批注选层。摘图可取消，复制不建节点，确认提取才创建。', 'test-layer-dismiss-ui.mjs', 'test-pdf-stacks-ui.mjs', 'test-pdf-clip-ui.mjs'),
@@ -334,7 +341,7 @@ export const journeys = [
     layers: layer, edit, data, graph, read: reading, run: covered('运行、观察、输出预览和工作区。', 'test:runnable-nodes'),
     perf: partial('需对照大型输出、并发运行和环境释放耗时。'),
   }, ['runtime/node-run-service.cjs', 'runtime/node-jupyter.cjs']),
-  row(tools, '设置导航、外观与偏好', 'AppearanceChoices InterfacePreferences ProjectReadme NodePreferences CanvasAppearanceChoices NodeDetailChoices NodeShadowChoices RulerPresetChoices RulerSample RulerDesignPanel RulerSlider RulerViews RulerPresetStrip RulerReadingCurves VisualPreferences DemoCanvasPreferences VisualWorkspace Comparison CanvasSettingSwitch BrowserNotificationSettings SettingsHelp SettingsNavigation WorkspaceGeneralPage WorkspaceNodesPage WorkspaceSettings CodeSettings HighlightPromptSettings OfficeSettings', {
+  row(tools, '设置导航、外观与偏好', 'AppearanceChoices InterfacePreferences ProjectReadme NodePreferences CanvasAppearanceChoices NodeDetailChoices NodeShadowChoices RulerPresetChoices RulerSample RulerDesignPanel RulerSlider RulerViews RulerPresetStrip RulerReadingCurves VisualPreferences OverviewCanvasSettings OverviewCanvasViewer VisualWorkspace Comparison CanvasSettingSwitch BrowserNotificationSettings SettingsHelp SettingsNavigation WorkspaceGeneralPage WorkspaceNodesPage WorkspaceSettings CodeSettings HighlightPromptSettings OfficeSettings', {
     ...settings, run,
     keys: covered('设置窗口的焦点循环、Esc 和焦点恢复。办公设置的子确认默认取消。标尺预览可用方向键切换分区、浏览预设和微调曲线。', 'test-layer-dismiss-ui.mjs', 'test:office-settings-ui', 'test-ruler-preview-ui.mjs'),
     edit: partial('检查项目说明切换语言时的界面偏好、预览还原、退出、直接应用及标尺方案另存。其他设置按各自提交边界复验。', 'test-project-readme-ui.mjs', 'test-visual-preview-ui.mjs', 'test-ruler-preview-ui.mjs'),

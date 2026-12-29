@@ -1,0 +1,154 @@
+// Exercise the original PDF on a real canvas, with a disposable document and store.
+import assert from 'node:assert/strict';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { pngPixels } from './fixtures/png-pixels.mjs';
+import { setInitialCamera } from './fixtures/canvas-camera.mjs';
+import { withInteractionApp } from './fixtures/interaction-app.mjs';
+
+const pdf = await PDFDocument.create();
+const font = await pdf.embedFont(StandardFonts.Helvetica);
+const lines = ['Finding a path through the hills', 'Heading back to the valley'].map((title, i) => {
+  const p = pdf.addPage([540, 650]);
+  const rows = Array.from(
+    { length: 17 },
+    (_, row) => 'Line ' + (row + 1) + '. The path leads past the old bridge and follows a stream.'
+  );
+  p.drawText(title, { font, x: 54, y: 554, size: 20 });
+  for (const [j, line] of rows.entries()) p.drawText(line, { font, x: 54, y: 509 - 25 * j, size: 13 });
+  p.drawText(String(i + 1), { font, x: 270, y: 35, size: 11 });
+  return [title, ...rows, String(i + 1)].join('\n');
+});
+const bytes = Buffer.from(await pdf.save());
+const file = {
+  id: 'trail',
+  name: 'Field notes.pdf',
+  type: 'application/pdf',
+  content: bytes.toString('base64'),
+  size: bytes.length,
+  numPages: 2,
+  pdfHighlightsIndexed: true,
+  extractedText: lines.join('\n\n'),
+};
+
+await withInteractionApp(
+  async (page, settle) => {
+    await page.evaluate(async (file) => {
+      const { buildContentNode } = await window.__importLive('/src/lib/content.ts');
+      const { internAttachment } = await window.__importLive('/src/lib/attachment-vault.ts');
+      const n = buildContentNode('file', { x: 0, y: 0 });
+      Object.assign(n, { id: 'trail', width: 780, height: 680 });
+      n.data.attachments = [await internAttachment(file)];
+      window.__store.setState({ nodes: [n], edges: [], selectedNodeIds: [], selectedNodeId: null });
+    }, file);
+    const node = page.locator('.react-flow__node[data-id="trail"]');
+    const body = node.locator('.pdf-page-viewport');
+    const sheet = node.locator('[data-pdf-page]');
+    await sheet.first().locator('.tdag-textlayer span').first().waitFor();
+    await setInitialCamera(page, { x: 450, y: 105, zoom: 1 });
+    const themes = async (theme) => {
+      await page.evaluate(
+        async (name) =>
+          (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting(name),
+        theme
+      );
+      await page.waitForTimeout(360);
+    };
+    await body.evaluate((el) => {
+      const [a, b] = el.querySelectorAll('[data-pdf-page]');
+      el.scrollTop +=
+        (a.getBoundingClientRect().bottom + b.getBoundingClientRect().top) / 2 -
+        el.getBoundingClientRect().top -
+        el.clientHeight / 2;
+    });
+    await settle();
+    const journal = () =>
+      page.evaluate(() => Object.values(window.__store.getState().readingRecords).flatMap((r) => r.pdfJournal ?? []));
+    for (const theme of ['light', 'dark']) {
+      await themes(theme);
+      const [viewport, first, second] = await Promise.all([
+        body.boundingBox(),
+        sheet.nth(0).boundingBox(),
+        sheet.nth(1).boundingBox(),
+      ]);
+      const gap = second.y - first.y - first.height;
+      assert.ok(Math.abs(gap - 44) < 1, 'The next page number sits in a separate gutter');
+      const label = await sheet.nth(1).evaluate((el) => getComputedStyle(el.parentElement, '::before').content);
+      assert.match(label, /2/);
+      const capture = process.env.PDF_READING_QA;
+      if (capture) await node.screenshot({ path: capture + '/main-paper-' + theme + '.png' });
+      const png = pngPixels(await body.screenshot());
+      const mid = Math.round(second.y - gap / 2 - viewport.y);
+      const gutter = png.color(44, mid);
+      assert.deepEqual(png.color(6, mid - 50), gutter);
+      assert.deepEqual(png.color(42, mid - 50), [255, 255, 255]);
+      assert.ok(gutter[0] < 236);
+      assert.ok(png.color(40, 0)[0] < 213, 'Visible edge at the top of the clipped page');
+      assert.equal((await journal()).length, 0);
+    }
+    await themes('light');
+    await body.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    const wave = node.locator('[data-action=wave]');
+    const frame = node.locator('[data-action=guide]');
+    await wave.click();
+    await node.locator('[data-wave-tools]').waitFor();
+    await page.keyboard.down('ArrowRight');
+    await page.waitForTimeout(830);
+    await page.keyboard.up('ArrowRight');
+    await page.waitForFunction(() =>
+      Object.values(window.__store.getState().readingRecords).some((r) =>
+        r.pdfJournal?.some((e) => e[3].kind === 'advance')
+      )
+    );
+    assert.equal(await frame.getAttribute('aria-pressed'), 'false');
+    assert.equal(await wave.getAttribute('aria-pressed'), 'true');
+    await node.locator('canvas[data-reading-lens]').first().waitFor();
+    await frame.click();
+    await node.locator('[data-wave-tools]').waitFor({ state: 'hidden' });
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(230);
+    const y1 = await body.evaluate((el) => el.scrollTop);
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(230);
+    const y2 = await body.evaluate((el) => el.scrollTop);
+    assert.ok(y2 > y1 && y1 > 0);
+    await page.keyboard.press('ArrowUp');
+    await page.waitForTimeout(230);
+    assert.ok(Math.abs((await body.evaluate((el) => el.scrollTop)) - y1) < 1);
+    await wave.click();
+    await page.mouse.move(80, 80);
+    for (const [width, height] of [
+      [780, 660],
+      [480, 590],
+      [340, 490],
+      [240, 440],
+      [340, 120],
+    ]) {
+      await page.evaluate(
+        ({ width, height }) =>
+          window.__store.setState((s) => ({ nodes: s.nodes.map((n) => ({ ...n, width, height })) })),
+        { width, height }
+      );
+      await page.waitForTimeout(220);
+      const blocked = await node.evaluate((node) => {
+        const bar = node.querySelector('.pdf-document-toolbar');
+        const problems = bar.scrollWidth > bar.clientWidth + 1 ? ['overflow'] : [];
+        for (const el of node.querySelectorAll('.material-header button,.pdf-document-toolbar :is(button,input)')) {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          if (!width || el.disabled) continue;
+          if (!el.contains(document.elementFromPoint(x + width / 2, y + height / 2)))
+            problems.push(el.dataset.action || el.ariaLabel);
+        }
+        return problems;
+      });
+      assert.deepEqual(blocked, [], width + 'x' + height);
+      assert.ok(await node.locator('[data-flow-resume]').isVisible());
+      assert.equal(await node.locator('[data-pdf-page-tools]').count(), 1);
+      assert.ok((await body.boundingBox()).height >= 25);
+    }
+    console.log('PASS light and dark paper boundaries, lens, guide, native pager and compact PDF controls');
+  },
+  undefined,
+  { viewport: { width: 1440, height: 940 }, reducedMotion: 'reduce' }
+);

@@ -31,7 +31,7 @@ export function SideChatMenu({ id, item, onClose, canCreate }: {
 }) {
   const t = useT();
   const { count, detached } = useSideInfo(id);
-  const open = useSideView(s => s.view?.owner === id && s.view.mode === 'dock');
+  const open = useSideView(s => s.view?.owner === id && s.view.mode === 'dock' && !s.view.reading);
   const role = item ? undefined : 'menuitem';
   return <>
     {detached && item && <ReturnToSide id={id} item={item} onClose={onClose} />}
@@ -44,16 +44,19 @@ export function SideChatMenu({ id, item, onClose, canCreate }: {
   </>;
 }
 
-export function SideChatActions({ id }: { id: string }) {
+export function SideChatActions({ id, reading = false }: { id: string; reading?: boolean }) {
   const t = useT();
   const { count, detached } = useSideInfo(id);
   const mode = useSideView(s => s.view?.owner === id ? s.view.mode : null);
-  const sideLabel = t(mode === 'dock' ? 'sideChat.fold' : mode === 'passage' ? 'sideChat.dock' : count ? 'sideChat.resume' : 'sideChat.new');
-  return <span className="side-chat-actions nodrag nopan" data-cursor="native" data-export-omit="" data-flow-actions={id} {...protect}>
+  const expanded = mode === 'dock' || (reading && !count && mode === 'rail');
+  const sideLabel = reading && mode !== 'passage' ? t(expanded ? 'sideChat.foldPanels' : 'sideChat.panels')
+    : t(mode === 'dock' ? 'sideChat.fold' : mode === 'passage' ? 'sideChat.dock' : count ? 'sideChat.resume' : 'sideChat.new');
+  return <span className="side-chat-actions nodrag nopan" data-cursor="native" data-export-omit="" data-flow-actions={id}
+    data-reading-panels={reading || undefined} {...protect}>
     {detached && <ReturnToSide id={id} />}
-    <button type="button" data-flow-resume aria-label={sideLabel} aria-expanded={mode === 'dock'} data-tooltip={sideLabel}
-      onClick={() => toggleSide(id)}>
-      <MessagesSquare /><span>{t(count ? 'sideChat.title' : 'sideChat.new')}</span>{count > 0 && <b>{count}</b>}
+    <button type="button" data-flow-resume aria-label={sideLabel} aria-expanded={expanded} data-tooltip={sideLabel}
+      onClick={() => toggleSide(id, reading)}>
+      <MessagesSquare /><span>{t(reading ? 'sideChat.panels' : count ? 'sideChat.title' : 'sideChat.new')}</span>{count > 0 && <b>{count}</b>}
     </button>
   </span>;
 }

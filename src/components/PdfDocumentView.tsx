@@ -27,13 +27,14 @@ import { encodeBytes, savePdfFileRevision } from '../lib/attachment-vault';
 import { isViewerMode } from '../lib/viewer';
 import { useProjects } from '../store/projects';
 import { useStore } from '../store';
-import { pdfQuotes, useReadingPageScale, useReadingGestures } from '../lib/reading/use-reading';
-import { readQuotes } from '../lib/reading/records';
-import { readingSource } from '../lib/reading/sources';
+import { useReadingGestures, useReadingPageScale } from '../lib/reading/use-reading';
+import { recordPdfInk, usePdfReading } from '../lib/reading/pdf-tracker';
+import { HistoryView } from './pdf-reading/History';
 import { generateId, isImeComposing } from '../utils';
 import { fmt, useT } from '../i18n';
 import { Markdown } from './Markdown';
 import './PdfDocumentView.css';
+import './PdfReading.css';
 
 type Pdfjs = typeof import('pdfjs-dist');
 type Rect = [number, number, number, number];
@@ -187,9 +188,11 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
     if (updates.size) setRepairs(previous => new Map([...previous, ...updates]));
   };
   const effectiveMode = readOnly || clipMode || error || !loaded ? 'read' : mode;
-  const guidedReading = useReadingGestures(pageViewport, nodeId, attachment.id, '.tdag-textlayer',
-    !!loaded && !clipMode && !error && !savedPages && (effectiveMode === 'read' || effectiveMode === 'highlight'), effectiveMode === 'highlight');
-  const readingScale = useReadingPageScale(pageViewport, !!compact && !frozen && guidedReading);
+  const reading = !!loaded && !readOnly && !clipMode && !error && savedPages === undefined && attachment.type === 'application/pdf';
+  const readingTools = usePdfReading(root, nodeId, attachment.id, !compact, reading, attachment.extractedText, attachment.numPages);
+  // Pen taps still select a word. Only the committed annotation records the passage.
+  useReadingGestures(pageViewport, nodeId, attachment.id, '.tdag-textlayer', reading && effectiveMode === 'highlight', true);
+  const readingScale = useReadingPageScale(pageViewport, compact && reading);
   const active = target && !clipMode && (readOnly || effectiveMode === 'comment')
     ? annotations.find(mark => mark.id === target.id) : undefined;
   useEffect(() => {
@@ -386,11 +389,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
     const live = selection && selection.rangeCount && !selection.isCollapsed;
     const pages = live ? readPdfTextSelection(viewport, selection.getRangeAt(0)) : pending;
     if (!pages?.length) return;
-    const node = useStore.getState().nodes.find(n => n.id === nodeId);
-    if (node && currentAttachment() && !readOnly && !clipMode && !error && loaded) {
-      const source = readingSource(nodeId, node.data, attachment);
-      readQuotes(pdfQuotes(source, pages, live ? selection.getRangeAt(0) : undefined), 'pen', 0, compact ? 'node' : 'detail');
-    }
+    if (reading && root.current && currentAttachment()) recordPdfInk(root.current, pages, live ? selection.getRangeAt(0) : undefined);
     highlight(pages);
     if (live) selection.removeAllRanges();
   };
@@ -488,7 +487,10 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
   // Changing the visible window only changes the pages that gain or lose a surface.
   const pages = placeholders.slice();
   if (loaded && placeholders.length && pageWindow?.resource === loaded.resource) {
-    const interaction: PageInteraction = { frozen, onErase: saving ? undefined : erase, onAnnotate: (page, rects) => highlight([{ page, rects }]),
+    const interaction: PageInteraction = { frozen, onErase: saving ? undefined : erase, onAnnotate: (page, rects) => {
+      highlight([{ page, rects }]);
+      if (reading && root.current) recordPdfInk(root.current, [{ page, rects, text: '' }]);
+    },
       onTextReady, clipMode, clipSelection, clipBusy, onSelectClip: setClipSelection, onRunClip: runClip, onCancelClip,
       pageQueue, view, readingScale, scheduler: compact && !frozen ? canvasScheduler : null };
     for (const page of pageWindow.pages) pages[page - 1] = cloneElement(placeholders[page - 1], { interaction });
@@ -519,6 +521,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
         <Icon size={16} strokeWidth={1.75} />
       </button>
     ))}
+    {reading && <div ref={readingTools} className="pdf-reading-tools" data-export-omit="" />}
     {!!entries.length && <button type="button" className="pdf-document-tool text-control text-ink-muted" data-pdf-highlight-toggle
       data-export-omit disabled={clipMode} aria-expanded={showList} aria-controls={showList ? listId : undefined}
       aria-label={t('highlight.title') + ' ' + entries.length} data-tooltip={t('highlight.title')} data-tooltip-icon-only
@@ -530,8 +533,9 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
   const enlarged = loaded && !error && pageZoom > 100;
   return <div ref={root} className={`pdf-document-view nodrag nopan nowheel ${compact ? 'pdf-document-compact' : ''}`}
     data-pdf-enlarged={enlarged || undefined} style={!compact && enlarged ? { minWidth: width + 32 } : undefined}
-    data-pdf-document={attachment.id} onDoubleClick={event => event.stopPropagation()} onPointerDownCapture={() => pageQueue.prefer(view)} onMouseUp={selectText}>
+    data-pdf-document={attachment.id} data-reading-paper={reading || undefined} onDoubleClick={event => event.stopPropagation()} onPointerDownCapture={() => pageQueue.prefer(view)} onMouseUp={selectText}>
     <div data-type-surface="material-control" data-node-control className="pdf-document-controls">
+      {reading && loaded && <HistoryView nodeId={nodeId} detail={!compact} pdf={loaded.doc} file={attachment.id} />}
       {toolbar}
       {toolbar && showList && <PdfHighlightList id={listId} nodeId={nodeId} attachmentId={attachment.id}
         entries={entries} onFold={() => setListFile(null)} />}

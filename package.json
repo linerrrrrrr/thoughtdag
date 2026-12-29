@@ -6,7 +6,7 @@
   "scripts": {
     "demo": "node scripts/canvas-demo/render.mjs",
     "study:object-name": "node scripts/object-name-study.mjs",
-    "test:reading": "node --test scripts/reading.test.ts",
+    "test:reading": "node --test scripts/reading.test.ts scripts/pdf-journal.test.ts scripts/pdf-activity.test.mjs",
     "test:reading-ui": "node scripts/test-reading-ui.mjs",
     "test:video": "node --test scripts/video.test.ts",
     "test:video-ui": "node scripts/test-video-material-ui.mjs",

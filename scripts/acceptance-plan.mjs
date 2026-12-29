@@ -164,7 +164,7 @@ const browserChecks = [
   'test-highlighter-ui.mjs', 'test-highlight-branches-ui.mjs', 'test-html-highlights-ui.mjs', 'test-pdf-clip-ui.mjs',
   'test-pdf-stacks-ui.mjs', 'test-pdf-text-selection-ui.mjs', 'test-pdf-cjk-selection-ui.mjs', 'test-large-pdf-import-ui.mjs',
   'test-mind-map-body-ui.mjs', 'test-mind-map-gestures-ui.mjs', 'test-canvas-sidebar-camera-ui.mjs',
-  'test-reading-ui.mjs', 'test-video-material-ui.mjs',
+  'test-reading-ui.mjs', 'test-pdf-reading-dock-ui.mjs', 'test-pdf-reading-layout-ui.mjs', 'test-video-material-ui.mjs',
   'test:topic-research-ui',
   'test:conversation-split-ui', 'test:canvas-file-menu', 'test-stopped-question-ui.mjs',
   'test-document-cursor-ui.mjs', 'test-reader-drag-cursors-ui.mjs', 'test-question-revision-execution-ui.mjs',
@@ -348,10 +348,13 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
     /^src\/lib\/(?:overview-ruler|ruler-chapters|ruler-heading-navigation)\.ts$/, /^scripts\/test-structure(?:-manager-ui)?\.mjs$/), 'test:structure');
   const materialViews = hit(/^src\/components\/(?:ContentNode|MaterialReader|CanvasReading)\.(?:tsx|css)$/,
     /^src\/lib\/(?:attachment-vault(?:-boot)?|node-file-material)\.ts$/);
-  add(materialViews || hit(/^src\/lib\/reading\//, /^src\/components\/(?:ReadingTools|PdfDocumentView)\.(?:tsx|css)$/,
+  const pdfReading = hit(/^src\/components\/(?:pdf-reading\/|PdfReading\.css$|PdfDocumentView\.)/, /^src\/lib\/reading\//,
+    /^scripts\/(?:test-pdf-reading-(?:dock|layout)-ui\.mjs|pdf-(?:journal|activity)\.test\.(?:ts|mjs))$/);
+  add(pdfReading || materialViews || hit(/^src\/components\/ReadingTools\.(?:tsx|css)$/,
     /^src\/lib\/(?:use-text-highlighter|export|local-backup|sensitive-scan|normalize-graph|persistence)\.ts$/,
     /^src\/store\/(?:index|types)\.ts$/, /^scripts\/(?:test-reading-ui\.mjs|reading\.test\.ts)$/),
     'test:reading', 'test-reading-ui.mjs');
+  add(pdfReading || hit(/^src\/components\/side-chat\//), 'test-pdf-reading-dock-ui.mjs', 'test-pdf-reading-layout-ui.mjs');
   const videoFixture = hit(/^public\/whats-new\/zoom-ladder-zh\.mp4$/);
   const video = materialViews || hit(/^src\/components\/VideoMaterial\.(?:tsx|css)$/, /^src\/lib\/video(?:-storage)?\.ts$/,
     /^scripts\/(?:test-video-material-ui\.mjs|video\.test\.ts)$/);

@@ -1,0 +1,357 @@
+[data-heat] .pdf-document-toolbar,
+[data-heat]
+  :is(
+    .pdf-document-ink,
+    .pdf-document-comment-pin,
+    .pdf-document-thread-pin,
+    .pdf-document-thread-mark,
+    .pdf-document-region-layer,
+    [data-anchor-bubble],
+    .pdf-document-comment
+  ),
+[data-heat] .pdf-document-controls > :not(.hist-tools, .hist-map, .hist-detail, .pdf-navigation) {
+  display: none !important;
+}
+[data-reading-paper][data-heat] > .pdf-page-viewport {
+  width: calc(100% - var(--heat-rail, 0px));
+  margin-right: var(--heat-rail, 0px);
+  margin-left: 0;
+}
+[data-reader-body] [data-reading-paper][data-heat] > .pdf-page-viewport {
+  margin-left: auto;
+  margin-right: max(var(--heat-rail, 0px), calc((100% - var(--reader-column-width) + var(--heat-rail, 0px)) / 2));
+}
+[data-heat] .tdag-textlayer {
+  pointer-events: none !important;
+  user-select: none !important;
+}
+[data-heat] .tdag-textlayer span {
+  pointer-events: none !important;
+  user-select: none !important;
+}
+[data-heat-layer] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  overflow: hidden;
+  mix-blend-mode: multiply;
+}
+[data-heat-layer] i {
+  position: absolute;
+  display: block;
+  border-radius: 1px;
+  pointer-events: auto;
+}
+.hist-tools,
+.hist-tools button {
+  display: flex;
+  align-items: center;
+}
+.hist-tools {
+  gap: var(--spacing-control-gap);
+  padding: var(--spacing-control-gap) var(--spacing-related);
+  background: var(--color-card);
+  border-bottom: 1px solid var(--color-line);
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+  min-width: 0;
+}
+.hist-tools button {
+  flex: none;
+  justify-content: center;
+  gap: var(--spacing-control-gap);
+  height: var(--spacing-control-size);
+  min-width: var(--spacing-control-size);
+  padding-inline: 5px;
+  border-radius: var(--radius-control);
+}
+.hist-tools button:enabled:hover,
+.canvas-popup .icon:enabled:hover {
+  background: var(--panel-hover);
+  color: var(--color-ink);
+}
+.hist-tools [data-switch-map][aria-pressed='true'] {
+  background: var(--panel-selection);
+  color: var(--panel-selection-ink);
+}
+.hist-tools button:disabled,
+.canvas-popup button:disabled {
+  opacity: 0.36;
+}
+.hist-tools .hist-legend {
+  margin-inline-start: auto;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.hist-tools .hist-legend i {
+  height: 10px;
+  width: clamp(40px, 9cqi, 88px);
+  border-radius: 3px;
+}
+.hist-tools .hist-legend[aria-pressed='true'] > svg {
+  color: var(--color-accent-strong);
+}
+.hist-tools svg {
+  stroke-width: 1.75;
+  flex: none;
+}
+@container (max-width:510px) {
+  .hist-tools .hist-legend span:last-child:not(:first-of-type) {
+    display: none;
+  }
+  .hist-tools .hist-legend i {
+    width: 32px;
+  }
+  .hist-tools {
+    gap: 2px;
+    padding-inline: 4px;
+  }
+}
+@container (max-width:410px) {
+  .hist-tools .hist-legend :is(span, i) {
+    display: none;
+  }
+}
+.hist-map.st-reader {
+  position: absolute;
+  inset: 100% 0 auto 0;
+  overflow: visible;
+  pointer-events: none;
+  background: transparent;
+  z-index: 6;
+}
+.hist-map :is(.st-map, .st-map *) {
+  pointer-events: auto;
+}
+.hist-map .st-peek {
+  pointer-events: none;
+}
+html[data-theme='dark'] .hist-map.st-reader[data-paper='true'] .st-map {
+  background: var(--color-card);
+  --st-window: var(--color-ink-muted);
+}
+.hist-detail {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  z-index: 14;
+  pointer-events: auto;
+  min-height: 0;
+}
+.hist-detail {
+  right: calc(var(--heat-rail, 0px) + var(--spacing-surface-inset));
+  top: calc(100% + 10px);
+  width: min(544px, calc(100% - var(--heat-rail, 0px) - 2 * var(--spacing-surface-inset)));
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-lg);
+}
+.hist-detail .hist-head {
+  background: var(--color-card);
+}
+.hist-card .rc-quiet {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-ink-muted);
+}
+.hist-card .rc-quiet span {
+  background: var(--color-card);
+  padding: 4px var(--spacing-related);
+}
+.hist-card .rc-ticks[data-short] span {
+  transform: translateX(-50%);
+}
+.hist-card .rc-ticks:not([data-short]) span:first-child {
+  transform: none;
+}
+.hist-card .rc-ticks:not([data-short]) span:last-child {
+  transform: translateX(-100%);
+}
+.hist-map .st-peek {
+  z-index: 30;
+}
+.hist-map:has(.st-peek) {
+  z-index: 25;
+}
+.hist-card {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  overflow: hidden;
+  user-select: none;
+  background: var(--color-card);
+  color: var(--color-ink);
+  border: 1px solid var(--color-line);
+  border-radius: inherit;
+  box-sizing: border-box;
+}
+.hist-head {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-related);
+  flex: none;
+  min-height: 48px;
+  padding: 0 10px 0 var(--spacing-surface-inset);
+  border-bottom: 1px solid var(--color-divider);
+}
+[data-reading-slot] > .hist-card {
+  border: 0;
+}
+[data-reading-slot] .hist-head {
+  min-height: 0;
+  border: 0;
+  color: var(--color-ink);
+  gap: var(--spacing-related);
+  padding-inline: var(--spacing-surface-inset) var(--spacing-related);
+}
+.hist-record {
+  padding: var(--spacing-related) var(--spacing-surface-inset) var(--spacing-surface-inset);
+  border-top: 1px solid var(--color-divider);
+}
+.hist-card .hist-record button {
+  white-space: normal;
+  text-align: start;
+}
+.hist-record .reading-history > summary {
+  min-width: 0;
+}
+.hist-record .reading-history > summary > span {
+  min-width: 0;
+}
+.hist-head strong {
+  font-weight: 600;
+}
+.hist-head > svg {
+  color: var(--color-accent-strong);
+}
+.hist-head > span {
+  margin-left: auto;
+  color: var(--color-ink-muted);
+}
+.hist-inferred {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-related);
+  padding: 8px var(--spacing-surface-inset);
+  flex-wrap: wrap;
+}
+.hist-inferred .canvas-routing-toggle {
+  display: flex;
+  flex-direction: row-reverse;
+  gap: 10px;
+  align-items: center;
+  flex: 0 1 auto;
+  width: auto;
+}
+.hist-inferred button[data-breakdown] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-accent-strong);
+  margin-left: auto;
+  padding-inline: 6px;
+  height: var(--spacing-control-size);
+}
+.hist-inferred > span {
+  color: var(--color-ink-muted);
+}
+.hist-inferred b,
+.hist-breakdown b {
+  font-weight: 500;
+}
+.hist-card .rc-graph {
+  padding-top: 24px;
+}
+.hist-card .rc-bar {
+  max-width: 30px;
+}
+.hist-card .rc-body .hist-breakdown {
+  padding: 12px var(--spacing-surface-inset);
+  display: flex;
+  flex: 1 0 212px;
+  flex-direction: column;
+  justify-content: space-around;
+}
+.hist-breakdown > div {
+  display: grid;
+  grid-template-columns: auto 1fr minmax(78px, auto);
+  align-items: center;
+  gap: 12px;
+}
+.hist-breakdown > div > span:first-child {
+  min-width: 84px;
+}
+.hist-breakdown > div > span:last-child {
+  text-align: right;
+  display: flex;
+  gap: 5px;
+  justify-content: end;
+}
+.hist-breakdown > div > i {
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--color-field);
+}
+.hist-breakdown i > i {
+  display: block;
+  height: 100%;
+  background: var(--chart-fill);
+}
+.hist-breakdown [data-muted] {
+  opacity: 0.62;
+}
+.hist-card .rc-key .spectrum {
+  min-width: 26px;
+}
+.canvas-popup button {
+  border-radius: var(--radius-control);
+}
+.canvas-popup .icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--color-ink-muted);
+}
+.canvas-popup .calendar-foot {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+@container read-card (max-width:382px) {
+  .hist-inferred > span {
+    display: none;
+  }
+  .hist-inferred {
+    padding: 4px 8px;
+  }
+  .hist-inferred .canvas-routing-toggle {
+    gap: 5px;
+  }
+  .hist-inferred button[data-breakdown] {
+    padding-inline: 2px;
+  }
+  .hist-card .rc-label {
+    flex-basis: 64px;
+  }
+  .hist-breakdown > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px;
+  }
+  .hist-breakdown > div > i {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+}
+@container (max-width:320px) {
+  .hist-detail {
+    right: 6px;
+    width: calc(100% - 12px);
+  }
+}

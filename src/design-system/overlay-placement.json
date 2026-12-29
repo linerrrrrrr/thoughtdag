@@ -352,6 +352,15 @@
           "evidence": ["src/components/ReadingTools.tsx#data-reading-menu"]
         },
         {
+          "id": "pdf-activity-options",
+          "name": "PDF 阅读日期和热力图配色",
+          "entry": "阅读记录卡片的日期和色带按钮",
+          "natural": "日期面板对齐按钮左侧，色带菜单对齐按钮右侧，跟随卡片移动。",
+          "fallback": "根据可用高度上下翻转，面板限制在窗口内。入口离开可视范围时关闭。",
+          "coexistence": "外点或按 Esc 先关闭浮层，保留统计卡片和阅读位置。",
+          "evidence": ["src/components/pdf-reading/canvas-popup.tsx#data-reading-popup"]
+        },
+        {
           "id": "reader-highlights",
           "name": "阅读器高亮列表",
           "entry": "材料正文或阅读对话栏中荧光笔旁的「高亮」按钮",

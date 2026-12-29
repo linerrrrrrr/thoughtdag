@@ -3,8 +3,49 @@ import { useProjects } from '../../store/projects';
 import { isViewerMode } from '../viewer-mode';
 import { findPassage, markRead, sourceRef, recordKey, type Quote, type ReadKind, type ReadMark, type SourceRef, type ReadingRecord, type ReadingSource } from './model';
 import { findSource, readingSource } from './sources';
+import { activityEntries, appendActivity, validateProgress, type PdfActivityEntry, type PdfProgress } from './pdf-journal';
 
 export const emptyRecord: ReadingRecord = {};
+
+// A delayed callback may outlive a canvas switch. Copies of a canvas can have
+// identical node, file and revision IDs, so also check the originating project.
+const pdfOwners = new WeakMap<ReadingSource, string | null>();
+function pdfOwner(source: ReadingSource) {
+  const { switching, activeId } = useProjects.getState();
+  if (isViewerMode || switching || !source.fileId) return false;
+  const current = findSource(useStore.getState().nodes, source);
+  if (!current) return false;
+  if (pdfOwners.has(source)) return pdfOwners.get(source) === activeId;
+  if (current !== source) return false;
+  pdfOwners.set(source, activeId);
+  return true;
+}
+
+export function pdfActivity(source: ReadingSource): PdfActivityEntry[] {
+  if (!pdfOwner(source)) return [];
+  return activityEntries(source, useStore.getState().readingRecords[recordKey(source)] ?? emptyRecord);
+}
+
+export function appendPdfActivity(source: ReadingSource, entries: PdfActivityEntry[]) {
+  if (!entries.length || !pdfOwner(source)) return;
+  updateRecord(source, record => appendActivity(source, record, entries));
+}
+
+export function pdfProgress(source: ReadingSource): PdfProgress {
+  if (!pdfOwner(source)) return {};
+  return useStore.getState().readingRecords[recordKey(source)]?.pdfProgress ?? {};
+}
+
+export function savePdfProgress(source: ReadingSource, patch: PdfProgress) {
+  if (!pdfOwner(source)) return;
+  updateRecord(source, record => {
+    if (record.paused) return record;
+    const old = record.pdfProgress;
+    const next = validateProgress({ ...old, ...patch });
+    if (next.aid === old?.aid && next.bookmark?.page === old?.bookmark?.page && next.bookmark?.a === old?.bookmark?.a) return record;
+    return { ...record, pdfProgress: next };
+  });
+}
 
 export function updateRecord(ref: SourceRef, apply: (r: ReadingRecord) => ReadingRecord) {
   if (isViewerMode || useProjects.getState().switching) return;

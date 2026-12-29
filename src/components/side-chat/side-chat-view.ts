@@ -7,6 +7,7 @@ export type SideMode = 'dock' | 'passage' | 'rail';
 export interface SideView {
   owner: string;
   current?: string;
+  reading?: true;
   mode: SideMode;
   child?: string;
   focus?: string;
@@ -44,13 +45,16 @@ export function askSide(owner: string, selection?: SideSelection, nested?: { sou
   else showSide(owner, id, selection ? 'passage' : 'dock', true);
 }
 
-export function toggleSide(owner: string) {
+export function toggleSide(owner: string, reading = false) {
   const { view, last } = useSideView.getState();
-  if (view?.owner === owner && view.mode === 'dock') return closeSide();
+  if (view?.owner === owner && view.mode === 'dock' && (reading || !view.reading)) return closeSide();
   const items = sideList(owner);
   const target = items.find(item => item.id === last.get(owner)) ?? items.at(-1);
   if (target) showSide(owner, target.id);
-  else askSide(owner);
+  else if (!reading) askSide(owner);
+  // An empty PDF rail still has a reading panel. Opening it must not create a chat.
+  else if (view?.owner === owner && view.mode === 'rail') closeSide();
+  else minimizeSide(owner);
 }
 
 // Do not scan the full graph once per mounted footer or on every streaming chunk.

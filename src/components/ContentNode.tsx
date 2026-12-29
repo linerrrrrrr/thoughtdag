@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useReactFlow, type NodeProps } from '@xyflow/react';
 import { useBatchedNodeInternals } from '../lib/use-batched-node-internals';
-import { BookOpen, ChevronDown, ChevronRight, ExternalLink, FileMinus, FolderOpen, Loader2, RefreshCw, Trash2 } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronRight, ExternalLink, FileMinus, FolderOpen, Loader2, PanelRightOpen, RefreshCw, Trash2 } from 'lucide-react';
 import { creationIcons, nodeKindIcons } from '../lib/content-icons';
 import type { Attachment, ThoughtNode as ThoughtNodeType } from '../types';
 import { useStore } from '../store';
@@ -60,6 +60,7 @@ import { usePdfImportProgress } from '../lib/pdf-import-progress';
 // nodes. They never generate.
 
 /** Where an unresized Markdown node stops growing: the answer box's cap. */
+const PdfHistoryEntry = lazy(() => import('./pdf-reading/History').then(m => ({ default: m.HistoryEntry })));
 const MARKDOWN_BODY_MAX = 400;
 const DOCUMENT_BODY_MAX = 520;
 const isGeometryControl = (target: EventTarget | null) => target instanceof Element
@@ -323,6 +324,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
     <BookOpen size={isViewerMode ? 13 : 17} strokeWidth={1.75} aria-hidden />{!isViewerMode && t('reader.open')}
   </button>;
   const sideChat = !isViewerMode && !data.archived;
+  const reading = sideChat && !agentRules && singleDocument?.type === 'application/pdf' && !singleDocument.documentFrozen;
   const deleteNode = () => void confirmNodeDeletion({ nodeIds: [id] });
   const nodeTools = (fileActions?: ReactNode) => <>
     {isViewerMode && onlyFile && !hasNativeOfficeSource(onlyFile) && <DocumentOriginalButton attachment={onlyFile} compact />}
@@ -340,14 +342,19 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       </a>
     )}
     {singleFile && clipSourceButton}
-    {!agentRules && !isViewerMode && (singleFile || kind === 'markdown') && <ReadingEntry nodeId={id} data={data} compact />}
-    {sideChat && <SideChatActions id={id} />}
+    {reading && canRead && <button type="button" data-pdf-reader-open data-export-omit="edit" onClick={openReader}
+      aria-label={t('reader.open')} data-tooltip={t('reader.openHint')} className="text-control text-ink-muted hover:bg-wash rounded-control">
+      <PanelRightOpen size={16} aria-hidden /><span>{t('reader.pdfDetails')}</span>
+    </button>}
+    {!reading && !agentRules && !isViewerMode && (singleFile || kind === 'markdown') && <ReadingEntry nodeId={id} data={data} compact />}
+    {sideChat && <SideChatActions id={id} reading={reading} />}
     {!isViewerMode && canRead && <DocumentActionsMenu compact key={onlyFile?.id} nodeReader={id} triggerRef={documentMenuButton}
       overflowDelete={singleFile && <button type="button" role="menuitem" data-document-delete-node data-divider
         className="object-action-danger" onClick={deleteNode}>
         <Trash2 size={15} strokeWidth={1.75} />{t('actions.deleteNode')}
       </button>}>
       {readerButton}
+      {reading && <Suspense fallback={null}><PdfHistoryEntry nodeId={id} file={singleDocument.id} /></Suspense>}
       {(singleFile || kind !== 'file') && <StructureEntry nodeId={id} file={singleFile} data={data} label
         role="menuitem" restoreFocusRef={documentMenuButton} />}
       {sideChat && <SideChatMenu id={id} canCreate={!data.isLoading} />}
@@ -639,7 +646,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
 
       <OverviewRuler id={id} data={data} textSurface={kind === 'markdown' ? 'markdown' : undefined} />
       <NodeConnectionHandles id={id} muted />
-      {sideChat && <SideChatSlot id={id} />}
+      {sideChat && <SideChatSlot id={id} reading={reading} />}
     </div>
   );
 }

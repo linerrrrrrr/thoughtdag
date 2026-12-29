@@ -1,7 +1,31 @@
-import { useLayoutEffect } from 'react';
-import { useStoreApi } from '@xyflow/react';
+import { useLayoutEffect, type RefObject } from 'react';
+import { useReactFlow, useStoreApi } from '@xyflow/react';
+import { motionDuration } from '../../lib/motion';
 import { conversationMinHeight } from '../../lib/node-content-height';
 import type { SideView } from './side-chat-view';
+
+// Reveal each opening once, after the owner has applied its port and width settings.
+const revealed = new WeakSet<SideView>();
+export function useRevealSide(panel: RefObject<HTMLElement | null>, host: HTMLElement | null, view: SideView | null, near = false, nested = false) {
+  const flow = useReactFlow();
+  useLayoutEffect(() => {
+    if (!view || !host || revealed.has(view) || !!view.child !== nested) return;
+    const reveal = () => {
+      const el = panel.current;
+      if (!el?.isConnected) return;
+      revealed.add(view);
+      const { x, y, zoom } = flow.getViewport(), rect = el.getBoundingClientRect();
+      const bounds = host.closest('.react-flow')?.getBoundingClientRect();
+      const left = (bounds?.left ?? 0) + (near ? 20 : 62);
+      const right = (bounds?.right ?? innerWidth) - 28;
+      const dx = rect.left < left ? left - rect.left : Math.min(0, Math.max(left - rect.left, right - rect.right));
+      if (Math.abs(dx) > .8) void flow.setViewport({ x: x + dx, y, zoom }, { duration: motionDuration(140) });
+    };
+    if (near) return reveal();
+    const frame = requestAnimationFrame(reveal);
+    return () => cancelAnimationFrame(frame);
+  }, [flow, panel, host, view, near, nested]);
+}
 
 // Floating passage windows alone reserve space for canvas controls.
 export function passageLimits(height: number) {

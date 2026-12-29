@@ -1,5 +1,6 @@
 import type { ThoughtNode } from '../../types';
 import type { ReadMark, ReadingRecords } from './model';
+import { validateJournal, validateProgress } from './pdf-journal.ts';
 
 export type ReadingArchive = { readingRecords?: ReadingRecords };
 
@@ -45,8 +46,11 @@ export function readingArchive(graph: ReadingArchive & {
       || (record.reads !== undefined && !Array.isArray(record.reads))) throw Error('Invalid reading record');
     const reads = (record.reads ?? []).filter(mark => !legacy || (mark?.kind as string) !== 'copy').map(readingMark);
     const { gestures, paused } = record;
-    if (reads.length || gestures || paused) records[key] = {
+    const pdfJournal = !legacy && fileId && record.pdfJournal !== undefined ? validateJournal(record.pdfJournal) : undefined;
+    const pdfProgress = !legacy && fileId && record.pdfProgress !== undefined ? validateProgress(record.pdfProgress) : undefined;
+    if (reads.length || gestures || paused || pdfJournal?.length || pdfProgress) records[key] = {
       ...(reads.length && { reads }), ...(gestures !== undefined && { gestures }), ...(paused !== undefined && { paused }),
+      ...(pdfJournal?.length && { pdfJournal }), ...(pdfProgress && { pdfProgress }),
     };
   }
   return Object.keys(records).length ? { readingRecords: records } : {};

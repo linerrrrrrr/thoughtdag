@@ -35,6 +35,22 @@ In the original PDF, DOCX, XLSX, or PPTX preview, a floating toolbar at the bott
 
 PDF and image views also expose relevant zoom, region-clipping, and recognition controls. When a scanned PDF has no selectable text, switch to extracted text or use recognition; recognition and image understanding that call a model use your [model configuration](/guides/models-tools#connect-and-select-a-model).
 
+## Review PDF reading activity
+
+Tracking is on by default. The node and reader share the same PDF history. Open **Reading activity** from the top-right menu and choose **Dwell time** or **Selections** to switch heatmaps.
+
+Statistics and side chats share a resizable panel to the left of the node. Resizing it affects both. Collapse the card to keep the heatmap visible. Click the chart icon on the side rail to reopen the card, or **Original** to exit the heatmap.
+
+- **Select text** and pause while holding the mouse button down to record time at the selection endpoint. Releasing the button stops the timer. Hovering alone adds no time.
+- **Guide** records time on text inside the frame. Click inside to move it with the pointer, then click again to pin it.
+- **Lens** lets you step backward or forward with ← and →. **Breakdown** shows movement and pauses separately.
+
+**Include estimated reading** is off by default. It adds estimated time for text visible between two valid selections, excluding time already measured. It adds no selections.
+
+**Pause tracking** keeps your history. Choose **Resume tracking** to continue. Expand **View reading and dwell history** to search and jump to a passage or choose **Clear history for this material**.
+
+Older versions kept only the last time you selected each passage, so the heatmap cannot reconstruct every selection. Past hover time is excluded from the new totals.
+
 ## Manage the overview ruler
 
 Choose **Overview ruler** from the document node’s header menu. For a single file you can also use the reader header. The first visit reads saved headings locally. Use **Extract headings** to read them again. For help from a model, select **Identify with AI** and add any instructions. The app sends text to your configured model in batches when you select **Preview chapters**.

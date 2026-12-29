@@ -1,5 +1,7 @@
 {
   "boundaries": {
+    "src/components/pdf-reading/PdfActivityCard.tsx": { "[data-detail-activity]": "reading" },
+    "src/components/pdf-reading/canvas-popup.tsx": { "[data-reading-popup]": "portal" },
     "src/components/side-chat/SideChatSelection.tsx": {
       "[data-side-pick]": "portal",
       "[data-side-ask]": "portal"

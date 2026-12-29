@@ -15,16 +15,65 @@ const file = { id: 'paper', name: 'Data.pdf', type: 'application/pdf', numPages:
 
 await withInteractionApp(async (page, settle) => {
   const reader = page.locator('[data-material-reader]');
-  const menu = page.locator('[data-reading-menu]');
-  const mode = menu.locator('[data-reading-mode]');
-  const openMenu = () => reader.locator('[data-reading-entry]').click();
+  const node = page.locator('.react-flow__node[data-id="material"]');
+  const card = page.locator('[data-history-card]');
+  const paper = reader.locator('[data-reading-paper]');
+  const openReview = async (host, count) => {
+    await host.locator('[data-document-more]').click();
+    await page.locator('[data-review-entry]').click();
+    await card.locator('[data-total-count="' + count + '"]').waitFor();
+    await host.locator('[data-reading-return]').waitFor();
+    assert.equal(await card.locator('[data-reading-mode]').count(), 0, 'Tracking does not require a mode');
+  };
+  const exitReview = async host => {
+    await host.locator('[data-reading-return]').click();
+    await card.waitFor({ state: 'detached' });
+    await settle();
+  };
+  const openLog = async () => {
+    await card.locator('[data-reading-log] summary').click();
+    await card.locator('[data-reading-log][open]').waitFor();
+  };
   const closeReader = () => reader.locator('[data-material-reader-close]').click();
-  const drag = async (a, b, y) => {
-    await page.mouse.move(a, y);
+  const selected = () => page.evaluate(() => getSelection().toString().trim());
+  // The same endpoint on both surfaces, independent of the document and canvas zoom.
+  const lineBounds = async sheet => {
+    const layer = sheet.locator('.tdag-textlayer');
+    const first = layer.locator('span').first();
+    await first.waitFor();
+    await first.evaluate(el => el.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+    await settle();
+    await first.waitFor();
+    return layer.evaluate(el => {
+      const range = document.createRange();
+      const glyph = offset => {
+        for (const span of el.querySelectorAll('span')) {
+          const node = span.firstChild;
+          if (!node?.length) continue;
+          if (offset >= node.length) { offset -= node.length; continue; }
+          range.setStart(node, offset);
+          range.setEnd(node, offset + 1);
+          return range.getBoundingClientRect();
+        }
+        throw Error('Synthetic PDF text was not rendered');
+      };
+      const first = glyph(0), last = glyph(el.textContent.length - 1), r = glyph(el.textContent.indexOf('row'));
+      return { left: first.left + 1, right: last.right - 1, stop: r.right - 1, y: first.top + first.height / 2 };
+    });
+  };
+  const drag = async (sheet, rest = false) => {
+    const { left, right, stop, y } = await lineBounds(sheet);
+    await page.mouse.move(left, y);
     await page.mouse.down();
-    await page.mouse.move(b, y, { steps: 20 });
+    if (rest) {
+      await page.mouse.move(stop, y, { steps: 8 });
+      await page.waitForFunction(() => getSelection().toString().endsWith('r'));
+      await page.waitForTimeout(600);
+    }
+    await page.mouse.move(right, y, { steps: 20 });
     await page.mouse.up();
     await settle();
+    assert.equal(await selected(), lines[1]);
   };
   const recordKey = await page.evaluate(async file => {
     const load = window.__importLive;
@@ -46,89 +95,136 @@ await withInteractionApp(async (page, settle) => {
   }, file);
   const record = () => page.evaluate(key => window.__store.getState().readingRecords[key] ?? {}, recordKey);
   const sheet = reader.locator('[data-pdf-page][data-page="2"]');
-  await sheet.locator('.tdag-textlayer span').first().waitFor();
-  await openMenu();
-  await mode.click();
-  await settle();
-  await openMenu();
-  assert.equal(await mode.getAttribute('aria-pressed'), 'true');
-  await page.keyboard.press('Escape');
-  await menu.waitFor({ state: 'hidden' });
-  await reader.waitFor();
-  const r = await sheet.boundingBox();
-  const x = r.x + r.width * 45 / 500, end = x + r.width * (lines[1].length * 8.4) / 500;
-  const y = r.y + r.height * (520 - 345 - 5) / 520;
-  for (let i = 0; i < 2; i++) await drag(x + 1, end - 1, y);
-  const after = await record();
-  assert.equal(after.gestures, 2);
-  assert.equal(after.reads[0].text, lines[1]);
-  assert.equal(after.reads[0].count, 2);
-  assert.equal(after.reads[0].page, 2);
-  assert.equal(after.reads[0].surface, 'detail');
-  assert.equal(await page.locator('[data-reading-menu],[data-reader-clip-markdown]').count(), 0);
-  await page.mouse.click(x + 20, y);
-  await page.mouse.click(x + 70, y, { delay: 520 });
-  const started = await page.evaluate(() => performance.now());
-  await page.mouse.move(x + 125, y);
+  await paper.locator('[data-action=guide]').waitFor();
+  assert.equal(await paper.locator('[data-action=guide]').getAttribute('aria-pressed'), 'true');
+  const { stop, y } = await lineBounds(sheet);
+  await page.mouse.move(stop, y);
   await page.waitForTimeout(1360);
   await page.mouse.move(16, 16);
-  const elapsed = await page.evaluate(() => performance.now()) - started;
-  const observed = await record();
-  assert.equal(observed.gestures, 4);
-  for (const kind of ['click', 'hold']) assert.ok(observed.reads.some(m => m.kind === kind), kind);
-  const dwell = observed.reads.find(m => m.kind === 'dwell' && m.page === 2);
-  assert.ok(dwell && dwell.ms >= 1200 && dwell.ms <= Math.min(30000, Math.ceil(elapsed)),
-    `Expected a timed hover on page 2, got ${dwell?.ms} ms in ${elapsed} ms`);
-  await openMenu();
-  assert.equal(await mode.getAttribute('aria-pressed'), 'true', 'Closing the menu keeps reading active');
+  assert.deepEqual(await record(), {}, 'A resting pointer never provides reading evidence');
+
+  await drag(sheet, true);
+  await drag(sheet);
+  const after = await record();
+  const mark = after.reads.find(m => m.kind === 'drag');
+  assert.equal(after.gestures, 2);
+  assert.equal(mark.text, lines[1]);
+  assert.equal(mark.count, 2);
+  assert.equal(mark.page, 2);
+  assert.equal(mark.surface, 'detail');
+  const dwell = after.reads.find(m => m.kind === 'dwell' && m.page === 2);
+  assert.equal(dwell.text, 'r');
+  assert.ok(dwell.ms >= 500 && dwell.ms <= 30000, 'Dwell requires holding the moving end of the selection');
+  assert.deepEqual(after.pdfJournal.map(([, , , e]) => e.kind), ['tip', 'drag', 'drag']);
+  await page.waitForTimeout(320);
+  assert.deepEqual(await record(), after, 'The selection remains visible without accruing time after mouseup');
+  assert.equal(await page.locator('[data-reading-menu]').count(), 0);
+  await page.locator('[data-reader-clip-markdown]').waitFor();
+
+  await openReview(reader, 2);
+  assert.equal(await card.locator('[data-total-days]').getAttribute('data-total-days'), '1');
+  assert.equal(Number(await card.locator('[data-total-seconds]').getAttribute('data-total-seconds')), dwell.ms / 1000);
+  await card.locator('[data-total-count]').click();
+  await reader.locator('[data-heat-layer="2"] [data-value="2"]').first().waitFor();
+  await card.locator('[data-breakdown]').click();
+  await card.locator('[data-time-source=tip]').waitFor();
   await page.keyboard.press('Escape');
-  await menu.waitFor({ state: 'hidden' });
+  await card.locator('[data-chart-plot]').waitFor();
   await page.keyboard.press('Escape');
+  await card.waitFor({ state: 'hidden' });
+  await reader.locator('[data-reading-return]').waitFor();
+  await page.keyboard.press('Escape');
+  await reader.locator('[data-reading-return]').waitFor({ state: 'hidden' });
   await reader.waitFor();
-  await openMenu();
-  assert.equal(await mode.getAttribute('aria-pressed'), 'false', 'The second Escape exits reading only');
-  assert.equal(await menu.locator('[data-reading-log][open]').count(), 0);
-  await menu.locator('[data-reading-log] summary').click();
-  await menu.locator('[data-reading-log][open]').waitFor();
-  const search = menu.getByRole('searchbox');
+  assert.deepEqual(await record(), after, 'Reviewing a heatmap does not record activity');
+
+  await openReview(reader, 2);
+  assert.equal(await card.locator('[data-reading-log][open]').count(), 0);
+  await openLog();
+  const search = card.getByRole('searchbox');
   await search.fill('absent');
-  assert.equal(await menu.locator('[data-reading-words]').count(), 0);
+  assert.equal(await card.locator('[data-reading-words]').count(), 0);
+  await search.fill('r');
+  await card.locator('[data-reading-words] button').first().waitFor();
+  assert.ok((await card.locator('[data-reading-words]').innerText()).includes((dwell.ms / 1000).toFixed(1)),
+    'The endpoint shows its measured dwell time in seconds');
   await search.fill('row');
-  const hit = menu.locator('[data-reading-words] button');
+  const hit = card.locator('[data-reading-words] button');
   await hit.waitFor();
   assert.equal(await hit.count(), 1);
   assert.match(await hit.innerText(), /Keep the row/);
-  assert.ok((await hit.innerText()).includes((dwell.ms / 1000).toFixed(1)), 'The word shows its dwell time in seconds');
   await hit.click();
-  await menu.waitFor({ state: 'hidden' });
+  await card.waitFor({ state: 'hidden' });
   await page.waitForFunction(() => [...(CSS.highlights.get('ruler-destination') ?? [])]
     .filter(range => range.startContainer.parentElement?.closest('[data-page="2"]')).join('') === 'row');
-  assert.equal((await record()).gestures, observed.gestures, 'Returning to a passage does not record another pass');
-  await openMenu();
-  assert.equal(await mode.getAttribute('aria-pressed'), 'true');
-  await menu.locator('[data-reading-pause]').click();
+  assert.deepEqual(await record(), after, 'Returning to a passage does not record another pass');
+
+  // Move the frame over the text, pin it, then switch to the lens.
+  const frame = page.locator('[data-focus-guide]');
+  await frame.waitFor();
+  await settle();
+  const row = await lineBounds(sheet);
+  const guide = await frame.boundingBox();
+  const center = guide.x + guide.width / 2;
+  await page.mouse.click(center, guide.y + guide.height / 2);
+  await page.locator('[data-focus-guide][data-follow]').waitFor();
+  await page.mouse.move(center, row.y, { steps: 5 });
+  await page.mouse.click(center, row.y);
+  await page.waitForTimeout(430);
+  await paper.locator('[data-action=wave]').click();
+  await paper.locator('[data-wave-tools]').waitFor();
+  const line = await lineBounds(sheet);
+  await page.mouse.click(line.left + 1, line.y);
+  await reader.locator('[data-wave-position="2:0"]').waitFor();
+  await page.keyboard.press('ArrowRight');
+  // English steps are whole words, with positions in the compact page index.
+  await reader.locator('[data-wave-position="2:4"]').waitFor();
+  await paper.locator('[data-reading-lens]').first().waitFor();
+  await page.waitForTimeout(420);
+  await openReview(reader, 2);
+  const guided = await record();
+  assert.deepEqual(guided.pdfProgress, { aid: 'wave', bookmark: { page: 2, a: 4 } });
+  assert.equal(guided.gestures, 2, 'Advancing the lens is not a selection');
+  const events = guided.pdfJournal.map(row => row[3]);
+  const framed = events.find(e => e.kind === 'frame');
+  assert.deepEqual(framed.spans, [[2, 0, 29]]);
+  assert.ok(framed.ms >= 400, 'The frame records time while pinned over text');
+  const steps = events.filter(e => e.kind === 'advance');
+  assert.equal(steps.length, 1);
+  assert.deepEqual(steps[0].spans, [[2, 4, 7]]);
+  assert.equal(steps[0].surface, 'detail');
+  const rest = events.find(e => e.kind === 'wave-rest');
+  assert.equal(rest.pass, steps[0].pass);
+  assert.deepEqual(rest.spans, steps[0].spans);
+  assert.ok(rest.ms >= 400);
+  const measured = dwell.ms + framed.ms + steps[0].ms + rest.ms;
+  assert.equal(Number(await card.locator('[data-total-seconds]').getAttribute('data-total-seconds')), measured / 1000,
+    'Time includes endpoint, frame, lens movement and lens rest without counting the drag duration');
+  await card.locator('[data-reading-pause]').click();
   const paused = await record();
   assert.equal(paused.paused, true);
-  assert.equal(await mode.count(), 0);
-  await page.keyboard.press('Escape');
-  await menu.waitFor({ state: 'hidden' });
-  await reader.waitFor();
-  await page.mouse.move(x + 125, y);
-  await page.waitForTimeout(1360);
-  await page.mouse.move(16, 16);
-  assert.deepEqual(await record(), paused, 'Hover is inactive while paused');
+  await exitReview(reader);
+  // A tap during the width change resumes from the saved word, even before PDF.js repaints.
+  await reader.locator('[data-wave-position="2:4"]').waitFor();
+  await page.keyboard.press('ArrowRight');
+  await reader.locator('[data-wave-position="2:7"]').waitFor();
+  await page.waitForTimeout(420);
+  await drag(sheet, true);
+  assert.deepEqual(await record(), paused, 'Paused reading changes neither activity nor the saved position');
   await page.evaluate(async () => { await (await window.__importLive('/src/lib/persistence.ts')).flushPendingWrites(); });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui);
   assert.deepEqual(await record(), paused);
   await page.evaluate(() => window.__ui.getState().setReaderNodeId('material', { attachmentId: 'paper' }));
-  await openMenu();
-  await menu.locator('[data-reading-pause]').click();
+  await reader.locator('[data-wave-position="2:4"]').waitFor();
+  await openReview(reader, 2);
+  await card.locator('[data-reading-pause]').click();
   assert.equal((await record()).paused, false);
-  await menu.locator('[data-reading-resume]').click();
-  await menu.waitFor({ state: 'hidden' });
+  await card.locator('[data-reading-resume]').click();
+  await card.waitFor({ state: 'hidden' });
   await sheet.locator('.tdag-textlayer span').first().waitFor();
-  console.log('PASS layered Escape, repeat, click, hold, dwell time, word search, pause and resume after reload');
+  assert.equal((await record()).gestures, 2);
+  console.log('PASS three reading methods, layered Escape, search, heatmap, pause and reload');
 
   const archive = await page.evaluate(async key => {
     const { buildCanvasBackup } = await window.__importLive('/src/lib/export.ts');
@@ -158,15 +254,11 @@ await withInteractionApp(async (page, settle) => {
   });
   await page.waitForTimeout(550);
   const before = await record();
-  const box = await compact.boundingBox();
-  const left = box.x + box.width * 45 / 500;
-  await drag(left + 1, left + box.width * lines[1].length * 8.4 / 500 - 1, box.y + box.height * 170 / 520);
-  const selected = () => page.evaluate(() => getSelection().toString().trim());
-  assert.equal(await selected(), lines[1]);
-  const initialWidth = await compact.locator('canvas').evaluate(el => el.width);
+  await drag(compact);
+  const initialWidth = await compact.locator('canvas.pdf-document-canvas').evaluate(el => el.width);
   await page.evaluate(() => window.__rf.setViewport({ x: 115, y: 45, zoom: 2.1 }));
   await page.waitForFunction(initial => {
-    const bitmap = document.querySelector('.react-flow__node[data-id="material"] [data-page="2"] canvas');
+    const bitmap = document.querySelector('.react-flow__node[data-id="material"] [data-page="2"] canvas.pdf-document-canvas');
     return bitmap && bitmap.width > initial && bitmap.width >= bitmap.getBoundingClientRect().width - 2;
   }, initialWidth);
   assert.equal(await selected(), lines[1], 'A sharper bitmap must preserve the live text range');
@@ -176,6 +268,36 @@ await withInteractionApp(async (page, settle) => {
   assert.equal(current.reads.find(m => m.text === lines[1] && m.kind === 'drag').surface, 'node');
   assert.equal(await page.locator('[data-material-reader],[data-reader-clip-markdown]').count(), 0);
   console.log('PASS node and reader share passage counts, zoom sharpens the PDF without clearing the selection');
+
+  await page.evaluate(() => window.__rf.setViewport({ x: 760, y: 85, zoom: 1 }));
+  await settle();
+  await openReview(node, 3);
+  assert.equal(await card.getAttribute('data-reading-stats'), 'document');
+  assert.equal(Number(await card.locator('[data-total-seconds]').getAttribute('data-total-seconds')), measured / 1000,
+    'The node shares measured time with the reader');
+  await node.locator('[data-reading-slot][data-side-placement=left]').waitFor();
+  await card.locator('[data-total-count]').click();
+  await node.locator('[data-heat-layer="2"] [data-value="3"]').first().waitFor();
+  const clear = async () => {
+    await openLog();
+    await card.getByRole('button', { name: '清除这份材料的记录' }).click();
+    await page.getByRole('alertdialog').waitFor();
+  };
+  await clear();
+  await page.keyboard.press('Escape');
+  await page.getByRole('alertdialog').waitFor({ state: 'hidden' });
+  assert.deepEqual(await record(), current, 'Escape cancels clearing the document');
+  await openReview(node, 3);
+  await clear();
+  await page.locator('[role=alertdialog] [data-button=danger]').click();
+  await page.getByRole('alertdialog').waitFor({ state: 'hidden' });
+  assert.deepEqual(await record(), { paused: false });
+  await openReview(node, 0);
+  assert.equal(await card.locator('[data-total-days]').getAttribute('data-total-days'), '0');
+  assert.equal(await card.locator('[data-total-seconds]').getAttribute('data-total-seconds'), '0');
+  assert.equal(await node.locator('[data-heat-layer]').count(), 0);
+  await exitReview(node);
+  console.log('PASS shared totals, attached card, clear cancellation, confirmed removal and reset');
 
   // Import a mixed legacy file through the product boundary. A personal copy
   // retains material gestures only, and neither copy carries retired content.

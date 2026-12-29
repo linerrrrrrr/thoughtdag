@@ -151,7 +151,7 @@ export function useReadingGestures(root: RefObject<HTMLElement | null>, nodeId: 
     const cancel = () => { press = undefined; endHover(); };
     el.addEventListener('pointerdown', down, true);
     el.addEventListener('pointercancel', cancel);
-    el.addEventListener('pointermove', move);
+    if (!pen) el.addEventListener('pointermove', move);
     el.addEventListener('pointerleave', endHover);
     el.addEventListener('scroll', endHover, true);
     el.addEventListener('mouseup', up, true);

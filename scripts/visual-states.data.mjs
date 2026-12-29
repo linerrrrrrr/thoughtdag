@@ -55,6 +55,7 @@ export const samples = {
 };
 
 export const externalSamples = {
+  PdfActivityCard: ['PDF 纸面边界、阅读统计和同一目录下的侧聊切换', 'test-pdf-reading-layout-ui.mjs', 'test-pdf-reading-dock-ui.mjs'],
   ResearchPanel: ['导图探索的提案、评议、标记和窄屏操作', 'test:topic-research-ui'],
   TodoList: ['待办清单生成提示的文字、底色与尺寸', 'test:todo-ui'],
   CondenseDialog: ['凝练工作窗与生成的普通问答', 'test-condense-ui.mjs'],

@@ -80,6 +80,7 @@ import './ReaderContent.css';
 
 const OfficeDocumentEditor = lazy(() => import('./OfficeDocumentEditor'));
 const PdfDocumentView = lazy(() => import('./PdfDocumentView'));
+const PdfHistoryEntry = lazy(() => import('./pdf-reading/History').then(m => ({ default: m.HistoryEntry })));
 
 const PAGE_MARK_SPLIT = /<!--\s*tdag-page:(\d+)\s*-->/;
 
@@ -977,7 +978,8 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   // The native editor owns its downloads, including the unsaved draft.
   const downloadFile = !officeBody && (activeAttachment || attachments.length === 1) ? headingFile : undefined;
   const canCopy = !conversationTurn && !exportBody && kind !== 'markdown' && view === 'text' && !nativeOffice && hasBodyText;
-  const moreActions = !!downloadFile && !isViewerMode && (canCopy || showPdfRecognition);
+  const reviewPdf = pdfOriginal && !conversationTurn && !data.archived;
+  const moreActions = !!downloadFile && !isViewerMode && (canCopy || showPdfRecognition || reviewPdf);
   const copyAction = canCopy && (
     <button type="button" className={moreActions ? undefined : 'reader-heading-action'} data-reader-copy-body
       role={moreActions ? 'menuitem' : undefined}
@@ -1188,7 +1190,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                 {!exportBody && (conversationTurn || kind === 'markdown' || kind === 'link'
                   ? <StructureEntry nodeId={node.id} data={data} />
                   : attachments.length === 1 && <StructureEntry nodeId={node.id} file={attachments[0]} />)}
-                {!exportBody && !conversationTurn && !isViewerMode && <ReadingEntry nodeId={node.id} data={data} />}
+                {!exportBody && !conversationTurn && !isViewerMode && !reviewPdf && <ReadingEntry nodeId={node.id} data={data} />}
               </div>
             </div>
             <div className="reader-heading-toolbar">
@@ -1278,6 +1280,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                 <LocateFixed size={15} strokeWidth={1.75} />
               </button>}
               {moreActions ? <DocumentActionsMenu>
+                {reviewPdf && <Suspense fallback={null}><PdfHistoryEntry nodeId={node.id} file={pdfAtt.id} detail /></Suspense>}
                 {copyAction}
                 <DocumentOriginalButton attachment={downloadFile} inMenu />
                 {showPdfRecognition && <button type="button" role="menuitem" data-pdf-recognize data-divider

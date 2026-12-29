@@ -1,17 +1,17 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useReactFlow } from '@xyflow/react';
-import { ChevronsRight, LocateFixed, MessagesSquare, Minus } from 'lucide-react';
+import { ChartNoAxesColumn, ChevronsRight, LocateFixed, MessagesSquare, Minus, Plus } from 'lucide-react';
 import { useT } from '../../i18n';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { useUiStore } from '../../lib/ui-store';
 import { detachSide, sideDraftKey, sideThreads, type SideThread } from '../../lib/side-chat';
 import { motionDuration } from '../../lib/motion';
 import { useStore } from '../../store';
-import { closeSide, minimizeSide, showSide, useSideView, type SideView } from './side-chat-view';
+import { askSide, closeSide, minimizeSide, showSide, useSideView, type SideView } from './side-chat-view';
 import { canvasRect, protect, passageRange, showPassage, sideSource, useSidePassages } from './side-chat-dom';
-import { SideChatWidth } from './SideChatWidth';
-import { passageLimits, useSideViewport } from './use-side-viewport';
+import { SideChatFrame } from './SideChatFrame';
+import { passageLimits, useRevealSide, useSideViewport } from './use-side-viewport';
 import SideChatBody from './SideChatBody';
 import './SideChat.css';
 
@@ -37,10 +37,11 @@ function revealSwitch(button: HTMLElement) {
   else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
 }
 
-function SideRail({ view, threads }: Mounted) {
+function SideRail({ view, threads, reading }: Mounted & { reading: boolean }) {
   const t = useT();
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const readingOpen = !!view.reading && view.mode === 'dock';
   const activeId = view.current;
   useDismissableLayer({ open: view.mode === 'rail', refs: [root], priority: -.75,
     onDismiss: closeSide, restoreFocus: false, dismissOnOutside: false });
@@ -63,11 +64,15 @@ function SideRail({ view, threads }: Mounted) {
     el.addEventListener('scroll', update, { passive: true });
     layout();
     return () => { ro.disconnect(); el.removeEventListener('scroll', update); };
-  }, [activeId, threads.length]);
+  }, [activeId, readingOpen, threads.length]);
 
-  const label = t(view.current ? 'sideChat.fold' : 'sideChat.hideRail');
+  const showReading = async () => {
+    const { openPdfReview } = await import('../pdf-reading/review');
+    if (useSideView.getState().view === view) await openPdfReview(view.owner);
+  };
+  const label = t(reading ? 'sideChat.foldPanels' : view.current ? 'sideChat.fold' : 'sideChat.hideRail');
   return <div className="side-chat-rail nodrag nopan" data-menu-node={view.owner} data-cursor="native" data-type-surface="canvas-geometry"
-    role="toolbar" aria-label={t('sideChat.rail')} aria-orientation="vertical" data-selection-menu="" data-export-omit=""
+    role="toolbar" aria-label={t(reading ? 'sideChat.panels' : 'sideChat.rail')} aria-orientation="vertical" data-selection-menu="" data-export-omit=""
     ref={root} {...protect} onKeyDown={e => {
       if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
       if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
@@ -80,7 +85,15 @@ function SideRail({ view, threads }: Mounted) {
       buttons[index]?.focus({ preventScroll: true });
     }}>
     <div className="side-chat-switches" ref={list} onFocus={e => revealSwitch(e.target)}>
+      {reading && <button type="button" data-type-surface="node-badge" data-rail-reading=""
+        aria-label={t('sideChat.reading')} data-tooltip={t('sideChat.reading')} aria-pressed={readingOpen} onClick={showReading}>
+        <ChartNoAxesColumn size={16} />
+      </button>}
       {threads.map((thread, i) => <SideSwitch key={thread.id} thread={thread} index={i} active={thread.id === view.current} />)}
+      {reading && <button type="button" data-type-surface="node-badge" data-rail-new=""
+        aria-label={t('sideChat.new')} data-tooltip={t('sideChat.new')} onClick={() => askSide(view.owner)}>
+        <Plus size={15} />
+      </button>}
     </div>
     <button type="button" data-flow-fold="" data-type-surface="node-badge" aria-label={label} data-tooltip={label} onClick={closeSide}><ChevronsRight size={15} /></button>
   </div>;
@@ -103,9 +116,6 @@ function SideDestination({ action, onClick }: { action: 'float' | 'dock' | 'deta
     </svg>
   </button>;
 }
-
-// Reveal the horizontal gap only once. Vertical fitting never moves the canvas.
-const revealed = new WeakSet<SideView>();
 
 function SideWindow({ host, view, threads, thread, saved, nested = false }: Mounted & {
   thread: SideThread; saved?: number; nested?: boolean;
@@ -181,17 +191,7 @@ function SideWindow({ host, view, threads, thread, saved, nested = false }: Moun
     };
   }, [near, host, thread, nested, answered]);
 
-  useLayoutEffect(() => {
-    const el = panel.current;
-    if (!el || revealed.has(view) || (!!view.child !== nested)) return;
-    revealed.add(view);
-    const { x, y, zoom } = flow.getViewport(), rect = el.getBoundingClientRect();
-    const bounds = host.closest('.react-flow')?.getBoundingClientRect();
-    const left = (bounds?.left ?? 0) + (near ? 20 : 62);
-    const right = (bounds?.right ?? innerWidth) - 28;
-    const dx = rect.left < left ? left - rect.left : Math.min(0, Math.max(left - rect.left, right - rect.right));
-    if (Math.abs(dx) > .8) void flow.setViewport({ x: x + dx, y, zoom }, { duration: motionDuration(140) });
-  }, [flow, view, near, nested, host]);
+  useRevealSide(panel, host, view, near, nested);
 
   const locate = () => {
     if (thread.parent && !nested) {
@@ -213,11 +213,7 @@ function SideWindow({ host, view, threads, thread, saved, nested = false }: Moun
     requestAnimationFrame(() => void flow.fitView({ nodes: [{ id }], maxZoom: 1, padding: .25, duration: motionDuration(160) }));
   };
   const hideLabel = t(near ? 'sideChat.closePopup' : 'sideChat.hide');
-  return <aside className="side-chat-window nodrag nopan nowheel" ref={panel} data-side-placement={near ? 'passage' : 'left'}
-    data-branch={thread.id} data-nested={nested || undefined} data-side-owner={owner} data-selection-menu="" data-cursor="native"
-    data-type-surface="canvas-geometry" data-export-omit="" data-answered={answered || undefined}
-    aria-label={t(near ? 'sideChat.popup' : 'sideChat.title')} {...protect}>
-    {!near && <SideChatWidth owner={owner} host={host} saved={saved} />}
+  return <SideChatFrame {...{ host, panel, owner, saved, near, nested, answered }} branch={thread.id}>
     <div className="side-chat-head" data-type-surface="conversation">
       <div className="side-chat-destinations" role="group" aria-label={t('sideChat.mode')}>
         <SideDestination action={near ? 'dock' : 'float'} onClick={morph} />
@@ -228,10 +224,10 @@ function SideWindow({ host, view, threads, thread, saved, nested = false }: Moun
       <button type="button" data-chat-hide="" aria-label={hideLabel} data-tooltip={hideLabel} onClick={dismiss}><Minus size={16} /></button>
     </div>
     <SideChatBody thread={thread} near={near} autoFocus={view.focus === thread.id} />
-  </aside>;
+  </SideChatFrame>;
 }
 
-function MountedSideChats({ host, view }: { host: HTMLElement; view: SideView }) {
+function MountedSideChats({ host, view, reading }: { host: HTMLElement; view: SideView; reading: boolean }) {
   useSideViewport(host, view);
   const nodes = useStore(s => s.nodes), edges = useStore(s => s.edges);
   const threads = useMemo(() => sideThreads(nodes, edges).filter(thread => thread.surface === view.owner), [nodes, edges, view.owner]);
@@ -240,8 +236,8 @@ function MountedSideChats({ host, view }: { host: HTMLElement; view: SideView })
   const saved = nodes.find(n => n.id === view.owner)?.data.sideChatWidth;
   const rail = view.mode === 'dock' || view.mode === 'rail';
   useLayoutEffect(() => {
-    if ((!current && view.current) || !threads.length) closeSide();
-  }, [current, view, threads.length]);
+    if ((!current && view.current) || (!reading && (view.reading || !threads.length))) closeSide();
+  }, [current, view, threads.length, reading]);
   useLayoutEffect(() => {
     if (!rail) return;
     // Hold port clearance for this opening, even if the route changes during a drag.
@@ -263,7 +259,7 @@ function MountedSideChats({ host, view }: { host: HTMLElement; view: SideView })
   }, [host, view.mode]);
 
   return createPortal(<>
-    {rail && <SideRail {...{ host, view, threads }} />}
+    {rail && <SideRail {...{ host, view, threads, reading }} />}
     {current && <SideWindow key={current.id} {...{ host, view, threads, saved }} thread={current} />}
     {child && <SideWindow key={child.id} {...{ host, view, threads }} thread={child} nested />}
   </>, host);
@@ -271,7 +267,7 @@ function MountedSideChats({ host, view }: { host: HTMLElement; view: SideView })
 
 // Only the active owner observes the thread graph. The node wrapper supplies
 // transient drag translation, selection stacking, scale and live dimensions.
-export function SideChatSlot({ id }: { id: string }) {
+export function SideChatSlot({ id, reading = false }: { id: string; reading?: boolean }) {
   const view = useSideView(s => s.view?.owner === id ? s.view : null);
   const [host, setHost] = useState<HTMLElement | null>(null);
   const bind = useCallback((el: HTMLSpanElement | null) => {
@@ -280,6 +276,6 @@ export function SideChatSlot({ id }: { id: string }) {
   if (!view) return null;
   return <>
     <span hidden ref={bind} />
-    {host && <MountedSideChats view={view} host={host} />}
+    {host && <MountedSideChats view={view} host={host} reading={reading} />}
   </>;
 }

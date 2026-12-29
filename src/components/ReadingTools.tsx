@@ -20,7 +20,9 @@ export function ReadingMeter({ fraction, label }: { fraction: number; label: str
   return <progress className="reading-meter" value={Math.min(1, Math.max(0, fraction))} max={1} aria-label={label} />;
 }
 
-export function ReadingHistory({ source, close }: { source: ReadingSource; close: () => void }) {
+export function ReadingHistory({ source, close, pdfReview }: {
+  source: ReadingSource; close: () => void; pdfReview?: boolean;
+}) {
   const t = useT();
   const key = recordKey(source);
   const record = useStore(s => s.readingRecords[key] ?? emptyRecord);
@@ -50,7 +52,7 @@ export function ReadingHistory({ source, close }: { source: ReadingSource; close
   return <div className="reading-stack">
     <div className="reading-stack gap-1">
       <div className="reading-actions">
-        {!record.paused && <button type="button" data-reading-mode aria-pressed={active}
+        {!pdfReview && !record.paused && <button type="button" data-reading-mode aria-pressed={active}
           onClick={() => { useReadingMode.setState({ key: active ? null : modeKey }); close(); }}>
           <BookOpenCheck size={15} />{t(active ? 'reading.stopReading' : 'reading.startReading')}</button>}
         <button type="button" data-reading-pause onClick={() => {
@@ -59,7 +61,7 @@ export function ReadingHistory({ source, close }: { source: ReadingSource; close
         }}>{record.paused ? <Play size={14} /> : <Pause size={14} />}{t(record.paused ? 'reading.resume' : 'reading.pause')}</button>
         {recent && <button type="button" data-reading-resume onClick={() => locate(recent)}>{t('reading.continue')}</button>}
       </div>
-      <p className="text-control text-ink-muted">{t(record.paused ? 'reading.recordHint' : 'reading.readingHint')}</p>
+      {!pdfReview && <p className="text-control text-ink-muted">{t(record.paused ? 'reading.recordHint' : 'reading.readingHint')}</p>}
     </div>
     <details data-reading-log onToggle={e => setDetails(e.currentTarget.open)}>
       <summary className="text-control">{t('reading.historyDetails')}</summary>
@@ -104,7 +106,7 @@ export function ReadingHistory({ source, close }: { source: ReadingSource; close
           ))}
         </div>}
         {Math.max(history.length, words.length) > limit && <button type="button" className="text-control text-accent" onClick={() => setLimit(limit + 30)}>{t('reading.more')}</button>}
-        {!!record.reads?.length &&
+        {(!!record.reads?.length || !!record.pdfJournal?.length || !!record.pdfProgress) &&
           <button type="button" className="reading-row text-control text-ink-muted hover:text-danger self-start" onClick={() => void clear()}>
             <Trash2 size={14} />{t('reading.clear')}</button>}
       </div>}

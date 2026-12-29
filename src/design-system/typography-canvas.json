@@ -1,11 +1,15 @@
 {
   "boundaries": {
+    "src/components/pdf-reading/ReadingDock.tsx": { "SideChatFrame": "canvas-geometry" },
+    "src/components/side-chat/SideChatFrame.tsx": { "[data-side-placement]": "canvas-geometry" },
+    "src/components/pdf-reading/PdfActivityCard.tsx": { "[data-reading-stats]": "conversation" },
     "src/components/side-chat/SideChatSlot.tsx": {
       "[data-menu-node]": "canvas-geometry",
       "[data-rail-chat]": "node-badge",
+      "[data-rail-reading]": "node-badge",
+      "[data-rail-new]": "node-badge",
       "[data-flow-fold]": "node-badge",
-      ".side-chat-head": "conversation",
-      "[data-side-placement]": "canvas-geometry"
+      ".side-chat-head": "conversation"
     },
     "src/components/side-chat/SideChatBody.tsx": {
       ".side-chat-body": "conversation",

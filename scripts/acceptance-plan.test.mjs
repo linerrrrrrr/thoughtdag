@@ -148,6 +148,8 @@ test('reading and video checks follow the affected material and its consumers lo
     check(['src/components/ReadingTools.tsx', 'src/components/PdfDocumentView.tsx', 'src/lib/reading/archive.ts',
       'src/lib/local-backup.ts', 'src/lib/normalize-graph.ts', 'src/store/index.ts', 'scripts/reading.test.ts',
       'scripts/test-reading-ui.mjs'], reading, video);
+    check(['src/components/pdf-reading/History.tsx', 'src/components/PdfReading.css', 'src/lib/reading/pdf-gestures.js',
+      'scripts/pdf-activity.test.mjs'], [...reading, 'test-pdf-reading-dock-ui.mjs', 'test-pdf-reading-layout-ui.mjs']);
     check(['src/components/VideoMaterial.tsx', 'src/lib/video-storage.ts', 'src/lib/video.ts',
       'scripts/video.test.ts', 'scripts/test-video-material-ui.mjs'], video, reading);
     check(['src/lib/todo-canvas.ts', 'src/components/TodoList.tsx'], [video[1]], reading);
