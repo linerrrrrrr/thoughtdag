@@ -1,17 +1,17 @@
 /* The reading panes and the stationary response footer share the card's height budget. */
-.conversation-node-split-body {
-  --node-reading-inset: var(--spacing-surface-inset);
+.conversation-node-content:has(> .node-metadata--editing) > .conversation-node-split-body {
+  --conversation-reading-inset: var(--spacing-related);
+  --response-actions-gap: var(--spacing-control-gap);
 }
 
 .conversation-node [data-thought-body].conversation-node-split-body {
   display: flex;
   flex-direction: column;
-  padding-block: var(--node-reading-inset);
   overflow: clip;
 }
 
 .conversation-node:not([data-thought-resized], [data-fit-content-height]) .conversation-node-split-body {
-  max-height: calc(420px + 2 * var(--node-reading-inset));
+  max-height: calc(420px + 2 * var(--conversation-reading-inset));
 }
 
 .conversation-node-split-body > .conversation-split {
@@ -19,9 +19,79 @@
   height: var(--conversation-natural-height);
 }
 
+/* Take the reading inset inside the native scrollport. The outer split
+   scrolls on short cards; the two panes scroll independently on tall ones. */
+.conversation-node-split-body > .conversation-split,
+.conversation-node-split-body > .conversation-split:not([data-continuous-reading]) > :is(.conversation-split-question, .conversation-split-answer) {
+  margin-inline-end: calc(-1 * var(--node-inset, var(--spacing-surface-inset)));
+  padding-inline-end: var(--node-inset, var(--spacing-surface-inset));
+}
+
+/* Fitted reading has no height budget to split. Lay out the actual content
+   immediately, including a disclosure that changed within the answer. */
+.conversation-node[data-fit-content-height]:not([data-thought-resized]) .conversation-split:not(:has([data-question-editing], [data-canvas-response-editor])) {
+  height: auto;
+  & > :is(.conversation-split-question, .conversation-split-answer) {
+    flex-basis: auto;
+    max-height: none !important;
+  }
+}
+
+.conversation-node[data-thought-resized] .conversation-node-content:has(> .node-metadata--editing, > .node-highlights [aria-expanded="true"]) > .conversation-node-split-body {
+  min-height: 0;
+}
+
+[data-continuous-reading] > :is(.conversation-split-question, .conversation-split-answer) {
+  flex: none !important;
+  max-height: none !important;
+}
+/* Continuous reading scrolls the pair as one. Measure with the same two
+   stable gutters as a tall card so the wrap points survive enlargement. */
+.conversation-node:not([data-measure-content-height]) [data-continuous-reading] > :is(.conversation-split-question, .conversation-split-answer) {
+  overflow: visible;
+}
+.conversation-node[data-measure-content-height] [data-continuous-reading] {
+  scrollbar-width: none;
+}
+
+/* Older cards may predate the minimum manual height. Keep their actual
+   geometry, but leave a scroll route even when the footer cannot fit. */
+.conversation-node[data-short-reading]:where(:not([data-measure-content-height])) :is(.node-header-main, .node-highlights) {
+  min-height: var(--spacing-control-size);
+  padding-block: 0;
+}
+.conversation-node[data-short-reading]:where(:not([data-measure-content-height])) :is(.node-metadata, .node-highlights) {
+  --disclosure-height: var(--spacing-control-size);
+  --disclosure-field-gap: var(--spacing-control-gap);
+}
+.conversation-node[data-short-reading]:where(:not([data-measure-content-height])) .node-metadata--editing + .node-highlights:has([data-highlight-disclosure][aria-expanded="false"]) {
+  display: none;
+}
+.conversation-node[data-short-reading]:where(:not([data-measure-content-height])) [data-thought-body] {
+  --conversation-reading-inset: var(--spacing-control-gap);
+  --response-actions-gap: var(--spacing-control-gap);
+}
+.conversation-node[data-short-reading]:where(:not([data-measure-content-height])) [data-thought-body]:not([inert]) > .conversation-split {
+  min-height: 1lh;
+}
+/* Spend only the height left around a full line on bubble padding. The
+   section inset stays independent of card width and footer visibility.
+   Natural height must include the normal padding even when the current
+   viewport can show only one line. */
+.conversation-node [data-continuous-reading] {
+  container-type: size;
+}
+.conversation-node:not([data-measure-content-height]) [data-continuous-reading] .conversation-user-message {
+  padding-block: clamp(0px, (100cqh - 1lh) / 2, var(--spacing-related));
+}
+
 .conversation-node-split-body > [data-node-response-footer] {
   flex: none;
   position: relative;
+}
+
+[data-node-response-footer] > [data-response-versions] {
+  margin-inline-start: auto;
 }
 
 /* Clipboard denial opens a selectable field above the dock, including on short cards. */
@@ -80,25 +150,23 @@
   align-items: flex-end;
 }
 
-.conversation-question-body > .conversation-question-actions {
-  margin-bottom: var(--question-bottom, var(--spacing-surface-inset));
-}
-
-/* Reserve a line of text and the 28px actions before sharing the remaining
-   height between three outer insets and two smaller message paddings.
+/* Reserve a line of text, action clearance and the 28px actions before sharing
+   the remaining height between two outer insets and two message paddings.
    Content fitting measures the standard spacing at every size. */
 .conversation-node:not([data-measure-content-height]) [data-sized-question] {
   container-type: size;
   padding-block: 0;
-  --question-space: max(0px, 100cqh - 28px - var(--text-body) * var(--text-body--line-height));
-  --question-inset: min(var(--spacing-surface-inset), var(--question-space) / 4.5);
-  --question-bottom: calc(2 * var(--question-inset));
+  --question-space: max(0px, 100cqh - 28px - var(--spacing-control-gap) - var(--text-body) * var(--text-body--line-height));
+  --question-inset: min(var(--conversation-reading-inset), var(--question-space) / 4);
 }
 [data-sized-question] > :first-child {
   margin-top: var(--question-inset, 0px);
 }
+[data-sized-question] > .conversation-question-actions {
+  margin-bottom: var(--question-inset, 0px);
+}
 .conversation-node:not([data-measure-content-height]) [data-sized-question] > .conversation-question > .conversation-user-message {
-  padding-block: min(var(--spacing-section-gap), var(--question-space) / 6);
+  padding-block: min(var(--spacing-related), var(--question-space) / 4);
 }
 
 /* An unanswered turn has a single reading or writing area. */
@@ -137,23 +205,19 @@
   overscroll-behavior: contain;
 }
 
-/* A wrapping footer leaves room for prose even at the minimum canvas size. */
+/* Compact nodes reserve the footer for actions and version navigation. */
 @container (max-width: 430px) {
-  .conversation-node:has([data-node-response-footer]) .node-metadata-toggle {
-    min-height: var(--spacing-control-size);
-    padding-block: var(--spacing-control-gap);
+  /* Resolve density against the card before measuring the inner fields. */
+  .conversation-node:has([data-node-response-footer]) :is(.node-metadata, .node-highlights) {
+    --disclosure-height: var(--spacing-control-size);
+    --disclosure-field-gap: var(--spacing-control-gap);
   }
-  .conversation-node:has([data-node-response-footer]) .node-highlights {
-    min-height: var(--spacing-control-size);
+  .conversation-node-split-body[data-has-response-footer] {
+    /* This gap belongs to the controls, not the top or bottom of the turn. */
+    --response-actions-gap: var(--spacing-control-gap);
   }
-  .conversation-node-split-body:has(> [data-node-response-footer]) {
-    --node-reading-inset: var(--spacing-control-gap);
-  }
-  .conversation-node-split-body[data-has-response-footer] .conversation-answer.markdown-body > :last-child {
-    margin-block-end: 0;
-  }
-  .conversation-node .conversation-actions { margin-top: var(--spacing-control-gap); }
-  [data-node-response-footer] > :is([data-generated-at], [data-gateway-searched], [data-agent-continued]) {
+  [data-node-response-footer] > [data-generated-at] { display: none; }
+  [data-node-response-footer]:not(:has(> [data-response-versions])) > :is([data-gateway-searched], [data-agent-continued]) {
     order: 1;
   }
 }

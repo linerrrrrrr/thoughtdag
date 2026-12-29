@@ -9,8 +9,8 @@
 | [画布、导航与分区](/zh/guides/canvas-projects) | 浏览画布、切换阅读距离、整理布局和使用分区框 |
 | [对话节点与侧栏](/zh/guides/conversations) | 阅读节点、打开完整侧栏，并完成编辑、分支、重算和右键操作 |
 | [控制上下文](/zh/guides/context-control) | 查看和改变下一次请求真正包含的内容 |
-| [材料节点与阅读器](/zh/guides/materials) | 导入来源，在阅读器中提问，并摘取可追溯的文字或图像证据 |
-| [合并、高亮与凝练](/zh/guides/organize) | 合并节点、串联高光并生成可追溯的凝练副本 |
+| [材料节点与阅读器](/zh/guides/materials) | 导入和阅读材料，摘取带出处的文字或图片 |
+| [合并、高亮与凝练](/zh/guides/organize) | 合并节点、串联高光并生成可编辑的凝练副本 |
 | [版本、陈旧与重放](/zh/guides/versions-replay) | 比较回答版本，并在上游变化后更新下游 |
 
 ## 工具与数据

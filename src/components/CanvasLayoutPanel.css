@@ -1,19 +1,53 @@
 /* Match the canvas tool cards: object-format spacing and More's segmented choices. */
 .canvas-layout-panel { display: flex; flex-direction: column; }
-.canvas-routing-toggle, .canvas-routing-value-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.canvas-routing-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .canvas-routing-switch { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 32px; border-radius: var(--radius-control); }
 .canvas-routing-switch:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .canvas-routing-switch-track { position: relative; width: 36px; height: 20px; border-radius: var(--radius-control); background: var(--color-line-strong); transition: background-color .15s; }
 .canvas-routing-switch-track > span { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: var(--radius-control); background: white; transition: transform .15s; }
 .canvas-routing-switch[aria-checked="true"] .canvas-routing-switch-track { background: var(--color-accent); }
 .canvas-routing-switch[aria-checked="true"] .canvas-routing-switch-track > span { transform: translateX(16px); }
-.canvas-routing-value { display: grid; gap: 6px; min-width: 0; }
-.canvas-routing-value > input[type="range"] { width: 100%; min-width: 0; min-height: 32px; accent-color: var(--color-accent); }
-.canvas-routing-number { display: flex; align-items: center; gap: 4px; border: 1px solid var(--color-line); border-radius: var(--radius-control); padding: 0 8px; color: var(--color-ink-muted); }
-.canvas-routing-number:focus-within { outline: 2px solid var(--color-accent); outline-offset: 1px; }
-.canvas-routing-number:has([aria-invalid="true"]) { border-color: var(--color-danger); }
-.canvas-routing-number input { width: 66px; min-height: 32px; color: var(--color-ink); background: transparent; outline: none; font-size: var(--text-control); line-height: var(--text-control--line-height); }
-.canvas-routing-number span { font-size: var(--text-control); line-height: var(--text-control--line-height); }
+/* Keep the slider hit area in its own column, clear of both actions. */
+.canvas-routing-value {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--spacing-control-size) min(104px, 34%);
+  column-gap: var(--spacing-control-gap);
+  align-items: center;
+  min-width: 0;
+}
+.canvas-routing-value > label[for] { grid-area: 1 / 1; justify-self: start; overflow-wrap: anywhere; }
+.canvas-routing-value > button { grid-area: 1 / 2 / 3; }
+.canvas-routing-value > button,
+.canvas-routing-number { margin-block: -1px; }
+.canvas-routing-value > input[type="range"] {
+  grid-area: 2 / 1;
+  width: 100%;
+  min-width: 0;
+  /* Keep the native thumb and rail concentric. The 8px rail participates
+     in layout, with 8px above and 16px below available for dragging.
+     Clip the remaining strip so clicks on the label still focus the number. */
+  height: calc(var(--spacing-control-size) + 8px);
+  margin-block: -16px;
+  clip-path: inset(8px 0 0);
+  outline-offset: -8px;
+  accent-color: var(--color-accent);
+}
+.canvas-routing-value > [data-invalid] {
+  grid-column: 1 / -1;
+  /* The message owns its text area even where the slider extends below its rail. */
+  position: relative;
+}
+.canvas-routing-number {
+  grid-area: 1 / 3 / 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: var(--spacing-control-gap);
+  padding-block: 0;
+  text-align: end;
+}
+.canvas-routing-number span { color: var(--color-ink-muted); }
+.canvas-routing-number input { align-self: stretch; width: 100%; text-align: end; font-variant-numeric: tabular-nums; }
 .canvas-layout-fields {
   min-height: 0;
   overflow-y: auto;
@@ -30,14 +64,22 @@
 }
 .canvas-routing-fields > section + section {
   padding-top: 12px;
-  border-top: 1px solid var(--color-line);
+  border-top: 1px solid var(--color-divider);
 }
 .canvas-routing-preview { min-width: 0; margin: 0; }
 .canvas-routing-preview > svg { display: block; width: 100%; height: auto; }
-/* A global reduced-motion duration can still transition SVG geometry for
-   one frame. Keep the path, its ports and the selected example in sync. */
+/* Keep the preview path and ports attached during a drag. */
 .canvas-routing-preview svg, .canvas-routing-preview svg * { transition-property: none; }
 .routing-preview-node { fill: var(--color-wash); stroke: var(--color-line); vector-effect: non-scaling-stroke; }
+/* Touch gestures are negotiated at the SVG viewport. Only nodes intercept
+   the pointer so a swipe on empty space still scrolls the settings page. */
+.canvas-routing-preview[data-routing-preview] > svg { touch-action: none; pointer-events: none; }
+.routing-preview-node[data-preview-node] { pointer-events: all; outline: none; }
+.routing-preview-node[data-preview-node]:is(:hover, :focus-visible, [data-cursor="dragging"]) {
+  fill: var(--panel-selection);
+  stroke: var(--color-accent);
+  stroke-width: 2;
+}
 .routing-preview-path { stroke: var(--color-accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .routing-preview-port { fill: var(--color-accent); }
 .routing-preview-guide, .routing-preview-guide line {
@@ -55,11 +97,12 @@
 .canvas-layout-choices {
   display: grid;
   overflow: hidden;
-  border: 1px solid var(--color-line);
+  background: var(--color-field);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-control);
 }
 .canvas-layout-choice { position: relative; display: flex; min-width: 0; }
-.canvas-layout-choice + .canvas-layout-choice { border-left: 1px solid var(--color-line); }
+.canvas-layout-choice + .canvas-layout-choice { border-left: 1px solid var(--color-divider); }
 .canvas-layout-choice input {
   position: absolute;
   width: 1px;
@@ -90,10 +133,10 @@
   hyphens: auto;
   transition: color .15s, background-color .15s;
 }
-.canvas-layout-choice:hover input:not(:checked):not(:disabled) + span { background: var(--color-wash); }
+.canvas-layout-choice:hover input:not(:checked):not(:disabled) + span { background: var(--panel-hover); color: var(--color-ink); }
 .canvas-layout-choice input:checked + span {
-  background: color-mix(in oklab, var(--color-accent) 10%, transparent);
-  color: var(--color-accent);
+  background: var(--panel-selection);
+  color: var(--panel-selection-ink);
   font-weight: 500;
 }
 .canvas-layout-choice input:focus-visible + span { outline: 2px solid var(--color-accent); outline-offset: -2px; }

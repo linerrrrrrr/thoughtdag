@@ -1,5 +1,8 @@
 // Conversation GUI regression and matched before/after captures.
 // BASELINE=1 only captures the incumbent layout. All requests use local fixtures.
+import { clickNodeAction } from './fixtures/node-header-actions.mjs';
+import { assertActionGroup } from './fixtures/control-layout.mjs';
+import { actionPaint } from './fixtures/visual-spacing.mjs';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -85,7 +88,7 @@ const patch = async values => {
 const detail = value => patch({ data: { detailLevel: value } });
 const openMetadata = async () => { await node().locator('[data-node-metadata-toggle]').click(); await editor().waitFor(); };
 const closeMetadata = async () => { await node().locator('[data-node-metadata-cancel]').click(); await editor().waitFor({ state: 'detached' }); };
-const openPanel = async () => { await node().locator('[data-node-details]').click(); await reader().waitFor(); };
+const openPanel = async () => { await clickNodeAction(node(), '[data-node-details]'); await reader().waitFor(); };
 const closePanel = async () => { if (await reader().count()) await reader().locator('[data-node-details-close]').click(); };
 const lighting = value => page.evaluate(async value => (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting(value), value);
 const language = value => page.evaluate(async value => (await import('/src/i18n/index.ts')).useI18n.getState().setLang(value), value);
@@ -117,6 +120,61 @@ const assertTooltip = async (target, label) => {
   assert.equal(await target.getAttribute('aria-describedby'), null, `${label} is announced once`);
   await page.mouse.move(1740, 1080);
   await tip.waitFor({ state: 'detached' });
+};
+const assertMetadata = async (host, label) => {
+  const fields = await host.locator('.node-metadata-field :is(input,textarea)').evaluateAll(elements =>
+    elements.map(element => {
+      const style = getComputedStyle(element);
+      return [style.fontSize, style.lineHeight, style.fontWeight];
+    }));
+  assert.deepEqual(fields, [['13px', '19.5px', '500'], ['13px', '19.5px', '400']]);
+  const fill = host.locator('[data-node-metadata-generate]');
+  const button = await fill.evaluate(element => {
+    // The panel uses interface zoom. Compare icon and target in the same local units.
+    const scale = element.getBoundingClientRect().width / element.offsetWidth;
+    return { text: element.innerText.trim(), width: element.offsetWidth, height: element.offsetHeight,
+      icon: element.querySelector('svg').getBoundingClientRect().width / scale };
+  });
+  assert.deepEqual([button.text, button.width, button.height], ['', 32, 32]);
+  assert.ok(Math.abs(button.icon - 14) < .1, 'Inline icon width: ' + button.icon);
+  const actions = host.locator('[data-node-metadata-editor] [data-action-group="inline"]');
+  await assertActionGroup(actions, label, { count: 3, sameRow: true });
+  const summary = host.locator('[data-node-summary-input]');
+  const save = actions.locator('[data-node-metadata-save]');
+  const [field, buttonBox] = await Promise.all([summary.boundingBox(), save.boundingBox()]);
+  const scale = buttonBox.width / await save.evaluate(button => button.offsetWidth);
+  const { edgeDelta } = await actionPaint(save, summary, scale);
+  assert.ok(buttonBox.y >= field.y + field.height && Math.abs(edgeDelta) <= 1,
+    'The painted save edge aligns with the summary');
+  assert.ok(Math.abs((buttonBox.x + buttonBox.width - field.x - field.width) / scale - 2) < .25,
+    'The transparent hit area extends past the field');
+  assert.equal(await fill.getAttribute('aria-label'), label);
+};
+const assertReadingRule = async () => {
+  const before = await node().evaluate(el => [el.offsetWidth, el.offsetHeight]);
+  for (const zoom of [.25, .5, .67, .75, 1, 1.5, 2, 1]) {
+    await page.evaluate(zoom => window.__rf.setViewport({ x: 120, y: 80, zoom }, { duration: 0 }), zoom);
+    await page.waitForFunction(zoom => {
+      const flow = document.querySelector('.react-flow');
+      return !flow.hasAttribute('data-reading-zoom-pending') &&
+        Math.abs(Number(flow.style.getPropertyValue('--tdag-zoom')) - zoom) < .001;
+    }, zoom);
+    const result = await node().evaluate(el => {
+      const name = el.querySelector('.node-metadata'), highlights = el.querySelector('.node-highlights');
+      const style = getComputedStyle(highlights);
+      return { size: [el.offsetWidth, el.offsetHeight], same: getComputedStyle(name).backgroundColor === style.backgroundColor,
+        scale: Number(style.getPropertyValue('--canvas-conversation-scale')),
+        width: Number(style.getPropertyValue('--reading-divider-width')) * Number(style.getPropertyValue('--reading-divider-scale')),
+        dark: document.documentElement.dataset.theme === 'dark', paint: getComputedStyle(highlights, '::before').backgroundImage,
+        gap: highlights.getBoundingClientRect().top - name.getBoundingClientRect().bottom };
+    });
+    assert.deepEqual(result.size, before);
+    assert.ok(result.same && Math.abs(result.gap) < .05, JSON.stringify(result));
+    assert.match(result.paint, /^linear-gradient/);
+    const target = (result.dark ? .5 : .7) * Math.min(8 / 7, Math.max(6 / 7, zoom ** .2));
+    assert.ok(Math.abs(result.width * Math.max(.32, result.scale * zoom) - target) < .002, JSON.stringify(result));
+  }
+  check('Complete cards preserve one bounded screen-space metadata rule without changing the stored layout');
 };
 const assertConversation = async surface => {
   const question = surface.locator('[data-conversation-question]').first();
@@ -184,7 +242,9 @@ try {
     check('Summary typography keeps the title and control roles at interface density through 60% zoom');
   }
   await detail('full');
+  if (!baseline) await assertReadingRule();
   await openMetadata();
+  if (!baseline) await assertMetadata(node(), 'AI 填充');
   await screenshot('light-metadata');
   await closeMetadata();
   await lighting('dark');
@@ -206,6 +266,7 @@ try {
   await closePanel();
   await lighting('light');
   await openMetadata();
+  if (!baseline) await assertMetadata(node(), 'Fill with AI');
   await screenshot('light-english-metadata');
   await closeMetadata();
   assert.deepEqual(writes, [], 'Reading, resizing and metadata disclosure never call APIs');
@@ -248,6 +309,7 @@ try {
     await node().locator('[data-node-metadata-toggle]').click();
     await openPanel();
     await reader().locator('[data-node-metadata-toggle]').click();
+    await assertMetadata(reader(), 'AI 填充');
     assert.equal(await reader().locator('[data-node-title-input]').inputValue(), '跨画布与侧栏保留的名称草稿');
     assert.equal(await reader().locator('[data-node-summary-input]').inputValue(), '跨界面共享的摘要草稿。');
     for (const selector of ['[data-node-title-input]', '[data-node-summary-input]', '[data-node-metadata-save]', '[data-node-metadata-cancel]', '[data-node-metadata-generate]']) {
@@ -258,6 +320,21 @@ try {
     await reader().locator('[data-node-title-input]').fill('侧栏继续修改后的名称草稿');
     await closePanel();
     await openMetadata();
+    await assertMetadata(node(), 'AI 填充');
+    const fillButton = node().locator('[data-node-metadata-generate]');
+    await fillButton.hover();
+    const fillHint = page.getByRole('tooltip');
+    await fillHint.waitFor();
+    assert.equal(await fillHint.innerText(), 'AI 填充');
+    await page.mouse.move(1740, 1080);
+    await fillHint.waitFor({ state: 'detached' });
+    await node().locator('[data-node-summary-input]').focus();
+    await page.keyboard.press('Tab');
+    await fillHint.waitFor();
+    assert.equal(await fillButton.evaluate(el => el === document.activeElement && el.matches(':focus-visible')), true);
+    assert.equal(await fillHint.innerText(), 'AI 填充');
+    assert.deepEqual(writes, [], 'Focusing or hovering over the wand never sends a request');
+    check('The fill icon has a localized pointer and keyboard hint on the shared editor');
     assert.equal(await node().locator('[data-node-title-input]').inputValue(), '侧栏继续修改后的名称草稿');
     assert.equal(await node().locator('[data-node-summary-input]').inputValue(), '跨界面共享的摘要草稿。');
     await closeMetadata();
@@ -331,7 +408,10 @@ try {
     for (const surface of [node(), reader()]) {
       const actions = surface.locator('.conversation-actions, .focus-response-actions');
       assert.equal(await actions.locator('[data-highlighter-toggle]').count(), 0, 'The pen belongs to the highlights section');
-      assert.equal(await actions.getByRole('button').count(), 3, 'This answer has only regenerate, copy and edit actions');
+      const onCanvas = await actions.evaluate(el => !!el.closest('.conversation-node'));
+      assert.equal(await actions.locator('[data-flow-resume]').count(), onCanvas ? 1 : 0);
+      assert.equal(await actions.getByRole('button').count(), onCanvas ? 4 : 3,
+        'Both surfaces have regenerate, copy and edit. Only the node has side chat.');
       for (const label of ['重新生成', '复制回答', '编辑回答']) {
         await assertTooltip(actions.getByRole('button', { name: label, exact: true }), label);
       }
@@ -346,6 +426,24 @@ try {
     await highlights.locator('[data-highlight-disclosure]').click();
     assert.equal(await highlights.locator('[data-highlight-list]').getByText(passage, { exact: true }).count(), 1,
       'The dedicated list preserves the full passage');
+    const cardHighlights = node().locator('[data-node-highlights]');
+    await cardHighlights.locator('[data-highlight-disclosure]').click();
+    for (const [section, limit] of [[cardHighlights, 2], [highlights, 3]]) {
+      assert.equal(await section.locator('.node-highlight-number').textContent(), '01');
+      const preview = section.locator('.node-highlight-passage');
+      const expand = section.getByRole('button', { name: '展开第 1 条高亮' });
+      const collapse = section.getByRole('button', { name: '收起第 1 条高亮' });
+      assert.equal(await preview.evaluate(el => Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight))), limit);
+      await expand.press('Enter');
+      assert.equal(await collapse.getAttribute('aria-expanded'), 'true');
+      assert.ok(await preview.evaluate(el => el.clientHeight === el.scrollHeight));
+      assert.equal(await page.locator('.node-highlight-toggle [aria-expanded="true"]').count(), 1);
+      await collapse.press('Space');
+      assert.equal(await expand.getAttribute('aria-expanded'), 'false');
+      assert.equal((await saved()).highlights[0].text, passage);
+    }
+    await cardHighlights.locator('[data-highlight-disclosure]').click();
+    check('Long passages expand independently from two lines on the card and three lines in the panel');
     assert.equal(await reader().getByRole('button', { name: '探索', exact: true }).count(), 0);
     assert.equal(await reader().locator('textarea, [data-highlight-explore], [data-panel-composer], [data-inline-followup]').count(), 0);
     await highlights.getByRole('button', { name: '仅传高亮', exact: true }).click();

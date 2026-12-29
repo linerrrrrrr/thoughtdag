@@ -63,9 +63,10 @@ async function checkInputScale(zoom) {
   await setZoom(zoom);
   const intake = region('a');
   const node = page.locator('.react-flow__node[data-id="a"]');
-  const surfaces = await node.evaluate(root => ['.input-source-name', '.conversation-answer', '[data-connection-role="target"]'].map(
+  const surfaces = await node.evaluate(root => ['.input-source-name', '.conversation-node-content', '.conversation-answer', '[data-connection-role="target"]'].map(
     selector => root.querySelector(selector)?.closest('[data-type-surface]')?.getAttribute('data-type-surface')));
-  assert.deepEqual(surfaces, ['node-input', 'conversation', 'canvas-geometry'], 'dock, body and port use their own scale boundaries');
+  assert.deepEqual(surfaces, ['node-input', 'conversation', 'node-prose', 'canvas-geometry'],
+    'dock, controls, prose and port use their own scale boundaries');
   const body = await screenFont(node.locator('.conversation-answer'));
   for (const [selector, size] of [
     ['.node-input-heading > span', 14], ['.input-source-name', 14],
@@ -116,7 +117,10 @@ try {
   await page.waitForTimeout(550);
   await setZoom(.95);
   await region('a').waitFor();
-  await region('a').locator('[data-context-sources-trigger="a"]').click();
+  const sources = page.locator('[data-context-sources-trigger="a"]');
+  assert.equal(await sources.count(), 0);
+  await page.evaluate(() => window.__store.getState().setSelectedNodeId('a'));
+  await sources.click();
   const portal = page.locator('[data-context-sources-popover="a"]');
   await portal.waitFor();
   assert.deepEqual(await portal.evaluate(el => [el.dataset.typeSurface, el.parentElement?.dataset.typeSurface]), ['portal', 'screen']);
@@ -126,6 +130,8 @@ try {
   near(await screenFont(portalTitle), screenTitleSize, 'dock inspector title stays in screen coordinates');
   await page.keyboard.press('Escape');
   await portal.waitFor({ state: 'detached' });
+  await page.evaluate(() => window.__store.getState().setSelectedNodeIds([]));
+  await sources.waitFor({ state: 'detached' });
   await setZoom(.95);
   const shared = row('a', 'material', 'file');
   const inherited = row('a', 'inherited', 'parent');
@@ -196,14 +202,18 @@ try {
       const card = el.closest('[data-connection-layout]');
       const content = card.querySelector('.conversation-node-content');
       const answer = content.querySelector('[data-conversation-split-answer]');
+      // Short cards share one scrollport for the question and the answer.
+      const scrollport = answer.closest('[data-continuous-reading]') ?? answer;
       const header = content.querySelector('[data-node-details-header]');
       const footer = content.querySelector('[data-node-response-footer]');
       const top = header.getBoundingClientRect().top;
       const bottom = footer.getBoundingClientRect().bottom;
-      answer.scrollTop = answer.scrollHeight;
+      const answerBefore = answer.querySelector('[data-conversation-answer]').getBoundingClientRect().top;
+      scrollport.scrollTop = scrollport.scrollHeight;
       content.scrollTop = 100;
       return {
-        answerScrolls: answer.clientHeight > 0 && answer.scrollTop > 0,
+        answerScrolls: scrollport.clientHeight > 0 && scrollport.scrollTop > 0 &&
+          answer.querySelector('[data-conversation-answer]').getBoundingClientRect().top < answerBefore,
         shellOffset: content.scrollTop,
         headerFixed: header.getBoundingClientRect().top === top,
         footerFixed: footer.getBoundingClientRect().bottom === bottom && bottom <= card.getBoundingClientRect().bottom + 1,
@@ -261,6 +271,15 @@ try {
   await setZoom(.22);
   for (const layout of ['sidebar', 'top', 'dock']) {
     await setLayout(layout);
+    for (const id of ['a', 'b', 'parent']) {
+      const shadows = await region(id).evaluate(input => {
+        const shell = input.closest('[data-connection-layout]');
+        const body = shell.querySelector(':scope > :is(.conversation-node-content, [data-glyph-node])');
+        return [shell, input, body].map(face => getComputedStyle(face).boxShadow !== 'none');
+      });
+      assert.deepEqual(shadows, layout === 'dock' ? [false, true, true] : [true, false, false],
+        layout + '/' + id + ' casts shadows only on the visible card surfaces');
+    }
     const overflow = await region('parent').evaluate(el => ({
       x: el.scrollWidth - el.clientWidth, y: el.scrollHeight - el.clientHeight,
     }));

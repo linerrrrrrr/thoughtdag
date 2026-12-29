@@ -697,6 +697,7 @@ try {
     try {
       assert.equal(await pan.getAttribute('aria-pressed'), 'true');
       assert.equal(await pane.evaluate(el => getComputedStyle(el).cursor), 'grab');
+      assert.equal(await page.locator('[data-selection-region-hit]').evaluate(el => getComputedStyle(el).cursor), 'grab');
       await page.locator('.react-flow__controls').screenshot({ path: `${output}/pan-active.png` });
       for (const button of ['left', 'middle', 'right']) {
         const before = await viewport();

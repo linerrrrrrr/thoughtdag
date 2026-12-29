@@ -4,6 +4,17 @@
   z-index: 12;
 }
 
+[data-reader-heading],
+[data-reader-strip] {
+  --color-ink-faint: var(--color-ink-muted);
+  background: var(--color-reading-head);
+  border-color: transparent;
+}
+[data-reader-strip] { border-inline-end-color: var(--panel-edge); }
+:is(.reader-heading-window, [data-reader-strip]) .canvas-toolbar-button:enabled:hover {
+  background: var(--panel-hover);
+}
+
 .reader-heading-inner {
   display: grid;
   grid-template-columns: minmax(10ch, 1fr) auto auto;
@@ -11,14 +22,15 @@
   gap: var(--spacing-related) var(--spacing-surface-inset);
   padding: var(--spacing-related) var(--spacing-surface-inset);
 }
-.reader-heading-identity {
-  grid-column: 1;
-  grid-row: 1;
+.reader-heading-leading, .reader-heading-identity, .reader-heading-file-tools {
   display: flex;
   min-width: 0;
   align-items: center;
   gap: var(--spacing-related);
 }
+.reader-heading-leading { grid-column: 1; grid-row: 1; }
+.reader-heading-file-tools { flex: none; }
+.reader-heading-file-tools:empty { display: none; }
 .reader-heading-art {
   display: grid;
   flex: none;
@@ -80,7 +92,7 @@
   gap: 0;
   padding: 2px;
   border-radius: var(--radius-content);
-  background: var(--color-surface);
+  background: var(--color-field);
 }
 .reader-heading-views > button, .reader-heading-action {
   min-height: var(--spacing-control-size);
@@ -89,9 +101,9 @@
   color: var(--color-ink-muted);
   transition: background-color .15s, color .15s;
 }
-.reader-heading-views > button:hover { background: var(--color-wash); color: var(--color-ink); }
-.reader-heading-views > [aria-pressed='true'] {
-  background: var(--color-wash);
+.reader-heading-views > button:hover { background: var(--panel-hover); color: var(--color-ink); }
+.reader-heading-views > button[aria-pressed='true'] {
+  background: var(--color-card);
   color: var(--color-accent-strong);
   font-weight: 600;
 }
@@ -103,14 +115,14 @@
   line-height: var(--text-control--line-height);
 }
 .reader-heading-action > svg { flex-shrink: 0; }
-.reader-heading-action[data-reader-highlight-menu-toggle][aria-expanded='true'] { color: var(--color-ink); background: var(--color-wash); }
+.reader-heading-action[data-reader-highlight-menu-toggle][aria-expanded='true'] { color: var(--color-accent-strong); background: var(--color-card); }
 .reader-heading-action[data-reader-highlight-menu-toggle][aria-expanded='true'] svg { transform: rotate(180deg); }
 .reader-highlight-menu {
   width: min(24rem, calc(100 * var(--ui-vw) - 2 * var(--spacing-surface-inset)));
   max-height: min(22rem, var(--menu-available-height));
 }
-.reader-heading-action:hover:not(:disabled) { color: var(--color-ink); background: var(--color-wash); }
-.reader-heading-action:is([aria-pressed='true'], [data-confirming='true']) {
+.reader-heading-action:hover:not(:disabled) { color: var(--color-ink); background: var(--panel-hover); }
+.reader-heading-action[aria-pressed='true'] {
   color: var(--color-material-markdown-ink);
   background: var(--color-material-markdown);
 }
@@ -138,10 +150,19 @@
 [data-reader-file] .reader-heading-detail { flex-wrap: nowrap; white-space: nowrap; }
 [data-reader-file] .reader-heading-meta,
 .reader-heading-status [data-office-status] { display: block; overflow: hidden; text-overflow: ellipsis; }
+.reader-heading-detail:has([data-pdf-save-status]) { container: pdf-metadata / inline-size; }
+.reader-heading-status:has([data-pdf-save-status]) { overflow: hidden; text-overflow: ellipsis; }
+@container pdf-metadata (width < 12rem) {
+  [data-reader-file] .reader-heading-meta { display: none; }
+}
+@container pdf-metadata (width < 7rem) {
+  .reader-heading-detail > span:first-child:not(.reader-heading-status) { display: none; }
+  .reader-heading-detail > .reader-heading-status::before { content: none; }
+}
 .reader-heading-status { min-width: 0; }
 .reader-heading-status:empty { display: none; }
 .reader-heading-status:empty + .reader-heading-meta::before { content: none; }
-[data-reader-file] .reader-digest-label, .reader-history-icon { display: none; }
+.reader-history-icon { display: none; }
 [data-reader-file] .reader-heading-action { min-width: var(--spacing-control-size); justify-content: center; }
 
 /* The editor and the reader use the same header. Reserve room for the file
@@ -161,17 +182,33 @@
   [data-reader-office] .reader-heading-inner { grid-template-columns: minmax(12rem, 1fr) minmax(0, auto) auto; }
 }
 @container reader-heading (max-width: 60rem) {
-  .reader-office-tools :is([data-office-read], [data-office-open]) > span,
+  .reader-office-tools [data-office-read] > span,
+  .reader-office-tools :is([data-office-open], [data-office-settings-entry]):not([data-button]) > span,
   [data-reader-file] .reader-history-label { display: none; }
   .reader-history-icon { display: inline-flex; }
 }
+/* Keep document actions together below the name on narrow readers. */
+@container reader-heading (max-width: 50rem) {
+  [data-reader-office='docx'] .reader-heading-inner:has(.reader-heading-file-tools:not(:empty)) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    & .reader-heading-leading { display: contents; }
+    & .reader-heading-identity { grid-area: 1 / 1 / 2 / -2; }
+    & .reader-heading-file-tools {
+      grid-area: 2 / 1;
+      gap: var(--spacing-control-gap);
+      padding-inline-end: var(--spacing-related);
+      border-inline-end: 1px solid var(--color-line);
+    }
+    & .reader-heading-toolbar { grid-column: 2 / -1; }
+  }
+}
 @container reader-heading (max-width: 40rem) {
-  .reader-office-tools [data-office-save] > span,
-  [data-reader-office] .reader-ask-label { display: none; }
+  .reader-office-tools [data-office-save] > span { display: none; }
+  .reader-office-tools [data-office-open][data-office-claim] > span { display: none; }
 }
 @container reader-heading (max-width: 28rem) {
   [data-reader-office] .reader-heading-meta { display: none; }
   [data-reader-file] .reader-heading-inner { padding-inline: var(--spacing-related); column-gap: var(--spacing-control-gap); }
-  [data-reader-file] .reader-heading-identity { gap: var(--spacing-control-gap); }
+  [data-reader-file] :is(.reader-heading-leading, .reader-heading-identity, .reader-heading-file-tools) { gap: var(--spacing-control-gap); }
   [data-reader-file] .reader-heading-art { display: none; }
 }

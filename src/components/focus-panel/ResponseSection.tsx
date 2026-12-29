@@ -4,7 +4,8 @@ import { useProjects } from '../../store/projects';
 import { nodeDraftKey } from '../../lib/node-draft-key';
 import { useSessionDraft } from '../../lib/use-session-draft';
 import { describeModel } from '../../lib/use-models';
-import { AlertTriangle, Brain, Loader2, RefreshCw, Pencil } from 'lucide-react';
+import { effortName } from '../../lib/agent-effort';
+import { AlertTriangle, RefreshCw, Pencil } from 'lucide-react';
 import { useStore } from '../../store';
 import { useUiStore } from '../../lib/ui-store';
 import { isImeComposing } from '../../utils';
@@ -14,11 +15,10 @@ import { useT } from '../../i18n';
 import { isViewerMode } from '../../lib/viewer';
 import type { useTextHighlighter } from '../../lib/use-text-highlighter';
 import { ApprovalCard, DecisionsDisclosure } from '../ui/ApprovalCard';
-import { AgentTrace } from '../ui/AgentTrace';
-import ToolProgressLine from '../ui/ToolProgressLine';
+import AnswerProgress from '../ui/AnswerProgress';
 import { AgentActivityView, AnswerWorkSummary } from '../ui/AgentActivityView';
 import { activeAgentActivity } from '../../lib/agent-activity';
-import { isInterruptedResponse, isStoppedPlaceholder } from '../../lib/node-execution';
+import { isInterruptedResponse, isStoppedPlaceholder, recordedAnswerModel } from '../../lib/node-execution';
 import { AgentRerunButton } from '../ui/AgentRerunButton';
 import { MessageCopyButton, ResponseVersions } from '../ui/ResponseActions';
 import type { Highlight, ThoughtData } from '../../types';
@@ -47,7 +47,8 @@ export default function ResponseSection({
   const setEditingResponse = useStore((s) => s.setEditingResponse);
   const rerunNode = useStore((s) => s.rerunNode);
   const t = useT();
-  const sourceModel = describeModel(data.generatedBy?.[data.responseIndex], data.generatedEfforts?.[data.responseIndex]);
+  const recorded = recordedAnswerModel(data);
+  const sourceModel = describeModel(recorded?.model, recorded?.effort && effortName(recorded.effort));
   const editingHere = data.isEditingResponse && data.responseEditor === 'panel';
   const activity = activeAgentActivity(data);
   const references = activeWebReferences(data);
@@ -106,34 +107,17 @@ export default function ResponseSection({
         editing={!!editingHere} streaming={data.isLoading} source={editingHere ? editResponseValue : data.response} />
 
       {data.isLoading && !!data.pendingApprovals?.length && (
-        <div className="py-1 flex flex-col gap-1.5">{data.pendingApprovals.map((req) => <ApprovalCard key={req.id} nodeId={nodeId} request={req} />)}</div>
+        <div className="conversation-approvals">{data.pendingApprovals.map((req) => <ApprovalCard key={req.id} nodeId={nodeId} request={req} />)}</div>
       )}
       {!data.isLoading && <AnswerWorkSummary key={`${nodeId}:${data.responseIndex}`} data={data} editing={editingHere}
         penActive={highlighter.active} />}
       {data.isLoading && activity.length > 0 ? (
         <AgentActivityView entries={activity} running base={data.agentSession?.cwd ?? data.importSource?.cwd} answerData={data} />
-      ) : data.isLoading && data.agentTrace && data.agentTrace.length > 0 && (!data.response || data.restreaming) ? (
-        <div className="py-1"><AgentTrace entries={data.agentTrace} /></div>
       ) : data.isLoading && (!data.response || data.restreaming) ? (
-        data.toolProgress || data.reasoning ? (
-          <div ref={streamRef} className="py-1 flex flex-col gap-1.5">
-            {data.toolProgress && <ToolProgressLine progress={data.toolProgress} />}
-            {data.reasoning && <div>
-              <div className="flex items-center gap-1 text-control text-ink-faint mb-1"><Brain size={13} strokeWidth={1.75} aria-hidden />{t('node.reasoningLive')}</div>
-              <div className="text-body text-ink-faint italic whitespace-pre-wrap break-words">
-                {data.reasoning.length > 4000 ? '…' + data.reasoning.slice(-4000) : data.reasoning}
-              </div>
-            </div>}
-          </div>
-        ) : (
-        <div className="flex items-center gap-2 text-body text-ink-muted">
-          <Loader2 size={14} className="animate-spin text-accent" aria-hidden /> {t('common.thinking')}
-        </div>
-        )
-      ) : data.isLoading && data.response && !data.restreaming ? (
+        <AnswerProgress data={data} streamRef={streamRef} />
+      ) : data.isLoading ? (
         <div ref={streamRef} aria-busy="true" onClick={handleCitationClick} data-cursor="text" className="focus-assistant-message markdown-body text-body text-ink">
           <AnswerMarkdown data={data} />
-          <span aria-hidden="true" className="inline-block w-2 h-4 bg-accent animate-pulse rounded-none ml-0.5 align-text-bottom" />
         </div>
       ) : editingHere ? (
         <div ref={editorRef} onBlur={dismiss.onBlur} className="focus-message-editor">
@@ -144,10 +128,12 @@ export default function ResponseSection({
             data-editor="prose" data-editor-border="none" className="resize-y min-h-[150px]" aria-label={t('panel.response')}
             rows={10}
           />
-          <div data-export-omit="edit" className="editor-actions mt-2">
+          <div data-export-omit="edit" className="editor-actions conversation-editor-actions">
             <span className="editor-hint mr-auto">Markdown</span>
-            <button onClick={cancelEdit} data-editor-action="cancel">{t('common.cancel')}</button>
-            <button onClick={handleResponseEditSubmit} data-editor-action="save">{t('common.save')}</button>
+            <div data-action-pair>
+              <button onClick={cancelEdit} data-editor-action="cancel">{t('common.cancel')}</button>
+              <button onClick={handleResponseEditSubmit} data-editor-action="save">{t('common.save')}</button>
+            </div>
           </div>
         </div>
       ) : (
@@ -164,7 +150,7 @@ export default function ResponseSection({
           under it (LLM-chat convention); the sibling-branch variant is in
           the header's ⋯ menu */}
       {data.response && !data.isLoading && !editingHere && !data.generationFailed && (
-        <div className="focus-response-actions flex flex-wrap items-center gap-0.5 text-ink-faint">
+        <div className="focus-response-actions flex flex-wrap items-center text-ink-faint">
           {isInterruptedResponse(data) && !isStoppedPlaceholder(data.response) && (
             <span className="text-meta text-ink-muted mr-1">{t('node.generationStopped')}</span>
           )}
@@ -225,7 +211,7 @@ export default function ResponseSection({
 
       {/* Failure status; the question composer owns sending again. */}
       {data.generationFailed && !data.isLoading && (
-        <div className="mt-2 flex items-center gap-2 text-control text-danger bg-danger-wash border border-danger/25 rounded-content px-3 py-2">
+        <div className="conversation-failure text-control text-danger bg-danger-wash border border-danger/25 rounded-content">
           <AlertTriangle size={14} strokeWidth={1.75} className="shrink-0" />
           {t('common.generationFailed')}
         </div>

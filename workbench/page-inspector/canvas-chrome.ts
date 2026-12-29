@@ -42,10 +42,11 @@ const registered = [
   {selector:'[data-content-palette]',key:'ContentPalette'},
   {selector:'[data-continue-pill]',key:'ContinueLastThread'},
   {selector:'[data-timeline-bar]',key:'TimelineBar'},
+  {selector:'[data-timeline-entries]',key:'TimelineRail'},
   {selector:'[data-picked-selection]',key:'PickedSelectionControl'},
   {selector:'[data-selection-target-docked]',key:'SelectionTargetControl'},
   {selector:'[data-reader-rail]',key:'ReaderThreadRail'},
-  {selector:'[data-reader-askbar]',key:'ReaderSelectionActions'},
+  {selector:'[data-reader-clip-markdown]',key:'ReaderSelectionActions'},
   {selector:'[data-waiting-pill]',key:'WaitingPill'},
   {selector:'[data-toaster]',key:'Toaster'},
 ];
@@ -69,7 +70,6 @@ const named: [string,string][] = [
   ['.canvas-toolbar-history','撤销与重做工具组'],
   ['.canvas-toolbar-context','项目操作工具组'],
   ['[data-project-list]','最近画布列表'],
-  ['[data-timeline-entries]','时间标尺节点列表'],
   ['.canvas-layout-header','画布布局标题栏'],
   ['.canvas-layout-footer','画布布局操作栏'],
   ['[data-selection-properties-scroll]','选区属性内容区'],
@@ -88,7 +88,6 @@ const named: [string,string][] = [
   ['[data-reader-strip]','材料阅读侧栏折叠条'],
   ['[data-material-reader] > [role="dialog"]','材料阅读对话框'],
   ['[data-reader-body]','材料阅读正文区'],
-  ['[data-reader-question-bar]','材料提问栏'],
   ['[data-reader-follow-up-bar]','材料讨论追问栏'],
   ['[data-grown-chips]','材料关联问题列表'],
   ['[data-reader-resize]','材料阅读器调宽边缘'],
@@ -102,6 +101,8 @@ const named: [string,string][] = [
   ['.settings-page-scroll','设置内容区'],
   ['.settings-page-heading','设置页标题栏'],
   ['.settings-page-footer','设置页操作栏'],
+  ['[data-project-readme]','项目说明'],
+  ['[data-project-readme] > .project-readme-body','项目说明正文区'],
   ['[data-appearance-lighting] > .settings-field-row','界面主题设置项'],
   ['[data-appearance-paper] > .settings-field-row','画布背景设置项'],
   ['[data-diagnostic-tier="1"]','确定问题列表'],
@@ -112,7 +113,7 @@ const modal = '[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-moda
 const scrim = ':is(.fixed,[data-type-surface="portal"],[data-material-reader],[data-library-dialog-backdrop]):has(> :is(' + modal + '))';
 export const chromeOverlaySelector = [
   ...overlays.map(surface => surface.selector), scrim, modal,
-  '[data-model-picker-panel],[data-type-surface="portal"]:is([role=dialog],[role=menu],[role=tooltip]),[data-settings-backdrop],[data-reader-askbar],[data-toaster]',
+  '[data-model-picker-panel],[data-type-surface="portal"]:is([role=dialog],[role=menu],[role=tooltip]),[data-settings-backdrop],[data-reader-clip-markdown],[data-toaster]',
 ].join(',');
 export const chromeObjectSelector = [
   '[data-canvas-library-card],[data-search-result],[data-search-hit-row]',

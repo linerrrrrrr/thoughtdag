@@ -126,13 +126,13 @@ export default function ProjectSwitcher({ onSwitched, filesAction, children }: {
             {sorted.map((p) => (
               <div
                 key={p.id}
-                data-project-option={p.id}
+                data-project-option={p.id} data-action-scope
                 data-cursor={renamingId === p.id || p.id === activeId ? 'neutral' : 'action'}
-                className={`group flex flex-wrap items-center gap-x-1 px-3 py-3 hover:bg-wash transition-colors ${p.id === activeId ? 'bg-accent/5' : ''}`}
+                className={`flex flex-wrap items-center gap-x-1 px-3 py-3 hover:bg-wash transition-colors ${p.id === activeId ? 'bg-accent/5' : ''}`}
                 onClick={() => { if (renamingId !== p.id && p.id !== activeId) void doSwitch(p.id); }}
               >
                 {renamingId === p.id ? (
-                  <input data-editor="field"
+                  <input data-editor="field" aria-label={t('library.canvasName')}
                     ref={renameRef}
                     autoFocus
                     value={renameValue}
@@ -160,21 +160,21 @@ export default function ProjectSwitcher({ onSwitched, filesAction, children }: {
                     </button>
                     <button
                       aria-label={t('switcher.rename')}
-                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-ink-faint hover:text-ink p-1 rounded-control transition-all shrink-0"
+                      data-reveal-action className="text-ink-faint hover:text-ink p-1 rounded-control transition-colors shrink-0"
                       onClick={(e) => { e.stopPropagation(); setRenamingId(p.id); setRenameValue(p.name); }}
                     >
                       <Pencil size={14} strokeWidth={1.75} />
                     </button>
                     <button
                       aria-label={t('confirm.deleteCanvasTitle')}
-                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded-control transition-all shrink-0 object-action-danger" data-icon-only
+                      data-reveal-action className="p-1 rounded-control transition-colors shrink-0 object-action-danger" data-icon-only
                       disabled={projectActions.busy} onClick={(e) => { e.stopPropagation(); void projectActions.run(p, 'delete'); }}
                     >
                       <Trash2 size={14} strokeWidth={1.75} />
                     </button>
                     <button
                       aria-label={t('switcher.archive')} data-tooltip={t('switcher.archiveHint')}
-                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-ink-faint hover:text-warning p-1 rounded-control transition-all shrink-0"
+                      data-reveal-action className="text-ink-faint hover:text-warning p-1 rounded-control transition-colors shrink-0"
                       disabled={projectActions.busy} onClick={(e) => { e.stopPropagation(); void projectActions.run(p, 'archive'); }}
                       data-archive-canvas
                     >

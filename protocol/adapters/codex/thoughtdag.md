@@ -1,42 +1,16 @@
 ---
-description: Open the current Codex session in ThoughtDAG (desktop app direct; local bridge fallback — data never leaves this machine)
+description: Select a local Codex session file for manual import into a new ThoughtDAG canvas
+argument-hint: "[list | session-id-prefix]"
 ---
 
 [[thoughtdag:command]] (this marker lets the canvas importer prune this command turn — keep it as is)
 
-Open the current Codex session in ThoughtDAG. Communicate with the user in THEIR language (the one they have been using); these instructions being English does not make English the reply language. Rules and steps:
+Reply in the user’s language. Inspect only file names, sizes and modification times within the authorized local scope. Never read, display or summarize session contents. Never copy, edit or serve the files. Keep files and metadata off external services. If selection cannot stay local, give only the manual import steps.
 
-1. **Locate the session file**: Codex rollout JSONL files live under `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (global, not per project). The current session = the **most recently modified** file within the last three days whose first `session_meta` line has `"cwd"` equal to the current working directory. Search newest-first:
+Look for regular files under `~/.codex/sessions/YYYY/MM/DD/rollout-<timestamp>-<uuid>.jsonl` by default. This directory spans projects. Treat `$ARGUMENTS` only as a selector.
 
-```bash
-for f in $(find ~/.codex/sessions -name 'rollout-*.jsonl' -mtime -3 -print0 | xargs -0 ls -t); do
-  head -c 65536 "$f" | grep -q "\"cwd\":\"$PWD\"" && echo "$f" && break
-done
-```
+- `list` shows up to five recent file names, sizes and modification times. Wait for the user to choose. Use modification time only for sorting.
+- Match a session ID or prefix against the trailing UUID. With no argument, use only a current thread ID explicitly supplied by the runtime.
+- If the ID is unknown or the match is missing or ambiguous, ask for a file name or a choice from `list`. Never request an attachment. One thread can have multiple rollouts.
 
-If the argument is `list`, list the 5 most recent matching files (name, size, mtime) for the user to pick; if it is a session-id prefix, pick the matching file. The sessionId = the trailing UUID in the filename (`rollout-<timestamp>-<uuid>.jsonl`).
-
-2. **Main road (desktop app)**: run `open "thoughtdag://open?session=<sessionId>"` (macOS; `xdg-open` on Linux, `start` on Windows). Exit code 0 = success — tell the user: the session is now open in the ThoughtDAG desktop app; the canvas routes itself (an existing canvas for this session continues at its break point, otherwise a fresh canvas is minted), and from now on the canvas follows this session automatically. **Never print or summarize the session content** — that is ThoughtDAG's job. Done.
-
-3. **Fallback (open failed = desktop app missing or too old)**: use the local bridge. ① **Copy** the session JSONL to `~/Desktop/thoughtdag-session-$(date +%Y%m%d-%H%M).jsonl` (never modify the source). ② Clear leftovers with `lsof -ti :38017 | xargs kill 2>/dev/null`, then run in the background (`nohup … >/dev/null 2>&1 &`) with the snapshot path as `TD_SNAP`:
-
-```python
-import http.server, socketserver, os, threading, re
-data = open(os.environ['TD_SNAP'], 'rb').read()
-OK = re.compile(r'^(http://(localhost|127\.0\.0\.1)(:\d+)?|https://app\.thoughtdag\.workers\.dev)$')
-class H(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        o = self.headers.get('Origin', '')
-        self.send_response(200)
-        if OK.match(o): self.send_header('Access-Control-Allow-Origin', o)
-        self.send_header('Content-Type', 'application/x-ndjson')
-        self.end_headers()
-        self.wfile.write(data)
-    def log_message(self, *a): pass
-socketserver.TCPServer.allow_reuse_address = True
-srv = socketserver.TCPServer(('127.0.0.1', 38017), H)
-threading.Timer(120, lambda: os._exit(0)).start()
-srv.serve_forever()
-```
-
-③ Probe `curl -s -o /dev/null -w "%{http_code}" http://localhost:5173`: running → `open "http://localhost:5173/#import-url=http://127.0.0.1:38017/session.jsonl"`; not running → offer three options: start `npm run dev` and retry / open the hosted app `open "https://app.thoughtdag.workers.dev/#import-url=http://127.0.0.1:38017/session.jsonl"` (data still never leaves the machine; the bridge lives two minutes) / drag the desktop snapshot into the canvas switcher → import. Close by telling the user the snapshot path and the opened address.
+Once selected, give the relative path. Guide the user through the local ThoughtDAG app. Single-click the current canvas name → **Import backup** → choose that `.jsonl` → review and tick the conversation in **Import conversations** → **Import 1 selected**. Rely on the app’s success message. A successful import creates a new canvas with no automatic updates from the session.

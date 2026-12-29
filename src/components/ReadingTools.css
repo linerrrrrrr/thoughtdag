@@ -1,0 +1,56 @@
+.reading-menu {
+  position: fixed;
+  z-index: 96;
+  width: min(370px, calc(100 * var(--ui-vw) - 16px));
+  max-height: var(--menu-available-height, 60vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--spacing-surface-inset);
+}
+.reading-stack { display: flex; flex-direction: column; gap: var(--spacing-section-gap); min-width: 0; }
+.reading-row, .reading-actions { display: flex; align-items: center; gap: var(--spacing-related); min-width: 0; }
+.reading-actions { gap: var(--spacing-control-gap); flex-wrap: wrap; }
+.reading-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-control-gap);
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+  min-height: var(--spacing-control-size);
+  padding: 5px var(--spacing-related);
+  border-radius: var(--radius-control);
+  color: var(--color-ink-muted);
+}
+.reading-actions button:hover:not([aria-pressed="true"]), .reading-next:hover {
+  color: var(--color-accent-strong);
+  background: var(--color-wash);
+}
+.reading-actions [aria-pressed="true"] { background: var(--color-wash); color: var(--color-accent-strong); }
+.reading-actions svg, .reading-row svg { flex-shrink: 0; stroke-width: 1.75; }
+.reading-menu :is(button,summary):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+.reading-meter {
+  flex: none;
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: var(--radius-tag);
+  overflow: hidden;
+  background: var(--color-line);
+  accent-color: var(--color-accent);
+  color: var(--color-accent);
+}
+.reading-menu .reading-meter { margin-top: var(--spacing-related); }
+.reading-meter::-webkit-progress-bar { background: var(--color-line); }
+.reading-meter::-webkit-progress-value { border-radius: inherit; background: var(--color-accent); }
+.reading-meter::-moz-progress-bar { background: var(--color-accent); }
+.reading-history { margin-block-start: var(--spacing-related); }
+.reading-history summary { display: flex; justify-content: space-between; gap: var(--spacing-related); }
+.reading-history summary .text-meta { flex: none; font-variant-numeric: tabular-nums; }
+.reading-history p { overflow-wrap: anywhere; margin-block: var(--spacing-related); }
+.reading-next { display: grid; width: 100%; gap: var(--spacing-control-gap); text-align: left; border-radius: var(--radius-control); }

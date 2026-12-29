@@ -9,7 +9,59 @@
 :root[data-theme='dark'] .hljs-built_in, :root[data-theme='dark'] .hljs-type { color: #7FBFB2; }
 :root[data-theme='dark'] .hljs-deletion { color: #E0796F; }
 
-.content-card { border-radius: var(--radius-node); box-shadow: none; }
+/* Keep native scrolling and a fixed drag target. Only the paint changes
+   on hover. Text fields keep the shared editor style across surfaces. */
+@media (hover: hover) and (forced-colors: none) {
+  .react-flow__node :is(
+    .nowheel, [data-content-body], [data-thought-body],
+    .conversation-node-content, .conversation-question, .conversation-question-body,
+    .branch-messages, .node-metadata-fields, .material-editor, .material-file-header,
+    .office-document-preview-text, .activity-scroll, .activity-output, .activity-details pre,
+    .activity-diff, .todo-scroll, .topic-body, .runnable-output-scroll, .runnable-code,
+    .runnable-source-diff, .markdown-body :is(pre, code.hljs, .overflow-x-auto, .katex-display)
+  ):not([data-editor], .tdag-noscrollbar, .st-scroll, [data-measure-content-height] *) {
+    --node-scroll-thumb: transparent;
+    &:is(.react-flow__node:hover *) {
+      --node-scroll-thumb: color-mix(in srgb, var(--color-ink-faint) 72%, transparent);
+    }
+
+    @supports not selector(::-webkit-scrollbar) {
+      scrollbar-width: thin;
+      scrollbar-color: var(--node-scroll-thumb) transparent;
+    }
+    @supports selector(::-webkit-scrollbar) {
+      /* Non-auto standard properties supersede the engine's thumb styles. */
+      scrollbar-width: auto;
+      scrollbar-color: auto;
+      --node-scroll-gutter: 10px;
+      &.pdf-page-viewport { --node-scroll-gutter: 12px; }
+      &::-webkit-scrollbar { width: var(--node-scroll-gutter); height: var(--node-scroll-gutter); }
+      &::-webkit-scrollbar-corner, &::-webkit-scrollbar-track { background: transparent; }
+      &::-webkit-scrollbar-track:vertical { margin-block: 5px; }
+      &::-webkit-scrollbar-track:horizontal { margin-inline: 5px; }
+      &::-webkit-scrollbar-track:hover {
+        background: var(--panel-hover) padding-box;
+        border: 1px solid transparent;
+        border-radius: 999px;
+      }
+      &::-webkit-scrollbar-thumb {
+        background: var(--node-scroll-thumb) padding-box;
+        border: calc((var(--node-scroll-gutter) - 4px) / 2) solid transparent;
+        border-radius: 999px;
+      }
+      &::-webkit-scrollbar-thumb:vertical { min-height: min(32px, 60%); }
+      &.pdf-page-viewport::-webkit-scrollbar-thumb:vertical { min-height: min(48px, 60%); }
+      &::-webkit-scrollbar-thumb:horizontal { min-width: min(32px, 60%); }
+      &::-webkit-scrollbar-thumb:hover, &::-webkit-scrollbar-thumb:active {
+        border-width: calc((var(--node-scroll-gutter) - 8px) / 2);
+        background-color: var(--color-ink-muted);
+      }
+      &::-webkit-scrollbar-thumb:active { background-color: var(--color-accent-strong); }
+    }
+  }
+}
+
+.content-card { border-radius: var(--radius-node); }
 .content-card:hover { border-color: var(--color-line-strong); }
 .content-card.material-markdown { background: var(--color-material-markdown); border-color: var(--color-material-markdown-line); }
 .content-card.material-file { background: var(--color-card); border-color: var(--color-material-file-line); }
@@ -22,6 +74,11 @@
 .material-markdown .material-label { color: var(--color-material-markdown-ink); }
 .material-file .material-label { color: var(--color-material-file-ink); }
 .material-markdown .markdown-body > :first-child { margin-top: 0; }
+/* Keep top and bottom controls aligned with the live header. The reading
+   column still owns the horizontal padding and its wrapping width. */
+.material-content:where(.p-surface-inset:not([data-page-surface])) {
+  padding-block: calc(var(--spacing-surface-inset) / var(--node-prose-ratio, 1));
+}
 .material-node-name, .material-link-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -31,11 +88,39 @@
 }
 .material-content > .material-node-name { flex-shrink: 0; margin-bottom: var(--spacing-related); }
 .material-preview { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.material-editor { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--spacing-related); min-height: 0; }
+.material-editor {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: calc(var(--spacing-related) / var(--node-prose-ratio, 1));
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.material-editor textarea[data-editor='prose'] { min-block-size: 1lh; }
 .material-editor textarea { flex: 1 1 auto; overscroll-behavior: contain; }
 .material-editor button { flex-shrink: 0; }
+/* A scrolling editor would clip a row that grows past the old reading inset.
+   Expand its viewport only as needed. Keep the text at its original width. */
+.material-content :is(.material-editor, .runnable-workspace, .video-preview) {
+  --control-overhang: max(0px, calc(-1 * var(--node-control-offset, 0px) / var(--node-prose-ratio, 1)));
+  margin-inline: calc(-1 * var(--control-overhang));
+}
+.material-content :is(.material-editor, .runnable-workspace, .runnable-panes, .runnable-output-pane, .video-preview) > [data-node-control] {
+  margin-inline: max(0px, var(--node-control-offset, 0px));
+}
+.material-content .material-editor > textarea,
+.material-content .video-preview > p,
+.material-content .runnable-workspace :is(.runnable-source-pane, .runnable-output-scroll) {
+  width: auto;
+  margin-inline: var(--control-overhang);
+}
+.material-content .video-preview {
+  gap: calc(var(--spacing-section-gap) / var(--node-prose-ratio, 1));
+}
+.material-content .video-open { width: auto; }
 .material-preview:has(+ [data-extraction-editor]) { flex-basis: 0; }
-.material-files { display: flex; flex-direction: column; gap: 10px; }
+.material-files { display: flex; flex-direction: column; gap: calc(10px / var(--node-prose-ratio, 1)); }
 .material-file-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; }
 .material-file-row + .material-file-row { border-top: 1px solid var(--color-line); }
 .material-file-row.material-file-header { align-items: center; flex-shrink: 0; border-bottom: 1px solid var(--color-line); margin-bottom: var(--spacing-related); padding-top: 0; padding-bottom: var(--spacing-related); }
@@ -43,31 +128,63 @@
 .material-file-header .material-file-meta { margin-top: 3px; }
 .material-content .material-file-header { overflow-x: auto; }
 .material-content .material-file-details { overflow: hidden; }
-/* One document shares the node drag handle with its title. Keep the actions
-   together on a second line once the title would lose its reading space. */
-.material-header.material-file-header { flex-wrap: wrap; padding-block: var(--spacing-control-gap); }
+/* Share the conversation and task header row, down to its narrow-card rules. */
+.material-file .material-header.material-file-header {
+  container-name: material-header node-header;
+  padding: 0;
+  background: var(--color-reading-head);
+  border-radius: var(--node-inner-radius) var(--node-inner-radius) 0 0;
+  --color-ink-faint: var(--color-ink-muted);
+}
 .material-document-identity {
   display: flex;
   align-items: center;
-  flex: 1 1 min(100%, 15rem);
-  gap: var(--spacing-related);
+  flex: 1 1 0;
+  gap: var(--header-gap);
   min-width: 0;
   overflow: hidden;
 }
-.material-document-identity .file-identity[data-file-kind] { flex-basis: auto; min-height: 0; border: 0; background: transparent; }
+.material-document-identity .file-identity[data-file-kind] { flex-basis: auto; width: 28px; min-height: 28px; border: 0; background: transparent; }
+.material-document-identity .file-identity svg { width: 18px; height: 18px; }
 .material-document-identity .file-identity span { display: none; }
+.material-document-identity :is(.material-node-name, .material-file-name) {
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+}
 .material-document-identity .material-node-name { display: block; min-width: 0; flex-basis: 50%; white-space: nowrap; text-overflow: ellipsis; }
 .material-document-identity .material-file-name { display: flex; min-width: 0; white-space: nowrap; }
 .material-document-identity .material-node-name + .material-file-name {
   flex-basis: 50%;
   color: var(--color-ink-muted);
-  font-size: var(--text-control);
-  line-height: var(--text-control--line-height);
   font-weight: 400;
 }
-.material-document-status { flex: none; max-width: 55%; }
+.material-document-status { flex: none; max-width: 45%; margin-inline-start: auto; }
 .material-document-status [role='status'] { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.material-document-identity + .nodrag { margin-inline-start: auto; }
+.material-document-status [data-warning] { color: var(--color-warning); }
+.material-file-header .node-header-actions {
+  & .material-document-actions, & .office-document-actions { display: contents; }
+  & button:not([data-button]) {
+    flex: none;
+    min-width: 28px;
+    min-height: 28px;
+    height: 28px;
+    padding-inline: 0;
+  }
+  & button:not([data-node-header-menu]) svg { width: 16px; height: 16px; }
+  & button[aria-expanded='true']:not(.object-action-danger) { background: var(--panel-selection); color: var(--color-accent-strong); }
+  & [data-pdf-save][data-idle] { display: none; }
+  &:has([data-office-read]) :is([data-reading-entry], .side-chat-actions) { display: none; }
+  &:has([data-office-save], [data-pdf-save]:not([data-idle])) [data-reading-entry] { display: none; }
+}
+@container node-header (max-width: 500px) {
+  .material-document-status:has([data-idle]) { display: none; }
+}
+@container node-header (max-width: 340px) {
+  .material-file-header .node-header-actions .side-chat-actions { display: none; }
+}
+@container node-header (max-width: 256px) {
+  .material-document-identity .node-header-identity { display: none; }
+}
 /* Native editors and PDF pages supply their own inset. Clip only the pages
    to the inside corners, leaving ports, the ruler and resize targets free. */
 .material-file .material-content[data-page-surface] {

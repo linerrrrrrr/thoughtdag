@@ -32,7 +32,7 @@ function textIndex(document: PDFDocumentProxy) {
 
 export async function locateOfficePreviewHighlight(document: PDFDocumentProxy,
   mark: Pick<DocumentHighlight, 'text' | 'fraction' | 'prefix' | 'suffix'> | DocxChapter,
-  signal?: AbortSignal): Promise<OfficePreviewLocation | undefined> {
+  signal?: AbortSignal, within = 0): Promise<OfficePreviewLocation | undefined> {
   signal?.throwIfAborted();
   const target = normalizeOfficePreviewText(mark.text);
   if (!target) return;
@@ -54,11 +54,13 @@ export async function locateOfficePreviewHighlight(document: PDFDocumentProxy,
   // Repeated paragraphs can share their surrounding text too. Neither case
   // authorizes choosing a different occurrence from a position estimate.
   if (candidates.length !== 1) return;
-  const offset = candidates[0];
+  const skip = normalizeOfficePreviewText(mark.text.slice(0, within)).length;
+  if (skip >= target.length) return;
+  const offset = candidates[0] + skip;
   const page = pages.find(item => item.end > offset);
   if (!page) return;
   // A paragraph crossing a page break lands on its first painted fragment.
-  const fragment = target.slice(0, page.end - offset);
+  const fragment = target.slice(skip, skip + page.end - offset);
   let occurrence = 0;
   for (let at = page.text.indexOf(fragment); at >= 0 && at < offset - page.start; at = page.text.indexOf(fragment, at + fragment.length)) occurrence++;
   return { page: page.page, text: fragment, occurrence };

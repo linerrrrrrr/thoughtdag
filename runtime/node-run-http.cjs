@@ -84,8 +84,11 @@ function createNodeRunHost(workspaceRoot, options = {}) {
         } finally { legacyActive--; res.off('close', abort); }
       }
       if (request.op === 'environments') return send(res, 200, { local: await probePython(request.pythonPath), connections: service.jupyter.connections() });
+      if (request.op === 'connections') return send(res, 200, { connections: service.jupyter.connections() });
       if (request.op === 'connect') return send(res, 200, await service.jupyter.connect(request));
+      if (request.op === 'disconnect') return send(res, 200, service.disconnect(request.connectionId));
       if (request.op === 'kernels') return send(res, 200, await service.jupyter.list(request.connectionId));
+      if (request.op === 'kernelAttach') return send(res, 200, await service.jupyter.kernelAttach(request));
       if (request.op === 'kernelStart') return send(res, 200, await service.jupyter.start(request));
       if (request.op === 'kernelRestart') {
         const input = request.connectionId ? request : { ...request, canvasKey: scope(request) };
@@ -121,7 +124,8 @@ function createNodeRunHost(workspaceRoot, options = {}) {
       }
       throw failure(400, 'Unknown execution operation.');
     } catch (error) {
-      send(res, error.status || 500, { error: service.jupyter.sanitize ? service.jupyter.sanitize(error.message) : error.message });
+      send(res, error.status || 500, { error: service.jupyter.sanitize ? service.jupyter.sanitize(error.message) : error.message,
+        ...(error.reason && { reason: error.reason }) });
     }
   }
   return { handle, close: async () => { await Promise.all([service.close(), language?.close()]); } };

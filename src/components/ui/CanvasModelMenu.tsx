@@ -1,37 +1,53 @@
-import { useState, type ReactNode } from 'react';
-import { ChevronRight, RefreshCw } from 'lucide-react';
-import { SettingsIcon } from '../../lib/ui-icons';
-import { useT } from '../../i18n';
-import { toast } from '../../lib/ui-store';
-import { refreshModelCatalog } from '../../lib/use-models';
+import { Check } from 'lucide-react';
+import { AgentSourceIcon, ApiSourceIcon, SettingsIcon } from '../../lib/ui-icons';
+import { fmt, useT } from '../../i18n';
+import { useUiStore, type AnswerLane } from '../../lib/ui-store';
+import { draftExecutionModels, useModels } from '../../lib/use-models';
+import { runtimeOf } from '../../lib/agents/agent-runtime';
+import { compactModel, connectionFor, connectionLabel, joinParts, laneLabel, modelConnections, resolvedDefaults } from '../../lib/model-connections';
 import './CanvasModelMenu.css';
 
-export default function CanvasModelMenu({ models, onSettings }: { models: ReactNode; onSettings: () => void }) {
+export default function CanvasModelMenu({ onPick, onSettings }: {
+  onPick: (id: string) => void;
+  onSettings?: (lane: AnswerLane) => void;
+}) {
   const t = useT();
-  const [refreshing, setRefreshing] = useState(false);
-  const refresh = async () => {
-    setRefreshing(true);
-    try { await refreshModelCatalog(); }
-    catch { toast('error', t('model.refreshFailed')); }
-    finally { setRefreshing(false); }
-  };
-
+  const data = useModels();
+  const saved = useUiStore(s => s.answerDefaults);
+  const choices = draftExecutionModels(data);
+  const defaults = resolvedDefaults(data, saved, choices);
+  const sources = modelConnections(data, choices);
   return <>
-    <div className="canvas-model-menu-header">
-      <h2 className="text-title font-semibold text-ink">{t('settingsAI.defaultModel')}</h2>
-      <button type="button" className="canvas-model-refresh" disabled={refreshing}
-        data-model-refresh aria-label={t('model.refreshList')} onClick={() => void refresh()}>
-        <RefreshCw size={15} strokeWidth={1.75} aria-hidden="true" className={refreshing ? 'animate-spin' : undefined} />
-      </button>
-    </div>
-    <div className="canvas-model-menu-body">{models}</div>
-    <div className="shrink-0 border-t border-line p-2">
-      <button type="button" onClick={onSettings} data-model-settings-entry
-        className="flex min-h-8 w-full items-center gap-2 rounded-control px-2 py-1 text-left text-control text-ink-muted hover:bg-wash hover:text-ink">
-        <SettingsIcon size={15} strokeWidth={1.75} aria-hidden="true" />
-        <span className="flex-1">{t('settingsAI.modelSettings')}</span>
-        <ChevronRight size={14} aria-hidden="true" />
-      </button>
+    <h2 className="canvas-model-menu-header text-control font-semibold">{t('connections.start')}</h2>
+    <div className="canvas-model-menu-body canvas-model-modes">
+      {(['chat', 'agent'] as const).map(lane => {
+        const label = laneLabel(lane);
+        const id = defaults[lane];
+        const active = choices.find(m => m.id === id);
+        const source = connectionFor(sources, id);
+        const details = source && connectionLabel(source, runtimeOf(id));
+        const selected = lane === saved.mode;
+        const Icon = lane === 'agent' ? AgentSourceIcon : ApiSourceIcon;
+        const edit = fmt(t('connections.editDefault'), { lane: label });
+        return <div key={lane} className="canvas-model-mode">
+          <button type="button" className="agent-options-model draft-source-option text-control" data-default-mode={label}
+            aria-pressed={selected} disabled={!active && !onSettings}
+            onClick={() => active ? onPick(active.id) : onSettings?.(lane)}>
+            <span className="draft-source-icon"><Icon size={16} strokeWidth={1.75} aria-hidden /></span>
+            <span className="draft-source-option-name">
+              <span className="font-medium">{joinParts(label, active && compactModel(active.id))}</span>
+              <span className="text-meta text-ink-muted">{active && details ? joinParts(details.title, details.detail)
+                : data?.agentsPending && lane === 'agent' ? t('connection.checking')
+                : id ? t('connections.missing') : t('connections.chooseSource')}</span>
+            </span>
+            {selected && <Check size={14} aria-hidden />}
+          </button>
+          {onSettings && <button type="button" className="canvas-model-refresh" data-mode-edit={label} data-model-settings-entry
+            aria-label={edit} data-tooltip={edit} onClick={() => onSettings(lane)}>
+            <SettingsIcon size={15} strokeWidth={1.75} aria-hidden />
+          </button>}
+        </div>;
+      })}
     </div>
   </>;
 }

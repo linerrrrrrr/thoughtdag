@@ -1,5 +1,5 @@
 import type { ReactNode, RefCallback } from 'react';
-import { FileMinus, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { Attachment } from '../types';
 import { useT } from '../i18n';
 import { fileIdentity, fileSizeLabel } from '../lib/file-identity';
@@ -17,18 +17,12 @@ export default function FileAttachmentHeader({ attachment, onRemove, statusRef, 
   const extension = fileIdentity(attachment.name).extension;
   const size = fileSizeLabel(attachment.size);
   const pages = attachment.numPages != null ? `${attachment.numPages}p` : '';
-  const RemoveIcon = inNodeHeader ? FileMinus : X;
-  const remove = !isViewerMode && onRemove && <button type="button" data-attachment-remove data-export-omit="edit" onClick={event => { event.stopPropagation(); onRemove(); }}
-    aria-label={t('actions.removeAttachment')}
-    className="w-8 h-8 shrink-0 rounded-control flex items-center justify-center text-ink-faint hover:bg-wash hover:text-danger">
-    <RemoveIcon size={15} strokeWidth={1.75} />
-  </button>;
   if (inNodeHeader) {
     const details = [attachment.name, size, pages].filter(Boolean).join(' · ');
-    return <>
+    return <div className="node-header-main w-full min-w-0">
       <div className="material-document-identity">
-        <FileIdentity name={attachment.name} mime={attachment.type} />
-        <div className="min-w-0 flex-1 flex items-center gap-related">
+        <div className="node-header-identity"><FileIdentity name={attachment.name} mime={attachment.type} /></div>
+        <div className="node-header-author min-w-0 flex-1">
           {nodeName}
           <div className="material-file-name" data-cursor="inherit" tabIndex={0} data-tooltip={details}>
             <FileName name={attachment.name} />
@@ -37,14 +31,13 @@ export default function FileAttachmentHeader({ attachment, onRemove, statusRef, 
           {statusRef && <span className="material-document-status empty:hidden" ref={statusRef} />}
         </div>
       </div>
-      <div className="nodrag nopan flex items-center gap-1 max-w-full overflow-x-auto [&>*]:shrink-0"
+      <div className="node-header-actions nodrag nopan"
         onDoubleClick={event => event.stopPropagation()}>
         {children}
-        {remove}
       </div>
-    </>;
+    </div>;
   }
-  return <div className="material-file-row material-file-header nodrag nopan" data-file-header={attachment.id}
+  return <div data-type-surface="material-control" data-node-control="row" className="material-file-row material-file-header nodrag nopan" data-file-header={attachment.id}
     onDoubleClick={event => event.stopPropagation()}>
     <FileIdentity name={attachment.name} mime={attachment.type} />
     <div className="material-file-details min-w-0 flex-1">
@@ -58,6 +51,10 @@ export default function FileAttachmentHeader({ attachment, onRemove, statusRef, 
       </div>
     </div>
     {children}
-    {remove}
+    {!isViewerMode && onRemove && <button type="button" data-attachment-remove data-export-omit="edit" onClick={event => { event.stopPropagation(); onRemove(); }}
+      aria-label={t('actions.removeAttachment')}
+      className="w-8 h-8 shrink-0 rounded-control flex items-center justify-center text-ink-faint hover:bg-wash hover:text-danger">
+      <X size={15} strokeWidth={1.75} />
+    </button>}
   </div>;
 }

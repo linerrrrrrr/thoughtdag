@@ -37,14 +37,13 @@ function start(choice?: 'project' | 'import') {
         ? '这个地址以前迁移过数据。可以直接打开项目，也可以将浏览器保留的旧画布一起导入。两种选择都会保留浏览器中的原件。'
         : 'This address was migrated before. Open the project, or import the older browser canvases into it. The originals stay in this browser.'
       const actions = document.createElement('div')
-      actions.className = 'mt-4 flex flex-wrap gap-2'
+      actions.dataset.actionGroup = 'dialog'
+      actions.className = 'mt-4 justify-start'
       for (const action of ['project', 'import'] as const) {
         const primary = action === 'project'
         const button = document.createElement('button')
         button.type = 'button'
-        button.className = primary
-          ? 'rounded-control bg-action px-4 py-2 text-control text-white hover:bg-action-strong'
-          : 'rounded-control border border-line px-4 py-2 text-control hover:bg-wash'
+        button.dataset.button = primary ? 'primary' : 'secondary'
         button.textContent = primary ? (zh ? '打开项目画布' : 'Open project canvases')
           : (zh ? '导入旧画布并打开' : 'Import older canvases and open')
         button.addEventListener('click', () => start(action))
@@ -67,12 +66,17 @@ function start(choice?: 'project' | 'import') {
     message.setAttribute('role', 'alert')
     const retry = document.createElement('button')
     retry.type = 'button'
-    retry.className = 'mt-4 rounded-control bg-action px-4 py-2 text-control text-white hover:bg-action-strong'
+    retry.dataset.button = 'primary'
+    retry.className = 'mt-4'
     retry.textContent = zh ? '重试' : 'Retry'
     retry.addEventListener('click', () => start())
     card.append(retry)
   })
 }
 // The desktop prompt has no canvas, persistence or agent host of its own.
-if (window.waitingPopup) void import('./waiting-popup')
+if (window.frameElement?.hasAttribute('data-visual-frame')) {
+  void import('./lib/visual-start').then(module => module.startVisualFrame()).catch(() => {
+    void import('./lib/visual-frame').then(module => module.previewOwner()?.fail())
+  })
+} else if (window.waitingPopup) void import('./waiting-popup')
 else start()

@@ -58,14 +58,14 @@ function QuestionAttachmentTile({ file, onOpen, onRemove }: {
         aria-label={busy ? `${file.name} · ${detail}` : undefined}>{detail}</span>
     </span>
   </>;
-  return <div className="question-attachment" data-question-attachment={attachment?.id}
+  return <div className="question-attachment" data-action-scope data-question-attachment={attachment?.id}
     data-pending-attachment={attachment ? undefined : file.id}>
     {attachment ? <AttachmentButton file={attachment} type="button" className="question-attachment-face" data-attachment-open data-export-reading-label
       aria-haspopup={attachmentOpenSurface(attachment) === 'image-dialog' ? 'dialog' : undefined} aria-label={fmt(t('inputRegion.open'), { name: file.name })}
       data-tooltip={`${file.name}\n${detail}`} data-tooltip-overflow onPointerDown={event => event.stopPropagation()}
       onClick={event => { event.stopPropagation(); onOpen(attachment); }}>{contents}</AttachmentButton>
       : <div className="question-attachment-face" data-tooltip={`${file.name}\n${detail}`} data-tooltip-overflow>{contents}</div>}
-    {onRemove && <button type="button" data-attachment-remove className="question-attachment-remove"
+    {onRemove && <button type="button" data-attachment-remove data-reveal-action className="question-attachment-remove"
       aria-label={`${t('actions.removeAttachment')} · ${file.name}`} data-tooltip={t('actions.removeAttachment')}
       onClick={() => onRemove(file.id)}><X size={13} aria-hidden /></button>}
   </div>;

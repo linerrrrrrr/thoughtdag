@@ -1,7 +1,7 @@
 // One typed inspector: outside-save geometry, live connections, and explicit deletion.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { newIsolatedCanvasPage } from './fixtures/isolated-canvas-page.mjs';
 
@@ -101,6 +101,39 @@ async function fixture({ secondOutside = false } = {}) {
   await page.evaluate(() => window.__rf.setViewport({ x: 80, y: 30, zoom: 0.55 }, { duration: 0 }));
   await page.waitForFunction(() => window.__store.getState().nodes.every(node => node.measured?.width && node.measured?.height));
   await page.waitForTimeout(180);
+}
+async function topicTodoFixture() {
+  await fixture();
+  await page.evaluate(async () => {
+    const { buildContentNode } = await import('/src/lib/content.ts');
+    const { emptyTodo, todoText } = await import('/src/lib/todo.ts');
+    const topic = buildContentNode('markdown', { x: 80, y: 105 }, { question: '观察笔记' });
+    topic.id = 'topic';
+    topic.width = 360;
+    topic.data.mindMap = { layout: 'right', color: '#1E96EB', fixedWidth: true, canvasHeight: 225,
+      body: '正式正文\n\n'.repeat(14) };
+    const items = Array.from({ length: 28 }, (_, i) => ({ id: 'task' + i, title: '步骤 ' + i,
+      done: i < 5, detail: i === 0 ? '核对图表' : undefined }));
+    const todo = buildContentNode('todo', { x: 520, y: 105 }, { displayName: '复习计划' });
+    todo.id = 'todo';
+    todo.width = 880;
+    todo.height = 390;
+    todo.data.todo = { ...emptyTodo(), groups: [{ id: 'group', title: '复习', items }],
+      turns: Array.from({ length: 6 }, (_, i) => ({ id: 'turn' + i, index: 0,
+        versions: [{ id: 'answer' + i, question: '观察 ' + i, answer: '记录结果', files: [], parents: [] }] })),
+      draft: { id: 'draft', base: 0, hidden: true, files: [], parents: [],
+        groups: [{ id: 'other', title: '未采用的草稿', items: [{ id: 'new', title: '草稿项', done: false }] }] } };
+    todo.data.question = todoText(todo.data.todo.groups);
+    const other = buildContentNode('todo', { x: 80, y: 650 });
+    other.id = 'other';
+    other.data.todo = { ...emptyTodo(), stacked: true };
+    const nodes = [topic, todo, other];
+    window.__store.setState({ nodes, edges: [], history: [{ nodes, edges: [] }], historyIndex: 0 });
+    window.__ui.getState().setCanvasDetail('full');
+  });
+  await page.waitForTimeout(600);
+  await page.evaluate(() => window.__rf.setViewport({ x: 90, y: 80, zoom: .72 }, { duration: 0 }));
+  await node('todo').locator('.todo-groups').waitFor();
 }
 async function linePoint(id, fraction = 0.5) {
   return page.locator(`.react-flow__edge[data-id="${id}"] .react-flow__edge-path`).evaluate((path, fraction) => {
@@ -271,8 +304,12 @@ try {
     await mixedWidthFixture();
     const before = await readGeometry(), scope = await readScope(), range = page.locator('[data-selection-region]');
     const rect = await range.boundingBox(), start = await padMiddle(), originalPad = await springPad.boundingBox();
-    await page.mouse.move(start.x, start.y); await page.mouse.down();
+    const padCursor = () => springPad.evaluate(el => getComputedStyle(el).cursor);
+    await page.mouse.move(start.x, start.y);
+    assert.equal(await padCursor(), 'crosshair');
+    await page.mouse.down();
     await page.mouse.move(start.x + 30, start.y - 22);
+    assert.equal(await padCursor(), 'grabbing');
     await page.waitForFunction(() => window.__rf.getNode('b').width >= 720);
     await assertPadThumbDirection(1, -1);
     await page.mouse.move(start.x, start.y);
@@ -291,6 +328,7 @@ try {
     assert.deepEqual(await springPad.boundingBox(), originalPad);
     assert.deepEqual(await range.boundingBox(), rect); assert.deepEqual(await readScope(), scope);
     await page.mouse.up(); await page.waitForTimeout(140);
+    assert.equal(await padCursor(), 'crosshair');
     assert.deepEqual(await readGeometry(), partial); assert.equal(await springPad.getAttribute('data-pad-axis'), null);
     await undo(); assert.deepEqual(await readGeometry(), before);
     await page.evaluate(() => window.__store.getState().redo()); assert.deepEqual(await readGeometry(), partial);
@@ -578,6 +616,106 @@ try {
     assert.equal(await panel().locator('[data-selection-section] [data-selection-align]').count(), 0);
     assert.equal(await panel().locator('[data-create-selection-frame]').isDisabled(), true);
   });
+  await probe('map and todo properties share geometry, preserve manual body height and export only accepted content', async () => {
+    await topicTodoFixture();
+    const field = key => panel().locator(`[data-node-format-field="${key}"]`);
+    const width = field('width'), height = field('height');
+    const topic = () => page.evaluate(() => window.__store.getState().nodes.find(n => n.id === 'topic'));
+    await node('topic').locator('.mind-map-topic-label').click();
+    await panel().waitFor();
+    assert.deepEqual((await panel().getByRole('heading').allInnerTexts()).slice(0, 4), ['尺寸', '位置', '排列', '中心主题']);
+    assert.equal(await height.inputValue(), '225');
+    await height.fill('275'); await height.press('Escape');
+    assert.equal(await height.inputValue(), '225');
+    await height.fill('275'); await arrangeHeading().click();
+    assert.equal((await topic()).data.mindMap.canvasHeight, 275);
+    await panel().locator('[data-topic-auto-height]').click();
+    assert.equal(await height.getAttribute('placeholder'), '自动');
+    assert.equal((await topic()).data.mindMap.canvasHeight, undefined);
+    await undo();
+    assert.equal(await height.inputValue(), '275');
+    await width.fill('10'); await panel().locator('[data-topic-fit]').click();
+    assert.equal(await width.getAttribute('aria-invalid'), 'true');
+    assert.equal((await topic()).width, 360);
+    await width.fill('400'); await field('x').fill('125'); await panel().locator('[data-topic-fit]').click();
+    const fitted = await topic();
+    assert.equal(fitted.position.x, 125);
+    assert.equal(fitted.data.mindMap.fixedWidth, undefined);
+    await undo();
+    assert.equal((await topic()).position.x, 80);
+    assert.equal(await width.inputValue(), '360');
+    await select(['topic', 'todo']);
+    assert.match(await panel().locator('[data-selection-summary]').innerText(), /导图节点 1 个.*待办节点 1 个/);
+    assert.equal(await panel().locator('[data-mindmap-properties],[data-todo-properties],[data-node-format-lock],[data-node-format-fit-content]').count(), 0);
+    assert.equal(await width.getAttribute('placeholder'), '360~880');
+    assert.equal(await height.getAttribute('placeholder'), '275~390');
+    await width.fill('620'); await height.fill('310'); await height.press('Enter');
+    assert.equal((await topic()).data.mindMap.canvasHeight, 310);
+    assert.deepEqual((await readGeometry()).slice(0, 2).map(n => [n.width, n.height]), [[620, undefined], [620, 310]]);
+    await undo();
+    assert.equal(await width.getAttribute('placeholder'), '360~880');
+    const download = page.waitForEvent('download');
+    await panel().getByRole('button', { name: '导出所选节点 (.md)' }).click();
+    const text = await readFile(await (await download).path(), 'utf8');
+    assert.match(text, /## 观察笔记[\s\S]*正式正文[\s\S]*## 复习计划[\s\S]*### 复习\n- \[x\] 步骤 0\n  核对图表/);
+    assert.match(text, /- \[ \] 步骤 27/);
+    assert.doesNotMatch(text, /草稿|no response|## Q:/);
+    await select(['topic']);
+    const fold = node('topic').locator('[data-topic-toggle-body]');
+    await height.fill('1'); await height.press('Enter');
+    assert.equal(await height.getAttribute('aria-invalid'), 'true');
+    await fold.click();
+    assert.equal(await height.count(), 0);
+    assert.equal(await panel().getByRole('alert').count(), 0);
+    await fold.click();
+    assert.equal(await height.inputValue(), '1');
+    await height.press('Escape');
+    assert.equal(await height.inputValue(), '275');
+    await fold.click();
+    await select(['topic', 'todo']);
+    assert.equal(await height.count(), 0);
+    await width.fill('560'); await width.press('Enter');
+    assert.deepEqual((await readGeometry()).slice(0, 2).map(n => n.width), [560, 560]);
+    assert.equal((await topic()).data.mindMap.canvasHeight, 275);
+    await selected(['topic', 'todo'], []);
+  });
+  await probe('map and todo properties fit long lists, preserve drafts and apply a layout in one undo step', async () => {
+    await topicTodoFixture();
+    const card = node('todo').locator('[data-todo-node]');
+    await card.locator('[data-plan-title]').click();
+    const properties = panel().locator('[data-todo-properties]');
+    assert.equal(await panel().locator('[data-format-node-name]').innerText(), '复习计划');
+    assert.match(await properties.innerText(), /已完成 5 \/ 28/);
+    assert.equal(await panel().locator('[data-batch-reselect]').count(), 0);
+    const fit = panel().locator('[data-node-format-fit-content]');
+    const layout = value => properties.locator(`[data-todo-layout="${value}"]`);
+    const checkFit = () => page.waitForFunction(() => {
+      const card = document.querySelector('[data-todo-node="todo"][data-fit-content-height]');
+      const panes = card?.querySelectorAll('.todo-body, .todo-history, .todo-groups');
+      return panes?.length === 3 && [...panes].every(el => el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + 1);
+    });
+    await fit.click(); await checkFit();
+    await properties.getByText('上下排列').click();
+    assert.equal(await card.locator('.todo-body').getAttribute('data-layout'), 'stack');
+    await checkFit();
+    await fit.click();
+    assert.equal(await panel().locator('[data-node-format-field="height"]').inputValue(), '390');
+    await card.locator('[data-reflow]').click();
+    assert.ok(await layout('split').isChecked());
+    await select(['other']);
+    assert.equal(await panel().locator('[data-format-node-name]').innerText(), '未命名');
+    await select(['todo', 'other']);
+    assert.match(await properties.innerText(), /多个值/);
+    assert.equal(await properties.locator('input:checked').count(), 0);
+    const lists = () => page.evaluate(() => window.__store.getState().nodes.filter(n => n.data.todo).map(n => n.data.todo));
+    const originals = await lists();
+    await properties.getByText('上下排列').click();
+    assert.deepEqual(await lists(), originals.map(doc => ({ ...doc, stacked: true })));
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await lists(), originals);
+    await selected(['todo', 'other'], []);
+    await page.evaluate(() => window.__ui.getState().setCanvasDetail('auto'));
+  });
   await probe('a new selection starts at the top while edits keep the current scroll position', async () => {
     await fixture();
     await page.setViewportSize({ width: 800, height: 500 });
@@ -784,7 +922,12 @@ try {
     await panel().locator('[data-batch-edge-relation="association"]').check();
     for (const id of ['ab', 'bc']) {
       const line = page.locator(`[data-graph-edge="${id}"][data-edge-purpose="association"]`);
-      assert.equal(await line.locator('.react-flow__edge-path').isVisible(), true);
+      // A straight vertical SVG path can have a zero-width client rect.
+      assert.ok(await line.locator('.react-flow__edge-path').evaluate(path =>
+        path.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+        path.getTotalLength() > 0 && getComputedStyle(path).stroke !== 'none' &&
+        path.computedStyleMap().get('stroke-width').to('px').value > 0
+      ), 'Association stroke is painted for ' + id);
       assert.equal(await line.locator('[data-edge-direction]').count(), 0);
     }
     await close();
@@ -1065,7 +1208,7 @@ try {
   await probe('mixed pointer boundary preserves additive selection and deletes its typed scope atomically', async () => {
     await fixture();
     const geometry = await readGeometry(), edges = await readEdges();
-    await node('a').locator('[data-node-execution-kind]').click();
+    await node('a').locator('.node-header-main').click({ position: { x: 75, y: 20 } });
     await selected(['a'], []);
     await page.keyboard.down('Control');
     await node('f').locator('[data-frame-header]').click({ position: { x: 10, y: 10 } });

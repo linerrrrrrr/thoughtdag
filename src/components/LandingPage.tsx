@@ -14,6 +14,7 @@ import { modelExecutionKind, supportedAgentOptions } from '../lib/node-execution
 import type { AddQuestionOptions } from '../store/types';
 import { startOpenRouterOAuth } from '../lib/openrouter-oauth';
 import { useUiStore } from '../lib/ui-store';
+import { inVisualFrame } from '../lib/visual-frame';
 import { isImeComposing } from '../utils';
 import SearchToggles from './ui/SearchToggles';
 import { DraftExecutionPicker } from './ui/ModelPicker';
@@ -63,7 +64,7 @@ export default function LandingPage({
     if (kind === 'legacy-agent') onSubmit({ model,
       agentOptions: runtimeOf(model) ? supportedAgentOptions(choice?.agentOptions, active) : undefined });
     else onSubmit({ executionKind: kind, model: active?.id ?? model,
-      agentOptions: kind === 'codex' ? supportedAgentOptions(choice?.agentOptions, active) : undefined });
+      agentOptions: supportedAgentOptions(choice?.agentOptions, active) });
   };
 
   return (
@@ -75,10 +76,10 @@ export default function LandingPage({
             <p className="text-body">{t('landing.tagline')}</p>
           </header>
 
-          <div className="landing-composer" data-cursor="text" onMouseDown={focusComposerBackground}>
+          <div data-editor-frame="composer" className="landing-composer" data-cursor="text" onMouseDown={focusComposerBackground}>
             <QuestionAttachmentTray source={{ kind: 'landing' }} files={attachments} pendingFiles={pendingFiles}
               onRemove={onRemoveAttachment} />
-            <textarea
+            <textarea data-editor="embedded"
               className="text-body" rows={2} autoFocus={autoFocusQuestion}
               value={question} onChange={event => onQuestionChange(event.target.value)}
               aria-label={t('landing.placeholder')} placeholder={t('landing.placeholder')}
@@ -106,7 +107,7 @@ export default function LandingPage({
                   <DraftExecutionPicker variant="landing" kind={kind} models={choices}
                     value={choice?.model} inheritedModel={inheritedModel ?? undefined} agentOptions={choice?.agentOptions}
                     onPick={id => setChoice(previous => ({ model: id,
-                      agentOptions: runtimeOf(id) && runtimeOf(previous?.model) === runtimeOf(id)
+                      agentOptions: runtimeOf(previous?.model) === runtimeOf(id)
                         ? supportedAgentOptions(previous?.agentOptions, catalogModel(choices, id)) : undefined }))}
                     onAgentOptionsChange={agentOptions => { if (model) setChoice({ model, agentOptions }); }} />
                 </div>
@@ -135,7 +136,7 @@ export default function LandingPage({
       </div>
 
       <footer className="landing-footer">
-        {(!models || models.models.length === 0) && (
+        {!inVisualFrame() && (!models || models.models.length === 0) && (
           <div className="landing-models text-control" data-quick-connect>
             <span className="landing-models-label"><KeyRound size={15} aria-hidden />{t('landing.quickTitle')}</span>
             {lang === 'zh' && (
@@ -145,7 +146,7 @@ export default function LandingPage({
               }}>{t('landing.quickZhipu')}</button>
             )}
             <button type="button" data-quick-primary onClick={() => void startOpenRouterOAuth()}>{t('landing.quickOpenRouter')}</button>
-            <button type="button" data-quick-subs onClick={() => useUiStore.getState().setApiKeyModalOpen(true)}>
+            <button type="button" data-quick-subs onClick={() => useUiStore.getState().setApiKeyModalOpen(true, 'accounts')}>
               {t('landing.quickOther')}
             </button>
           </div>

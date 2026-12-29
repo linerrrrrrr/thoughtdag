@@ -14,8 +14,9 @@
 }
 
 [data-connection-layout] > .node-input-region {
-  grid-column: 1;
-  grid-row: 1;
+  --node-input-fill: color-mix(in srgb, var(--color-accent) 3%, var(--color-card));
+  grid-column: 1 / 2;
+  grid-row: 1 / 2;
   min-width: 0;
   min-height: 0;
   max-height: 100%;
@@ -23,7 +24,14 @@
   overscroll-behavior: contain;
   border-right: 1px solid var(--color-line);
   border-radius: var(--node-inner-radius, var(--radius-node)) 0 0 var(--node-inner-radius, var(--radius-node));
-  background: color-mix(in srgb, var(--color-accent) 3%, var(--color-card));
+  background: var(--node-input-fill);
+}
+
+/* Only the reading column sets the natural height. Anchor the full source
+   list to its grid cell so adding an input cannot stretch a short answer. */
+:is([data-connection-layout='sidebar'], [data-connection-layout='dock'])[data-node-detail-level='full'] > .node-input-region {
+  position: absolute;
+  inset: 0;
 }
 
 [data-connection-layout] > :is(.conversation-node-content, [data-glyph-node]) {
@@ -33,7 +41,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  overflow: clip;
+  overflow: var(--node-column-clip, clip);
   container-type: inline-size;
 }
 
@@ -97,13 +105,16 @@
   margin-top: 32px;
   max-height: calc(100% - 32px);
 }
+[data-connection-layout='dock'][data-node-detail-level='full'] > .node-input-region { bottom: auto; }
 
 [data-connection-layout='dock'] > :is(.conversation-node-content, [data-glyph-node]) {
+  --node-inner-radius: var(--dock-inner-radius);
+  --node-shadow-scale: var(--dock-scale, 1);
   border: 1px solid var(--color-line);
   border-radius: calc(var(--dock-radius) / var(--dock-scale, 1));
   background: var(--conversation-surface, var(--color-card));
 }
-[data-connection-layout='dock'][data-node-detail-level='full'] { --dock-scale: var(--canvas-conversation-scale, 1); }
+[data-connection-layout='dock'][data-node-detail-level='full'] { --dock-scale: var(--node-interior-scale); }
 
 .node-input-stem {
   position: absolute;
@@ -122,8 +133,17 @@
   border-left-width: 1px;
 }
 
-.thought-node.root-node[data-connection-layout='dock'] > .conversation-node-content {
-  border-left: 3px solid var(--color-accent);
+/* The compact name fills its entire card. Summary content uses the reading surface above. */
+[data-connection-layout='dock'][data-node-overview-surface='compact'] > [data-glyph-node] {
+  background: var(--color-reading-meta);
+}
+
+/* Anchor the shared rail to the main grid cell in canvas coordinates, outside
+   the reading column's text zoom and clipping. */
+:is(.thought-node.root-node, [data-node-overview-kind='start'])[data-connection-layout='dock']::before {
+  grid-area: 1 / 2 / 2 / 3;
+  inset: 0;
+  border-radius: var(--dock-radius);
 }
 
 /* Overview sources keep their identity while the reading body follows the

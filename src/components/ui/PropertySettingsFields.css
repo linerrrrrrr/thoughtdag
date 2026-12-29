@@ -33,23 +33,10 @@
 .rule-settings-fields [data-rule-choices] { flex: 1 1 22rem; max-width: 35rem; }
 .rule-settings-choice { flex: 1 1 17rem; max-width: 35rem; }
 .rule-settings-dimension { flex: 1 1 9.5rem; max-width: 18rem; }
-.rule-settings-fields :is(select, .rule-number-input) {
-  width: 100%;
-  min-width: 0;
-  min-height: var(--spacing-control-size);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-control);
-  background: var(--color-card);
-  padding: 0 var(--spacing-toolbar-inset);
-  color: var(--color-ink);
-  font-size: var(--text-control);
-  line-height: var(--text-control--line-height);
-}
-.rule-number-input { display: flex; align-items: center; gap: var(--spacing-control-gap); }
-.rule-number-input input { width: 100%; min-width: 0; background: transparent; outline: none; }
+.rule-settings-fields select { width: 100%; }
+.rule-number-input { display: flex; align-items: center; gap: var(--spacing-control-gap); padding-block: 0; width: 100%; }
+.rule-number-input input { width: 100%; }
 .rule-number-input > span { color: var(--color-ink-muted); white-space: nowrap; }
-.rule-settings-fields select:focus-visible,
-.rule-number-input:focus-within { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .property-measurement { min-width: 0; font-variant-numeric: tabular-nums; }
 .property-measurement__values {
   display: grid;

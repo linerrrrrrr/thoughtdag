@@ -68,7 +68,8 @@ try {
   await dialog.dispatchEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true });
   assert.equal(await page.evaluate(() => window.__ui.getState().apiKeyModalOpen), true);
   assert.ok(await dialog.evaluate(el => el.contains(document.activeElement)));
-  const tabStops = dialog.locator('button:visible:enabled, select:visible:enabled');
+  // The settings page includes a focusable document and links after the last button.
+  const tabStops = dialog.locator(':is(button:enabled, select:enabled, a[href], input:enabled, textarea:enabled, [tabindex="0"]):visible:not([tabindex="-1"])');
   await tabStops.last().focus();
   await page.keyboard.press('Tab');
   assert.ok(await tabStops.first().evaluate(el => document.activeElement === el), 'Tab wraps to the first control');
@@ -88,7 +89,7 @@ try {
     window.__store.getState().setNodes([{ id: 'layer-reader', type: 'thought', position: { x: 0, y: 0 }, data: {
       question: 'Reader fixture', response: '', responses: [], responseIndex: 0, stepKind: 'file', isCollapsed: false, isEditing: false, isLoading: false, tokenCount: 0, highlights: [],
       attachments: [{ id: 'pdf-fixture', name: 'Fixture.pdf', type: 'application/pdf', content, size, numPages: 1,
-        pdfAnnotations: [{ id: 'layer-comment', page: 1, rects: [[0.07, 0.09, 0.25, 0.04]], kind: 'highlight',
+        pdfAnnotations: [{ id: 'layer-comment', page: 1, text: 'Reader annotation', rects: [[0.07, 0.09, 0.25, 0.04]], kind: 'highlight',
           color: '#f4cc48', comment: 'Original comment', createdAt: '2026-01-01T00:00:00Z' }] }],
     } }]);
     window.__store.getState().setEdges([]);
@@ -96,21 +97,27 @@ try {
     window.__ui.getState().setReaderNodeId('layer-reader', { attachmentId: 'pdf-fixture' });
   }, { content: Buffer.from(bytes).toString('base64'), size: bytes.length });
   const readerPdf = page.locator('[data-reader-body] [data-pdf-document="pdf-fixture"]');
-  const pin = readerPdf.locator('[data-pdf-comment-pin="layer-comment"]');
-  const comment = readerPdf.locator('[data-pdf-comment-editor="layer-comment"]');
+  const mark = readerPdf.locator('[data-pdf-annotation="layer-comment"]');
+  const comment = page.locator('[data-pdf-comment-editor="layer-comment"]');
+  const preview = page.locator('[data-pdf-comment-preview="layer-comment"]');
   const editor = comment.locator('textarea');
   const savedComment = () => page.evaluate(() => window.__store.getState().nodes.find(node => node.id === 'layer-reader').data.attachments[0].pdfAnnotations[0].comment);
-  await pin.click();
+  await readerPdf.locator('[data-pdf-mode="comment"]').click();
+  await mark.click();
+  assert.equal(await preview.locator('p').innerText(), 'Original comment');
+  await preview.locator('[data-pdf-edit-comment]').click();
   await editor.fill('Suspended comment draft');
-  await readerPdf.locator('.pdf-document-page-label').click();
+  // Click the reading gutter outside the editor without annotating the page.
+  await readerPdf.locator('.pdf-document-pages').click({ position: { x: 5, y: 30 } });
   await editor.waitFor({ state: 'detached' });
   assert.equal(await savedComment(), 'Original comment');
-  await pin.click();
+  await mark.click();
   assert.equal(await editor.inputValue(), 'Suspended comment draft');
   await editor.press('Escape');
   await editor.waitFor({ state: 'detached' });
   assert.equal(await page.evaluate(() => window.__ui.getState().readerNodeId), 'layer-reader');
-  await pin.click();
+  await mark.click();
+  await preview.locator('[data-pdf-edit-comment]').click();
   assert.equal(await editor.inputValue(), 'Original comment');
   await editor.fill('Explicitly saved comment');
   await comment.getByRole('button', { name: /^(Save|保存)$/i }).click();

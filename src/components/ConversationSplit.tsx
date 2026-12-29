@@ -12,6 +12,7 @@ interface Props {
   question: ReactNode;
   questionActions?: ReactNode;
   questionEditing?: boolean;
+  readingMode?: 'split' | 'adaptive' | 'continuous';
   hasBranches?: boolean;
   answer: ReactNode;
   answerEditor?: {
@@ -20,6 +21,9 @@ interface Props {
     onBlur: FocusEventHandler<HTMLDivElement>;
   };
 }
+
+// Keep enough room for the question, divider and one line of answer.
+const minimumSplitHeight = 112;
 
 interface Drag {
   nodeId: string;
@@ -38,7 +42,7 @@ export default function ConversationSplit({ enabled, ...props }: Props) {
     : <>{props.question}{props.questionActions}{props.answer}</>;
 }
 
-function ResizableConversation({ nodeId, surface, question, questionActions, questionEditing, hasBranches, answer, answerEditor }: Omit<Props, 'enabled'>) {
+function ResizableConversation({ nodeId, surface, question, questionActions, questionEditing, readingMode, hasBranches, answer, answerEditor }: Omit<Props, 'enabled'>) {
   const t = useT();
   const id = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -47,21 +51,30 @@ function ResizableConversation({ nodeId, surface, question, questionActions, que
   const answerRef = useRef<HTMLDivElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Drag | null>(null);
-  const [contentHeight, setContentHeight] = useState({ question: 0, answer: 0, tools: 0, total: 0, branches: 0, branchEditing: false, editorMinimum: 0 });
+  const [contentHeight, setContentHeight] = useState({ question: 0, answer: 0, tools: 0, divider: 0, total: 0, branches: 0, branchEditing: false, editorMinimum: 0 });
   // A docked action row needs room for the bubble, the divider and a line of answer.
   // In a shorter viewport the actions scroll with the question.
-  const dockQuestionActions = contentHeight.total >= 112;
+  const dockQuestionActions = contentHeight.total >= minimumSplitHeight;
+  // Splitting a few remaining pixels creates two unreadable slivers. Keep
+  // the same panes mounted and let their parent scroll them as one document.
   const [preview, setPreview] = useState<{ nodeId: string; ratio: number; height: number } | null>(null);
+  const continuous = !preview && (readingMode === 'continuous' || (readingMode === 'adaptive' && !dockQuestionActions));
   const savedRatio = useStore(s => s.nodes.find(n => n.id === nodeId)?.data.questionHeightRatio);
   const setRatio = useStore(s => s.setQuestionHeightRatio);
-  const fullHeight = contentHeight.question + contentHeight.answer + contentHeight.tools + 13;
+  const questionLimit = contentHeight.question + 1;
+  const fixedRows = contentHeight.tools + contentHeight.divider;
+  const fullHeight = questionLimit + contentHeight.answer + fixedRows;
   // CSS caps the split at the space below the prelude. Static exports have no observer.
   const panelHeight = surface === 'panel' ? preview?.height ?? (contentHeight.total ? fullHeight : '100%') : undefined;
   // Keep the reading allocation available for writing, including when the draft is cleared.
   // An editor already fills its pane, so adding rounding slack here would grow it on every resize observation.
   const readingHeight = answerEditor?.readingHeight;
-  const answerLimit = readingHeight === undefined ? contentHeight.answer + 1 : Math.max(contentHeight.answer, readingHeight);
-  const available = Math.max(0, Math.min(contentHeight.total - contentHeight.tools - 12, contentHeight.question + 1 + answerLimit));
+  const paneHeight = contentHeight.total - fixedRows;
+  // On a fixed card the save/cancel row can be shorter than the reading
+  // footer. Give spare space to the textarea once the whole question fits.
+  const answerLimit = readingHeight === undefined ? contentHeight.answer + 1
+    : Math.max(contentHeight.answer, readingHeight, paneHeight - questionLimit);
+  const available = Math.max(0, Math.min(paneHeight, questionLimit + answerLimit));
   // While editing a branch, fit the editor and question up to the natural
   // content height. Reading shares the space below the branches. Manual splits win.
   let initialRatio = DEFAULT_QUESTION_HEIGHT_RATIO;
@@ -71,11 +84,13 @@ function ResizableConversation({ nodeId, surface, question, questionActions, que
   }
   const ratio = preview?.nodeId === nodeId ? preview.ratio : questionHeightRatio(savedRatio ?? initialRatio);
   const minimum = available ? Math.max(0, 1 - answerLimit / available) : 0;
-  const maximum = available ? Math.min(1, (contentHeight.question + 1) / available) : 1;
+  const maximum = available ? Math.min(1, questionLimit / available) : 1;
   const effectiveRatio = Math.min(maximum, Math.max(minimum, ratio));
   const lowerRatio = Math.max(MIN_QUESTION_HEIGHT_RATIO, minimum);
   const upperRatio = Math.min(MAX_QUESTION_HEIGHT_RATIO, maximum);
-  const adjustable = available > 0 && (upperRatio - lowerRatio) * available > 1;
+  // The content limits include one pixel of rounding slack. A ratio round-trip
+  // can turn that pixel into 1.00000000000001 even when both panes already fit.
+  const adjustable = !continuous && available > 0 && (upperRatio - lowerRatio) * available > 1 + Number.EPSILON * available;
   const boundedRatio = (value: number) => Math.min(upperRatio, Math.max(lowerRatio, value));
   // Keep each flex weight above one: after the shorter pane hits its content
   // ceiling, the remaining pane must consume all remaining space, not a fraction.
@@ -101,13 +116,14 @@ function ResizableConversation({ nodeId, surface, question, questionActions, que
         + parseFloat(getComputedStyle(viewport).minHeight) - parseFloat(getComputedStyle(composer).paddingBottom) : 0;
       const answer = answerRef.current?.offsetHeight ?? 0;
       const tools = toolsRef.current?.offsetHeight ?? 0;
+      const divider = dividerRef.current?.offsetHeight ?? 0;
       const total = rootRef.current?.offsetHeight ?? 0;
       const group = hasBranches || surface === 'panel' ? questionRef.current?.querySelector<HTMLElement>('.branch-messages') : null;
       const branches = group?.offsetHeight ?? 0;
       const branchEditing = !!group?.querySelector('[data-branch-prompt-editor]');
-      setContentHeight(current => current.question === question && current.answer === answer && current.tools === tools
+      setContentHeight(current => current.question === question && current.answer === answer && current.tools === tools && current.divider === divider
         && current.total === total && current.branches === branches && current.branchEditing === branchEditing && current.editorMinimum === editorMinimum
-        ? current : { question, answer, tools, total, branches, branchEditing, editorMinimum });
+        ? current : { question, answer, tools, divider, total, branches, branchEditing, editorMinimum });
     };
     const observer = new ResizeObserver(measure);
     observer.observe(questionRef.current);
@@ -115,6 +131,7 @@ function ResizableConversation({ nodeId, surface, question, questionActions, que
     if (source) observer.observe(source);
     if (viewport) observer.observe(viewport);
     if (toolsRef.current) observer.observe(toolsRef.current);
+    if (dividerRef.current) observer.observe(dividerRef.current);
     if (rootRef.current) observer.observe(rootRef.current);
     // A remounted canvas card receives its first size before paint. Use its
     // intrinsic content for that layout instead of forcing layout per card.
@@ -194,13 +211,14 @@ function ResizableConversation({ nodeId, surface, question, questionActions, que
   // the response actions outside that scroll, alongside the reading layout.
   const scrollEditor = surface === 'node' && questionEditing;
   return (
-    <div ref={rootRef} className={`conversation-split${preview?.nodeId === nodeId ? ' conversation-split--dragging' : ''}${scrollEditor ? ' overflow-y-auto! overscroll-contain nowheel' : ''}`}
+    <div ref={rootRef} data-continuous-reading={continuous || undefined}
+      className={`conversation-split${preview?.nodeId === nodeId ? ' conversation-split--dragging' : ''}${scrollEditor || continuous ? ' overflow-y-auto! overscroll-contain nowheel' : ''}`}
       style={{ '--conversation-natural-height': awaitingNodeSize ? 'auto' : `${fullHeight}px`, height: panelHeight,
-        minHeight: scrollEditor ? contentHeight.editorMinimum : undefined } as CSSProperties}
+        minHeight: scrollEditor ? contentHeight.editorMinimum : readingMode === 'continuous' ? minimumSplitHeight : undefined } as CSSProperties}
       data-conversation-split={surface} data-conversation-node-id={nodeId}>
       <div id={`${id}-question`} className="conversation-split-question nodrag nopan nowheel"
         data-conversation-split-question data-question-editing={questionEditing || undefined}
-        style={{ flexGrow: questionGrow, maxHeight: contentHeight.total ? contentHeight.question + 1 : undefined }}>
+        style={{ flexGrow: questionGrow, maxHeight: contentHeight.total ? questionLimit : undefined }}>
         <div ref={questionRef} className="conversation-split-content">{question}{!dockQuestionActions && questionActions}</div>
       </div>
       {surface === 'node' && <div ref={toolsRef} className="shrink-0" data-split-question-tools>

@@ -1,10 +1,10 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import './CanvasLayoutPanel.css';
 
 type Props<V extends string> = {
   label: string;
   value: V;
-  choices: { value: V; label: string; disabled?: boolean }[];
+  choices: { value: V; label: string; preview?: ReactNode; disabled?: boolean }[];
   disabled?: boolean;
   optionMarker?: `data-${string}`;
   onChange: (value: V) => void;
@@ -18,7 +18,7 @@ export default function CanvasLayoutChoices<V extends string>({ label, value, ch
       {choices.map(choice => <label key={choice.value} className="canvas-layout-choice">
         <input type="radio" name={name} value={choice.value} checked={value === choice.value} {...(optionMarker && { [optionMarker]: choice.value })}
           disabled={choice.disabled} onChange={() => onChange(choice.value)} />
-        <span>{choice.label}</span>
+        <span>{choice.preview}{choice.label}</span>
       </label>)}
     </div>
   </fieldset>;

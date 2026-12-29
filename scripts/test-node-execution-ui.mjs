@@ -100,13 +100,13 @@ try {
   const codexOption = picker().locator('[data-node-execution-option="codex"]');
   const canvasInput = card().locator('[data-canvas-question-editor]');
   await canvasInput.fill(draft);
-  assert.equal(await codexOption.getAttribute('aria-label'), 'Agent 执行');
+  assert.equal(await codexOption.getAttribute('aria-label'), 'Agent');
   // The compact question bar shows an icon and a tooltip instead of the text label.
   if (await codexOption.locator('.draft-execution-label').isVisible()) {
-    assert.equal(await codexOption.innerText(), 'Agent 执行');
+    assert.equal(await codexOption.innerText(), 'Agent');
   } else {
     assert.ok(await codexOption.locator(':scope > svg:first-child').isVisible());
-    assert.equal(await codexOption.getAttribute('data-tooltip'), 'Agent 执行');
+    assert.equal(await codexOption.getAttribute('data-tooltip'), 'Agent');
   }
   assert.equal(codexQueries, 0, 'Choosing API must not launch runtime discovery');
   const firstCatalogRequest = page.waitForRequest(request => {
@@ -152,7 +152,7 @@ try {
   await panel.getByText('API test model', { exact: true }).waitFor({ state: 'visible' });
   assert.ok((await panel.textContent()).includes('API test model'));
   assert.ok(!(await panel.textContent()).includes('test-model'));
-  await panel.locator('[data-draft-source-back]').getByText('API', { exact: true }).click();
+  await panel.locator('[data-draft-source-back]').getByText('Chat', { exact: true }).click();
   await panel.getByRole('button', { name: /Test API/i }).waitFor();
   await page.keyboard.press('Escape');
   pass('API type filters agent models and explicit node type survives global selection changes.');
@@ -191,7 +191,13 @@ try {
   await page.evaluate(async () => { document.documentElement.dataset.theme = 'light'; (await window.__importLive('/src/i18n/index.ts')).useI18n.getState().setLang('zh'); window.__rf.setViewport({ x: 100, y: 150, zoom: 1 }, { duration: 0 }); });
   await settle();
   await page.waitForTimeout(500);
-  assert.match(await picker().locator('[data-node-execution-option="api"]').getAttribute('aria-label'), /API.*Test API/);
+  const chatOption = picker().locator('[data-node-execution-option="api"]');
+  assert.equal(await chatOption.getAttribute('aria-label'), 'Chat');
+  assert.equal(await chatOption.getAttribute('aria-pressed'), 'true');
+  assert.match(await picker().locator('[data-model-picker-trigger]').getAttribute('aria-label'), /api-test/);
+  await chatOption.click();
+  await panel.getByRole('button', { name: /Test API/i }).waitFor();
+  await page.keyboard.press('Escape');
   await page.screenshot({ path: `${out}/light-zh.png`, animations: 'disabled' });
   await page.evaluate(async () => { document.documentElement.dataset.theme = 'dark'; (await window.__importLive('/src/i18n/index.ts')).useI18n.getState().setLang('en'); });
   await page.setViewportSize({ width: 900, height: 800 });
@@ -220,12 +226,20 @@ try {
   assert.equal((await data()).executionKind, 'codex');
   assert.equal(await focus.locator('[data-conversation-question] textarea').inputValue(), 'Panel draft stays here');
   await focusPicker.locator('[data-node-execution-option="codex"]').click();
-  await panel.locator('[data-draft-manage-connections]').click();
+  // Connection details and execution settings have distinct destinations.
+  assert.equal(await panel.locator('[data-draft-manage-connections]').count(), 1);
+  await panel.locator('[data-configure-agent]').click();
   await page.locator('[data-agent-connection-status="disconnected"]').waitFor();
   runtimeOnline = true;
   await page.locator('[data-agent-connect]').click();
   await page.locator('[data-agent-connection-status="connected"]').waitFor();
+  const tool = page.locator('[data-runtime="codex"] .agent-tool-toggle');
+  assert.equal(await tool.getAttribute('aria-expanded'), 'true');
   await page.keyboard.press('Escape');
+  await settle();
+  assert.equal(await tool.getAttribute('aria-expanded'), 'false', 'First Escape collapses the selected tool');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-settings-backdrop]').waitFor({ state: 'hidden' });
   await focusPicker.locator('[data-model-picker-trigger]').waitFor();
   assert.equal(await focus.locator('[data-question-send]').isEnabled(), true);
   assert.equal(await focus.locator('[data-conversation-question] textarea').inputValue(), 'Panel draft stays here');

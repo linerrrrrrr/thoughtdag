@@ -6,7 +6,7 @@ title: Supported inputs
 
 | Input | Direct support | Notes |
 |---|---:|---|
-| PDF | Yes | Local rendering, extracted text, passage and rectangle questions, page provenance |
+| PDF | Yes | Local rendering, extracted text, text and image clipping, page links |
 | Images | Yes | Pixel input when supported; optional extracted companion text |
 | HTML / HTM | Yes | Scripts removed; readable content extracted; slide-like HTML detected as pages |
 | Web URL | Yes | Time-stamped snapshot when the page can be retrieved |

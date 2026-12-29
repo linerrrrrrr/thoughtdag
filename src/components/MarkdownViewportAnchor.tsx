@@ -25,6 +25,7 @@ export default class MarkdownViewportAnchor extends Component<Props> {
   private stop?: () => void;
   private listeners?: AbortController;
   private resize?: ResizeObserver;
+  private aligned?: { view: HTMLElement; top: number };
   private mounted = false;
 
   componentDidMount() {
@@ -50,7 +51,11 @@ export default class MarkdownViewportAnchor extends Component<Props> {
     }
   };
   private onInteraction = () => { this.pointer = undefined; this.beforeReset = undefined; this.stopResizing(); };
-  private stopResizing = () => { this.resize?.disconnect(); this.resize = undefined; };
+  private stopResizing = () => {
+    this.resize?.disconnect();
+    this.resize = undefined;
+    this.aligned = undefined;
+  };
 
   // Only a surface that has actually been scrolled tracks subsequent reflow.
   private rememberReading = (event: Event) => {
@@ -59,6 +64,18 @@ export default class MarkdownViewportAnchor extends Component<Props> {
     if (!surface || !event.target.contains(surface)) return;
     const view = readingScrollport(surface);
     if (event.target !== view) return;
+    // Resize correction also emits scrollend. Re-capturing at the rounded
+    // offset would replace the reader's line and accumulate drift on resize.
+    const aligned = this.aligned;
+    this.aligned = undefined;
+    if (aligned?.view === view && aligned.top === view.scrollTop) return;
+    if (view.hasAttribute('data-continuous-reading')) {
+      // The question and answer share this scrollport. Retire the other
+      // turn's anchor even when its text has scrolled completely out of view.
+      // At the very top keep the inset instead of aligning a line by ratio.
+      this.stopResizing();
+      if (view.scrollTop <= 0) return;
+    }
     const { source, memoryKey } = this.props;
     const bookmark = captureMarkdown(surface, source);
     if (!bookmark) return;
@@ -70,7 +87,10 @@ export default class MarkdownViewportAnchor extends Component<Props> {
     this.stopResizing();
     this.resize = new ResizeObserver(() => {
       if (!this.props.covered && !this.props.streaming && this.props.source === source && surface.isConnected && !surface.closest('[data-reading-zoom-pending]')) {
-        restoreMarkdown(surface, source, bookmark, false);
+        const before = view.scrollTop;
+        if (restoreMarkdown(surface, source, bookmark, false) && view.scrollTop !== before) {
+          this.aligned = { view, top: view.scrollTop };
+        }
       }
     });
     this.resize.observe(view);

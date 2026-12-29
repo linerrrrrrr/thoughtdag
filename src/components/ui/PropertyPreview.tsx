@@ -7,6 +7,8 @@ import { fitPropertyPreview, propertyPreviewDescriptor, rejectPropertyPreview, t
 import { canvasTypeVariables } from '../../lib/canvas-typography';
 import { nodeShellMetrics } from '../../lib/node-shell-metrics';
 import { rulerGeometry, sideAnchorOffset } from '../../lib/canvas-dimensions';
+import { DEFAULT_RULER_STYLE, rulerColumns, rulerDesign, rulerPreset, rulerNumberScale } from '../../lib/ruler-design';
+import { rulerGlyph } from '../../lib/ruler-glyph';
 import { screenToUi } from '../../lib/ui-scale';
 import { DEFAULT_EDGE_ROUTING_SETTINGS, nativeBezier } from '../../lib/edge-path-geometry';
 import { edgeAdornments } from '../../lib/edge-adornments';
@@ -188,7 +190,8 @@ function PreviewNode({ rule, context, children }: Pick<SceneProps, 'rule' | 'con
   const shellSample = rule.id === 'width' || rule.id === 'height' || rule.id === 'outerRadius' ? rule.id : undefined;
   return <div className="property-preview-node" data-preview-node data-rule-sample={shellSample}
     data-preview-selected={shellSample ? 'shell' : undefined}
-    style={{ ...lengthStyle(g.width, g.height), borderRadius: g.outer, '--preview-border': `${g.border}px` } as CSSProperties}>
+    style={{ ...lengthStyle(g.width, g.height), borderRadius: g.outer, '--preview-border': `${g.border}px`,
+      '--preview-head-height': `${g.bodyTop - g.border}px` } as CSSProperties}>
     <div className="property-preview-inner" data-rule-sample={rule.id === 'innerRadius' ? rule.id : undefined}
       data-preview-selected={rule.id === 'innerRadius' ? 'inner' : undefined} style={{ inset: g.border, borderRadius: g.inner }} />
     <div className="property-preview-node-content" style={{ borderRadius: g.inner }}>
@@ -219,9 +222,10 @@ function NodePropertyScene({ rule, context, descriptor }: SceneProps) {
   const overview = descriptor.part === 'overview' || descriptor.part === 'overviewHit';
   const visiblePort = pixels(overview ? 'overviewPort' : 'port', context);
   const hitPort = pixels(overview ? 'overviewPortHit' : 'portHit', context);
-  const axisX = g.width + pixels('rulerGap', context);
-  const tick = pixels('rulerTick', context), track = pixels('rulerTrack', context);
-  const chapter = pixels('rulerThickness', context), highlight = pixels('rulerHighlightThickness', context);
+  const rulerStyle = descriptor.part === 'track' ? 'dual-track' : context.ruler?.style ?? DEFAULT_RULER_STYLE;
+  const design = context.ruler && descriptor.part !== 'track' ? rulerDesign(context.ruler)
+    : rulerPreset(rulerStyle, context.ruler?.trackWidth);
+  const unit = context.zoom / context.tokens.density;
   return <div className="property-preview-origin">
     <PreviewNode rule={rule} context={context}>
       {kind === 'shell' && (descriptor.part === 'width' || descriptor.part === 'height') && <PreviewMeasure axis={descriptor.part === 'width' ? 'x' : 'y'} x={descriptor.part === 'width' ? 0 : -16} y={descriptor.part === 'width' ? g.height + 12 : 0} value={selected} />}
@@ -244,14 +248,29 @@ function NodePropertyScene({ rule, context, descriptor }: SceneProps) {
         style={{ ...lengthStyle(visiblePort, visiblePort), borderRadius: pixels('portRadius', context), '--preview-port-border': `${2 * context.zoom / context.tokens.density}px` } as CSSProperties} />
     </div>}
     {kind === 'ruler' && <>
-      <div className="property-preview-ruler" data-rule-sample={descriptor.part === 'track' ? id : undefined}
-        data-preview-selected={descriptor.part === 'track' ? 'track' : undefined}
-        style={{ left: axisX - track / 2, top: rulerGeometry.inset * context.zoom / context.tokens.density, width: track,
-          height: Math.max(0, context.height - 2 * rulerGeometry.inset) * context.zoom / context.tokens.density }}>
-        {(['chapter', 'section', 'highlight'] as const).map((part, i) => <span key={part} data-ruler-kind={part}
-          data-rule-sample={(part === 'chapter' && (descriptor.part === 'tick' || descriptor.part === 'thickness')) || (part === 'highlight' && descriptor.part === 'highlight') ? id : undefined}
-          data-preview-selected={(part === 'chapter' && (descriptor.part === 'tick' || descriptor.part === 'thickness')) || (part === 'highlight' && descriptor.part === 'highlight') ? 'tick' : undefined}
-          style={{ left: (track - tick) / 2, top: `${20 + i * 30}%`, width: tick, height: part === 'highlight' ? highlight : chapter }} />)}
+      <div className="property-preview-ruler" data-ruler-style={rulerStyle} data-ruler-label={design.mark}
+        style={{ left: g.width, top: rulerGeometry.inset * unit,
+          height: Math.max(0, context.height - 2 * rulerGeometry.inset) * unit }}>
+        {design.solid && rulerColumns(design).map((col, i) =>
+          <i key={i} data-rule-sample={!i && descriptor.part === 'track' ? id : undefined}
+            data-preview-selected={!i && descriptor.part === 'track' ? 'track' : undefined}
+            style={{ left: col.left * unit, width: col.width * unit }} />)}
+        {(['chapter', 'section', 'highlight'] as const).map((part, i) => {
+          const glyph = rulerGlyph(rulerStyle, part, context.ruler?.trackWidth, 2, design);
+          const measured = part === 'section' && (descriptor.part === 'tick' || descriptor.part === 'thickness')
+            || part === 'highlight' && descriptor.part === 'highlight';
+          const height = part === 'highlight' && descriptor.part !== 'track'
+            ? pixels('rulerHighlightThickness', context) : glyph.height * unit;
+          return <span key={part} data-ruler-kind={part}
+            data-rule-sample={measured ? id : undefined} data-preview-selected={measured ? 'tick' : undefined}
+            style={{ left: glyph.left * unit, top: `${20 + i * 30}%`, width: glyph.width * unit, height }}>
+            {glyph.labelX !== undefined && <svg className="text-meta" aria-hidden="true" viewBox="0 0 20 20"
+              width={20 * unit} height={20 * unit} style={{ left: (glyph.labelX - glyph.left - 10) * unit,
+                top: (height - 20 * unit) / 2 }}>
+              <text transform={`translate(10 10) scale(${rulerNumberScale(design)})`} textAnchor="middle" dominantBaseline="central" fill="currentColor">01</text>
+            </svg>}
+          </span>;
+        })}
       </div>
       {descriptor.part === 'gap' && <PreviewMeasure id={id} axis="x" x={g.width} y={g.height + 12} value={pixels('rulerGap', context)} />}
     </>}
@@ -262,14 +281,14 @@ function OverviewPropertyScene({ rule, context, descriptor }: SceneProps) {
   const t = useT();
   const compact = descriptor.part === 'compact';
   const size = pixels(compact ? 'compact' : 'summary', context), title = pixels('summaryTitle', context);
-  const width = Math.max(pixels('width', context), size * 9), inset = size;
+  const width = Math.max(pixels('width', context), size * 9);
   return <div className="property-preview-origin"><div className="property-preview-node property-preview-overview"
-    style={{ width, padding: inset, borderRadius: pixels('outerRadius', context), '--preview-border': `${context.zoom / context.tokens.density}px` } as CSSProperties}>
+    style={{ width, '--preview-inset': `${size}px`, borderRadius: pixels('outerRadius', context), '--preview-border': `${context.zoom / context.tokens.density}px` } as CSSProperties}>
     <strong data-preview-type style={typeStyle(compact ? size : title)} data-rule-sample={compact || descriptor.part === 'title' ? rule.id : undefined}
       data-canvas-typography-sample={compact ? 'compact' : undefined} data-canvas-typography-heading={compact ? undefined : 'summary'}
       data-preview-selected={compact || descriptor.part === 'title' ? 'text' : undefined}>{t('canvasType.previewQuestion')}</strong>
     {!compact && <p data-preview-type data-rule-sample={descriptor.part === 'summary' ? rule.id : undefined} data-canvas-typography-sample="summary"
-      data-preview-selected={descriptor.part === 'summary' ? 'text' : undefined} style={{ ...typeStyle(size), marginTop: inset / 2 }}>{t('canvasType.previewAnswer')}</p>}
+      data-preview-selected={descriptor.part === 'summary' ? 'text' : undefined} style={typeStyle(size)}>{t('canvasType.previewAnswer')}</p>}
   </div></div>;
 }
 
@@ -296,7 +315,7 @@ function CompactPropertyScene({ rule, context, descriptor, fit }: SceneProps) {
           data-node-overview-surface="compact" data-node-overview-kind={pair ? 'markdown' : file ? 'file' : 'thought'}
           data-type-surface="canvas-geometry" inert style={{ ...nodeShellMetrics(context.width, context.height), width: context.width,
             left: pair && axis === 'x' ? start : 0, top: pair && axis === 'y' ? start : 0 }}>
-          <NodeOverviewBody compact showPreview={false} variant={pair ? 'markdown' : file ? 'file' : 'thought'}
+          <NodeOverviewBody compact variant={pair ? 'markdown' : file ? 'file' : 'thought'}
             name={pair ? name : file ? t('canvasType.sampleFile') : t('canvasType.previewQuestion')}
             fileTypes={file ? ['PDF'] : undefined} action={!pair && !file && <button type="button" tabIndex={-1}
               aria-label={t('ctx.openPanel')} className="property-preview-node-action"><BookOpen strokeWidth={1.75} /></button>} />
@@ -432,7 +451,7 @@ function InterfacePropertyScene({ rule, context, descriptor }: SceneProps) {
         {['collectionGroup', 'settingsSection', 'sectionGap', 'rowGap'].includes(part) && <span className="text-control">{t('canvasType.sampleFirst')}</span>}
       </div>
       <div className="property-preview-interface-entry" data-entry-role={part === 'hint' || part === 'collectionDetail' ? 'hint' : 'item'}>
-        <span className={part === 'hint' || part === 'collectionDetail' ? 'text-meta' : 'text-control'}>{t('canvasType.sampleAnswerShort')}</span>
+        <span className={part === 'collectionDetail' ? 'text-meta' : 'text-control'}>{t('canvasType.sampleAnswerShort')}</span>
         {['collectionGroup', 'settingsSection', 'sectionGap'].includes(part) && <span className="text-control">{t('canvasType.sampleNext')}</span>}
       </div>
     </div>

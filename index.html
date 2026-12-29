@@ -9,6 +9,15 @@
     </style>
     <script>
       (() => {
+        if (window.frameElement?.hasAttribute('data-visual-frame')) {
+          // Recorded Markdown may contain remote images. Keep the preview local.
+          const policy = document.createElement('meta');
+          policy.httpEquiv = 'Content-Security-Policy';
+          policy.content = "img-src 'self' data: blob:; media-src 'self' data: blob:; frame-src 'self' blob: data:; " +
+            "connect-src 'self' data: blob:; object-src 'none'; form-action 'none'";
+          document.head.append(policy);
+          return;
+        }
         const viewer = location.hash.startsWith('#view=');
         let lighting = viewer ? null : window.desktop?.startupLighting;
         try {

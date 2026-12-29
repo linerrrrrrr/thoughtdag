@@ -182,6 +182,7 @@ try {
   await checkRequest('jev-latest');
   await openSettingsSection(page, 'general');
   await page.locator('[data-menu-language]').getByRole('button', { name: '中文' }).click();
+  await openSettingsSection(page, 'visual');
   await page.locator('[data-appearance-lighting] button:has([data-lighting="dark"])').click();
   await openSettingsSection(page, 'judge');
   await page.getByRole('textbox', { name: '模型 ID' }).fill('model/中文');

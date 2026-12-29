@@ -10,7 +10,6 @@ import './JudgeSettings.css';
 const PROVIDERS: JudgeProviderId[] = ['openrouter', 'typesafe', 'cloudflare', 'custom', 'llm'];
 const MODEL_DRAFT = 'settings:judge:custom-model';
 type ConnectionField = 'openrouterKey' | 'typesafeKey' | 'cloudflareAccount' | 'cloudflareToken' | 'customUrl' | 'customKey';
-const fieldStyle = 'settings-field-control min-h-8 rounded-control border border-line bg-wash px-2 py-1 text-control text-ink focus-visible:outline-accent';
 
 export default function JudgeSettings() {
   const provider = useUiStore(state => state.judge.provider);
@@ -114,7 +113,7 @@ function JudgeSources() {
         <select id={`${formId}-provider`} aria-describedby={judgeCfg.provider === 'llm' ? `${formId}-llm-hint` : undefined}
           value={judgeCfg.provider === 'none' ? 'openrouter' : judgeCfg.provider}
           onChange={(e) => { setJudge({ provider: e.target.value as JudgeProviderId }); setTest(null); }}
-          className={fieldStyle} data-judge-provider>
+          data-editor="field" className="settings-field-control" data-judge-provider>
           {PROVIDERS.map((p) => <option key={p} value={p}>{providerLabel(p)}</option>)}
         </select>
       </div>
@@ -151,19 +150,21 @@ function JudgeSources() {
         </div>
         {field('judge.keyOptional', 'customKey', { secret: true })}
       </>)}
-      <div className="flex flex-wrap items-center justify-end gap-2 [overflow-wrap:anywhere]" aria-live="polite">
+      <div data-action-group="form" className="[overflow-wrap:anywhere]" aria-live="polite">
         {testing && !test && <span className="text-control text-ink-faint">{t('judge.checking')}</span>}
         {test && !modelChanged && !changed && (test.ok
           ? <span className="text-control text-ink-muted font-mono" data-judge-test-result>{fmt(t('judge.available'), { model: test.r.model || providerLabel(test.r.provider), ms: test.r.ms, c: t(test.r.calibrated ? 'judge.calibrated' : 'judge.uncalibrated') })}</span>
           : <span className="text-control text-danger" data-judge-test-result>{fmt(t('judge.unavailable'), { e: test.error })}</span>)}
         {tripped && <span className="text-control text-warning" data-judge-tripped>{fmt(t('judge.trippedNow'), { s: Math.max(1, Math.round((tripped.until - Date.now()) / 1000)) })}</span>}
-        {changed && <>
-          <button type="button" className="min-h-8 rounded-control px-3 py-1 text-control text-ink-muted hover:bg-wash" onClick={cancelConnection}>{t('common.cancel')}</button>
-          <button type="button" data-judge-apply className="min-h-8 rounded-control px-3 py-1 text-control bg-action text-white hover:bg-action-strong" onClick={applyConnection}>{t('judge.applyConnection')}</button>
-        </>}
-        <button type="button" onClick={() => void runTest()} disabled={testing || !configured || modelChanged || changed} className="min-h-8 text-control px-3 py-1 rounded-control bg-accent/10 text-accent-strong hover:bg-accent/20 disabled:opacity-50 flex items-center gap-1.5" data-judge-test>
-          {testing && <Loader2 size={14} className="animate-spin" aria-hidden="true" />} {t('judge.test')}
+        <button type="button" onClick={() => void runTest()} disabled={testing || !configured || modelChanged || changed}
+          data-button="secondary" aria-busy={testing || undefined} data-judge-test>
+          <span data-button-label>{t('judge.test')}</span>
+          {testing && <Loader2 size={16} data-button-progress className="motion-safe:animate-spin" aria-hidden />}
         </button>
+        {changed && <div data-action-pair>
+          <button type="button" data-button="quiet" onClick={cancelConnection}>{t('common.cancel')}</button>
+          <button type="button" data-judge-apply data-button="primary" onClick={applyConnection}>{t('judge.applyConnection')}</button>
+        </div>}
       </div>
     </div>
   );

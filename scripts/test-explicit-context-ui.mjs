@@ -32,7 +32,11 @@ try {
   await page.addInitScript(() => {
     window.lookups = 0;
     window.desktopWhy = {
-      dossiers: async () => [], topics: async () => ({ topics: [] }),
+      dossiers: async () => [], topics: async () => ({ topics: [], turns: 128 }),
+      memories: async () => ['codex', 'codex', 'claude-code'].map((runner, i) => ({
+        runner, id: 'file-' + i, file: 'D:/fixture/notes-' + i + '.md', title: 'Notes ' + i,
+        entries: i === 0 ? 3 : 1, headings: i === 0 ? ['A', 'B', 'C'] : ['Notes'],
+      })),
       find: async () => { window.lookups++; return { hits: [] }; },
     };
     let listener;
@@ -87,27 +91,202 @@ try {
   await load();
   await page.evaluate(() => {
     const ui = window.__ui.getState();
+    window.topicWrites = [];
+    window.desktopWhy.setTopics = async topics => { window.topicWrites.push(topics); return topics; };
+    window.desktopWhy.topics = async () => ({
+      topics: (window.topicWrites.at(-1) ?? [{ id: 'site', name: 'Site survey', description: '' }]).map(t => ({ ...t, count: 1 })),
+      labeled: 1, turns: 128, status: { running: false },
+    });
+    window.desktopWhy.dossierPending = async (id, item) => { window.filed = { id, ...item }; };
     ui.setMemoryEnabled(true);
     ui.setRecallEnabled(true);
     ui.setMemoryManagerOpen(true);
   });
   const toggle = key => page.locator('[data-mp-toggle="' + key + '"]');
+  const preferences = page.locator('[data-mp-section="settings"]');
+  const help = preferences.locator('button[data-tooltip-toggle]');
+  const tip = page.getByRole('tooltip');
+  await help.first().waitFor();
+  assert.equal(await help.count(), 4);
+  for (const button of await help.all()) {
+    const text = await button.getAttribute('data-tooltip');
+    assert.ok(text);
+    assert.ok(!(await preferences.innerText()).includes(text), 'Help stays out of the resting layout');
+    assert.equal(await button.evaluate(el => document.getElementById(el.getAttribute('aria-describedby'))?.textContent), text);
+  }
+  await help.first().hover();
+  await tip.waitFor();
+  assert.equal(await tip.innerText(), await help.first().getAttribute('data-tooltip'));
+  await page.mouse.move(0, 0);
+  await tip.waitFor({ state: 'hidden' });
   await toggle('explicit').click();
   for (const key of ['memory', 'recall']) {
     assert.equal(await toggle(key).getAttribute('aria-checked'), 'false');
     assert.ok(await toggle(key).isDisabled());
   }
+  await toggle('explicit').press('Tab');
+  await tip.waitFor();
+  assert.equal(await tip.innerText(), await help.nth(1).getAttribute('data-tooltip'));
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await tip.waitFor({ state: 'hidden' });
+  assert.ok(await preferences.isVisible(), 'Closing pinned help keeps the memory dialog open');
+  assert.equal(await toggle('explicit').getAttribute('aria-checked'), 'true');
   for (const [width, lang, lighting] of [[1280, 'zh', 'light'], [390, 'en', 'dark']]) {
     await page.setViewportSize({ width, height: 850 });
     await page.evaluate(async ({ lang, lighting }) => {
       (await window.__importLive('/src/i18n/index.ts')).useI18n.getState().setLang(lang);
       (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting(lighting);
     }, { lang, lighting });
-    const group = page.locator('[data-memory-preference]').first();
-    assert.ok(await group.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    const groups = preferences.locator('[data-memory-preference]');
+    const group = groups.first();
+    // A scroll from the sources below dismisses open help. Finish scrolling before testing the click.
+    await group.scrollIntoViewIfNeeded();
+    assert.ok(await groups.evaluateAll(rows => rows.every(el => el.scrollWidth <= el.clientWidth + 1)));
+    const title = await group.locator('[id]').first().innerText();
+    assert.equal(await help.first().getAttribute('aria-label'), lang === 'zh' ? `查看「${title}」说明` : `Help for ${title}`);
+    await help.first().click();
+    await tip.waitFor();
+    const bounds = await tip.boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1);
+    await page.keyboard.press('Escape');
+    await tip.waitFor({ state: 'hidden' });
     assert.ok((await toggle('explicit').boundingBox()).x < width);
     if (process.env.CONTEXT_PREVIEW) await group.screenshot({ path: process.env.CONTEXT_PREVIEW + '-' + lang + '.png' });
+
+    const sourceSection = page.locator('[data-mp-section="sources"]');
+    const sources = sourceSection.locator('button:not([data-tooltip-toggle])').first();
+    const sourceHelp = sourceSection.locator('[data-tooltip-toggle]');
+    const count = sourceSection.locator('[data-mp-index]');
+    const countText = lang === 'zh' ? '128 轮' : '128 turns';
+    assert.ok((await count.innerText()).includes(countText));
+    assert.equal(await sources.getAttribute('aria-expanded'), 'false');
+    assert.equal(await sourceSection.locator('[data-agent-memories]').count(), 0);
+    await sources.focus();
+    await sourceSection.scrollIntoViewIfNeeded();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.keyboard.press('Tab');
+    assert.ok(await sourceHelp.evaluate(el => document.activeElement === el));
+    await tip.waitFor({ timeout: 3000 });
+    assert.equal(await tip.innerText(), await sourceHelp.getAttribute('data-tooltip'));
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    await tip.waitFor({ state: 'hidden' });
+    assert.equal(await sources.getAttribute('aria-expanded'), 'false');
+    await sources.click();
+    assert.equal(await sources.getAttribute('aria-expanded'), 'true');
+    const files = page.locator('[data-agent-memories-runner="codex"]');
+    const headers = page.locator('[data-agent-memories-runner] h5 > span');
+    await files.waitFor();
+    assert.deepEqual(await headers.allTextContents(), lang === 'zh'
+      ? ['Codex', '2 个文件', 'Claude Code', '1 个文件'] : ['Codex', '2 files', 'Claude Code', '1 file']);
+    const buttons = files.locator('[data-agent-memory-file] > button');
+    assert.equal(await buttons.count(), 2);
+    await buttons.first().click();
+    assert.equal(await files.locator('[data-agent-memory-entry]').count(), 3);
+    await buttons.last().click();
+    assert.equal(await buttons.first().getAttribute('aria-expanded'), 'false');
+    assert.equal(await files.locator('[data-agent-memory-entry]').count(), 1);
+    assert.ok(await files.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await sources.click();
+    assert.ok((await count.innerText()).includes(countText));
+    assert.equal(await sourceSection.locator('[data-agent-memories]').count(), 0);
+
+    const original = { text: 'Site survey\nLeave room beside the benches.', from: 'codex · memory · Codex · MEMORY.md' };
+    await page.evaluate(item => {
+      window.filed = null;
+      window.__ui.getState().setMemoryInbox([{ ...item, id: 'external', at: '2026-12-10' }, { id: 'local', text: 'Local note', at: '2026-12-12' }]);
+    }, original);
+    const inbox = page.locator('[data-mp-fold="inbox"]');
+    const fold = inbox.getByRole('button').first();
+    if (await fold.getAttribute('aria-expanded') === 'false') await fold.click();
+    const item = inbox.locator('[data-mp-inbox-item]').first();
+    assert.equal(await fold.getAttribute('aria-expanded'), 'true');
+    assert.equal(await item.getByText('Codex · MEMORY.md', { exact: true }).count(), 1);
+    assert.ok(await item.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    const text = await item.getByText('Leave room beside the benches.').boundingBox();
+    const file = item.locator('[data-mp-inbox-file]');
+    assert.ok((await file.boundingBox()).y >= text.y + text.height);
+    await file.selectOption('site');
+    await inbox.getByText('Codex · MEMORY.md', { exact: true }).waitFor({ state: 'detached' });
+    assert.deepEqual(await page.evaluate(() => window.filed), { id: 'site', ...original });
+    assert.match(await fold.innerText(), lang === 'zh' ? /1 条/ : /1 item$/);
+    await item.getByRole('button').click();
+    await inbox.waitFor({ state: 'detached' });
+
+    // At 75% UI scale a 390px viewport still leaves the topic editor over 410 logical pixels wide.
+    const narrow = width === 390;
+    if (narrow) await page.setViewportSize({ width: 360, height: 850 });
+    const topics = page.locator('[data-topics-panel]');
+    const edit = topics.locator('[data-topics-edit]');
+    const editor = topics.locator('[data-topics-editor]');
+    const scope = editor.locator('[data-topic-description]');
+    const topicHelp = topics.locator('[data-tooltip-toggle]');
+    const description = lang === 'zh' ? '长椅的位置和间距' : 'Bench locations and spacing';
+    const writes = await page.evaluate(() => window.topicWrites.length);
+    await page.locator('[data-mp-edit-topics]').click();
+    await topics.locator('[data-topic-chip="site"]').waitFor();
+    await edit.click();
+    await scope.fill(description);
+    const nameBox = await editor.locator('[data-topic-name]').boundingBox();
+    const scopeBox = await scope.boundingBox();
+    assert.ok(await topics.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    assert.ok(narrow ? scopeBox.y >= nameBox.y + nameBox.height : scopeBox.x >= nameBox.x + nameBox.width);
+    await topicHelp.click();
+    await tip.waitFor();
+    assert.equal(await tip.innerText(), await topicHelp.getAttribute('data-tooltip'));
+    await page.keyboard.press('Escape');
+    await tip.waitFor({ state: 'hidden' });
+    assert.ok(await editor.isVisible(), 'Closing topic help keeps the draft open');
+    await page.locator('[data-mp-label-state]').click();
+    await edit.click();
+    assert.equal(await scope.inputValue(), description, 'Outside click preserves the draft');
+    assert.equal(await page.evaluate(() => window.topicWrites.length), writes);
+    await editor.locator('[data-topics-save]').click();
+    await edit.click();
+    assert.equal(await scope.inputValue(), description);
+    await scope.fill('');
+    await editor.locator('[data-editor-action="cancel"]').click();
+    await edit.click();
+    assert.equal(await scope.inputValue(), description, 'Cancel discards only the unsaved edit');
+    await page.keyboard.press('Escape');
+    await edit.waitFor();
+    assert.equal(await page.evaluate(() => window.topicWrites.length), writes + 1);
+    await page.locator('[data-mp-edit-topics]').click();
+    if (narrow) await page.setViewportSize({ width, height: 850 });
   }
+  // Explicit searches may show local matches. Opening a group must not start automatic recall.
+  await page.evaluate(() => {
+    const hit = { session: 'walk', runner: 'codex', kind: 'turn', title: 'Walk', file: 'notes', cwd: '', open: '' };
+    window.desktopWhy.find = async phrase => ({ phrase, sessions: 2, turns: 3, hits: [
+      { ...hit, turn: 3, where: 'Q', snippet: 'Bench location?', at: '2026-12-07' },
+      { ...hit, turn: 6, where: 'A', snippet: 'Bench by the trees.', at: '2026-12-12' },
+      { ...hit, session: 'notes', kind: 'memory', title: 'Notes', turn: 0, where: 'M', snippet: 'Bench survey', at: null },
+    ] });
+    window.reads = [];
+    window.desktopWhy.recall = async (session, turn) => {
+      window.reads.push([session, turn]);
+      return { question: 'Survey', response: 'South bank' };
+    };
+  });
+  await page.locator('[data-memory-manager] input[data-editor="embedded"]').fill('Bench');
+  const conversation = page.locator('[data-recall-group="turn"]');
+  const heading = conversation.locator('[data-recall-group-head]');
+  await heading.press('Enter');
+  assert.equal(await heading.getAttribute('aria-expanded'), 'true');
+  assert.equal(await heading.locator('time').getAttribute('datetime'), '2026-12-12');
+  assert.deepEqual(await conversation.locator('[data-recall-hit] time').allTextContents(), ['2026-12-07', '2026-12-12']);
+  assert.equal(await conversation.locator('[data-recall-cite]').count(), 2);
+  await heading.press('Space');
+  assert.equal(await conversation.locator('[data-recall-hit]').count(), 0);
+  const notes = page.locator('[data-recall-group="memory"]');
+  await notes.locator('[data-recall-group-head]').click();
+  assert.equal(await notes.locator('[data-recall-group-open],time').count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.reads), []);
+  await notes.locator('[data-recall-open]').click();
+  await notes.locator('[data-recall-unfolded]').getByText('Survey', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.reads), [['notes', 0]]);
+  assert.ok(await notes.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   await page.setViewportSize({ width: 1280, height: 850 });
   await load();
   assert.equal(await page.evaluate(() => window.__ui.getState().explicitContextOnly), true);
@@ -138,7 +317,8 @@ try {
     const projects = window.__projects.getState();
     window.__projects.setState({ projects: projects.projects.map(p => p.id === projects.activeId ? { ...p, agentRulesNodeId: 'rules' } : p) });
     window.__store.setState({ nodes: [
-      node('parent', 'Connected question', 'Connected answer', { attachments: dirty ? [record] : [] }),
+      node('parent', 'Connected question', 'Connected answer', { attachments: dirty ? [record] : [],
+        ...(dirty && { reasonings: ['THINK_ONLY'], reasoningForwarded: [true] }) }),
       node('child', 'Current question', 'Previous answer', { attachments: [file], recall: true,
         ...(dirty && { recallItems }), webSearch: true, scholarSearch: true }),
       node('rules', 'UNLINKED_RULES', '', { stepKind: 'markdown' }),
@@ -186,6 +366,36 @@ try {
   console.log('PASS identical clean and populated requests, no extra calls for long answers, direct and agent transports');
 
   answer = 'Short answer';
+  await seed(false);
+  const start = streams.length;
+  await page.evaluate(async () => {
+    const store = window.__store;
+    const { buildContentNode } = await window.__importLive('/src/lib/content.ts');
+    const makeTopic = (id, x) => {
+      const topic = buildContentNode('markdown', { x, y: 50 }, { question: id });
+      topic.data.mindMap = { color: '#123456', folded: true };
+      return { ...topic, id };
+    };
+    const root = makeTopic('MAP_ROOT', 100), leaf = makeTopic('FOLDED_TOPIC', 500);
+    store.setState({ nodes: [root, leaf], edges: [
+      { id: 'branch', source: root.id, target: leaf.id, data: { mindMap: true, label: 'BRANCH_LABEL' } },
+    ] });
+    const [a, b] = store.getState().nodes.map(n => n.data.nodeNumber);
+    await store.getState().addQuestion('Read #' + a, { mentions: [root.id, leaf.id] });
+    const current = store.getState().nodes.at(-1);
+    if (current.data.graphReferenceIds?.join() !== root.id || store.getState().edges.length !== 1) throw Error('Unexpected graph inputs');
+    await store.getState().addQuestion('Follow up', { parentId: current.id });
+    await store.getState().editQuestion(current.id, 'Read #' + b);
+    await store.getState().addQuestion('Read the selection', { mentions: [root.id] });
+    await store.getState().addQuestion('Invalid parent', { parentId: leaf.id });
+    if (store.getState().edges.length !== 2) throw Error('Graph references must not add edges');
+  });
+  const payloads = streams.slice(start).map(req => req.messages.map(m => m.content).join('\n'));
+  assert.equal(payloads.length, 4);
+  for (const token of ['MAP_ROOT', 'FOLDED_TOPIC', 'BRANCH_LABEL']) {
+    assert.deepEqual(payloads.map(body => body.split(token).length - 1), [1, 0, 0, 1]);
+  }
+  console.log('PASS one whole mind map per explicitly referenced question, even in explicit-only mode');
   await seed(true);
   await page.evaluate(() => {
     const ui = window.__ui.getState();
@@ -197,6 +407,24 @@ try {
   const last = () => streams.at(-1).messages.map(m => m.content).join('\n');
   assert.doesNotMatch(last(), /PROFILE_ONLY|RECALL_ONLY|\[Memory\]|\[Recall\]/);
   assert.match(last(), /TOOL_ONLY/);
+  assert.match(last(), /THINK_ONLY/);
+  await page.evaluate(() => window.__ui.getState().setPanelOpen(true, 'parent'));
+  const tool = page.locator('[data-focus-panel] [data-handoff-toggle]');
+  const thinking = page.locator('[data-focus-panel] [data-handoff-think-toggle]');
+  const beforeToggles = streams.length;
+  await tool.click();
+  assert.equal(await thinking.getAttribute('aria-pressed'), 'true');
+  assert.equal(streams.length, beforeToggles);
+  await rerun();
+  assert.match(last(), /THINK_ONLY/);
+  assert.doesNotMatch(last(), /TOOL_ONLY|PATH_ONLY/);
+  await thinking.click();
+  await tool.click();
+  await rerun();
+  assert.doesNotMatch(last(), /THINK_ONLY/);
+  assert.match(last(), /TOOL_ONLY/);
+  await page.evaluate(() => window.__ui.getState().setPanelOpen(false));
+  console.log('PASS handoff buttons change only their own content in the next request');
   assert.deepEqual(background, []);
   await page.evaluate(() => window.__ui.getState().setRecallEnabled(true));
   await rerun();

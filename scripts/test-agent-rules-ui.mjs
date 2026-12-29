@@ -204,6 +204,7 @@ try {
     (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark');
   });
   await openModelConnection(page, 'agents');
+  await page.locator('[data-agent-scope="canvas"]').click();
   const disable = page.locator('[data-disable-agent-rules]');
   await disable.scrollIntoViewIfNeeded();
   const panel = page.locator('[data-settings-panel]');

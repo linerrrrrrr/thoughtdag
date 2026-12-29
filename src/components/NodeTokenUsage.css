@@ -1,14 +1,14 @@
 :root {
-  --node-usage-question: #8474b4;
-  --node-usage-answer: #7a8da5;
-  --node-usage-tool: #ad8251;
-  --node-usage-think: #548e83;
+  --node-usage-question: #704eab;
+  --node-usage-answer: #617e9e;
+  --node-usage-tool: #ad641f;
+  --node-usage-think: #217869;
 }
 :root[data-theme='dark'] {
-  --node-usage-question: #b0a0d6;
-  --node-usage-answer: #9aafc5;
-  --node-usage-tool: #cfaa79;
-  --node-usage-think: #7db7a9;
+  --node-usage-question: #ceb3ff;
+  --node-usage-answer: #86a6c8;
+  --node-usage-tool: #eab574;
+  --node-usage-think: #66ccb8;
 }
 
 .node-token-usage {
@@ -16,9 +16,12 @@
   flex-direction: column;
   align-items: stretch;
   flex-shrink: 0;
-  gap: 4px;
+  justify-content: center;
+  gap: 3px;
   min-width: 104px;
-  padding: 3px 0;
+  /* The hit area includes the label, the bar and their surrounding space. */
+  min-height: calc(var(--text-meta) * var(--text-meta--line-height) + 16px);
+  font-variant-numeric: tabular-nums;
   border-radius: var(--radius-tag);
   color: var(--conversation-muted, var(--color-ink-muted));
   user-select: none;
@@ -27,24 +30,43 @@
   font-size: var(--text-meta);
   line-height: var(--text-meta--line-height);
   font-weight: 500;
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.node-token-amount, .node-tool-marks {
+  font-size: var(--text-metadata-value);
+  line-height: var(--text-metadata-value--line-height);
+  font-weight: 600;
+}
+.node-token-amount { color: var(--color-ink); }
 button.node-token-usage:is(:hover, [aria-expanded='true']) { color: var(--color-ink); }
 .node-token-usage:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .node-token-heading { display: flex; align-items: center; gap: 12px; }
-.node-tool-marks { display: inline-flex; align-items: center; gap: 5px; color: inherit; font-size: var(--text-meta); line-height: var(--text-meta--line-height); white-space: nowrap; user-select: none; }
+.node-tool-marks { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.node-tool-marks svg { width: 14px; height: 14px; stroke-width: 2; }
 .node-token-bar {
+  --token-divider: color-mix(in srgb, var(--color-reading-head) 90%, transparent);
+  --token-divider-half: clamp(.49px, calc(.5 * var(--reading-pixel, 1px)), .8px);
+  position: relative;
   display: block;
   box-sizing: border-box;
   width: 100%;
+  /* Keep the label and hit area in place as the fill gets thinner. */
   height: 6px;
+  margin-block: 1px;
   /* Keep color transitions inside one continuous neutral perimeter, away from
      the outside contour where resampling can emphasize their contrast. */
-  border: 1px solid color-mix(in srgb, var(--conversation-muted) 55%, var(--conversation-surface));
+  border: 1px solid color-mix(in srgb, var(--color-ink) 28%, var(--color-reading-head));
   border-radius: var(--radius-tag);
   background: var(--conversation-line, var(--color-line));
   background-clip: padding-box;
+}
+.node-token-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: var(--token-dividers, none);
+  pointer-events: none;
 }
 
 .node-token-details {

@@ -71,8 +71,8 @@ async function sceneSnapshot(page) {
   });
 }
 
-async function paintGeometry(page) {
-  return page.evaluate(viewport => {
+async function paintGeometry(page, tier) {
+  return page.evaluate(({ viewport, tier }) => {
     const rect = element => {
       const bounds = element.getBoundingClientRect();
       return { x: bounds.x + 2, y: bounds.y + 2, width: bounds.width - 4, height: bounds.height - 4 };
@@ -92,9 +92,12 @@ async function paintGeometry(page) {
     };
     const minimapColors = [...new Set([...minimap.querySelectorAll('.react-flow__minimap-node')]
       .map(node => getComputedStyle(node).fill))].map(rgb);
+    // Compact cards only show the name. Both summaries and full cards have a reading body.
+    const surfaces = { toolbar: color('--color-panel-head'), minimap: color('--color-card'),
+      content: color(tier === 'glyph' ? '--color-reading-meta' : '--color-card') };
     return { viewport, regions, colors: { ink: color('--color-ink'), muted: color('--color-ink-muted'), faint: color('--color-ink-faint'),
-      card: color('--color-card'), background: color('--color-surface'), accent: color('--color-accent'), minimap: minimapColors } };
-  }, viewport);
+      surfaces, background: color('--color-surface'), accent: color('--color-accent'), minimap: minimapColors } };
+  }, { viewport, tier });
 }
 
 async function dragCanvas(page, button) {
@@ -203,7 +206,7 @@ try {
         assert.equal(await distant.locator('[data-highlight-turn="question"]').textContent(), 'What does observation 6.12 show?');
         assert.match(await distant.locator('[data-conversation-answer]').textContent(), /Additional evidence/);
       }
-      const geometry = await paintGeometry(page);
+      const geometry = await paintGeometry(page, tier);
       // Request CSS-resolution references and motion frames. The browser still
       // paints at the requested device scale; validate the actual rasters below
       // because CDP's maximum dimensions do not guarantee an exact output size.

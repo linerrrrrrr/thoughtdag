@@ -1,5 +1,5 @@
 import type { ThoughtNode } from '../types';
-import { nodeHeight } from './layout';
+import { isDockedSideTurn, nodeHeight } from './layout';
 import { topicHeight } from './mind-map-geometry';
 import { FRAME_CONTENT_PADDING, FRAME_MIN_WIDTH, FRAME_MIN_HEIGHT } from './frame-sizing';
 
@@ -62,7 +62,7 @@ export function frameContains(outer: Rect, inner: Rect): boolean {
 export function frameMembers(frame: ThoughtNode, nodes: ThoughtNode[]): ThoughtNode[] {
   const r = frameRect(frame);
   return nodes.filter((n) => {
-    if (n.id === frame.id) return false;
+    if (n.id === frame.id || isDockedSideTurn(n)) return false;
     if (isFrameNode(n)) return frameContains(r, frameRect(n));
     return contains(r, nodeRect(n));
   });

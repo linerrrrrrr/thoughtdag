@@ -7,6 +7,7 @@ import { chromium } from 'playwright-core';
 import { startOfficeAssets } from '../runtime/embedded-office.mjs';
 import { expectedTokens } from './check-design-system.mjs';
 import { pngPixels } from './fixtures/png-pixels.mjs';
+import { assertVisualGap, visualGap } from './fixtures/visual-spacing.mjs';
 
 const source = file => new URL('../' + file, import.meta.url);
 const tokens = expectedTokens(...await Promise.all(['src/index.css', 'src/components/ConversationSurface.css']
@@ -38,6 +39,12 @@ try {
     ['authorization', '/oauth/openrouter', { h2: 'ink', p: 'ink-muted', '.status-icon svg': 'success' }],
     ['native-document', '/office.html', {}],
   ];
+  // Both standalone windows render at native scale. The icon images have
+  // transparent margins, so their element rectangles are not the anchors.
+  const paintedGaps = {
+    'desktop-startup': [['.logo', 'h1', 34], ['h1', '.bar', 19], ['.bar', 'p', 20]],
+    authorization: [['.status-icon svg', 'h2', 37], ['h2', 'p', 30]],
+  };
   for (const [name, file, roles] of pages) {
     for (const width of [960, 320]) {
       await page.setViewportSize({ width, height: 400 });
@@ -80,6 +87,10 @@ try {
         }));
         assert.ok(boxes.length && boxes.every(([x, y, w, h]) => x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width && y + h <= 400), label);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), label + ' width');
+        for (const [first, next, target] of paintedGaps[name] ?? []) {
+          const result = await visualGap(page.locator(first), page.locator(next), { scale: 1 });
+          assertVisualGap(label + ' ' + first + ' to ' + next, result, target, 2);
+        }
         if (bounds) assert.deepEqual(boxes, bounds, label + ' theme preserves geometry');
         bounds = boxes;
       }

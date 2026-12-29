@@ -1,5 +1,6 @@
 // PDF originals, highlights and comments in an isolated browser profile.
 import assert from 'node:assert/strict';
+import { expectPenCursor } from './fixtures/cursor.mjs';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { degrees, PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib';
@@ -62,6 +63,12 @@ async function savedAnnotations() {
 const root = () => page.locator('[data-pdf-document="pdf-original-att"]');
 const canvasNode = () => page.locator('.react-flow__node[data-id="pdf-original"]');
 const comment = () => page.locator('[data-pdf-comment-editor]');
+const preview = () => page.locator('[data-pdf-comment-preview]');
+const clickHighlight = async (doc, id) => {
+  const tool = doc.locator('[data-pdf-mode="comment"]');
+  if (await tool.getAttribute('aria-pressed') !== 'true') await tool.click();
+  await doc.locator(`[data-pdf-annotation="${id}"]`).first().click();
+};
 const annotations = () => page.evaluate(() => window.__store.getState().nodes.find(node => node.id === 'pdf-original').data.attachments[0].pdfAnnotations ?? []);
 const waitCount = count => page.waitForFunction(count => (window.__store.getState().nodes.find(node => node.id === 'pdf-original').data.attachments[0].pdfAnnotations ?? []).length === count, count);
 const check = name => { checks.push(name); console.log('PASS', name); };
@@ -113,6 +120,10 @@ try {
     return { header: rect('[data-file-header]'), toolbar: rect('.pdf-document-toolbar'), viewport: rect('[data-content-body]') };
   });
   const positions = await chromePositions();
+  const modes = ['read', 'highlight', 'erase', 'comment'];
+  const checkModes = async scope => assert.deepEqual(
+    await scope.locator('.pdf-document-toolbar [data-pdf-mode]').evaluateAll(buttons => buttons.map(button => button.dataset.pdfMode)), modes);
+  await checkModes(root());
   assert.ok(positions.header.bottom <= positions.viewport.top && positions.toolbar.bottom <= positions.viewport.top,
     'The PDF scrollbar starts below the filename and annotation tools');
   await body.hover(); await page.waitForTimeout(100); await page.mouse.wheel(0, 420);
@@ -121,6 +132,34 @@ try {
   assert.deepEqual(await chromePositions(), positions, 'Reading the next page leaves the file header and annotation tools in place');
   await body.evaluate(element => { element.scrollTop = 0; });
   check('PDF uses continuous immutable original pages inside the canvas without moving the viewport');
+
+  const navigation = root().locator('[data-pdf-page-tools]');
+  const pageNumber = navigation.locator('[data-page-jump]');
+  await navigation.locator('[data-page-prev]:disabled').waitFor();
+  assert.equal(await navigation.count(), 1);
+  assert.equal(await root().locator('.pdf-document-page-label').count(), 0);
+  const secondSheet = root().locator('[data-pdf-page][data-page="2"]');
+  const initialWidth = (await secondSheet.boundingBox()).width;
+  await navigation.locator('[data-page-next]').click();
+  assert.equal(await pageNumber.inputValue(), '2');
+  assert.ok(await navigation.locator('[data-page-next]').isDisabled());
+  await navigation.locator('[data-page-plus]').click();
+  await settle();
+  assert.ok(Math.abs((await secondSheet.boundingBox()).width - initialWidth * 1.25) < 1);
+  assert.equal(await pageNumber.inputValue(), '2');
+  assert.ok(await body.evaluate(el => el.scrollLeft > 0 && el.scrollWidth > el.clientWidth));
+  await navigation.locator('[data-page-reset]').click();
+  await navigation.locator('[data-page-minus]').click();
+  assert.ok(Math.abs((await secondSheet.boundingBox()).width - initialWidth * .75) < 1);
+  await navigation.locator('[data-page-reset]').click();
+  await pageNumber.fill('1'); await pageNumber.press('Escape');
+  assert.equal(await pageNumber.inputValue(), '2');
+  await pageNumber.fill('1'); await pageNumber.press('Enter');
+  assert.equal(await body.evaluate(el => el.scrollTop), 0);
+  assert.deepEqual(await chromePositions(), positions);
+  assert.deepEqual(await page.evaluate(() => window.__rf.getViewport()), before);
+  await root().locator('[data-page="1"] .tdag-textlayer span').first().waitFor();
+  check('One floating toolbar turns pages and zooms the original without moving the canvas or taking reading space');
 
   await root().locator('[data-pdf-mode="highlight"]').click();
   await root().locator('[data-pdf-mode="highlight"]').click();
@@ -153,14 +192,15 @@ try {
   for (const height of [221, 240, 300, 420]) {
     await resize(340, height);
     const sizes = { height };
-    for (const mode of ['read', 'highlight', 'comment']) {
+    for (const mode of modes) {
       await canvasNode().locator(`[data-pdf-mode="${mode}"]`).click();
       sizes[mode] = await body.evaluate(el => el.clientHeight);
     }
-    await root().locator(`[data-pdf-comment-pin="${first.id}"]`).evaluate(el => el.click());
-    await comment().locator('blockquote').waitFor();
+    await clickHighlight(root(), first.id);
+    await comment().locator('textarea').waitFor();
+    assert.equal(await comment().locator('blockquote').count(), 0);
     sizes.editor = await body.evaluate(el => el.clientHeight);
-    assert.equal(sizes.editor, sizes.comment, 'Opening a quoted comment preserves the PDF reading height');
+    assert.equal(sizes.editor, sizes.comment, 'Opening a comment preserves the PDF reading height');
     assert.ok(await body.evaluate(el => {
       const rect = el.getBoundingClientRect();
       return el.contains(document.elementFromPoint(rect.left + 8, rect.top + rect.height / 2));
@@ -168,16 +208,17 @@ try {
     heights.push(sizes);
     await comment().locator('textarea').press('Escape');
   }
-  assert.ok(heights.every(row => ['read', 'highlight', 'comment', 'editor'].every(key => row[key] >= 20)), JSON.stringify(heights));
+  assert.ok(heights.every(row => [...modes, 'editor'].every(key => row[key] >= 20)), JSON.stringify(heights));
   await setNames(undefined, fixture.data.attachments[0].name);
   console.log('PDF page viewport heights:', heights);
   await resize(340, 120);
   const fileHeader = canvasNode().locator('[data-file-header]');
-  await fileHeader.locator('[data-pdf-mode="read"]').click();
-  await fileHeader.locator('[data-pdf-mode="comment"]').click();
+  assert.equal(await fileHeader.locator('[data-pdf-mode]').count(), 0, 'A short card keeps a separate PDF toolbar');
+  await root().locator('[data-pdf-mode="read"]').click();
+  await root().locator('[data-pdf-mode="comment"]').click();
   const shortViewport = await body.boundingBox();
   assert.ok(shortViewport && shortViewport.height > 8, 'Annotation mode leaves a usable PDF viewport at minimum node height');
-  await root().locator(`[data-pdf-comment-pin="${first.id}"]`).click();
+  await clickHighlight(root(), first.id);
   await comment().locator('textarea').fill('short-card comment draft');
   await comment().locator('textarea').press('Escape');
   await comment().waitFor({ state: 'hidden' });
@@ -186,12 +227,32 @@ try {
   check('minimum-height PDF keeps reading tools and the comment editor reachable');
 
   await root().locator('[data-pdf-mode="read"]').click();
-  await root().locator(`[data-pdf-comment-pin="${first.id}"]`).click();
+  const mark = root().locator(`[data-pdf-annotation="${first.id}"]`).first();
+  const point = await mark.boundingBox();
+  const clickMark = () => page.mouse.click(point.x + point.width * .5, point.y + point.height * .5);
+  assert.equal(await root().locator('[data-pdf-comment-pin]').count(), 0, 'Plain highlights have no pins');
+  await clickMark();
+  assert.equal(await comment().count(), 0, 'Read mode cannot enter comments');
+  await root().locator('[data-pdf-mode="highlight"]').click();
+  await clickMark();
+  assert.equal(await comment().count(), 0, 'Highlight mode cannot enter comments');
+  // A pen tap over text adds a word on top of the existing passage.
+  await waitCount(2);
+  const word = (await annotations()).find(mark => mark.id !== first.id);
+  assert.ok(word.text?.trim() && first.text.includes(word.text), 'The new mark belongs to the tapped passage');
+  await page.evaluate(() => window.__store.getState().undo());
+  await waitCount(1);
+  assert.equal((await annotations())[0].id, first.id);
+  await clickHighlight(root(), first.id);
+  assert.equal(await mark.evaluate(el => getComputedStyle(el).cursor), 'pointer');
+  assert.equal(await comment().getByRole('button', { name: '保存', exact: true }).isDisabled(), true);
+  assert.equal(await comment().locator('button').count(), 1, 'The inline editor only shows the save action');
+  assert.equal(await comment().locator('textarea').getAttribute('rows'), '1');
   await comment().locator('textarea').fill('这是一条待保存的评论');
   await page.mouse.click(1250, 900);
   await comment().waitFor({ state: 'hidden' });
   assert.equal((await annotations())[0].comment, undefined);
-  await root().locator(`[data-pdf-comment-pin="${first.id}"]`).click();
+  await clickHighlight(root(), first.id);
   assert.equal(await comment().locator('textarea').inputValue(), '这是一条待保存的评论');
   const saveComment = comment().getByRole('button', { name: '保存', exact: true });
   await page.evaluate(() => { window.showOpenFilePicker = () => { throw new Error('Unexpected external file request'); }; });
@@ -204,29 +265,51 @@ try {
   assert.equal(firstSave.find(mark => mark.id === 'existing').comment, 'Existing note');
   assert.equal(firstSave.find(mark => mark.id === first.id).comment, '这是一条待保存的评论');
   assert.equal(firstSave.find(mark => mark.id === first.id).appearance, true);
-  await root().locator(`[data-pdf-comment-pin="${first.id}"]`).click();
+  await mark.focus();
+  await mark.press('Enter');
+  assert.equal(await preview().locator('p').innerText(), '这是一条待保存的评论');
+  assert.equal(await preview().locator('[data-pdf-edit-comment]').evaluate(el => el === document.activeElement), true);
+  assert.equal(await comment().count(), 0);
+  await page.keyboard.press('Enter');
   await comment().locator('textarea').fill('');
   await page.mouse.click(1250, 900);
   await comment().waitFor({ state: 'hidden' });
-  await root().locator(`[data-pdf-comment-pin="${first.id}"]`).click();
+  await clickHighlight(root(), first.id);
   assert.equal(await comment().locator('textarea').inputValue(), '');
   await comment().locator('textarea').press('Escape');
   assert.equal((await annotations())[0].comment, '这是一条待保存的评论');
   check('comments require explicit saving; outside dismissal preserves even empty drafts and Escape cancels');
 
+  assert.equal(await root().locator('[data-pdf-mode="comment"]').getAttribute('aria-pressed'), 'true');
+  await root().locator('[data-pdf-mode="erase"]').click();
+  await mark.click();
+  const confirm = page.getByRole('alertdialog');
+  await confirm.waitFor();
+  assert.equal(await comment().count(), 0);
+  assert.match(await confirm.innerText(), /这是一条待保存的评论/);
+  await confirm.getByRole('button', { name: '取消' }).click();
+  assert.equal((await annotations())[0].comment, '这是一条待保存的评论');
+  await mark.click();
+  await confirm.getByRole('button', { name: '删除' }).click();
+  await waitCount(0);
+  await page.evaluate(() => window.__store.getState().undo());
+  await waitCount(1);
+  assert.equal((await annotations())[0].comment, '这是一条待保存的评论');
+  check('eraser asks before removing a comment, supports cancellation and single-step undo');
   await root().locator('[data-pdf-mode="comment"]').click();
   const selectBox = await span.boundingBox(); assert.ok(selectBox);
   await page.mouse.move(selectBox.x + 2, selectBox.y + selectBox.height / 2); await page.mouse.down();
   await page.mouse.move(selectBox.x + selectBox.width - 2, selectBox.y + selectBox.height / 2, { steps: 12 }); await page.mouse.up();
-  await comment().waitFor();
-  assert.ok((await comment().locator('blockquote').textContent()).includes('Original PDF'));
-  await comment().getByRole('button', { name: '取消', exact: true }).click();
+  assert.equal(await comment().count(), 0, 'Dragging across a highlight is not a click');
+  const paper = await root().locator('[data-pdf-page]').first().boundingBox();
+  await page.mouse.click(paper.x + 24, paper.y + 160);
+  assert.equal(await comment().count(), 0, 'No point comments on blank areas');
   await waitCount(1);
-  check('text comments preserve the selected passage and cancelling a new comment creates no annotation');
-
+  check('only an explicit click on highlighted text in comment mode enters a comment');
   await root().locator('[data-pdf-mode="highlight"]').click();
   const scan = root().locator('[data-page="2"] [data-pdf-region-layer]');
   await scan.scrollIntoViewIfNeeded();
+  await expectPenCursor(scan);
   const box = await scan.boundingBox(); assert.ok(box);
   const y = Math.max(box.y + 40, 350);
   await page.mouse.move(box.x + 60, y); await page.mouse.down();
@@ -235,13 +318,28 @@ try {
   assert.equal((await annotations())[1].page, 2);
   assert.equal((await annotations())[1].text, undefined);
   await root().locator('[data-pdf-mode="comment"]').click();
-  await scan.scrollIntoViewIfNeeded();
-  const scanBox = await scan.boundingBox(); assert.ok(scanBox);
-  await page.mouse.click(scanBox.x + 220, Math.max(scanBox.y + 100, 420));
-  await comment().locator('textarea').fill('扫描页位置评论');
-  await comment().getByRole('button', { name: '保存', exact: true }).click();
-  await waitCount(3);
-  assert.equal((await annotations())[2].comment, '扫描页位置评论');
+  assert.equal(await root().locator('[data-pdf-region-layer]').count(), 0);
+  const scanPage = root().locator('[data-pdf-page][data-page="2"]');
+  await scanPage.click({ position: { x: 95, y: 80 } });
+  assert.equal(await comment().count(), 0, 'A scanned page has no text to comment on');
+  await waitCount(2);
+  await root().locator('[data-pdf-mode="erase"]').click();
+  await scanPage.locator('[data-pdf-erasable]').click();
+  await waitCount(1);
+  assert.equal(await comment().count(), 0);
+  await page.evaluate(() => window.__store.getState().undo());
+  await waitCount(2);
+  check('eraser removes a scanned highlight and undo restores the area');
+  // Existing point notes must still round-trip, even though new ones cannot be created.
+  await page.evaluate(() => {
+    const state = window.__store.getState();
+    const att = state.nodes.find(n => n.id === 'pdf-original').data.attachments[0];
+    state.setAttachmentData('pdf-original', att.id, { pdfAnnotations: [...att.pdfAnnotations, {
+      id: 'legacy-note', kind: 'note', page: 2, rects: [[.2,.2,.025,.018]], comment: '扫描页位置评论', createdAt: new Date().toISOString(),
+    }] });
+  });
+  await canvasNode().locator('[data-pdf-save]').click();
+  await page.waitForFunction(() => window.__store.getState().nodes[0].data.attachments[0].pdfSavedAnnotations?.length === 3);
   const written = await savedAnnotations();
   assert.equal(written.length, 4);
   const [highlight, note] = (await annotations()).slice(1);
@@ -257,8 +355,13 @@ try {
 
   await root().locator('[data-pdf-mode="read"]').click();
   await body.evaluate(element => { element.scrollTop = 0; });
-  await root().locator(`[data-pdf-comment-pin="${first.id}"]`).click();
-  await comment().locator('[data-pdf-delete-annotation]').click(); await waitCount(2);
+  await clickHighlight(root(), first.id);
+  await preview().locator('[data-pdf-delete-comment]').click();
+  await preview().waitFor({ state: 'detached' });
+  assert.equal((await annotations()).length, 3, 'Deleting the comment keeps the highlight');
+  await root().locator('[data-pdf-mode="erase"]').click();
+  await mark.click();
+  await waitCount(2);
   await canvasNode().locator('[data-pdf-save]').click();
   await page.waitForFunction(() => document.querySelector('[data-pdf-save]')?.disabled && document.querySelector('[data-file-header]').textContent.includes('已保存'));
   assert.equal((await savedAnnotations()).some(mark => mark.id === first.id), false);
@@ -277,22 +380,33 @@ try {
   await page.locator('[data-reader-body] [data-pdf-page][data-page="2"]').waitFor();
   assert.equal(await page.locator('[data-reader-edit-toggle]').count(), 0);
   const readerPdf = page.locator('[data-reader-body] [data-pdf-document]');
-  if (await readerPdf.locator('[data-pdf-save]').isEnabled()) await readerPdf.locator('[data-pdf-save]').click();
-  await page.waitForFunction(() => document.querySelector('[data-reader-body] [data-pdf-save]')?.disabled && document.querySelector('[data-reader-body]').textContent.includes('已保存'));
+  await checkModes(readerPdf);
+  const readerNavigation = readerPdf.locator('[data-pdf-page-tools]');
+  await readerNavigation.locator('[data-page-next]').click();
+  assert.equal(await readerNavigation.locator('[data-page-jump]').inputValue(), '2');
+  assert.equal(await canvasNode().locator('[data-page-jump]').inputValue(), '1');
+  await readerNavigation.locator('[data-page-prev]').click();
+  await readerNavigation.locator('[data-page-jump]').fill('2');
+  await page.keyboard.press('Escape');
+  assert.equal(await readerNavigation.locator('[data-page-jump]').inputValue(), '1');
+  assert.equal(await page.evaluate(() => window.__ui.getState().readerNodeId), 'pdf-original');
+  const readerSave = page.locator('[data-reader-heading] [data-pdf-save]');
+  if (await readerSave.isEnabled()) await readerSave.click();
+  await page.waitForFunction(() => document.querySelector('[data-reader-heading] [data-pdf-save]')?.disabled && document.querySelector('[data-reader-heading] [data-pdf-save-status]').textContent.includes('已保存'));
   assert.equal((await savedAnnotations()).length, 4);
   await readerPdf.locator('[data-pdf-mode="highlight"]').click();
-  await readerPdf.locator(`[data-pdf-comment-pin="${first.id}"]`).click();
+  await clickHighlight(readerPdf, first.id);
   await comment().locator('textarea').fill('不保存的修改');
   await comment().locator('textarea').press('Escape');
-  assert.equal(await readerPdf.locator('[data-pdf-mode="highlight"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await readerPdf.locator('[data-pdf-mode="comment"]').getAttribute('aria-pressed'), 'true');
   await page.keyboard.press('Escape');
   assert.equal(await readerPdf.locator('[data-pdf-mode="read"]').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.evaluate(() => window.__ui.getState().readerNodeId), 'pdf-original');
-  check('Escape closes comment editing before highlight mode and leaves the reader open');
+  check('Escape closes comment editing before comment mode and leaves the reader open');
 
   // Hold the generated PDF bytes so the reader can be closed mid-write.
   await holdPdfWrite();
-  await readerPdf.locator(`[data-pdf-comment-pin="${first.id}"]`).click();
+  await clickHighlight(readerPdf, first.id);
   await comment().locator('textarea').fill('关闭阅读器时保存的评论');
   await comment().getByRole('button', { name: '保存', exact: true }).click();
   await page.waitForFunction(() => typeof window.finishReaderPdfSave === 'function');
@@ -310,7 +424,8 @@ try {
 
   // An application close during a failed explicit write must retain the draft and report the file.
   await holdPdfWrite();
-  await readerPdf.locator(`[data-pdf-comment-pin="${first.id}"]`).click();
+  await clickHighlight(readerPdf, first.id);
+  await preview().locator('[data-pdf-edit-comment]').click();
   await comment().locator('textarea').fill('等待重试的评论');
   await comment().getByRole('button', { name: '保存', exact: true }).click();
   await page.waitForFunction(() => typeof window.finishReaderPdfSave === 'function');
@@ -329,7 +444,7 @@ try {
   await exit.getByRole('button', { name: '返回文档' }).click();
   await exit.waitFor({ state: 'detached' });
   assert.equal(await page.evaluate(() => window.__ui.getState().readerNodeId), 'pdf-original');
-  if (!await comment().isVisible()) await readerPdf.locator(`[data-pdf-comment-pin="${first.id}"]`).click();
+  if (!await comment().isVisible()) await clickHighlight(readerPdf, first.id);
   assert.equal(await comment().locator('textarea').inputValue(), '等待重试的评论');
   assert.equal((await savedAnnotations()).find(mark => mark.id === first.id).comment, '关闭阅读器时保存的评论');
   await comment().locator('textarea').press('Escape');
@@ -348,7 +463,7 @@ try {
   await viewer.waitForFunction(() => window.__ui && window.__rf && window.__store);
   await viewer.locator('[data-pdf-fallback]').waitFor();
   assert.equal(await viewer.evaluate(() => window.__store.getState().nodes[0].data.attachments[0].content), '');
-  assert.equal(await viewer.locator('[data-pdf-mode], [data-pdf-delete-annotation]').count(), 0);
+  assert.equal(await viewer.locator('[data-pdf-mode], [data-pdf-erasable]').count(), 0);
   assert.equal(await viewer.locator('[data-pdf-page]').count(), 0);
   assert.match(await viewer.locator('[data-pdf-fallback-text]').textContent(), /Original source text/);
   assert.match(await viewer.locator('[data-pdf-fallback-annotations]').textContent(), /关闭阅读器时保存的评论/);

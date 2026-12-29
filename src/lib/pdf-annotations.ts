@@ -1,82 +1,88 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFString, fill, rectangle, setFillingRgbColor, setGraphicsState } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFString, fill, rectangle, setFillingRgbColor, setGraphicsState } from 'pdf-lib';
 import type { PdfAnnotation } from '../types';
 import { DocumentSourceError } from './document-errors';
-import { isPdfPointNote } from './pdf-mark';
+import { isPdfPointNote, pdfInkOpacity } from './pdf-mark';
+import { annotationString, annotationType } from './pdf-native-highlights';
+export { readSavedCanvasMarks } from './pdf-native-highlights';
 
 function bounds(points: number[][]) {
   const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
-/** Remove only marks that this canvas renders as editable overlays. Native
- * annotations from a different tool stay in the PDF and keep their appearance. */
+/** On display detach editable overlays. On save operate on the full original
+ * objects: retain foreign appearance streams, authors, replies and unknown keys. */
+function reconcile(pdf: PDFDocument, saved: PdfAnnotation[], next?: PdfAnnotation[]) {
+  const local = new Map(saved.filter(mark => !mark.native).map(mark => [mark.id, mark]));
+  const imported = new Map(saved.filter(mark => mark.native).map(mark => [mark.page + ':' + mark.native!.index, mark]));
+  const kept = new Map(next?.filter(mark => mark.native).map(mark => [mark.id, mark]));
+  const retained = new Map<string, PdfAnnotation>();
+  let changed = false;
+  for (const [index, page] of pdf.getPages().entries()) {
+    let items;
+    try { items = page.node.Annots(); } catch { continue; }
+    if (!items?.size()) continue;
+    const drop = new Set<PDFDict>();
+    const retainedOnPage = new Map<PDFDict, PdfAnnotation>();
+    for (let i = 0; i < items.size(); i++) {
+      const dict = items.lookup(i);
+      if (!(dict instanceof PDFDict)) continue;
+      const original = imported.get((index + 1) + ':' + i);
+      if (original && annotationType(dict) === '/Highlight') {
+        const update = kept.get(original.id);
+        if (!update) drop.add(dict);
+        else {
+          if (update.comment !== original.comment) {
+            dict.set(PDFName.of('Contents'), PDFHexString.fromText(update.comment ?? ''));
+            dict.delete(PDFName.of('RC'));
+            dict.set(PDFName.of('M'), PDFString.fromDate(new Date()));
+          }
+          retainedOnPage.set(dict, update);
+        }
+      } else {
+        const name = annotationString(dict, 'NM');
+        const mark = local.get(name);
+        if (mark && mark.page === index + 1 && annotationType(dict) === (isPdfPointNote(mark) ? '/Text' : '/Highlight')) {
+          drop.add(dict);
+          local.delete(name);
+        }
+      }
+    }
+    if (drop.size) {
+      // Remove dependent popup annotations as well. Never remove a different
+      // annotation just because its human-readable name is duplicated.
+      const survivors = pdf.context.obj([]);
+      for (let i = 0; i < items.size(); i++) {
+        const dict = items.lookup(i);
+        if (dict instanceof PDFDict && (drop.has(dict) || (annotationType(dict) === '/Popup' &&
+          drop.has(dict.lookup(PDFName.of('Parent')) as PDFDict)))) continue;
+        survivors.push(items.get(i));
+      }
+      page.node.set(PDFName.of('Annots'), survivors);
+      changed = true;
+    }
+    if (retainedOnPage.size) {
+      const entries = page.node.Annots()!;
+      for (let i = 0; i < entries.size(); i++) {
+        const mark = retainedOnPage.get(entries.lookup(i) as PDFDict);
+        if (mark) retained.set(mark.id, mark.native!.index === i ? mark : { ...mark, native: { ...mark.native!, index: i } });
+      }
+    }
+  }
+  if (retained.size !== kept.size) throw new DocumentSourceError('document.editChanged');
+  return { changed, retained };
+}
+
 export async function canvasPdfPages(bytes: Uint8Array, saved: PdfAnnotation[]): Promise<Uint8Array> {
   if (!saved.length) return bytes;
-  const wanted = new Set(saved.map(mark => mark.id));
   const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
-  let changed = false;
-  for (const page of pdf.getPages()) {
-    const marks = page.node.Annots();
-    if (!marks) continue;
-    for (let i = marks.size() - 1; i >= 0; i--) {
-      const mark = marks.lookup(i);
-      const name = mark instanceof PDFDict && mark.get(PDFName.of('NM'));
-      if ((name instanceof PDFHexString || name instanceof PDFString) && wanted.has(name.decodeText())) {
-        marks.remove(i);
-        changed = true;
-      }
-    }
-  }
-  return changed ? pdf.save({ updateFieldAppearances: false }) : bytes;
+  return reconcile(pdf, saved).changed ? pdf.save({ updateFieldAppearances: false }) : bytes;
 }
 
-/** Match editable canvas marks by their PDF annotation IDs after an ordinary
- * editor saves the file. Positions and comments follow the saved PDF. */
-export async function readSavedCanvasMarks(bytes: Uint8Array, doc: PDFDocumentProxy, previous: PdfAnnotation[]) {
-  const result: PdfAnnotation[] = [];
-  if (!previous.length) return result;
-  const wanted = new Map(previous.map(mark => [mark.id, mark]));
-  const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
-  for (const [index, page] of pdf.getPages().entries()) {
-    const items = page.node.Annots();
-    if (!items) continue;
-    const view = (await doc.getPage(index + 1)).getViewport({ scale: 1 });
-    for (let i = 0; i < items.size(); i++) {
-      const item = items.lookup(i);
-      if (!(item instanceof PDFDict)) continue;
-      const name = item.lookup(PDFName.of('NM'));
-      const saved = (name instanceof PDFString || name instanceof PDFHexString) && wanted.get(name.decodeText());
-      if (!saved) continue;
-      const quads = item.lookup(PDFName.of('QuadPoints'));
-      const coords = quads instanceof PDFArray ? quads : item.lookup(PDFName.of('Rect'));
-      if (!(coords instanceof PDFArray)) continue;
-      const step = coords === quads ? 8 : 4;
-      const rects: PdfAnnotation['rects'] = [];
-      for (let j = 0; j + step <= coords.size(); j += step) {
-        const points: number[][] = [];
-        for (let k = 0; k < step; k += 2) {
-          const x = coords.lookup(j + k), y = coords.lookup(j + k + 1);
-          if (x instanceof PDFNumber && y instanceof PDFNumber) points.push(view.convertToViewportPoint(x.asNumber(), y.asNumber()));
-        }
-        if (points.length !== step / 2) continue;
-        const [left, top, right, bottom] = bounds(points);
-        rects.push([left / view.width, top / view.height, (right - left) / view.width, (bottom - top) / view.height]);
-      }
-      if (!rects.length) continue;
-      const contents = item.lookup(PDFName.of('Contents'));
-      const text = contents instanceof PDFString || contents instanceof PDFHexString ? contents.decodeText() : '';
-      result.push({ ...saved, page: index + 1, rects, comment: text === (saved.text ?? '') && !saved.comment ? undefined : text });
-    }
-  }
-  return result;
-}
-
-/** Rebuild from the imported PDF so existing links and annotations survive,
- * while updating or deleting a canvas annotation never duplicates it on disk. */
-export async function annotatedPdf(original: PDFDocumentProxy, annotations: PdfAnnotation[]): Promise<Blob> {
-  const bytes = new Uint8Array(await original.getData());
-  if (!annotations.length) return new Blob([bytes], { type: 'application/pdf' });
+export async function writeAnnotatedPdf(original: PDFDocumentProxy, annotations: PdfAnnotation[],
+  source?: { bytes: Uint8Array; saved: PdfAnnotation[] }) {
+  const bytes = new Uint8Array(source?.bytes ?? await original.getData());
   const { PermissionFlag } = await import('pdfjs-dist');
   const permissions = await original.getPermissions();
   if (permissions && !permissions.includes(PermissionFlag.MODIFY_ANNOTATIONS)) {
@@ -89,11 +95,18 @@ export async function annotatedPdf(original: PDFDocumentProxy, annotations: PdfA
     throw error;
   }
   const { context } = pdf;
-  for (const pageNo of new Set(annotations.map(annotation => annotation.page))) {
+  const retained = source ? reconcile(pdf, source.saved, annotations).retained : new Map<string, PdfAnnotation>();
+  const byPage = new Map<number, PdfAnnotation[]>();
+  for (const mark of annotations) {
+    if (retained.has(mark.id)) continue;
+    if (!byPage.has(mark.page)) byPage.set(mark.page, []);
+    byPage.get(mark.page)!.push(mark);
+  }
+  for (const [pageNo, pageMarks] of byPage) {
     const page = pdf.getPage(pageNo - 1);
     const viewport = (await original.getPage(pageNo)).getViewport({ scale: 1 });
     const point = (x: number, y: number) => viewport.convertToPdfPoint(x * viewport.width, y * viewport.height);
-    for (const annotation of annotations.filter(item => item.page === pageNo)) {
+    for (const annotation of pageMarks) {
       const quads = annotation.rects.map(([x, y, w, h]) => [point(x, y), point(x + w, y), point(x, y + h), point(x + w, y + h)]);
       if (!quads.length || quads.flat(2).some(value => !Number.isFinite(value))) throw new DocumentSourceError('document.writeFailed');
       const rect = bounds(quads.flat());
@@ -116,7 +129,7 @@ export async function annotatedPdf(original: PDFDocumentProxy, annotations: PdfA
           const [x, y, right, top] = bounds(quad);
           return rectangle(x, y, right - x, top - y);
         });
-        const opacity = .35;
+        const opacity = pdfInkOpacity(annotation) * .82;
         const appearance = context.formXObject([
           setGraphicsState('Highlight'), setFillingRgbColor(rgb[0], rgb[1], rgb[2]), ...shapes, fill(),
         ], { BBox: rect, Resources: { ExtGState: { Highlight: { Type: 'ExtGState', BM: 'Multiply', ca: opacity } } } });
@@ -126,5 +139,10 @@ export async function annotatedPdf(original: PDFDocumentProxy, annotations: PdfA
       page.node.addAnnot(context.register(dict));
     }
   }
-  return new Blob([new Uint8Array(await pdf.save({ updateFieldAppearances: false }))], { type: 'application/pdf' });
+  const blob = new Blob([new Uint8Array(await pdf.save({ updateFieldAppearances: false }))], { type: 'application/pdf' });
+  return { blob, marks: annotations.map(mark => retained.get(mark.id) ?? mark) };
+}
+
+export async function annotatedPdf(original: PDFDocumentProxy, annotations: PdfAnnotation[]): Promise<Blob> {
+  return (await writeAnnotatedPdf(original, annotations)).blob;
 }

@@ -157,7 +157,7 @@ export default function AgentCwdChip({ canvas }: { canvas: ProjectMeta }) {
       </button>
     </div>)}
     {editing && <div className="agent-row agent-directory-form" ref={form} data-agent-cwd-form>
-      <input autoFocus className="min-w-0 bg-wash border border-line rounded-control px-2 py-1"
+      <input data-editor="field" autoFocus
         value={input} aria-label={t('agent.cwdAdd')} placeholder={t('agent.cwdType')} dir="ltr" data-agent-cwd-input
         onChange={event => setDraft(draftKey, event.target.value, true)}
         onKeyDown={event => {

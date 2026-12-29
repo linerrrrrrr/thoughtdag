@@ -1,17 +1,27 @@
 import { appSettings } from './disk-storage';
 import { create } from 'zustand';
 
-// Appearance: two independent axes, four quadrants.
-//   lighting — light / dark / system  → swaps the whole token set (data-theme)
-//   paper    — plain / grid           → canvas texture only (data-paper)
-// Tokens live in index.css; this module only flips the two root attributes
-// and remembers the choice. The share viewer follows the VIEWER's settings.
+// Device appearance preferences change root attributes, never graph data.
+// The shared viewer uses the viewer's preferences.
 
 export type Lighting = 'light' | 'dark' | 'system';
 export type Paper = 'plain' | 'grid';
+export const NODE_SHADOWS = ['soft', 'floating', 'document'] as const;
+export const SELECTION_SHADOWS = ['none', 'glow'] as const;
+export type NodeShadow = typeof NODE_SHADOWS[number];
+export type SelectionShadow = typeof SELECTION_SHADOWS[number];
+export const DEFAULT_NODE_SHADOW: NodeShadow = 'document';
+export const DEFAULT_SELECTION_SHADOW: SelectionShadow = 'none';
 
 const LS_LIGHTING = 'thoughtdag.lighting';
 const LS_PAPER = 'thoughtdag.paper';
+const LS_NODE_SHADOW = 'thoughtdag.nodeShadow';
+const LS_SELECTION_SHADOW = 'thoughtdag.selectionShadow';
+
+function savedChoice<T extends string>(key: string, choices: readonly T[], fallback: T): T {
+  const saved = appSettings.getItem(key);
+  return choices.find(choice => choice === saved) ?? fallback;
+}
 
 function rememberStartupLighting(lighting: Lighting): void {
   // A shared viewer skips the project's storage. Its settings belong to the guest session.
@@ -43,17 +53,23 @@ function apply(lighting: Lighting, paper: Paper): 'light' | 'dark' {
 interface AppearanceState {
   lighting: Lighting;
   paper: Paper;
+  nodeShadow: NodeShadow;
+  selectionShadow: SelectionShadow;
   /** the theme actually on screen — 'system' collapsed to light/dark.
       Subscribe to this to re-derive anything computed from token values
       (edge palettes resolve through it). */
   resolved: 'light' | 'dark';
   setLighting: (l: Lighting, options?: { persist?: boolean }) => void;
   setPaper: (p: Paper) => void;
+  setNodeShadow: (value: NodeShadow) => void;
+  setSelectionShadow: (value: SelectionShadow) => void;
 }
 
 export const useAppearance = create<AppearanceState>((set, get) => ({
   lighting: savedLighting(),
   paper: (appSettings.getItem(LS_PAPER) as Paper) || 'plain',
+  nodeShadow: savedChoice(LS_NODE_SHADOW, NODE_SHADOWS, DEFAULT_NODE_SHADOW),
+  selectionShadow: savedChoice(LS_SELECTION_SHADOW, SELECTION_SHADOWS, DEFAULT_SELECTION_SHADOW),
   resolved: 'light',
   setLighting: (lighting, { persist = true } = {}) => {
     if (persist) {
@@ -67,11 +83,23 @@ export const useAppearance = create<AppearanceState>((set, get) => ({
     apply(get().lighting, paper);
     set({ paper });
   },
+  setNodeShadow: nodeShadow => {
+    appSettings.setItem(LS_NODE_SHADOW, nodeShadow);
+    document.documentElement.dataset.nodeShadow = nodeShadow;
+    set({ nodeShadow });
+  },
+  setSelectionShadow: selectionShadow => {
+    appSettings.setItem(LS_SELECTION_SHADOW, selectionShadow);
+    document.documentElement.dataset.selectionShadow = selectionShadow;
+    set({ selectionShadow });
+  },
 }));
 
 /** Hand theme ownership from the startup page to the restored settings. */
 export function initAppearance(): void {
   const s = useAppearance.getState();
+  document.documentElement.dataset.nodeShadow = s.nodeShadow;
+  document.documentElement.dataset.selectionShadow = s.selectionShadow;
   window.dispatchEvent(new Event('thoughtdag:appearance-ready'));
   useAppearance.setState({ resolved: apply(s.lighting, s.paper) });
   rememberStartupLighting(s.lighting);

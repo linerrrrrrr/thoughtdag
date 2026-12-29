@@ -2,6 +2,7 @@ import type { ThoughtNode, ThoughtData } from '../types';
 import { requestLocalLadder } from './local-ladder-cache';
 import { getNodeDisplayName } from './node-display-name';
 import type { Ladder } from '../types';
+import { nodeRect, type Rect } from './frames';
 
 // Shared by the timeline rail and the timeline overview modal: every
 // non-frame node as a chronicle entry, sorted by creation time. Creation
@@ -17,7 +18,7 @@ export const DOT_COLOR: Record<string, string> = {
   insight: '#0284c7',
 };
 
-export type TimelineEntry = {
+export type TimelineEntry = Rect & {
   id: string;
   nodeName: string;
   nodeNumber?: number;
@@ -38,8 +39,6 @@ export type TimelineEntry = {
   color: string;
   archived: boolean;
   recentlyEdited: boolean;
-  x: number;
-  y: number;
 };
 
 const last = (arr?: (string | undefined)[]) => {
@@ -93,8 +92,7 @@ export function collectTimeline(nodes: ThoughtNode[], now: number, opts: { /** a
           // Second-order signal: touched noticeably after birth, and recently.
           recentlyEdited:
             !isNaN(created) && !isNaN(modified) && modified - created > 60_000 && now - modified < 30 * 60_000,
-          x: n.position.x,
-          y: n.position.y,
+          ...nodeRect(n),
         },
         i,
       };

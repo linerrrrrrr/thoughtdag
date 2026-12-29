@@ -5,6 +5,7 @@ import { topicStrokeScale } from './canvas-dimensions';
 // Layout stays in canvas units. The painted title and contour scale independently.
 export const topicInsets = { x: 14, y: 6, minX: 4, maxX: 24, minY: 3, maxY: 12 } as const;
 export const topicMinWidth = 84;
+export const topicBodyWidth = 344;
 export const topicSizes = ['small', 'standard', 'large'] as const;
 export const topicShapes = ['rectangle', 'rounded', 'pill'] as const;
 export const topicSpacings = ['compact', 'standard', 'relaxed'] as const;
@@ -14,7 +15,9 @@ export function topicAppearance(topic: MindMapTopicData) {
     'data-topic-size': topic.size,
     'data-topic-shape': topic.shape,
     'data-topic-filled': topic.filled || undefined,
+    'data-topic-height': topic.canvasHeight ? 'manual' : undefined,
     style: {
+      '--topic-canvas-height': topic.canvasHeight ? topic.canvasHeight + 'px' : undefined,
       '--topic-color': topic.color,
       '--topic-stroke-scale': topicStrokeScale,
       '--topic-pad-x': (topic.paddingX ?? topicInsets.x) + 'px',
@@ -42,8 +45,9 @@ export function observeTopicTitle(topic: HTMLElement | null) {
       }
     }
     if (!width || !height || !innerWidth || !innerHeight) return;
+    topic.style.setProperty('--topic-label-height', height + 'px');
     // Leave room for the rounded ends and the top and bottom of the stroke.
-    const side = Math.max(6, innerHeight * .2);
+    const side = topic.hasAttribute('data-body-open') ? 22 : Math.max(6, innerHeight * .2);
     const limit = Math.max(1, Math.min(1.35, (innerWidth - 2 * side) / width, (innerHeight - 4) / height));
     topic.style.setProperty('--topic-title-limit', String(limit));
   });
@@ -60,9 +64,11 @@ export function topicBox(title: string, root: boolean, topic: MindMapTopicData) 
   const inset = (border + (topic.paddingX ?? topicInsets.x)) * 2;
   let text = 0;
   for (const char of title) text += char.codePointAt(0)! > 255 || /[MWmw@]/.test(char) ? em : em * 0.64;
-  const width = Math.min(360, Math.max(root ? 120 : 108, Math.ceil(text + inset + 4)));
+  const compact = Math.min(360, Math.max(topic.research ? 194 : root ? 120 : 108, Math.ceil(text + inset + 4 + (topic.body ? 24 : 0))));
+  const width = topic.body && !topic.bodyFolded ? topic.bodyDocument?.width ?? Math.max(topicBodyWidth, compact) : compact;
   const lines = Math.max(1, Math.ceil(text / (width - inset)));
-  return { width, height: Math.round(lines * em * 1.375 + 2 * (border + (topic.paddingY ?? topicInsets.y))) };
+  return { width, height: Math.round(lines * em * 1.375 + (topic.research || topic.researchMark ? 18 : 0)
+    + 2 * (border + (topic.paddingY ?? topicInsets.y))) };
 }
 
 export function topicHeight(node: ThoughtNode) {

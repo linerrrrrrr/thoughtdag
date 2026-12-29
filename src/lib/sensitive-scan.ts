@@ -3,6 +3,7 @@ import { confirmDialog } from './ui-store';
 import { t, fmt } from '../i18n';
 import { isNotebook } from './notebook';
 import { documentCopyText, isEditableDocument } from './document-copy';
+import type { ReadingArchive } from './reading/archive';
 
 // Sensitive-content gate for exported files.
 // Mirrored CLI sessions carry tool output — env dumps, keys, tokens —
@@ -38,11 +39,18 @@ function scanText(text: string | undefined, where: string, out: SensitiveHit[]):
   }
 }
 
-export function scanNodes(nodes: ThoughtNode[]): SensitiveHit[] {
+export function scanNodes(nodes: ThoughtNode[], archive?: ReadingArchive): SensitiveHit[] {
   const hits: SensitiveHit[] = [];
+  for (const record of Object.values(archive?.readingRecords ?? {})) {
+    for (const mark of record.reads ?? []) {
+      scanText(mark.text, t('reading.entry'), hits);
+      if (hits.length >= 20) return hits;
+    }
+  }
   for (const n of nodes) {
     const label = (n.data.question || n.data.summaries?.[0] || n.id).replace(/\s+/g, ' ').slice(0, 28);
     scanText(n.data.question, label, hits);
+    scanText(n.data.mindMap?.body, label, hits);
     for (const r of n.data.responses ?? []) scanText(r, label, hits);
     if (!n.data.responses?.includes(n.data.response)) scanText(n.data.response, label, hits);
     for (const question of new Set(n.data.questions ?? [])) if (question !== n.data.question) scanText(question, label, hits);
@@ -59,6 +67,10 @@ export function scanNodes(nodes: ThoughtNode[]): SensitiveHit[] {
       }
     }
     for (const a of n.data.attachments ?? []) {
+      if (a.type.startsWith('video/')) {
+        scanText(a.extractedText ?? a.transcript?.map(cue => cue.text).join('\n'), label, hits);
+        continue;
+      }
       // a notebook's raw JSON sits in the vault; its cells and outputs are the extracted text
       if (!a.type.startsWith('image/')) scanText(isEditableDocument(a) ? documentCopyText(a) : isNotebook(a) ? a.extractedText ?? '' : a.content, `${label} · ${a.name}`, hits);
     }
@@ -69,8 +81,8 @@ export function scanNodes(nodes: ThoughtNode[]): SensitiveHit[] {
 
 /** The gate itself: true = clear to leave the machine. Silent when the
  *  scan finds nothing — the dialog only ever appears with evidence. */
-export async function confirmIfSensitive(nodes: ThoughtNode[]): Promise<boolean> {
-  return confirmSensitiveHits(scanNodes(nodes));
+export async function confirmIfSensitive(nodes: ThoughtNode[], archive?: ReadingArchive): Promise<boolean> {
+  return confirmSensitiveHits(scanNodes(nodes, archive));
 }
 
 export async function confirmSensitiveHits(hits: SensitiveHit[]): Promise<boolean> {

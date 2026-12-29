@@ -222,7 +222,8 @@ export function watchNodeFiles() {
       const project = useProjects.getState();
       if (project.switching || !hasNodeFileHost()) return;
       const canvasId = project.activeId ?? 'default';
-      const materials = useStore.getState().nodes.flatMap(n => (n.data.attachments ?? []).filter(isFileMaterial).map(att => ({ key: keyFor(canvasId, n.id, att), att })));
+      // Chunked video is larger than the managed-file service's single-file limit.
+      const materials = useStore.getState().nodes.flatMap(n => (n.data.attachments ?? []).filter(att => isFileMaterial(att) && !att.videoChunks).map(att => ({ key: keyFor(canvasId, n.id, att), att })));
       const active = new Set(materials.map(({ key }) => identity(key)));
       for (const [id, entry] of tracked) if (!active.has(id)) {
         fileEditPreview(entry.key.canvasId, entry.key.nodeId, entry.key.attachmentId, null);

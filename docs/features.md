@@ -8,17 +8,17 @@ This is a scan of current product areas. The feature guides explain how to use t
 
 - Multiple canvases with create, rename, switch, archive, and delete flows.
 - Infinite canvas: the wheel or a pinch zooms, middle/right-drag pans, nodes move, a drag box selects. On a trackpad, ⋯ → Wheel pans the canvas makes a two-finger scroll pan instead (zoom by pinch or ⌘/Ctrl + wheel).
-- Three semantic zoom levels: full cards, takeaway plaques, and icon-level markers.
+- Cards can follow the canvas zoom or stay at Full, Summary or Compact detail.
 - Minimap, zoom controls, frame navigator, node search, structural arrow-key navigation, and root-path highlighting.
 - **Tidy layout**, local **Align**, frames, annotations, undo, and redo.
 
 Guide: [Canvas, navigation, and frames](/guides/canvas-projects)
 
-## Conversation nodes and floating panel
+## Conversation nodes and details {#conversation-nodes-and-floating-panel}
 
 - One node stores a question, answer versions, model provenance, highlights, and attachments.
 - Continue a path, edit questions and answers, or regenerate in place or as a sibling node.
-- Floating panel for reading, version switching, token estimates, attachments, highlights, and recall; context-source inspection stays on the canvas.
+- Node details have Conversation and Materials tabs. On the canvas, select a node to copy its number or inspect multiple context sources from its top-left label.
 - Right-click node menu for panel/reading access, regeneration, summarizing to a Markdown node, copying, CLI continuation, duplication, archiving, and deletion.
 
 Guide: [Conversation nodes and panel](/guides/conversations)
@@ -37,7 +37,7 @@ Guide: [Control context](/guides/context-control) · [Versions, staleness, and r
 
 - PDF, image, HTML, DOCX, Markdown, text, code, and link-snapshot materials within current [input boundaries](/reference/supported-inputs).
 - Original/text/digest views where available; document recognition and editable extracted text.
-- Ask from selected text or a selected visual region, save a passage or image as its own node, and preserve page provenance.
+- Clip a passage or image into its own node and keep a link to the source page.
 - Reading rail for source-grounded question chains, with jumps between source, answer, and canvas node.
 - Material overview and inherited attachment controls.
 
@@ -46,7 +46,7 @@ Guide: [Material nodes and reader](/guides/materials)
 ## Organize and review
 
 - **Merge summary**, **Merge & delete**, **Weave highlights**, structured highlights, and multiple downstream highlight modes.
-- Condensed copy of consecutive unbranched runs while preserving the original path and protected decisions/pivots.
+- Condense each selected run into a regular Q&A node in a separate copy. The original graph, decisions and pivots stay intact.
 - Graph diagnostics.
 
 Guide: [Merge, highlight, and condense](/guides/organize)

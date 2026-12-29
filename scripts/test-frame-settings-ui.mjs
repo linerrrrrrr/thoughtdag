@@ -145,8 +145,11 @@ try {
   await marquee(b, ['Control']);
   assert.deepEqual(await selected(), ['frame-test-a', 'frame-test-b', 'frame-test-c'], 'A second marquee can explicitly include the remaining member');
   assert.ok((await readEdges()).every(edge => !edge.selected), 'Internal marquee selects no edges');
-  await node('f1').locator('.drag-handle').first().click({ position: { x: 100, y: 14 } });
-  assert.deepEqual(await selected(), ['frame-test-f1'], 'Title selects only the frame');
+  const header = node('f1').locator('[data-frame-header]');
+  await header.click();
+  assert.deepEqual(await selected(), [], 'The first outside click clears the selected nodes');
+  await header.click();
+  assert.deepEqual(await selected(), ['frame-test-f1'], 'The next title click selects only the frame');
   await expandInspector();
   await page.locator('[data-frame-name]').waitFor();
   assert.equal(await page.locator('[data-node-format-content]').count(), 0, 'Frame-only panel has no node content generation section');
@@ -379,12 +382,12 @@ try {
   await page.evaluate(async () => (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark'));
   await screenshot('dark-single');
   await openSettingsSection(page, 'general');
-  await page.getByRole('button', { name: 'English', exact: true }).click();
+  await page.locator('[data-menu-language]').getByRole('button', { name: 'English', exact: true }).click();
   await page.keyboard.press('Escape');
   await select([]); await select(['f1']);
   await panelFits(); await screenshot('english-single');
   await openSettingsSection(page, 'general');
-  await page.getByRole('button', { name: '中文', exact: true }).click();
+  await page.locator('[data-menu-language]').getByRole('button', { name: '中文', exact: true }).click();
   await page.keyboard.press('Escape');
   await select([]); await select(['f1']);
   await page.evaluate(async () => (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('light'));

@@ -50,14 +50,14 @@ export function CanvasDetailChoices({ title, value, onChange, disabled, followDe
   const group = useId();
   return <fieldset className="min-w-0 space-y-2" disabled={disabled}>
     <legend id={group} className="text-control font-medium text-ink">{title}</legend>
-    <div className="flex flex-wrap gap-[2px] rounded-content border border-line p-[3px]" role="radiogroup" aria-labelledby={group}>
+    <div className="flex flex-wrap gap-[2px] rounded-content border border-line bg-field p-[3px]" role="radiogroup" aria-labelledby={group}>
       {[detailLevels.slice(0, 2), detailLevels.slice(2)].map(pair =>
         <div key={pair[0]} className="grid min-w-max flex-[1_0_calc(50%_-_1px)] grid-cols-2 gap-[2px]">
           {pair.map(level => <label key={level} className="relative min-w-0">
             <input type="radio" name={group} value={level} checked={value === level}
               onChange={() => onChange(level)} data-canvas-detail={level}
               className="peer absolute inset-0 z-1 m-0 h-full w-full opacity-0 when-unavailable" />
-            <span className="flex h-full min-h-8 items-center justify-center rounded-control px-1.5 py-1 text-center text-control text-ink-muted transition-colors peer-hover:bg-wash peer-checked:bg-accent/10 peer-checked:font-medium peer-checked:text-accent peer-focus-visible:outline-2 peer-focus-visible:-outline-offset-2 peer-focus-visible:outline-accent peer-disabled:opacity-40">
+            <span className="flex h-full min-h-8 items-center justify-center rounded-control px-1.5 py-1 text-center text-control text-ink-muted transition-colors peer-[:enabled:not(:checked):hover]:bg-(--panel-hover) peer-checked:bg-accent/10 peer-checked:font-medium peer-checked:text-accent-strong peer-focus-visible:outline-2 peer-focus-visible:-outline-offset-2 peer-focus-visible:outline-accent peer-disabled:opacity-40">
               {t(level === 'auto' && followDefault ? 'settingsCanvas.followDefault' : `detail.${level}`)}
             </span>
           </label>)}

@@ -1,7 +1,8 @@
 /** Use the uploaded name, with the media type as a fallback for images. */
 export function fileIdentity(name: string, mime?: string) {
   const extension = name.split(/[\\/]/).pop()?.match(/\.([a-z\d]{1,10})$/i)?.[1]?.toLowerCase() ?? '';
-  const kind = ['csv', 'tsv', 'xlsx', 'xls'].includes(extension) ? 'table'
+  const kind = ['mp4', 'webm', 'mov', 'm4v', 'ogv', 'mkv'].includes(extension) || mime?.startsWith('video/') ? 'video'
+    : ['csv', 'tsv', 'xlsx', 'xls'].includes(extension) ? 'table'
     : extension === 'ipynb' ? 'notebook'
       : ['py', 'js', 'ts', 'json', 'html', 'xml', 'yaml'].includes(extension) ? 'code'
         : ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(extension) || mime?.startsWith('image/') ? 'image' : 'document';

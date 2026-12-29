@@ -3,7 +3,7 @@ import type { Highlight } from '../types';
 import { highlightOccurrences } from './highlight-match';
 
 type TextParent = Root | Element;
-type TextChunk = { node: Text; parent: TextParent; ranges: [number, number][] };
+type TextChunk = { node: Text; parent: TextParent; ranges: [start: number, end: number, id: string][] };
 type TextPosition = { chunk: TextChunk; offset: number; end: number } | null;
 
 const BLOCKS = new Set(['p', 'div', 'blockquote', 'li', 'pre', 'table', 'tr', 'td', 'th', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
@@ -55,34 +55,39 @@ export function rehypeUserHighlights(highlights: readonly Highlight[]) {
 
     for (const highlight of highlights) {
       const needle = highlight.text.replace(/\s+/g, ' ').trim();
+      const id = encodeURIComponent(highlight.id);
       for (const { index: start } of highlightOccurrences(rendered, needle, highlight.codeBlock)) {
         for (let i = start; i < start + needle.length; i++) {
           const position = positions[i];
           if (!position) continue;
           const ranges = position.chunk.ranges;
           const last = ranges.at(-1);
-          if (last?.[1] === position.offset) last[1] = position.end;
-          else ranges.push([position.offset, position.end]);
+          if (last?.[1] === position.offset && last[2] === id) last[1] = position.end;
+          else ranges.push([position.offset, position.end, id]);
         }
       }
     }
 
     for (const chunk of chunks) {
       if (!chunk.ranges.length) continue;
-      chunk.ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-      const merged: [number, number][] = [];
-      for (const range of chunk.ranges) {
-        const last = merged.at(-1);
-        if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
-        else merged.push([...range]);
-      }
+      // Paint overlapping selections only once, retaining the owners of each
+      // fragment so hovering a passage never lights up its unrelated neighbor.
+      const boundaries = chunk.ranges.flatMap(([start, end, id]) => [
+        { at: start, id, entering: true }, { at: end, id, entering: false },
+      ]).sort((a, b) => a.at - b.at);
+      const active = new Set<string>();
       const children: ElementContent[] = [];
       let cursor = 0;
-      for (const [start, end] of merged) {
-        if (start > cursor) children.push({ type: 'text', value: chunk.node.value.slice(cursor, start) });
-        children.push({ type: 'element', tagName: 'mark', properties: { className: ['highlight-mark'] },
-          children: [{ type: 'text', value: chunk.node.value.slice(start, end) }] });
-        cursor = end;
+      for (const { at, id, entering } of boundaries) {
+        if (cursor < at) {
+          const text: Text = { type: 'text', value: chunk.node.value.slice(cursor, at) };
+          children.push(active.size ? { type: 'element', tagName: 'mark',
+            properties: { className: ['highlight-mark'], dataHighlightIds: [...active].join(' ') },
+            children: [text] } : text);
+        }
+        if (entering) active.add(id);
+        else active.delete(id);
+        cursor = at;
       }
       if (cursor < chunk.node.value.length) children.push({ type: 'text', value: chunk.node.value.slice(cursor) });
       const index = chunk.parent.children.indexOf(chunk.node);

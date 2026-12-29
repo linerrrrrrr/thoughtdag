@@ -5,6 +5,13 @@ import { codexThreadId } from './codex-thread-link';
 
 type SourceSession = { runner?: string; session?: string; cwd?: string | null };
 
+const SOURCE_NAMES = new Map([
+  ['thoughtdag', 'ThoughtDAG'], ['pi', 'Pi'], ['dsh', 'DeepSeek Harness'],
+  ['claude-code', 'Claude Code'], ['codex', 'Codex'],
+]);
+
+export const sourceName = (runner: string) => SOURCE_NAMES.get(runner) ?? runner;
+
 /** Let the OS resolve the documented desktop deep link on the user's device. */
 export async function openOriginalCodexThread(id: string): Promise<void> {
   const threadId = codexThreadId(id);

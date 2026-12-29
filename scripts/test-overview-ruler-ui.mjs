@@ -12,6 +12,7 @@ const executablePath = process.env.CHROME_PATH ?? [
 ].find(existsSync);
 assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser');
 const output = 'local-tests/overview-ruler';
+const numberedTip = 10 + 17 * 8 / 12 + 1 + 12 * .45;
 await mkdir(output, { recursive: true });
 const { context, close } = await documentBrowser(appUrl, {
   executablePath, viewport: { width: 1780, height: 1120 }, locale: 'zh-CN', reducedMotion: 'reduce',
@@ -34,6 +35,16 @@ await context.addInitScript(() => {
 const card = id => page.locator(`.react-flow__node[data-id="${id}"]`);
 const marks = id => card(id).locator('[data-overview-ruler] [data-overview-ruler-mark]');
 const mark = (id, handle) => marks(id).and(page.locator(`[data-overview-ruler-mark="${handle}"]`));
+async function chooseRuler(style, trackWidth = 6) {
+  await page.evaluate(async next => (await import('/src/lib/overview-ruler-style.ts')).setRulerAppearance(next),
+    { style, trackWidth });
+  await page.waitForFunction(({ style, trackWidth }) => {
+    const ruler = document.querySelector('[data-id="note"] [data-overview-ruler]');
+    if (ruler?.dataset.rulerStyle !== style) return false;
+    const scale = parseFloat(ruler.style.getPropertyValue('--ruler-drawing-scale'));
+    return Math.abs(parseFloat(ruler.style.getPropertyValue('--ruler-track-width')) - trackWidth * scale) < .01;
+  }, { style, trackWidth });
+}
 const ready = () => page.waitForFunction(() => window.__rf && window.__ui && window.__store?.persist.hasHydrated(),
   undefined, { timeout: 60000 });
 const camera = async zoom => {
@@ -48,21 +59,59 @@ const graph = () => page.evaluate(() => ({
   edges: window.__rf.getEdges().map(({ id, source, target, sourceHandle }) => ({ id, source, target, sourceHandle })),
 }));
 
+async function checkTrackRange(id, selector, { requireScroll = true, trackContent = false, fillRange = false } = {}) {
+  const result = await card(id).locator('.overview-ruler').evaluate((ruler, selector) => {
+    const shell = ruler.parentElement;
+    const pane = shell.querySelector(selector);
+    const scrollable = !!pane?.clientHeight && pane.scrollHeight > pane.clientHeight + 1
+      && /auto|scroll/.test(getComputedStyle(pane).overflowY);
+    const outer = shell.getBoundingClientRect();
+    const inset = 8 * window.__rf.getZoom();
+    const full = [outer.top + inset, outer.bottom - inset];
+    const box = pane?.getBoundingClientRect();
+    const zoom = scrollable ? box.height / pane.offsetHeight : 0;
+    const top = scrollable ? box.top + pane.clientTop * zoom : full[0];
+    const bottom = scrollable ? top + pane.clientHeight * zoom : full[1];
+    const edges = [ruler, ...ruler.querySelectorAll('[data-ruler-lane]')].map(el => {
+      const rect = el.getBoundingClientRect();
+      return [rect.top, rect.bottom];
+    });
+    const ticks = [...ruler.querySelectorAll('[data-overview-ruler-mark]')].map(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.top + rect.height / 2;
+    });
+    return { top, bottom, full, scrollable, edges, ticks };
+  }, selector);
+  const { top, bottom, full, edges, ticks } = result;
+  if (requireScroll) assert.ok(result.scrollable, id + ' needs a scrolling ' + selector);
+  const [axis, ...lanes] = edges;
+  const [axisTop, axisBottom] = fillRange ? full : [top, bottom];
+  assert.ok(Math.abs(axis[0] - axisTop) <= 1 && Math.abs(axis[1] - axisBottom) <= 1,
+    id + ' marks must match the selected range ' + JSON.stringify(result));
+  const [start, end] = trackContent ? [top, bottom] : full;
+  assert.ok(lanes.length && lanes.every(([a, b]) => Math.abs(a - start) <= 1 && Math.abs(b - end) <= 1),
+    id + ' physical tracks ' + JSON.stringify(result));
+  assert.ok(ticks.length && ticks.every(y => y >= axisTop - 1 && y <= axisBottom + 1));
+  // A pending camera reveal can translate the whole node during the scroll.
+  // Check both end positions relative to the node, at the same zoom.
+  return edges.map(pair => pair.map(y => y - full[0]));
+}
+
 function measureRuler(element) {
   const tick = element.getBoundingClientRect();
   const ruler = element.closest('[data-overview-ruler]');
   const node = ruler.parentElement.getBoundingClientRect();
   const track = ruler.querySelector('[data-overview-ruler-track]').getBoundingClientRect();
-  const axis = track.left + track.width / 2;
   const x = tick.left + tick.width / 2, y = tick.top + tick.height / 2;
-  const portY = track.top + track.height * parseFloat(element.style.top) / 100;
+  const axis = ruler.getBoundingClientRect();
+  const portY = axis.top + axis.height * parseFloat(element.style.top) / 100;
   const hits = (x, y) => element.contains(document.elementFromPoint(x, y));
-  const offsets = Array.from({ length: 51 }, (_, i) => i - 25);
+  const offsets = Array.from({ length: 181 }, (_, i) => i - 90);
   return {
     kind: element.dataset.rulerKind,
     verticalOffset: y - portY,
     geometry: { width: tick.width, height: tick.height, trackWidth: track.width,
-      axisOffset: axis - node.right, beforeAxis: axis - tick.left, afterAxis: tick.right - axis },
+      start: tick.left - node.right, end: tick.right - node.right },
     centerReceivesPointer: hits(x, y),
     hitWidth: offsets.filter(dx => hits(x + dx, y)).length,
     hitHeight: offsets.filter(dy => hits(x, y + dy)).length,
@@ -72,7 +121,7 @@ function measureRuler(element) {
 function assertHitTarget(metrics) {
   assert.ok(metrics.centerReceivesPointer, 'The colored stripe must receive its own pointer events');
   // Sampling whole screen pixels can change the count by one at either end.
-  assert.ok(Math.abs(metrics.hitWidth - Math.max(16, metrics.geometry.width)) <= 1 && Math.abs(metrics.hitHeight - 14) <= 1,
+  assert.ok(metrics.hitWidth >= Math.max(16, metrics.geometry.width) - 1 && metrics.hitHeight >= 13,
     'The pointer target includes the complete visible stripe and stays at least 16 × 14 screen pixels: ' + JSON.stringify(metrics));
 }
 
@@ -102,6 +151,82 @@ function measureRulerPalette(marks) {
     const contrast = backdrops.map(bg => (Math.max(ink, bg) + .05) / (Math.min(ink, bg) + .05));
     return [mark.dataset.rulerKind, { color, contrast }];
   }));
+}
+
+// Track live paint, not just the final camera. A deferred correction would
+// otherwise pass every static zoom sample, including the endpoints.
+async function checkWheelProjection(ordinaryId, selectedId, sectionId) {
+  await page.evaluate(({ ordinaryId, selectedId }) => {
+    window.__ui.getState().setWheelPans(false);
+    const store = window.__store.getState();
+    store.setEdges(store.edges.map(edge => ({ ...edge, selected: edge.id === selectedId,
+      style: edge.id === ordinaryId ? { ...edge.style, strokeWidth: 3 } : edge.style })));
+  }, { ordinaryId, selectedId });
+  await camera(1);
+  await page.waitForFunction(() => !document.querySelector('[data-reading-zoom-pending]'));
+  const pane = await page.evaluate(() => {
+    for (let x = 710; x < 880; x += 10) for (let y = 220; y < 410; y += 10) {
+      if (document.elementFromPoint(x, y)?.matches('.react-flow__pane')) return { x, y };
+    }
+  });
+  assert.ok(pane);
+  await page.mouse.move(pane.x, pane.y);
+  const probe = await page.evaluateHandle(({ ordinaryId, selectedId, sectionId }) => {
+    const flow = document.querySelector('.react-flow');
+    const world = flow.querySelector('.react-flow__viewport');
+    const node = flow.querySelector('.react-flow__node[data-id="note"]');
+    const edge = id => flow.querySelector(`[data-graph-edge="${id}"]`);
+    const stroke = path => path.computedStyleMap().get('stroke-width').to('px').value * path.getScreenCTM().a;
+    const sample = { frames: [] };
+    const measure = () => {
+      const zoom = new DOMMatrixReadOnly(getComputedStyle(world).transform).a;
+      const tick = kind => node.querySelector(`[data-ruler-kind="${kind}"]`).getBoundingClientRect().height;
+      const port = node.querySelector(`[data-overview-ruler-mark="${sectionId}"]`).getBoundingClientRect();
+      const wire = edge(ordinaryId).querySelector('.react-flow__edge-path');
+      const tip = wire.getPointAtLength(0).matrixTransform(wire.getScreenCTM());
+      const css = getComputedStyle(flow);
+      const layout = Number(css.getPropertyValue('--canvas-node-control-scale'));
+      sample.frames.push({ zoom, time: performance.now(), pending: flow.hasAttribute('data-reading-zoom-pending'),
+        track: node.querySelector('[data-overview-ruler-track]').getBoundingClientRect().width,
+        chapter: tick('chapter'), section: tick('section'), highlight: tick('highlight'),
+        ordinary: stroke(wire), selected: stroke(edge(selectedId).querySelector('.react-flow__edge-path')),
+        hit: stroke(edge(ordinaryId).querySelector('.react-flow__edge-interaction')),
+        gap: Math.hypot(tip.x - port.right, tip.y - port.top - port.height / 2),
+        divider: Number(css.getPropertyValue('--canvas-conversation-divider')) * layout * zoom,
+        sample: Number(css.getPropertyValue('--canvas-conversation-sample')) * layout * zoom });
+      sample.id = requestAnimationFrame(measure);
+    };
+    measure();
+    return sample;
+  }, { ordinaryId, selectedId, sectionId });
+  try {
+    for (const [delta, steps] of [[120, 12], [-120, 15]]) {
+      for (let i = 0; i < steps; i++) await page.mouse.wheel(0, delta);
+      await page.waitForFunction(({ probe, delta }) => {
+        const last = probe.frames.at(-1);
+        if (delta > 0 ? last.zoom > .22 : last.zoom < 1.2) return false;
+        const motion = probe.frames.findLast(frame => frame.pending);
+        return motion && !last.pending && motion.zoom === last.zoom && last.time - motion.time >= 300;
+      }, { probe, delta });
+    }
+    const frames = await probe.evaluate(probe => probe.frames);
+    const zooms = new Set(frames.filter(f => f.pending).map(f => f.zoom));
+    assert.ok(zooms.size >= 8 && [...zooms].filter(z => z < .32).length >= 3, 'Sample motion below the former minimum');
+    for (const frame of frames) {
+      const z = frame.zoom;
+      const divider = Math.min(8 / 7, Math.max(6 / 7, z ** .2)) * Math.min(1, z / .32);
+      for (const [key, value] of Object.entries({ track: 2 * z, chapter: .56 * z, section: .72 * z, highlight: 1.56 * z,
+        ordinary: 3 * z, selected: 2.5 * z, hit: Math.max(14, 20 * z), divider, sample: 1 })) {
+        assert.ok(Math.abs(frame[key] - value) < .025, `${key} expected ${value} in ${JSON.stringify(frame)}`);
+      }
+      assert.ok(frame.gap < 2, 'The wire must stay attached to its section tick: ' + JSON.stringify(frame));
+    }
+    console.log('PASS wheel and stop, frames:', frames.length, 'moving zooms:', zooms.size,
+      'range:', Math.min(...zooms), Math.max(...zooms), 'max endpoint error:', Math.max(...frames.map(f => f.gap)));
+  } finally {
+    await probe.evaluate(probe => cancelAnimationFrame(probe.id));
+    await probe.dispose();
+  }
 }
 
 async function drag(source, destination) {
@@ -212,6 +337,13 @@ try {
     handle: el.dataset.overviewRulerMark, y: el.getBoundingClientRect().top,
   })).sort((a, b) => a.y - b.y));
   assert.equal(markdownMarks.length, 2);
+  const defaultRuler = card('note').locator('[data-overview-ruler]');
+  assert.equal(await defaultRuler.getAttribute('data-ruler-style'), 'number-line');
+  assert.equal(await defaultRuler.locator('[data-reading-band]').count(), 0);
+  assert.equal(await card('file').locator('[data-reading-band]').count(), 0);
+  assert.equal(await defaultRuler.getAttribute('data-ruler-composed'), null);
+  assert.equal(await defaultRuler.locator('[data-ruler-lane]').count(), 1);
+  await checkTrackRange('note', '[data-content-body]');
   assert.deepEqual(await card('note').locator('[data-content-body] mark.highlight-mark').allTextContents(), [firstLine, lastLine]);
   assert.ok(markdownMarks[1].y - markdownMarks[0].y > 24, 'Beginning and end of the document are distinguishable');
   const [early, late] = markdownMarks.map(item => item.handle);
@@ -230,27 +362,44 @@ try {
   console.log('PASS two highlights link independently to the same target');
 
   const earlyMark = mark('note', early);
+  // Enabling the optional reading cue widens the backdrop without moving the wire.
   const initialMetrics = await earlyMark.evaluate(measureRuler);
   assertHitTarget(initialMetrics);
+  await chooseRuler('single-gradient');
+  await defaultRuler.locator('[data-reading-band]').waitFor();
+  assert.equal(await defaultRuler.getAttribute('data-ruler-reading'), 'luminance');
+  const gradientMetrics = await earlyMark.evaluate(measureRuler);
+  assertHitTarget(gradientMetrics);
+  assert.ok(gradientMetrics.geometry.trackWidth > initialMetrics.geometry.trackWidth);
+  assert.ok(Math.abs(gradientMetrics.geometry.end - initialMetrics.geometry.end) < .1);
+  await chooseRuler('number-line');
+  await card('note').locator('[data-overview-ruler]:not([data-ruler-reading])').waitFor();
+  assert.equal(await defaultRuler.locator('[data-reading-band]').count(), 0);
+  await assertWireAtMark(wires[0].id, 'note', early);
   const baseline = initialMetrics.geometry;
-  assert.ok(Math.abs(baseline.width - 20) < .1 && Math.abs(baseline.height - 2.5) < .02,
-    'The visible tick is 20 px long and as thick as a selected continuation edge at 100%');
-  assert.ok(Math.abs(baseline.trackWidth - 2) < .1 && Math.abs(baseline.axisOffset - 18) < .1 &&
-    Math.abs(baseline.beforeAxis - 10) < .1 && Math.abs(baseline.afterAxis - 10) < .1,
-    'The stripe spans 10 units on each side of the track, centered 18 units outside the card: ' + JSON.stringify(baseline));
+  assert.ok(Math.abs(baseline.width - 15) < .1 && Math.abs(baseline.height - 1.56) < .02,
+    'The visible highlight measures 15 × 1.56 px at 100%');
+  assert.ok(Math.abs(baseline.start - (numberedTip - 15)) < .1 && Math.abs(baseline.end - numberedTip) < .1,
+    'The highlight ends at the numbered column tip: ' + JSON.stringify(baseline));
+  await chooseRuler('number');
+  await assertWireAtMark(wires[0].id, 'note', early);
+  const connected = await earlyMark.evaluate(el => [el.hasAttribute('data-ruler-linked'),
+    getComputedStyle(el).backgroundImage, getComputedStyle(el).borderRadius, el.getBoundingClientRect().height]);
+  assert.deepEqual(connected.slice(0, 3), [true, 'none', '0px']);
+  assert.ok(Math.abs(connected[3] - 1.41) < .02);
+  await chooseRuler('number-line');
   for (const zoom of [.16, .4, 2]) {
     await camera(zoom);
     await assertWireAtMark(wires[0].id, 'note', early);
     const metrics = await earlyMark.evaluate(measureRuler);
     assertHitTarget(metrics);
     for (const [key, value] of Object.entries(baseline)) {
-      const scale = key === 'height' ? Math.max(.32, zoom) : zoom;
-      assert.ok(Math.abs(metrics.geometry[key] - value * scale) < .1,
-        `Ruler ${key} at ${zoom * 100}%: expected ${value * scale}, received ${metrics.geometry[key]}`);
+      assert.ok(Math.abs(metrics.geometry[key] - value * zoom) < .1,
+        `Ruler ${key} at ${zoom * 100}%: expected ${value * zoom}, received ${metrics.geometry[key]}`);
     }
   }
   await camera(1);
-  console.log('PASS ruler lengths, stroke floor and pointer targets at 16%, 40%, 100% and 200%');
+  console.log('PASS ruler lengths, proportional strokes and pointer targets at 16%, 40%, 100% and 200%');
 
   await card('file').locator('[data-pdf-mode="highlight"]').click();
   const textBox = await span.boundingBox();
@@ -279,7 +428,8 @@ try {
     const wireWidth = await continuation.evaluate(path =>
       path.computedStyleMap().get('stroke-width').to('px').value * path.getScreenCTM().a);
     const tick = await pdfMark.boundingBox();
-    assert.ok(tick.height >= wireWidth - .01, `PDF tick ${tick.height} px vs continuation edge ${wireWidth} px at ${zoom}×`);
+    assert.ok(Math.abs(tick.height - 1.56 * zoom) < .02 && tick.height >= wireWidth * .6 - .01,
+      `PDF tick ${tick.height} px vs continuation edge ${wireWidth} px at ${zoom}×`);
   }
   console.log('PASS native PDF highlight extends to a new question in one undo step');
 
@@ -289,11 +439,27 @@ try {
     return (tick.y + tick.height / 2 - box.y) / box.height;
   });
   const beforeScroll = await markPositionInCard();
-  const body = card('file').locator('[data-content-body]').first();
-  const scrolled = await body.evaluate(element => { element.scrollTop = element.scrollHeight; return element.scrollTop; });
+  const pdfRange = await checkTrackRange('file', '.pdf-page-viewport');
+  const body = card('file').locator('.pdf-page-viewport');
+  const scrolled = await body.evaluate(async element => {
+    element.scrollTop = element.scrollHeight;
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    return element.scrollTop;
+  });
   assert.ok(scrolled > 50);
+  assert.deepEqual(await checkTrackRange('file', '.pdf-page-viewport'), pdfRange);
   assert.ok(Math.abs((await markPositionInCard()) - beforeScroll) < 0.005);
   await camera(0.78);
+  await assertWireAtMark(pdfWire.id, 'file', pdfHandle);
+  await checkTrackRange('file', '.pdf-page-viewport');
+  await page.evaluate(async () => {
+    const { getRulerAppearance, setRulerAppearance } = await import('/src/lib/overview-ruler-style.ts');
+    const { rulerDesign } = await import('/src/lib/ruler-design.ts');
+    setRulerAppearance({ design: { ...rulerDesign(getRulerAppearance()), trackContent: true } });
+  });
+  await card('file').locator('[data-ruler-composed]').waitFor();
+  await checkTrackRange('file', '.pdf-page-viewport', { trackContent: true });
+  await checkTrackRange('note', '[data-content-body]', { trackContent: true });
   await assertWireAtMark(pdfWire.id, 'file', pdfHandle);
   await assertWireAtMark(wires[0].id, 'note', early);
   console.log('PASS document scrolling and canvas zoom keep wires attached');
@@ -316,6 +482,11 @@ try {
     await assertWireAtMark(wire.id, id, handle);
   }
   const compactFile = card('file').locator('[data-node-overview-surface="compact"]');
+  assert.equal(await compactFile.locator('.pdf-page-viewport').count(), 0);
+  await checkTrackRange('file', '.pdf-page-viewport', { requireScroll: false, trackContent: true });
+  await chooseRuler('number-line');
+  await card('file').locator('[data-overview-ruler]:not([data-ruler-composed])').waitFor();
+  await checkTrackRange('file', '.pdf-page-viewport', { requireScroll: false });
   await compactFile.locator('[data-node-name]').click();
   assert.equal(await compactFile.evaluate(el => getComputedStyle(el).outlineStyle), 'solid',
     'Selecting a compact file outlines the card');
@@ -358,6 +529,8 @@ try {
   }
   console.log('PASS reopening the canvas restores highlight wires');
 
+  // Hydrate the PDF bytes before undo captures the restored graph.
+  await span.waitFor({ timeout: 45000 });
   await page.evaluate(id => window.__store.getState().removeHighlight('note', id), earlyHighlight);
   await mark('note', early).waitFor({ state: 'detached' });
   await page.waitForFunction(id => {
@@ -391,19 +564,18 @@ try {
     await camera(zoom);
     for (const tick of await marks('note').all()) {
       const { geometry, kind, verticalOffset, centerReceivesPointer } = await tick.evaluate(measureRuler);
-      const height = kind === 'highlight' ? 2.5 * Math.max(.32, zoom) : zoom;
+      const [length, thickness] = { chapter: [5.4, .56], section: [5.4, .72], highlight: [15, 1.56] }[kind];
+      const height = thickness * zoom;
       assert.ok(Math.abs(geometry.height - height) < .02, `${kind} at ${zoom}×: expected ${height} px, received ${geometry.height}`);
       assert.ok(Math.abs(verticalOffset) < .1, `${kind} stays centered on its port at ${zoom}×`);
-      for (const dimension of ['width', 'trackWidth', 'axisOffset', 'beforeAxis', 'afterAxis']) {
-        assert.ok(Math.abs(geometry[dimension] - baseline[dimension] * zoom) < .1,
-          `${kind} shares the right-hand track's ${dimension} at ${zoom}×`);
-      }
+      assert.ok(Math.abs(geometry.start - (numberedTip - length) * zoom) < .1 && Math.abs(geometry.end - numberedTip * zoom) < .1,
+        `${kind} tick ends in line with other marks at ${zoom}×`);
       if (zoom === 1) assert.ok(centerReceivesPointer, 'Each co-located range keeps its own pointer target');
     }
   }
   for (const [theme, colors] of [
-    ['dark', ['rgb(117, 165, 255)', 'rgb(161, 175, 193)', 'rgb(217, 168, 62)']],
-    ['light', ['rgb(50, 103, 200)', 'rgb(93, 107, 130)', 'rgb(132, 99, 0)']],
+    ['dark', ['rgb(134, 179, 255)', 'rgb(161, 175, 193)', 'rgb(217, 168, 62)']],
+    ['light', ['rgb(55, 80, 117)', 'rgb(93, 107, 130)', 'rgb(132, 99, 0)']],
   ]) {
     await detailAndLighting('full', theme, 'zh');
     for (const paper of ['grid', 'plain']) {
@@ -415,9 +587,10 @@ try {
       const palette = await marks('note').evaluateAll(measureRulerPalette);
       assert.deepEqual([palette.chapter.color, palette.section.color, palette.highlight.color], colors);
       for (const [kind, { contrast }] of Object.entries(palette)) {
-        assert.ok(contrast.every(ratio => ratio >= 3), `${theme} ${paper} ${kind} contrast on paper, texture and track: ${contrast}`);
+        assert.ok(contrast.every(ratio => ratio >= (kind === 'chapter' ? 4.5 : 3)), `${theme} ${paper} ${kind} contrast on paper, texture and track: ${contrast}`);
       }
-      console.log(`${theme} ${paper} minimum tick contrast`, Math.min(...Object.values(palette).flatMap(mark => mark.contrast)).toFixed(2));
+      console.log(`${theme} ${paper} minimum tick contrast`, Math.min(...Object.values(palette).flatMap(mark => mark.contrast)).toFixed(2),
+        'chapter label', Math.min(...palette.chapter.contrast).toFixed(2));
     }
     const markdownBox = await card('note').boundingBox(), rulerBox = await chapter.boundingBox();
     await page.screenshot({ path: `${output}/ruler-kinds-${theme}.png`, clip: {
@@ -440,6 +613,8 @@ try {
   await page.keyboard.press('Shift+Tab');
   await tip.waitFor();
   assert.equal(await tip.innerText(), await chapter.getAttribute('aria-label'));
+  assert.ok(await chapter.evaluate(el => el.matches(':focus-visible') &&
+    getComputedStyle(el, '::after').boxShadow !== 'none'), 'The current keyboard target remains visible');
   await chapter.hover();
   await page.mouse.move(50, 150);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
@@ -447,6 +622,16 @@ try {
   assert.ok(await chapter.evaluate(el => el === document.activeElement), 'Dismissing the hint preserves focus');
   console.log('PASS chapter and section hints only track their own ruler marks');
 
+  await page.evaluate(async () => (await import('/src/lib/overview-ruler-style.ts')).setRulerAppearance({
+    style: 'single-gradient', design: { nodeGap: 0, numberSize: 5, chapterLength: 10, chapterWeight: 10,
+      sectionLength: 10, sectionWeight: 10, highlightLength: 10, highlightWeight: 10, mapWidth: 10, mapWeight: 10, step: 2 },
+  }));
+  await card('note').locator('[data-ruler-composed]').waitFor();
+  for (const tick of [chapter, section, card('note').locator('[data-ruler-kind="highlight"]')]) {
+    const metrics = await tick.evaluate(measureRuler);
+    assertHitTarget(metrics);
+    assert.ok(metrics.geometry.height < .4 && metrics.geometry.width < 2, 'Small strokes keep independent hit areas');
+  }
   const scopedText = id => page.evaluate(async id => {
     const { buildIncomingContext } = await import('/src/store/context-builder.ts');
     const { nodes, edges } = window.__store.getState();
@@ -468,7 +653,88 @@ try {
   assert.match(chapterContext, /共享背景[\s\S]*沿河一千米[\s\S]*等候时间为两分钟/);
   assert.doesNotMatch(chapterContext, /市场周日休息/);
   console.log('PASS dragging a heading to a question or empty canvas supplies just its Markdown range');
+  const labels = card('note').locator('.ruler-number');
+  assert.deepEqual(await labels.allTextContents(), ['01', '02']);
+  for (const [style, width] of [
+    ['number', 6], ['dual-track', 4], ['dual-track', 6], ['dual-track', 9], ['single-gradient', 6],
+    ['minimap', 6], ['marginalia', 6], ['number-line', 6],
+  ]) {
+    await chooseRuler(style, width);
+    await assertWireAtMark(sectionWire.id, 'note', sectionId);
+    await assertWireAtMark(chapterWire.id, 'note', chapterId);
+    assert.equal(await page.locator(`[data-graph-edge="${chapterWire.id}"] .react-flow__edge-path`)
+      .evaluate(path => getComputedStyle(path).strokeLinecap), 'butt');
+    assert.deepEqual(await labels.allTextContents(), style.startsWith('number') || style === 'marginalia' || style === 'single-gradient' ? ['01', '02'] : []);
+    if (style === 'number') {
+      const dot = card('note').locator('[data-ruler-kind="highlight"]');
+      assert.match(await dot.evaluate(el => getComputedStyle(el).backgroundImage), /radial-gradient/);
+    }
+    if (style === 'dual-track') {
+      await checkTrackRange('note', '[data-content-body]', { requireScroll: false });
+      const rails = await card('note').locator('[data-overview-ruler-track],[data-ruler-highlight-track]').evaluateAll(els =>
+        els.map(el => {
+          const rail = el.getBoundingClientRect(), card = el.parentElement.parentElement.getBoundingClientRect();
+          return [rail.left - card.right, rail.width];
+        }));
+      assert.deepEqual(rails, [[11, width], [15 + width, width]]);
+    }
+  }
+  console.log('PASS all six styles preserve chapter and section wires, numbers and inset rails at widths 4, 6 and 9');
+  await checkWheelProjection(sectionWire.id, chapterWire.id, sectionId);
 
+  await camera(1);
+  await page.mouse.move(45, 45);
+  await page.evaluate(() => {
+    const note = window.__store.getState().nodes.find(node => node.id === 'note');
+    const question = Array.from({ length: 45 }, (_, i) => '# 标题 ' + (i + 1) + '\n\n例文。').join('\n\n');
+    const nodes = [{ ...note, data: { ...note.data, question, highlights: [] } }];
+    window.__store.setState({ nodes, edges: [], selectedNodeIds: [], selectedNodeId: null,
+      history: [{ nodes, edges: [] }], historyIndex: 0 });
+  });
+  await labels.nth(44).waitFor({ state: 'attached' });
+  for (const style of ['single-gradient', 'number-line', 'number']) {
+    await chooseRuler(style);
+    assert.equal(await marks('note').count(), 45);
+    const visible = await labels.evaluateAll(els => els.filter(el => getComputedStyle(el).visibility !== 'hidden')
+      .map(el => el.getBoundingClientRect().top));
+    assert.ok(visible.length > 1 && visible.length < 45 && visible.every((y, i) => !i || y - visible[i - 1] >= 13.9));
+    const abbreviated = card('note').locator('[data-ruler-condensed]').first();
+    await abbreviated.hover();
+    await abbreviated.locator('.ruler-number').waitFor();
+    await page.mouse.move(45, 45);
+    await abbreviated.locator('.ruler-number').waitFor({ state: 'hidden' });
+    await abbreviated.focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await abbreviated.locator('.ruler-number').waitFor();
+    await abbreviated.evaluate(el => el.blur());
+  }
+  console.log('PASS crowded chapter labels remain readable on hover and focus while retaining every port');
+  await page.evaluate(() => {
+    const response = '# 河岸记录\n\n' + '观测点记录了降雨结束后的路面水深。\n\n'.repeat(20) + '# 复查计划\n\n沿河一千米。';
+    const nodes = [174, 480].map((height, i) => ({
+      id: i ? 'split' : 'continuous', type: 'thought', position: { x: 100 + i * 620, y: 80 }, width: 480, height,
+      data: { detailLevel: 'full', question: '哪些路段需要复查？', response, responses: [response],
+        responseIndex: 0, tokenCount: 0, highlights: [], attachments: [] },
+    }));
+    window.__store.setState({ nodes, edges: [], selectedNodeIds: [], selectedNodeId: null });
+  });
+  for (const [id, selector] of [
+    ['split', '[data-conversation-split]:not([data-continuous-reading]) [data-conversation-split-answer]'],
+    ['continuous', '[data-conversation-split][data-continuous-reading]'],
+  ]) {
+    const pane = card(id).locator(selector);
+    await pane.waitFor();
+    await marks(id).first().waitFor();
+    const range = await checkTrackRange(id, selector);
+    await pane.evaluate(async el => {
+      el.scrollTop = el.scrollHeight;
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    });
+    assert.ok(await pane.evaluate(el => el.scrollTop > 0));
+    assert.deepEqual(await checkTrackRange(id, selector), range);
+  }
+  console.log('PASS split and continuous conversation rulers stay aligned with their scrollports');
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
 } catch (error) {

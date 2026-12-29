@@ -1,11 +1,14 @@
+import type { PdfAnnotation } from '../types';
+
 type WorkerReply =
+  | { kind: 'marks'; marks: PdfAnnotation[] }
   | { kind: 'bytes'; bytes: ArrayBuffer }
   | { kind: 'progress'; done: number; total: number }
-  | { kind: 'extracted'; text: string; numPages: number }
+  | { kind: 'extracted'; text: string; numPages: number; marks?: PdfAnnotation[] }
   | { kind: 'error'; message: string };
 
 function runPdfWorker<T>(request: unknown, complete: (message: WorkerReply) => T | undefined,
-  progress?: (done: number, total: number) => void, signal?: AbortSignal): Promise<T> {
+  progress?: (done: number, total: number) => void, signal?: AbortSignal, transfer: Transferable[] = []): Promise<T> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(new DOMException('PDF processing was interrupted', 'AbortError')); return; }
     let worker: Worker;
@@ -22,7 +25,7 @@ function runPdfWorker<T>(request: unknown, complete: (message: WorkerReply) => T
       const result = complete(message);
       if (result !== undefined) { stop(); resolve(result); }
     };
-    worker.postMessage(request);
+    worker.postMessage(request, transfer);
   });
 }
 
@@ -31,8 +34,18 @@ export function readPdfVaultBytes(address: { namespace: string; key: string }): 
     message.kind === 'bytes' ? new Uint8Array(message.bytes) : undefined);
 }
 
+export function detachPdfInk(bytes: Uint8Array, saved: PdfAnnotation[]): Promise<Uint8Array> {
+  return runPdfWorker({ kind: 'detach', bytes, saved }, message =>
+    message.kind === 'bytes' ? new Uint8Array(message.bytes) : undefined, undefined, undefined, [bytes.buffer]);
+}
+
+export function indexPdfHighlights(file: Blob, signal?: AbortSignal, previous?: PdfAnnotation[]): Promise<PdfAnnotation[]> {
+  return runPdfWorker({ kind: 'marks', file, previous }, message =>
+    message.kind === 'marks' ? message.marks : undefined, undefined, signal);
+}
+
 export function extractPdfInBackground(file: File, progress?: (done: number, total: number) => void, signal?: AbortSignal):
-  Promise<{ text: string; numPages: number }> {
+  Promise<{ text: string; numPages: number; marks?: PdfAnnotation[] }> {
   return runPdfWorker({ kind: 'extract', file }, message => message.kind === 'extracted'
-    ? { text: message.text, numPages: message.numPages } : undefined, progress, signal);
+    ? { text: message.text, numPages: message.numPages, marks: message.marks } : undefined, progress, signal);
 }

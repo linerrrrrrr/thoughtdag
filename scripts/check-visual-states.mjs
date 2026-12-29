@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import postcss from 'postcss';
+import ts from 'typescript';
 import { componentInventory } from './workbench-inventory.mjs';
 import { journeys } from './rule-coverage.data.mjs';
 import { externalSamples, samples, visualSample } from './visual-states.data.mjs';
@@ -20,8 +21,6 @@ function localPaint(file, d) {
   if (d.parent.name === 'theme' && file === 'src/index.css') return true;
   if (owner.startsWith(':root') && /^--(?:color-|canvas-|ruler-|conversation-user-|node-usage-)/.test(d.prop)) return true;
   if (d.prop === 'box-shadow' || d.prop.endsWith('mask-image')) return true;
-  if (/^background(-color)?$/.test(d.prop) && /^rgb\(\d+ \d+ \d+ \/ [\d.]+%?\)$/.test(d.value)
-    && /backdrop|overlay|dialog|modal/.test(owner)) return true;
   if (file === 'src/index.css' && owner === '.tdag-flow-ov' && d.prop === 'stroke') return true;
   if (file.endsWith('/CanvasReading.css') && owner.includes('.hljs')) return true;
   if (file.endsWith('/DocumentRichBody.css') && owner.startsWith('.document-rich-body')) return true;
@@ -33,11 +32,44 @@ function localPaint(file, d) {
 function contentIdentity(file, line) {
   if (file === 'src/components/Tutorial.tsx') return /<(?:rect|circle|line) /.test(line);
   if (file === 'src/components/PdfDocumentView.tsx') return /^const YELLOW = /.test(line);
-  if (file === 'src/App.tsx') return /cs\.getPropertyValue|ordinary: resolvedTheme|sk === '(?:file|markdown)'|data\.condensedFrom/.test(line);
+  if (file === 'src/App.tsx') return /cs\.getPropertyValue|ordinary: resolvedTheme|sk === '(?:file|markdown)'/.test(line);
   return false;
 }
 
-export function sourceErrors(file, content) {
+// Read the actual JSX relationship. A focus boundary can deliberately leave
+// its return area clear, but it must still make that choice explicit.
+function checkScrims(file, content, issue, blockers) {
+  if (!/aria-modal|<dialog\b/.test(content)) return;
+  const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const attr = (tag, key) => tag?.attributes.properties.find(p => ts.isJsxAttribute(p) && p.name.text === key);
+  function visit(node) {
+    if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const tag = node.openingElement ?? node;
+      const native = tag.tagName.getText() === 'dialog';
+      const modal = attr(tag, 'aria-modal');
+      if (native || (modal && !/^(?:"false"|'false'|\{false\})$/.test(modal.initializer?.getText()))) {
+        const host = native ? tag : node.parent.openingElement;
+        const scope = attr(host, 'data-scrim')?.initializer?.text;
+        const line = source.getLineAndCharacterOfPosition(tag.getStart()).line + 1;
+        if (!(native ? scope === 'viewport' : ['viewport', 'surface', 'none'].includes(scope))) {
+          issue(line, 'Declare data-scrim on the modal blocker');
+        }
+        if (!native) {
+          const classes = attr(host, 'className')?.initializer;
+          for (const name of classes?.text?.split(/\s+/) ?? []) blockers.add('.' + name);
+          if (/(?:^|[\s'"`:!])(?:bg-|backdrop-)/.test(classes?.getText()) ||
+            /\b(?:background\w*|backdropFilter)\s*:/.test(attr(host, 'style')?.getText())) {
+            issue(line, 'Use shared scrim paint on the modal blocker');
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+}
+
+export function sourceErrors(file, content, blockers = new Set()) {
   const errors = [];
   function issue(line, message) { errors.push(file + ':' + line + ' ' + message); }
   if (file.endsWith('.css')) {
@@ -46,6 +78,11 @@ export function sourceErrors(file, content) {
       const n = d.source.start.line;
       if (literal.test(d.value) && !localPaint(file, d)) issue(n, 'Use a theme role for ' + d.prop);
       if (fixedTone.test(d.value)) issue(n, 'Use a semantic color instead of a fixed palette');
+      if (file !== 'src/design-system/scrims.css' && /^(?:background(?:-color)?|backdrop-filter|--color-scrim)$/.test(d.prop)) {
+        const blocker = d.parent.selectors?.some(s => /::backdrop|\[data-scrim\b/.test(s) ||
+          blockers.has(s.replace(/::?(before|after)$/, '')));
+        if (blocker || (d.prop === '--color-scrim' && file !== 'src/index.css')) issue(n, 'Use shared scrim paint');
+      }
       for (let owner = d.parent; owner; owner = owner.parent) {
         const themed = owner.selector?.includes('data-theme') || owner.params?.includes('prefers-color-scheme');
         if (themed && (geometry.test(d.prop) || /^(?:border|outline)(?:-(?:left|top|bottom|right))?$/.test(d.prop))) {
@@ -56,6 +93,7 @@ export function sourceErrors(file, content) {
     });
     return errors;
   }
+  checkScrims(file, content, issue, blockers);
   for (const [i, line] of content.split(/\r?\n/).entries()) {
     if (/^\s*(?:\/\/|\/\*|\*)/.test(line)) continue;
     if (fixedTone.test(line) || (literal.test(line) && !contentIdentity(file, line))) {
@@ -76,7 +114,7 @@ function luminance(hex) {
 }
 
 const status = ['danger', 'success', 'info', 'warning'];
-const switched = ['card', 'wash', 'surface', 'line', 'line-strong', 'ink', 'ink-muted', 'ink-faint', 'accent', 'accent-strong',
+const switched = ['card', 'wash', 'surface', 'scrim', 'line', 'line-strong', 'ink', 'ink-muted', 'ink-faint', 'accent', 'accent-strong',
   ...status, ...status.map(key => key + '-wash'), 'approval-action', 'highlight', 'highlight-ink'];
 export function paletteErrors(source) {
   const errors = [];
@@ -122,7 +160,7 @@ export function sampleErrors(rows, inventory) {
     if (!checks.every(check => row.cells.theme.checks.includes(check))) errors.push(row.name + ': missing visual check');
     if (Object.hasOwn(samples, key)) {
       const entry = inventory.find(item => item.key === key);
-      if (!entry || (entry.preview === 'product-page' && !['SideChatSettings', 'MindMapProperties'].includes(key))) {
+      if (!entry || (entry.preview === 'product-page' && key !== 'MindMapProperties')) {
         errors.push(key + ': no runnable component example');
       }
     }
@@ -136,11 +174,19 @@ export function sampleErrors(rows, inventory) {
 
 export function checkVisualStates(inventory = componentInventory()) {
   const errors = sampleErrors(journeys, inventory);
-  for (const f of fs.readdirSync(path.join(root, 'src'), { recursive: true })) {
-    if (!/\.(?:tsx|css)$/.test(f)) continue;
-    const file = 'src/' + f.replaceAll('\\', '/');
-    const content = fs.readFileSync(path.join(root, file), 'utf8');
-    errors.push(...sourceErrors(file, content));
+  const blockers = new Set(), sheets = [];
+  for (const dir of ['src', 'workbench']) {
+    for (const f of fs.readdirSync(path.join(root, dir), { recursive: true })) {
+      if (!/\.(?:tsx|css)$/.test(f)) continue;
+      const file = dir + '/' + f.replaceAll('\\', '/');
+      const content = fs.readFileSync(path.join(root, file), 'utf8');
+      if (dir === 'workbench' && !/<dialog\b|::backdrop/.test(content)) continue;
+      if (file.endsWith('.css')) sheets.push([file, content]);
+      else errors.push(...sourceErrors(file, content, blockers));
+    }
+  }
+  for (const [file, content] of sheets) {
+    errors.push(...sourceErrors(file, content, blockers));
     if (file === 'src/index.css') errors.push(...paletteErrors(content));
   }
   return errors;

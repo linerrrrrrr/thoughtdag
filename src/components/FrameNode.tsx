@@ -126,7 +126,7 @@ export default function FrameNode({ id, data, selected }: NodeProps<ThoughtNodeT
             onChange={(e) => setDraft(e.target.value)}
             onBlur={titleEdit.onBlur}
             onKeyDown={(e) => { if (e.key === 'Enter' && !isImeComposing(e)) { e.preventDefault(); e.stopPropagation(); commit(); } }}
-            placeholder={t('frame.titlePlaceholder')}
+            aria-label={t('frame.settingsName')} placeholder={t('frame.titlePlaceholder')}
             autoFocus
             className="flex-1 min-w-0 text-control font-semibold nodrag"
             data-editor="prose" data-frame-title-editor

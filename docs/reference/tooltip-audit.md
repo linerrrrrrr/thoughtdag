@@ -1,6 +1,6 @@
 # 悬浮提示清理与风格判断
 
-## 现行规则（2026-12-03）
+## 现行规则
 
 新增或审查控件时按[悬停与焦点提示规范](https://github.com/linerrrrrrr/thoughtdag/blob/main/DESIGN.md#hover-and-focus-hints)判断。下表列出产品里的典型场景。
 
@@ -8,9 +8,17 @@
 | --- | --- |
 | 纯图标命令 | 「关闭」「更多」「放大」「缩小」「查看详情」都在悬停或键盘聚焦时显示动作名。普通图标按钮优先复用本地化的 `aria-label`，同名提示只朗读一次。 |
 | 文字按钮与响应式工具栏 | 「相关问题」和「重新检测」的完整按钮文字已经足够。「画布内搜索」可以补充实际快捷键。窄屏隐藏文字时，图标显示名称。 |
+| 清单与授权范围 | 「生成清单」和目录授权按钮关联各自的行内说明。说明完整可见时不再弹出。折叠、遮挡或滚出视口后仍可从入口查看。授权范围始终保留在操作旁。 |
+| 搜索结果、资料选择、批注和模型选择 | 整行按钮或复选框所在的标签负责提示。悬停和键盘聚焦都能补全被裁切的名称。旁边的计数、状态或读屏专用文字不会让完整名称重复弹出。 |
 | 节点来源、附件、画布名与路径 | 文件树按当前行的文件名判断是否裁切。选中文件后可查看相对路径。工具栏中的画布名称被裁切时补全名称，收为图标时则显示切换动作和当前画布。 |
 | 引用与专用浮层 | 引用编号可以显示来源标题与域名。荧光笔色板保留可操作的颜色选项。本轮 token 明细由单击或键盘激活打开，这些入口按各自的交互约定验收。 |
 | 执行前需要知道的内容 | 在执行前显示授权范围、将读取的材料或将覆盖的文本。触屏用户也能看到这些信息。 |
+
+### 定位与入口
+
+主界面、退出确认框与导出的离线 HTML 画布共用 [提示逻辑](../../src/lib/tooltip.ts) 和 [提示样式](../../src/index.css)。短句按内容定宽，长句最多占 340 个界面单位，窗口四边各留 12 个界面单位。先确定换行，再整体移入窗口。下方空间不足时翻到上方，两侧都放不下的长路径可在框内滚动。对话框内的提示显示在对话框上方。
+
+排查时区分普通文字提示、交互式面板与宿主界面。时间线刻度保留原有定位行为。原生文件选择器、系统托盘和嵌入文档内部的提示由各自宿主控制。具体操作见[悬停与焦点提示验收](design-acceptance.md#hover-and-focus-hints)。
 
 <a id="chinese-tooltip-copy"></a>
 
@@ -113,7 +121,7 @@ Fluent 2 的提示文案指南区分图标命名和补充信息。W3C 的 WCAG 2
 | --- | --- | --- | --- |
 | 73 | [ThoughtNode.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/ThoughtNode.tsx) · 原 403 行 | `{staleTitle}` | 删除：教学性、解释性或重复状态文案占用悬浮层；功能和必要的可访问名称保留。 |
 | 74 | [ThoughtNode.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/ThoughtNode.tsx) · 原 418 行 | `{badgeTitle}` | 删除：教学性、解释性或重复状态文案占用悬浮层；功能和必要的可访问名称保留。 |
-| 75 | [ThoughtNode.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/ThoughtNode.tsx) · 原 451 行 | 这个节点由原树的一段轮次蒸馏而来。点击高亮并跳到原段。 | 删除：教学性、解释性或重复状态文案占用悬浮层；功能和必要的可访问名称保留。 |
+| 75 | [ThoughtNode.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/ThoughtNode.tsx) · 原 451 行 | 原片段定位 | 入口和提示一并撤销。凝练只生成普通问答。原段预览留在[凝练工作窗](./interaction-contract.md#condense)。 |
 | 76 | [ThoughtNode.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/ThoughtNode.tsx) · 原 461 行 | `{staleTitle}` | 删除：教学性、解释性或重复状态文案占用悬浮层；功能和必要的可访问名称保留。 |
 | 77 | [ThoughtNode.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/ThoughtNode.tsx) · 原 469 行 | 已归档：可见但不进入任何上下文 | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |
 | 79 | [ThoughtNode.tsx](https://github.com/linerrrrrrr/thoughtdag/blob/main/src/components/ThoughtNode.tsx) · 原 505 行 | ``{`${label}${pinNote}`}`` | 保留：简短动作名、范围、快捷键或完整路径；改为 data-tooltip，禁止原生窗口。 |

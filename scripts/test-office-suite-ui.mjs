@@ -10,6 +10,7 @@ import { createOnlyOfficeHost } from '../runtime/onlyoffice-service.mjs';
 import { startNativeOffice, nativeCatalogDigest } from '../runtime/native-office.mjs';
 import managed from '../runtime/managed-documents.cjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
+import { clickDocumentAction } from './fixtures/node-header-actions.mjs';
 import { assertDocumentOutline, dropFixtureFiles } from './fixtures/original-file-browser.mjs';
 
 const directory = path.resolve(process.env.NATIVE_OFFICE_DIR || '.office-runtime/native');
@@ -57,12 +58,12 @@ async function open(id) {
 }
 async function close(id) {
   await center(id);
-  await node(id).locator('[data-office-close]').click();
+  await clickDocumentAction(node(id), '[data-office-close]');
   await node(id).locator('[data-office-open]').waitFor();
 }
 async function download(id, source, format) {
   await center(id);
-  const [file] = await Promise.all([page.waitForEvent('download'), node(id).locator('[data-office-export]').click()]);
+  const [file] = await Promise.all([page.waitForEvent('download'), clickDocumentAction(node(id), '[data-office-export]')]);
   assert.ok(file.suggestedFilename().endsWith('.' + format));
   const bytes = await readFile(await file.path());
   assert.deepEqual(bytes, source);
@@ -70,7 +71,7 @@ async function download(id, source, format) {
   return bytes;
 }
 
-async function typeInto(sample, format, text, quote) {
+async function typeInto(sample, format, text, reopen) {
   const iframe = page.locator(`[data-office-frame="${sample.attachment}"] > iframe`);
   const native = await iframe.elementHandle();
   const box = await iframe.boundingBox();
@@ -81,19 +82,23 @@ async function typeInto(sample, format, text, quote) {
   if (format === 'xlsx') {
     await page.keyboard.press('Enter');
     await page.keyboard.press('ArrowUp');
-  } else if (quote) {
-    for (let i = 0; i < text.length; i++) await page.keyboard.press('Shift+ArrowLeft');
   }
   await node(sample.id).locator('[data-office-dirty="true"]').waitFor({ timeout: 6500 });
-  if (quote) {
-    await node(sample.id).locator('[data-office-ask]').click();
-    const ask = page.locator('[data-reader-askbar]');
-    await ask.waitFor({ timeout: 8000 });
-    assert.ok((await ask.innerText()).toLowerCase().includes(text.toLowerCase()));
-    await ask.locator('textarea').press('Escape');
-    await ask.waitFor({ state: 'hidden' });
+  if (reopen) {
+    await page.evaluate(({ id, attachment }) => window.__ui.getState().setReaderNodeId(id, {
+      attachmentId: attachment, editDocument: true,
+    }), sample);
     const reader = page.locator('[data-reader-body] [data-office-ready="true"]');
     await reader.waitFor();
+    const expand = page.locator('[data-reader-expand]');
+    const allowExpansion = format === 'xlsx' || format === 'pptx';
+    assert.equal(await expand.count(), allowExpansion ? 1 : 0, format + ' reader window controls');
+    if (allowExpansion) {
+      await expand.click();
+      await page.locator('[data-material-reader] [role="dialog"] [data-office-ready="true"]').waitFor();
+      await page.locator('[data-reader-dock]').click();
+      await page.locator('[data-reader-docked] [data-office-ready="true"]').waitFor();
+    }
     await page.locator('[data-material-reader-close]').click();
     await node(sample.id).locator('[data-office-ready="true"][data-office-dirty="true"]').waitFor();
     assert.ok(await native.evaluate(el => el.isConnected && el.parentElement.matches('[data-office-frame]')));
@@ -190,7 +195,7 @@ try {
     await waitForPlacement();
     await timed('open-' + format, () => open(sample.id));
     await timed('selection-outline-' + format, () => assertDocumentOutline(page, sample.id));
-    await timed('edit-and-quote-' + format, () => typeInto(sample, format, 'CanvasTest', true));
+    await timed('edit-and-reopen-' + format, () => typeInto(sample, format, 'CanvasTest', true));
     await page.screenshot({ path: path.join(output, 'open-' + format + '.png') });
   }
   assert.equal(await page.locator('[data-office-frame] iframe').count(), 3);
@@ -200,7 +205,7 @@ try {
     const sample = report.files[format];
     await timed('cancel-close-' + format, async () => {
       await center(sample.id);
-      await node(sample.id).locator('[data-office-close]').click();
+      await clickDocumentAction(node(sample.id), '[data-office-close]');
       await page.locator('[data-office-cancel]').click();
       await node(sample.id).locator('[data-office-ready="true"][data-office-dirty="true"]').waitFor();
     });
@@ -211,7 +216,7 @@ try {
         return (await openNodeFile(window.__projects.getState().activeId, id, file)).path;
       }, sample.id);
       failWrite = sample.attachment;
-      await node(sample.id).locator('[data-office-close]').click();
+      await clickDocumentAction(node(sample.id), '[data-office-close]');
       await page.locator('[data-office-confirm-save]').click();
       await node(sample.id).locator('[data-office-document][data-office-saving="false"] [role="alert"]').waitFor({ timeout: 8000 });
       assert.equal(failWrite, undefined);
@@ -258,7 +263,7 @@ try {
     await timed('reopen-' + format, () => open(sample.id));
     await timed('discard-' + format, async () => {
       await typeInto(sample, format, 'DiscardThis', false);
-      await node(sample.id).locator('[data-office-close]').click();
+      await clickDocumentAction(node(sample.id), '[data-office-close]');
       await page.locator('[data-office-discard]').click();
       await node(sample.id).locator('[data-office-open]').waitFor();
       await open(sample.id);

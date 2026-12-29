@@ -17,7 +17,6 @@ import { nodeAttachmentSource, openAttachment } from '../lib/open-attachment';
 import { isViewerMode } from '../lib/viewer';
 import type { Attachment, ThoughtEdge, ThoughtNode } from '../types';
 import './NodeInputRegion.css';
-import NodeContextSources from './NodeContextSources';
 import { AttachmentButton } from './AttachmentMenu';
 
 type SourceKind = 'conversation' | 'material' | 'local' | 'inherited';
@@ -33,10 +32,10 @@ function SourceGroup({ label, count, compact, children }: {
   label: string; count: number; compact: boolean; children: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(true);
-  const heading = <><span className="node-input-label" data-tooltip={label} data-tooltip-overflow>{label}</span><span className="input-source-count">{count}</span></>;
-  if (compact || !count) return <div className="input-source-heading">{heading}</div>;
+  const heading = <><span className="node-input-label">{label}</span><span className="input-source-count">{count}</span></>;
+  if (compact || !count) return <div className="input-source-heading" data-tooltip={label} data-tooltip-overflow>{heading}</div>;
   return <section className="input-source-group">
-    <button type="button" className="input-source-toggle input-source-heading" aria-expanded={expanded}
+    <button type="button" className="input-source-toggle input-source-heading" aria-expanded={expanded} data-tooltip={label} data-tooltip-overflow
       onClick={() => setExpanded(!expanded)}>{heading}
       {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
     </button>
@@ -163,7 +162,6 @@ export default function NodeInputRegion({ nodeId, compact = false, readOnly = fa
       <div className="node-input-heading"><ArrowDownToLine size={14} strokeWidth={1.6} aria-hidden="true" />
         <span className="node-input-label" data-tooltip={intakeLabel} data-tooltip-overflow>{intakeLabel}</span>
         <span className="node-input-total">{sources.turns.length + sources.materials.length}</span>
-        {!compact && !snapshot && <NodeContextSources nodeId={nodeId} compact />}
       </div>
       <div className="node-input-groups">
         <SourceGroup label={t('inputRegion.upstream')} count={sources.turns.length} compact={compact}>

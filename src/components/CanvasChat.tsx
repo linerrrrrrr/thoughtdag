@@ -10,6 +10,7 @@ import { useProjects } from '../store/projects';
 import { useI18n, useT, fmt } from '../i18n';
 import { isImeComposing, generateId } from '../utils';
 import { askCanvas, aliasNodes, answerForCanvas, nodeLabel, type CanvasChatTurn } from '../lib/canvas-chat';
+import { isMindMapAnchor } from '../lib/mind-map-context';
 import { makeNode } from '../lib/import-chat';
 import { nodeRect } from '../lib/frames';
 import { getNodeNameSource } from '../lib/node-display-name';
@@ -61,10 +62,10 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
   useEffect(() => { if (!visible) useUiStore.getState().setBeaconNodeId(null); }, [visible]);
   // the selection is the focus unless the person set it aside for this question
   useEffect(() => { setFocusCleared(false); }, [selectedNodeId]);
-  const focusId = !focusCleared && selectedNodeId && nodes.some((n) => n.id === selectedNodeId && !n.data.archived) ? selectedNodeId : null;
+  const { byId } = useMemo(() => aliasNodes(nodes, false, edges), [nodes, edges]);
+  const focusId = !focusCleared && selectedNodeId && byId.has(selectedNodeId) ? selectedNodeId : null;
   const focusNode = focusId ? nodes.find((n) => n.id === focusId) : undefined;
   const focusName = focusNode ? getNodeNameSource(focusNode.data, t('ctx.unnamedNode')) : '';
-  const { byId } = useMemo(() => aliasNodes(nodes), [nodes]);
 
   const send = async () => {
     const q = draft.trim();
@@ -107,7 +108,10 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
     node.data = { ...node.data, isCollapsed: false, createdAt: turn.at, lastGeneratedAt: turn.at, generatedBy: [turn.model ?? null] };
     st.pushHistory();
     const newEdges: ThoughtEdge[] = [];
-    if (turn.focus && st.nodes.some((n) => n.id === turn.focus)) {
+    const referenced = new Set(turn.context?.filter(c => c.layer === 'reference').map(c => c.node));
+    const roots = st.nodes.filter(n => referenced.has(n.id) && isMindMapAnchor(n, st.edges));
+    if (roots.length) node.data.graphReferenceIds = roots.map(n => n.id);
+    if (turn.focus && st.nodes.some((n) => n.id === turn.focus && !n.data.mindMap)) {
       newEdges.push({ id: `edge-${turn.focus}-${node.id}`, source: turn.focus, target: node.id, type: 'smoothstep', sourceHandle: 'continue', targetHandle: 'top', style: { stroke: COLORS.accent, strokeWidth: 2 }, markerEnd: { type: 'arrowclosed', color: COLORS.accent, width: 18, height: 18 } as ThoughtEdge['markerEnd'], data: {} });
     }
     // The citations as single-node references, the shape addCrossLink draws, wired in one go: that action's
@@ -116,6 +120,7 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
     for (const id of cited) {
       if (id === turn.focus) continue;
       const src = st.nodes.find((n) => n.id === id)!;
+      if (src.data.mindMap) continue;
       const vertical = position.y > src.position.y + 60 && Math.abs(position.x - src.position.x) < 320;
       newEdges.push({ id: `crosslink-${id}-${node.id}`, source: id, sourceHandle: vertical ? 'continue' : 'branch', target: node.id, targetHandle: vertical ? 'top' : 'left', type: 'smoothstep', style: { stroke: COLORS.accent, strokeDasharray: '8 4', strokeWidth: 2 }, animated: true, data: { isCrossLink: true, createdAt: now } });
     }
@@ -215,13 +220,13 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) { e.preventDefault(); void send(); } }}
-            placeholder={t('chat.placeholder')}
+            aria-label={t('chat.questionLabel')} placeholder={t('chat.placeholder')}
             rows={1}
             data-editor="body" className="flex-1 resize-none max-h-[120px]"
             onInput={(e) => { const ta = e.currentTarget; ta.style.height = 'auto'; ta.style.height = `${Math.min(120, ta.scrollHeight)}px`; }}
             data-chat-input
           />
-          <button type="button" onClick={() => void send()} disabled={!draft.trim() || busy} className="w-8 h-8 rounded-control bg-action text-white flex items-center justify-center disabled:opacity-30 shrink-0"
+          <button type="button" onClick={() => void send()} disabled={!draft.trim() || busy} data-button="primary" data-icon-only
             aria-label={t('chat.send')} aria-keyshortcuts="Enter" data-tooltip={fmt(t('canvas.shortcutHint'), { action: t('chat.send'), shortcut: 'Enter' })}
             data-chat-send><Send size={14} strokeWidth={1.75} /></button>
         </div>

@@ -1,3 +1,4 @@
+import { clickNodeAction } from './node-header-actions.mjs';
 import { serveOfficeFixture, editOfficeFixture } from './office-ui-transport.mjs';
 import assert from 'node:assert/strict';
 import { createDocxFixture } from './docx-fixture.mjs';
@@ -92,7 +93,7 @@ export async function checkAttachmentReading(page, { png, pdf, output }) {
   await details.locator('[data-page="2"] canvas').waitFor();
   assert.ok(await details.locator('[data-reader-body]').evaluate(el => el.scrollTop > 0));
   await details.locator('[data-pdf-annotation="mark"]').click();
-  const annotation = details.locator('[data-pdf-comment-editor]');
+  const annotation = page.locator('[data-pdf-comment-preview="mark"]');
   await annotation.waitFor();
   assert.equal(await annotation.locator('textarea,[data-editor-action="save"]').count(), 0);
   await page.keyboard.press('Control+Enter');
@@ -178,7 +179,7 @@ export async function checkAttachmentReading(page, { png, pdf, output }) {
   assert.equal(await details.locator('[data-office-save]').count(), 0);
   await goBack();
   await native.locator('[data-office-dirty="true"]').waitFor();
-  await native.locator('[data-document-open]').click();
+  await clickNodeAction(native, '[data-document-open]');
   await page.locator('[data-material-reader] [data-office-document]').waitFor();
   assert.ok(await frame.evaluate(el => el.isConnected));
   assert.equal(await input.inputValue(), 'UNSAVED');

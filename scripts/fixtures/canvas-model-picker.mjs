@@ -38,6 +38,8 @@ export async function openSettingsSection(page, section) {
 }
 
 export async function openModelConnection(page, type) {
-  await openSettingsSection(page, type === 'agents' ? 'agents' : 'providers');
-  await page.locator(`[data-connection-page="${type}"]`).waitFor();
+  const section = type === 'api' ? 'apis' : type === 'canvas' ? 'agents' : type;
+  await openSettingsSection(page, section);
+  await page.locator(`[data-connection-page="${section}"]`).waitFor();
+  if (type === 'canvas') await page.locator('[data-agent-scope="canvas"]').click();
 }

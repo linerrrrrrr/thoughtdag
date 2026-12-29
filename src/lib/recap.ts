@@ -7,6 +7,7 @@ import { nodeRect } from './frames';
 import { formatStamp } from '../utils';
 import { isStructuralEdge } from './graph';
 import { screenZoom } from './ui-scale';
+import { motionDuration } from './motion';
 
 // The camera lives outside the ReactFlow tree so any caller (bottom dock,
 // node context menu) can nudge the viewport; App registers it in onInit.
@@ -55,7 +56,7 @@ export async function recapToMarkdown(nodeId: string): Promise<void> {
     const markdown = useStore.getState().nodes.find(item => item.id === markdownId)!;
     recapCamera.current?.setCenter(
       (origin.x + markdown.position.x + nodeRect(markdown).width) / 2, (origin.y + markdown.position.y) / 2 + 140,
-      { zoom: screenZoom(0.75), duration: 600 },
+      { zoom: screenZoom(0.75), duration: motionDuration(600) },
     );
     toast('success', ti('continue.markdownDropped'));
   } catch (err) {

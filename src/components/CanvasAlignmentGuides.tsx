@@ -11,6 +11,8 @@ export default function CanvasAlignmentGuides() {
   const scale = useFlowStore(state => state.transform[2]);
   const session = useCanvasGeometry(state => state.session?.root === root ? state.session : null);
   const guides = useCanvasGeometry(state => state.guides);
+  const singleId = session?.kind === 'resize' && session.members.size === 1 ? session.members.values().next().value : undefined;
+  const sizingTopic = useFlowStore(state => !!singleId && !!state.nodeLookup.get(singleId)?.data.mindMap);
   const projectedNodes = useFlowStore(state => session?.kind === 'resize' ? state.nodes : null);
   const updateInternals = useFlowStore(state => state.updateNodeInternals);
   const targets = useRef(new Map<string, InternalNodeUpdate>());
@@ -74,6 +76,7 @@ export default function CanvasAlignmentGuides() {
     </g>;
   };
   return <ViewportPortal><div ref={ref} data-export-omit data-canvas-alignment-guides data-type-surface="canvas-geometry"
+    data-topic-size-guide={sizingTopic || undefined}
     aria-hidden="true" className="pointer-events-none absolute text-accent" style={{ zIndex: 'var(--selection-above-graph)' }}>
     {!!guides.length && <svg width="1" height="1" className="overflow-visible" fill="none" stroke="currentColor">{guides.map(render)}</svg>}
   </div></ViewportPortal>;

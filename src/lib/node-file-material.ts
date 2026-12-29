@@ -9,6 +9,12 @@ export async function readMaterialChange(att: Attachment, base64: string): Promi
   const common = { size: bytes.length, editedText: undefined, editedHtml: undefined, digest: undefined,
     digestBy: undefined, extractedText: undefined, extractedBy: undefined, isExtracting: false };
   if (att.opaqueFile) {
+    if (att.type.startsWith('video/')) {
+      const { storeVideo } = await import('./video-storage');
+      const video = await storeVideo(new File([bytes], att.name, { type: att.type }), att.id);
+      return { ...common, ...video, addedAt: att.addedAt, transcript: undefined, videoParts: undefined,
+        contentVaultId: video.contentVaultId, videoChunks: video.videoChunks, thumbnailUrl: video.thumbnailUrl, mediaDuration: video.mediaDuration };
+    }
     const saved = await internAttachment({ ...att, content: base64, contentInVault: false });
     return { ...common, content: saved.content, contentInVault: saved.contentInVault, contentVaultId: saved.contentVaultId };
   }

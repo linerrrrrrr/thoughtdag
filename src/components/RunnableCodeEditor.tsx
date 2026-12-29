@@ -178,7 +178,7 @@ export default function RunnableCodeEditor({
     onKeyDown={event => { if (event.key !== 'Escape') event.stopPropagation(); }}>
     <pre className="runnable-code-line-numbers" aria-hidden="true">{Array.from({ length: preview?.lineCount ?? 1 }, (_, index) => index + 1).join('\n')}</pre>
     <pre className="runnable-code-preview-source"><code dangerouslySetInnerHTML={{ __html: code || ' ' }} /></pre>
-    {preview?.truncated && <p className="runnable-code-preview-notice text-control text-ink-muted" role="status" data-runnable-preview-truncated>{t('runnable.previewTruncated')}</p>}
+    {preview?.truncated && <p data-type-surface="material-control" data-node-control className="runnable-code-preview-notice text-control text-ink-muted" role="status" data-runnable-preview-truncated>{t('runnable.previewTruncated')}</p>}
   </div>;
 
   return <div className={`runnable-code-editor nodrag nowheel nopan text-body ${className}`} data-runnable-code-editor data-editor="body"
@@ -207,12 +207,12 @@ export default function RunnableCodeEditor({
     <div className="runnable-code-editor-body">
       <div ref={host} data-runnable-source className="runnable-monaco-host text-body" data-cursor="text" />
       {loadState === 'loading' && <div className="runnable-code-loading text-control" role="status">{t('runnable.editorLoading')}</div>}
-      {loadState === 'failed' && <textarea className="runnable-code-fallback text-body" aria-label={label} data-runnable-source-fallback
+      {loadState === 'failed' && <textarea data-editor="prose" className="runnable-code-fallback text-body" aria-label={label} data-runnable-source-fallback
         spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" autoFocus={autoFocus}
         value={source} onChange={event => onChange(event.target.value)} />}
     </div>
-    {loadState === 'failed' && <p className="runnable-code-service text-control text-ink-muted" role="status" data-cursor="native">{t('runnable.editorUnavailable')}</p>}
-    {language === 'python' && <div className="runnable-code-service text-control" data-runnable-analysis={checkState} data-cursor="native">
+    {loadState === 'failed' && <p data-type-surface="material-control" data-node-control className="runnable-code-service text-control text-ink-muted" role="status" data-cursor="native">{t('runnable.editorUnavailable')}</p>}
+    {language === 'python' && <div data-type-surface="material-control" data-node-control className="runnable-code-service text-control" data-runnable-analysis={checkState} data-cursor="native">
       <p className="text-ink-muted" role="status" aria-description={t('runnable.analysisHint')}>
         {!projectKey || checkState === 'unavailable' ? t('runnable.checkUnavailable') : checkState === 'checking' ? t('runnable.checking')
           : analysis?.provider === 'python-ast' ? t('runnable.syntaxOnly') : analysis?.diagnostics.length

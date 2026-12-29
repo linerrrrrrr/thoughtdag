@@ -14,7 +14,6 @@
   width: 100%;
   justify-content: flex-end;
 }
-.conversation-node .conversation-question:has(> .question-attachments--sent) { gap: var(--spacing-related); }
 .conversation-question-body > .conversation-question:has(> .question-attachments--sent) { overflow-y: auto; }
 .conversation-question-body .question-attachments--sent { flex-shrink: 0; }
 .conversation-question-body .question-attachments--sent + .conversation-user-message { flex-shrink: 0; }
@@ -88,9 +87,6 @@
 }
 .question-attachment:has(button.question-attachment-face:hover) { border-color: var(--color-accent); }
 .question-attachment-remove:hover { background: var(--color-wash); color: var(--color-ink); }
-@media (hover: hover) and (pointer: fine) {
-  .question-attachment:not(:hover, :focus-within) .question-attachment-remove { opacity: 0; }
-}
 .question-attach-button {
   display: grid;
   flex: none;
@@ -266,17 +262,22 @@
 .conversation-node[data-thought-resized] .conversation-question-body .node-question-composer .question-attachments {
   --attachment-height: clamp(40px, calc(100cqh - var(--text-body) * var(--text-body--line-height) - var(--spacing-related) - 3px), 64px);
 }
-.conversation-node[data-thought-resized][data-awaiting-ask] { container-type: size; }
-@container (max-height: 310px) {
+/* Compact spacing follows the whole card. The nested size container only sizes thumbnails. */
+.conversation-node[data-thought-resized][data-awaiting-ask] { container: question-node / size; }
+@container question-node (max-height: 310px) {
   .conversation-node .conversation-question-body:has(.question-attachments) { padding-block: var(--spacing-related); }
   .conversation-question-body .node-question-composer:has(.question-attachments) { padding-block: 6px; gap: var(--spacing-control-gap); }
   .node-question-composer .question-composer-content > .question-attachments { margin-block-end: var(--spacing-control-gap); }
 }
 /* Preserve an attachment and a complete input line in short fixed cards. */
-@container (max-height: 272px) {
-  .conversation-node:has(.node-question-composer .question-attachments) :is(.node-header-main, .node-metadata-toggle) {
+@container question-node (max-height: 272px) {
+  .conversation-node:has(.node-question-composer .question-attachments) .node-header-main {
     min-height: var(--spacing-control-size);
     padding-block: var(--spacing-control-gap);
+  }
+  .conversation-node:has(.node-question-composer .question-attachments) .node-metadata {
+    --disclosure-height: var(--spacing-control-size);
+    --disclosure-field-gap: var(--spacing-control-gap);
   }
   .conversation-node .conversation-question-body:has(.node-question-composer .question-attachments),
   .conversation-question-body .node-question-composer:has(.question-attachments) {

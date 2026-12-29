@@ -107,6 +107,12 @@ async function request(path: string, options: { body?: unknown; session?: Office
 }
 
 export type OfficeMode = 'local' | 'server';
+
+export async function topicEngineOrigin() {
+  const result = await request('/topic-engine');
+  return isObject(result) && typeof result.origin === 'string' && /^http:\/\/127\.0\.0\.1:\d+$/.test(result.origin)
+    && result.origin !== location.origin ? result.origin : undefined;
+}
 export type DeploymentAction = 'install' | 'offline' | 'start' | 'stop' | 'restart' | 'remove' | 'upgrade';
 export interface OfficeDeployment {
   engine: 'ready' | 'missing' | 'unavailable' | 'unsupported';
@@ -183,6 +189,7 @@ export async function openOfficeDocument(input: {
   content: string;
   mode: 'edit' | 'view';
   previewOnly?: boolean;
+  topicBody?: true;
   lang: 'zh-CN' | 'en';
   baseRevision?: string;
 }, signal?: AbortSignal): Promise<OfficeRemoteSession> {
@@ -257,6 +264,8 @@ export interface OfficeEditorSelection {
 }
 
 export interface NativeOfficeEditor {
+  prepareTopicSave?(): Promise<{ docx: string; pdf: Uint8Array<ArrayBuffer> } | undefined>;
+  topicAction?(action: 'formula' | 'image' | 'table', image?: string): void;
   navigate?(target: { page?: number; sheet?: string; range?: string }): Promise<void>;
   getSelection?(): Promise<OfficeEditorSelection>;
   replaceSelection?(before: OfficeEditorSelection, text: string): Promise<void>;
@@ -317,6 +326,7 @@ export async function nativeOfficeConversion(session: OfficeSessionAccess, input
   action: 'open' | 'pdf' | 'export';
   revision: string;
   binary?: string;
+  topicPreview?: true;
   media?: Record<string, string>;
 }, signal?: AbortSignal) {
   if (!session.native || !revision.test(input.revision)) throw new OfficeDocumentError(400, 'invalid-native-revision');
@@ -325,5 +335,6 @@ export async function nativeOfficeConversion(session: OfficeSessionAccess, input
     || (input.action === 'open' && (!isObject(result.media) || !Object.values(result.media).every(value => typeof value === 'string')))) {
     throw new OfficeDocumentError(502, 'invalid-native-conversion');
   }
-  return { content: result.content, media: result.media as Record<string, string> | undefined };
+  return { content: result.content, media: result.media as Record<string, string> | undefined,
+    preview: typeof result.preview === 'string' ? result.preview : undefined };
 }

@@ -1,0 +1,174 @@
+/* Excerpts, inline marks and PDF locations share the same palette. */
+:is(.conversation-node-content, .focus-panel-content, .pdf-document-view, .overview-ruler) {
+  --passage-fill: #ffe69a;
+  --passage-hover: #ffdc70;
+  --passage-edge: #d79412;
+  --passage-number: #80540b;
+  --passage-badge: #ffedb7;
+}
+:root[data-theme='dark'] :is(.conversation-node-content, .focus-panel-content, .pdf-document-view, .overview-ruler) {
+  --passage-fill: #665028;
+  --passage-hover: #805e22;
+  --passage-edge: #efbd54;
+  --passage-number: #ffdb85;
+  --passage-badge: #554528;
+}
+:is(.conversation-node-content, .focus-panel-content) .markdown-body mark.highlight-mark {
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font-weight: inherit;
+  background: linear-gradient(transparent 10%, var(--passage-fill) 10% 92%, transparent 92%);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  border-radius: .09em;
+}
+:is(.conversation-node-content, .focus-panel-content) .markdown-body mark.highlight-mark[data-highlight-paired] {
+  background: var(--passage-hover);
+  box-shadow: inset 0 -1.5px var(--passage-edge);
+}
+
+.node-highlights {
+  --highlight-lines: 2;
+  --highlight-list-height: 248px;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 1;
+  min-height: var(--disclosure-height);
+}
+.focus-panel-content .node-highlights {
+  --highlight-lines: 3;
+  --highlight-list-height: clamp(148px, 36vh, 342px);
+}
+/* Leave reading space on fixed cards. On the shortest cards allow the
+   heading, one excerpt and the wrapped mode controls to take priority. */
+.conversation-node[data-thought-resized]:not([data-measure-content-height]) .node-highlights:has(.node-highlight-list) {
+  max-height: max(192px, 50%);
+}
+.node-highlights [data-highlight-disclosure] [data-disclosure-meta] {
+  color: var(--passage-number);
+  font-weight: var(--font-weight-semibold);
+}
+.node-highlights:has([data-disclosure-meta]) .highlighter-toggle:not(:hover, :disabled, [aria-pressed='true']) {
+  color: var(--passage-number);
+}
+.node-highlights-content:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding-bottom: var(--spacing-related);
+}
+.node-highlights-content[hidden] { display: none; }
+.node-highlights .node-highlight-list {
+  position: relative;
+  margin: 0 -5px;
+  padding: 0 5px;
+  max-height: var(--highlight-list-height);
+  min-height: var(--spacing-control-size);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--color-ink) 24%, transparent) transparent;
+  list-style: none;
+}
+.node-highlights .node-highlight-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-related);
+  padding-block: 2px;
+  border-radius: var(--radius-tag);
+}
+.node-highlight-list[data-wrapped] .node-highlight-item { padding-block: 5px; }
+.node-highlight-item[data-highlight-paired] { background: color-mix(in srgb, var(--passage-fill) 34%, transparent); }
+.node-highlight-number {
+  min-width: 26px;
+  margin-block-start: 5px;
+  padding-inline: 2px;
+  border-radius: var(--radius-tag);
+  background: var(--passage-badge);
+  color: var(--passage-number);
+  text-align: center;
+  font-size: var(--text-meta);
+  line-height: var(--text-meta--line-height);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.node-highlights .node-highlight-text { padding-block: 3.5px; }
+.node-highlights .node-highlight-item .object-action-danger:not(:hover, :focus-visible) { color: var(--color-ink-muted); }
+.highlight-branch-link {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-control-gap);
+  min-height: 28px;
+  padding-inline: var(--spacing-control-gap);
+  color: var(--color-accent-strong);
+  border-radius: var(--radius-tag);
+  font-size: var(--text-inline-action);
+  line-height: var(--text-inline-action--line-height);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+}
+.highlight-branch-link:is(:hover, [aria-expanded='true']) {
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+}
+.highlight-branch-link:focus-visible, .node-highlight-passage [role='button']:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+@container (max-width: 340px) {
+  .highlight-branch-link > span, .highlight-branch-link > svg:last-child { display: none; }
+  .highlight-branch-link { min-width: 28px; }
+}
+.node-highlight-modes {
+  flex: none;
+  justify-content: flex-start;
+  margin-top: 3px;
+  padding-top: var(--spacing-related);
+}
+.node-highlight-list + .node-highlight-modes { border-top: 1px solid color-mix(in srgb, var(--color-ink) 13%, transparent); }
+
+/* Let the browser choose the ellipsis, reserving only the end of the last
+   visible line for the button. The full string stays intact for selection. */
+.node-highlight-passage:not([data-expanded]) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--highlight-lines);
+  overflow: hidden;
+}
+.node-highlight-passage:not([data-overflow]) > .node-highlight-toggle { display: none; }
+.node-highlight-list[data-measuring] .node-highlight-toggle { position: absolute; }
+.node-highlight-passage[data-overflow]:not([data-expanded]) > .node-highlight-toggle {
+  display: flex;
+  align-items: end;
+  float: right;
+  height: calc(var(--highlight-lines) * 1lh);
+  shape-outside: inset(calc(100% - 1lh) 0 0);
+  pointer-events: none;
+}
+.node-highlight-toggle button {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: baseline;
+  gap: 2px;
+  padding-inline: var(--spacing-control-gap) 2px;
+  color: var(--color-accent-strong);
+  font-size: var(--text-inline-action);
+  line-height: var(--text-inline-action--line-height);
+  font-weight: var(--font-weight-medium);
+  border-radius: var(--radius-tag);
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: auto;
+}
+.node-highlight-toggle button:hover {
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.node-highlight-toggle button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.node-highlight-toggle [aria-expanded='true'] svg { transform: rotate(180deg); }

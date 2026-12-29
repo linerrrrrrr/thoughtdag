@@ -1,7 +1,8 @@
 'use strict';
 
-const { planAccountLabel } = require('../api-model-sources.mjs');
+const { AGENT_API_PREFIX, agentSourceAllowed } = require('../api-model-sources.mjs');
 const { createCodexRuntime } = require('./codex.cjs');
+const { openAgentConnection } = require('./api-connection.cjs');
 const { startLocalChat } = require('./codex-chat.cjs');
 
 // The token belongs to a single app-server process. A refreshed grant gets
@@ -10,6 +11,7 @@ function createAccountCodex({ accounts, log, createRuntime = createCodexRuntime 
   const native = createRuntime({ log });
   const sessions = new Set();
   const owners = new Map();
+  const relays = new Map();
   const pending = new Set();
   let closed = false;
 
@@ -27,8 +29,32 @@ function createAccountCodex({ accounts, log, createRuntime = createCodexRuntime 
   async function run(req, onEvent) {
     const id = req.model?.provider;
     if (id === 'codex-chat' || req.codexChat) return startLocalChat(req, onEvent, createRuntime, owners, () => closed);
+    if (req.apiConnection || id?.startsWith?.(AGENT_API_PREFIX)) {
+      const relay = await openAgentConnection(req, 'codex');
+      if (closed) { relay.close(); throw new Error('connection:closed'); }
+      const runtime = createRuntime({ plan: { id, token: relay.token, relay } });
+      let ended = false;
+      const release = runId => {
+        if (ended) return;
+        ended = true;
+        owners.delete(runId);
+        relays.delete(runtime);
+        relay.close();
+        runtime.shutdown();
+      };
+      relays.set(runtime, relay);
+      try {
+        const runId = await runtime.run({ ...req, apiConnection: undefined }, payload => {
+          if (payload.event.type === 'run_end') release(payload.runId);
+          onEvent(payload);
+        });
+        if (!ended) owners.set(runId, runtime);
+        return runId;
+      } catch (error) { release(); throw error; }
+    }
+    if (!agentSourceAllowed('codex', id)) throw new Error('plan:reauthorize');
     if (typeof id !== 'string' || !id.startsWith('plan_')) return native.run(req, onEvent);
-    if (!accounts || !planAccountLabel(id) || !req.model.id) throw new Error('plan:reauthorize');
+    if (!accounts || !req.model.id) throw new Error('plan:reauthorize');
     const entry = { id };
     pending.add(entry);
     let token;
@@ -82,7 +108,7 @@ function createAccountCodex({ accounts, log, createRuntime = createCodexRuntime 
     ...native, run, signOut,
     async models() {
       const catalog = await native.models();
-      return { ...catalog, localChat: catalog.installed };
+      return { ...catalog, localChat: catalog.installed && catalog.connection?.kind !== 'signedOut', apiConnections: true };
     },
     abort: id => owner(id).abort(id),
     answer: (id, ...args) => owner(id).answer(id, ...args),
@@ -91,7 +117,9 @@ function createAccountCodex({ accounts, log, createRuntime = createCodexRuntime 
     prepareGuidance: (id, ...args) => owner(id).prepareGuidance(id, ...args),
     shutdown() {
       closed = true;
-      const remaining = new Set(owners.values());
+      const remaining = new Set([...owners.values(), ...relays.keys()]);
+      for (const relay of relays.values()) relay.close();
+      relays.clear();
       for (const session of sessions) {
         remaining.delete(session.runtime);
         stop(session);

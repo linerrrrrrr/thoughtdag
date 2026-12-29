@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import spawn from 'cross-spawn';
 import { ensureDesktopReady, ensureSourceBuild, recordWebBuild, sourceKey } from './source-build.mjs';
 import { desktopWhyFile } from './source-build-paths.cjs';
 
@@ -23,6 +25,21 @@ const launchDesktop = (options = {}) => ensureDesktopReady({ root, env, ...optio
 const builds = () => read('builds.log').trim().split('\n').length;
 
 try {
+  // A shared document helper can import raw browser styles. Node builds must not
+  // emit a second stylesheet that the next design check sees as authored CSS.
+  const project = fileURLToPath(new URL('../', import.meta.url));
+  for (const [script, name] of [['desktop:why', 'why.mjs'], ['cli:build', 'thoughtdag.mjs']]) {
+    const dir = path.join(root, 'node bundles', name);
+    const output = path.join(dir, name);
+    const result = spawn.sync('npm', ['run', script, '--', '--outfile=' + output],
+      { cwd: project, env, encoding: 'utf8', windowsHide: true });
+    if (result.error) throw result.error;
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.deepEqual(fs.readdirSync(dir), [name], script + ' must only emit the Node module');
+    assert.ok(fs.statSync(output).size > 0);
+  }
+  console.log('PASS standalone desktop and CLI Node bundles without stray CSS');
+
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.mkdirSync(path.join(root, 'desktop'));
   write('package.json', JSON.stringify({ private: true, scripts: {
@@ -70,6 +87,13 @@ try {
     assert.equal((await prepare()).built, false);
     write('scripts/' + name, 'export const revision = 2;');
     assert.equal((await prepare()).built, true, 'A changed Vite plugin invalidates the cache');
+  }
+
+  // The settings reader embeds both root READMEs and their local artwork.
+  for (const name of ['README.md', 'README_ZH.md', 'docs/hero-demo-en.gif', 'docs/hero-demo-zh.gif', 'docs/supporters/support-thoughtdag.svg']) {
+    const before = sourceKey(root, {}, 'production', '/');
+    write(name, 'updated');
+    assert.notEqual(sourceKey(root, {}, 'production', '/'), before, name);
   }
 
   // This fixture has no Git metadata. Both edits and newly introduced source inputs must be detected.

@@ -247,7 +247,7 @@ function createCodexEventProjector(run) {
 
 // These overrides are scoped to the child. Do not change an external CLI's
 // login, config.toml or environment, or put an access token on its command line.
-const planProvider = 'openai_chatgpt_plan';
+const connectionProvider = relay => relay?.id ?? 'openai_chatgpt_plan';
 function planTurnError(error) {
   const info = error?.codexErrorInfo;
   const status = info && typeof info === 'object' ? Object.values(info)[0]?.httpStatusCode : null;
@@ -259,12 +259,13 @@ function planTurnError(error) {
   return error?.message;
 }
 
-function planLaunch(found, token) {
+function planLaunch(found, token, relay) {
+  const planProvider = connectionProvider(relay);
   const prefix = 'model_providers.' + planProvider + '.';
   const config = [
     'model_provider="' + planProvider + '"',
-    prefix + 'name="ChatGPT plan"',
-    prefix + 'base_url="https://api.openai.com/v1"',
+    prefix + (relay ? 'name="ThoughtDAG API"' : 'name="ChatGPT plan"'),
+    prefix + 'base_url="' + (relay?.baseURL ?? 'https://api.openai.com/v1') + '"',
     prefix + 'env_key="ACCESS_TOKEN"',
     prefix + 'wire_api="responses"',
     prefix + 'requires_openai_auth=false',
@@ -281,6 +282,7 @@ function planLaunch(found, token) {
 }
 
 function createCodexRuntime({ log, plan, chat } = {}) {
+  const planProvider = connectionProvider(plan?.relay);
   const say = log || (() => {});
   let closed = false;
   let proc = null;            // the app-server child
@@ -338,7 +340,7 @@ function createCodexRuntime({ log, plan, chat } = {}) {
   async function launchServer(lookup) {
     const launch = lookup ?? await findCodex();
     if (closed) throw new Error('The agent connection was closed.');
-    const found = chat && launch.path ? chatLaunch(launch) : plan && launch.path ? planLaunch(launch, plan.token) : launch;
+    const found = chat && launch.path ? chatLaunch(launch) : plan && launch.path ? planLaunch(launch, plan.token, plan.relay) : launch;
     const b = found.path;
     if (!b) throw new Error(found.error || 'The local agent executable was not found on PATH or in the usual installation directories.');
     proc = spawn(found.command, found.args, { env: found.env, ...(chat && { cwd: chat.cwd }), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -420,7 +422,7 @@ function createCodexRuntime({ log, plan, chat } = {}) {
       }
       case 'turn/completed': {
         const turn = params.turn ?? {};
-        if (turn.status === 'failed') run.emit({ type: 'run_error', message: (plan ? planTurnError(turn.error) : turn.error?.message) ?? 'the turn failed' });
+        if (turn.status === 'failed') run.emit({ type: 'run_error', message: (plan && !plan.relay ? planTurnError(turn.error) : turn.error?.message) ?? 'the turn failed' });
         if (chat && !['completed', 'failed', 'interrupted'].includes(turn.status)) {
           run.emit({ type: 'run_error', message: 'chat:incomplete' });
           run.end('error');
@@ -591,13 +593,24 @@ function createCodexRuntime({ log, plan, chat } = {}) {
       const found = await findCodex();
       if (!found.path) return { installed: false, models: [], default: null, searched: found.searched, failures: found.failures, ...(found.error ? { error: found.error } : {}) };
       await ensureServer(found);
-      const r = await send('model/list', {});
+      const [r, status, settings] = await Promise.all([
+        send('model/list', {}),
+        send('account/read', { refreshToken: false }, 3500).catch(() => null),
+        send('config/read', { includeLayers: false }, 3500).catch(() => null),
+      ]);
+      // Only surface public identity fields. Never return config or credential material.
+      const provider = settings?.config?.model_provider;
+      const account = status?.account;
+      const connection = provider && provider !== 'openai' ? { kind: 'api', service: provider }
+        : account?.type === 'chatgpt' ? { kind: 'account', service: 'ChatGPT', plan: account.planType, email: account.email || undefined }
+        : account?.type ? { kind: 'api', service: account.type === 'apiKey' ? 'OpenAI' : account.type }
+        : status?.account === null && status.requiresOpenaiAuth !== false ? { kind: 'signedOut' } : undefined;
       noteModels(r);
       const configured = await configuredEffort();
       const models = (r?.data ?? []).filter((m) => !m.hidden).map(modelEntry).map((m) => (configured && m.efforts.includes(configured) ? { ...m, defaultEffort: configured } : m));
       const def = (r?.data ?? []).find((m) => m.isDefault);
       defaultModel = def ? (def.model ?? def.id) : defaultModel;
-      return { installed: true, models, default: def ? `codex/${def.model ?? def.id}` : (models[0] ? `codex/${models[0].id}` : null) };
+      return { installed: true, models, connection, default: def ? `codex/${def.model ?? def.id}` : (models[0] ? `codex/${models[0].id}` : null) };
     },
 
     async run(req, onEvent) {
@@ -658,7 +671,8 @@ function createCodexRuntime({ log, plan, chat } = {}) {
             // Codex persists dynamic tools at thread creation. Resume and
             // fork do not accept a tool specification.
             const response = await send(method, state.canvasTools && method === 'thread/start' ? { ...params, dynamicTools: canvasTools } : params);
-            if (plan && response.modelProvider !== planProvider) throw new Error('plan:unavailable');
+            if (plan && response.modelProvider !== planProvider) throw new Error(plan.relay ? 'connection:invalid' : 'plan:unavailable');
+            if (plan?.relay && response.model && response.model !== model) throw new Error('connection:invalid');
             const base = response.sandbox;
             if (chat) checkChatThread(response, model);
             sandboxPolicy = undefined;
@@ -728,11 +742,12 @@ function createCodexRuntime({ log, plan, chat } = {}) {
           const before = chat || req.codexWorkspace ? null : await snapshotDir(cwd).catch(() => null);
           const input = [{ type: 'text', text: String(req.prompt ?? ''), text_elements: [] }];
           for (const img of Array.isArray(req.images) ? req.images : []) if (img && typeof img.data === 'string') input.push({ type: 'image', url: `data:${img.mimeType};base64,${img.data}` });
-          const modelInfo = modelsById.get(model);
-          const selectedEffort = modelInfo?.efforts.includes(req.effort) ? req.effort : undefined;
+          const modelInfo = plan?.relay ? { efforts: plan.relay.model.efforts ?? [] } : modelsById.get(model);
+          const selectedEffort = plan?.relay?.effort ?? (modelInfo?.efforts.includes(req.effort) ? req.effort : undefined);
+          if (chat && req.effort && !selectedEffort) throw new Error('chat:unavailable');
           // Reasoning effort is sticky on the native thread. A new canvas
           // question using the default needs to send it on a resumed thread.
-          const useDefaultEffort = !selectedEffort && (req.codexWorkspace || req.effort === '') && modelInfo?.efforts.length;
+          const useDefaultEffort = !selectedEffort && !plan?.relay && (req.codexWorkspace || req.effort === '') && modelInfo?.efforts.length;
           const configured = useDefaultEffort ? await configuredEffort() : null;
           const effort = selectedEffort ?? (useDefaultEffort
             ? (modelInfo.efforts.includes(configured) ? configured : modelInfo.defaultEffort)
@@ -745,14 +760,14 @@ function createCodexRuntime({ log, plan, chat } = {}) {
             ...(effort ? { effort } : {}), ...(serviceTierForTurn ? { serviceTierForTurn } : {}),
           }, 60 * 1000);
           state.turnId = started?.turn?.id ?? null;
-          state.emit({ ...session, turnId: state.turnId });
+          state.emit({ ...session, turnId: state.turnId, ...(effort && { effort }) });
           if (state.abortRequested && state.turnId) send('turn/interrupt', { threadId: state.threadId, turnId: state.turnId }).catch(() => {});
           const how = await state.done;
           if (chat) {
-            state.emit({ type: 'run_end', text: state.final ?? state.text, how });
+            state.emit({ type: 'run_end', text: state.final ?? state.text, how, ...(effort && { effort }) });
             return;
           }
-          const ran = await turnEffortOf(thread.path);
+          const ran = plan?.relay ? plan.relay.effort : await turnEffortOf(thread.path);
           const capture = how === 'end'
             ? await captureNativeTurn(thread.path, { turnId: state.turnId, userTexts: state.userTexts })
             : { capture: 'unavailable', items: [], checkpoint: null, reason: 'The native turn did not complete successfully' };

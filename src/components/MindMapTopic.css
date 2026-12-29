@@ -10,6 +10,7 @@
   width: 100%;
   padding: var(--topic-pad-y) var(--topic-pad-x);
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   color: var(--color-ink);
@@ -26,6 +27,15 @@
   box-shadow: inset 0 0 0 calc(2px * var(--topic-stroke-scale)) var(--topic-outline);
   pointer-events: none;
 }
+/* Keep the thin contour and its incoming line equally bright without
+   changing the saved branch color, the topic fill or the action buttons. */
+:root[data-theme='dark'] .mind-map-topic::before,
+:root[data-theme='dark'] [data-mindmap-edge] > .react-flow__edge-path {
+  --topic-outline: color-mix(in srgb, var(--topic-color) 55%, var(--color-ink));
+  @supports (color: oklch(from currentColor l c h)) {
+    --topic-outline: oklch(from var(--topic-color) max(l, var(--topic-min-lightness, 0.83)) c h);
+  }
+}
 .mind-map-topic[data-root-topic] {
   --topic-border: 3px;
 }
@@ -34,6 +44,53 @@
 }
 .mind-map-topic[data-topic-shape="rectangle"] { border-radius: 2px; }
 .mind-map-topic[data-topic-shape="pill"] { border-radius: 999px; }
+.mind-map-topic[data-topic-shape="pill"][data-body-open] { border-radius: 18px; }
+.mind-map-topic > .node-resize-controls {
+  inset: calc(-1 * var(--topic-border));
+  z-index: 1;
+}
+/* Measured handles still anchor saved wires. Only incoming gestures expose
+   targets. The idle contour is for selection, movement and explicit sizing. */
+.mind-map-topic > .react-flow__handle:not(.tdag-port-receiving),
+.mind-map-topic > .react-flow__handle:not(.tdag-port-receiving)::after {
+  pointer-events: none !important;
+  visibility: hidden;
+}
+.mind-map-topic > .node-resize-controls[data-node-resizing] > button { opacity: 0; }
+.mind-map-topic:has(> [data-node-resizing]) :is(.topic-toggle-body, [data-topic-insert], [data-topic-insert-menu]),
+.react-flow:not([data-group-resizing]) [data-topic-size-guide] [data-alignment-size-label] {
+  visibility: hidden;
+}
+.mind-map-topic .topic-toggle-body { z-index: 2; }
+.mind-map-topic .mind-map-topic-label:has([data-topic-input]) { z-index: 2; }
+.mind-map-topic > .node-resize-controls > :is([data-resize-edge="top"], [data-resize-edge="bottom"]) {
+  z-index: 1;
+  height: min(var(--edge-band), calc(12% - var(--edge-outset)));
+}
+.mind-map-topic > .node-resize-controls > [data-resize-edge*="-"] {
+  height: min(var(--corner-size), calc(14% - var(--edge-outset) - max(0px, 2px / var(--resize-scale, 1) - 6px)));
+}
+.mind-map-topic-label:has([data-topic-toggle-body]) {
+  /* Use the topic inset for the fold button before taking title width. */
+  --toggle-space: max(0px, 26px - var(--topic-pad-x));
+  padding-right: min(var(--toggle-space), max(0px, 100% - 1em));
+}
+.mind-map-topic[data-body-open] .mind-map-topic-label:has([data-topic-toggle-body]) {
+  padding-left: clamp(0px, 100% - 4em - var(--toggle-space), var(--toggle-space));
+}
+.topic-toggle-body {
+  position: absolute;
+  right: calc(4px - var(--topic-pad-x));
+  top: 50%;
+  translate: 0 -50%;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--color-ink-muted);
+  border-radius: var(--radius-control);
+}
+.topic-toggle-body:hover { background: var(--color-wash); color: var(--color-ink); }
 .mind-map-topic-label {
   position: relative;
   display: block;
@@ -67,6 +124,7 @@
   top: 50%;
   left: 50%;
   translate: -50% -50%;
+  max-width: none;
   width: calc((100% + 2 * max(0px, var(--topic-pad-x) - 6px)) / var(--topic-title-scale));
   font: inherit;
   padding: 0;
@@ -76,52 +134,9 @@
   text-align: center;
   outline: none;
 }
-.mind-map-topic:focus-within { --topic-outline: var(--topic-color); }
-.mind-map-topic > [data-topic-add], .mind-map-topic > [data-topic-collapse] {
-  --topic-action-size: 23px;
-  position: absolute;
-  display: grid;
-  place-items: center;
-  z-index: 14;
-  border-radius: 999px;
-  min-width: var(--topic-action-size);
-  height: var(--topic-action-size);
-  padding: 0 2px;
-  font-size: var(--text-control);
-  line-height: 1;
-  font-weight: 600;
-  background: var(--color-card);
-  color: color-mix(in srgb, var(--topic-color) 75%, var(--color-ink));
-  border: 1px solid var(--topic-outline);
-}
-.mind-map-topic > [data-topic-add] {
-  /* The button and its gap fit in the 36-unit compact sibling spacing. */
-  --topic-action-limit: 1.2;
-  left: 50%;
-  top: calc(100% + var(--topic-border));
-  translate: -50% calc(clamp(14px, 20px / var(--tdag-zoom, 1), 22px) - 50%);
-}
-/* Long branch counts grow away from the port on either side. */
-.mind-map-topic > [data-topic-collapse] {
-  --topic-action-radius: calc(var(--topic-action-size) / 2);
-  --topic-fold-offset: calc(clamp(18px, 27px / var(--tdag-zoom, 1), 27px) - var(--topic-action-radius));
-  left: calc(100% + var(--topic-border));
-  translate: var(--topic-fold-offset) 0;
-  transform-origin: var(--topic-action-radius) center;
-}
-.mind-map-topic[data-side="left"] > [data-topic-collapse] {
-  left: auto;
-  right: calc(100% + var(--topic-border));
-  translate: calc(-1 * var(--topic-fold-offset)) 0;
-  transform-origin: calc(100% - var(--topic-action-radius)) center;
-}
-.mind-map-topic:not(:hover, :focus-within, [data-topic-selected]) > [data-topic-collapse][aria-expanded="true"] {
-  visibility: hidden;
-}
-.mind-map-topic > [data-topic-collapse][aria-expanded="false"],
-.mind-map-topic > [data-topic-add]:hover, .mind-map-topic > [data-topic-collapse]:hover {
-  background: color-mix(in srgb, var(--topic-color) 82%, #111);
-  color: white;
+.mind-map-topic:focus-within {
+  --topic-outline: var(--topic-color);
+  --topic-min-lightness: 0.93;
 }
 .mind-map-topic:not(:hover, :focus-within, [data-topic-selected]) > .react-flow__handle:not(.tdag-port-receiving) {
   opacity: 0;

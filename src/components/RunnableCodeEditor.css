@@ -96,9 +96,3 @@
 /* The utility class named "contents" must not remove the suggestion row's
    flex item. Monaco uses this element as the visible, clipped label box. */
 .runnable-code-editor .monaco-editor .suggest-widget .monaco-list-row > .contents { display: block; }
-/* The global reduced-motion duration otherwise animates inherited visibility
-   through the suggestion tree after its outer widget is already visible. */
-@media (prefers-reduced-motion: reduce) {
-  .runnable-code-editor .monaco-editor,
-  .runnable-code-editor .monaco-editor * { transition-duration: 0s !important; }
-}

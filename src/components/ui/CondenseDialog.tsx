@@ -78,7 +78,7 @@ export default function CondenseDialog({ onFocusSegment }: { onFocusSegment?: (n
     drag.current = null;
     setDragging(false);
     useUiStore.getState().setCondenseDialogOpen(false);
-    useUiStore.getState().setCondenseHighlightIds([]);
+    if (run.status !== 'building') cancelCondenseRun();
   };
   // Esc closes the top layer, here too — a floating window that ignores
   // Esc reads as stuck
@@ -90,17 +90,17 @@ export default function CondenseDialog({ onFocusSegment }: { onFocusSegment?: (n
     void startCondenseRun(picked, lang, model || undefined);
   };
 
+  const copyIds = new Set(run.resultIds);
+  const hasCopy = run.status === 'done' && nodes.some(n => copyIds.has(n.id));
   const archiveOriginal = () => {
+    if (!hasCopy) return;
     useStore.getState().setArchived(run.originalIds, true);
     toast('success', t('condense.originalArchived'));
-    useUiStore.getState().setCondenseRun({ status: 'idle', current: 0, total: 0, streaming: '', originalIds: [], distillIds: [] });
     close();
   };
 
   const focusCopy = () => {
-    const st = useStore.getState();
-    const copyNodes = st.nodes.filter((n) => run.distillIds.includes(n.id));
-    if (copyNodes.length) onFocusSegment?.(copyNodes.map((n) => n.id));
+    onFocusSegment?.(run.resultIds);
   };
 
   return createPortal((
@@ -121,7 +121,7 @@ export default function CondenseDialog({ onFocusSegment }: { onFocusSegment?: (n
         <div className="text-title font-semibold text-ink flex items-center gap-2">
           <Minimize2 size={15} strokeWidth={1.75} className="text-accent" /> {t('condense.title')}
         </div>
-        <button onClick={close}  aria-label={t('common.close')}
+        <button onClick={close} aria-label={t('common.close')}
           className="text-ink-faint hover:text-ink rounded-control w-7 h-7 flex items-center justify-center hover:bg-wash transition-colors"><X size={15} /></button>
       </div>
 
@@ -144,8 +144,8 @@ export default function CondenseDialog({ onFocusSegment }: { onFocusSegment?: (n
             </p>
             <div className="flex items-center gap-2 mb-3">
               <label className="text-control text-ink-muted shrink-0">{t('condense.modelLabel')}</label>
-              <select value={model} onChange={(e) => setModel(e.target.value)} data-condense-model
-                className="text-control bg-wash text-ink rounded-control px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-accent/40 max-w-[220px] truncate">
+              <select aria-label={t('condense.modelLabel')} value={model} onChange={(e) => setModel(e.target.value)} data-condense-model
+                data-editor="field" className="max-w-[220px] truncate">
                 <option value="">{fmt(t('condense.modelAuto'), { model: autoModel ?? '—' })}</option>
                 {models.map((m) => <option key={m.id} value={m.id}>{m.id}</option>)}
               </select>
@@ -174,6 +174,7 @@ export default function CondenseDialog({ onFocusSegment }: { onFocusSegment?: (n
                           onClick={(e) => e.stopPropagation()}
                           onChange={() => setUnchecked((prev) => { const nx = new Set(prev); if (nx.has(k)) nx.delete(k); else nx.add(k); return nx; })}
                           className="accent-[var(--color-accent)]"
+                          aria-label={seg.headQuestion}
                           data-condense-check
                         />
                         <span className="text-meta text-ink-faint font-mono">{fmt(t('condense.segMeta'), { n: String(seg.nodeIds.length), tok: String(seg.saving) })}</span>
@@ -192,7 +193,7 @@ export default function CondenseDialog({ onFocusSegment }: { onFocusSegment?: (n
                 onClick={build}
                 disabled={picked.length === 0}
                 data-condense-build
-                className="text-control bg-action text-white px-3.5 py-2 rounded-control disabled:opacity-40 transition-colors flex items-center gap-1.5 self-end max-w-full"
+                data-button="primary" className="self-end"
               >
                 <Files size={13} strokeWidth={1.75} />
                 {fmt(t('condense.buildCopy'), { n: String(picked.length), tok: String(pickedSaving) })}
@@ -214,7 +215,7 @@ export default function CondenseDialog({ onFocusSegment }: { onFocusSegment?: (n
               {run.streaming}
             </div>
           )}
-          <button onClick={() => cancelCondenseRun()} data-condense-cancel
+          <button onClick={cancelCondenseRun} data-condense-cancel
             className="self-start mt-3 text-control text-ink-muted hover:text-danger px-3 py-1.5 rounded-control hover:bg-wash transition-colors">
             {t('common.cancel')}
           </button>
@@ -224,7 +225,7 @@ export default function CondenseDialog({ onFocusSegment }: { onFocusSegment?: (n
       {run.status === 'error' && (
         <div className="flex flex-col gap-2 py-3">
           <p className="text-control text-danger">{run.error}</p>
-          <button onClick={() => useUiStore.getState().setCondenseRun({ status: 'idle', error: undefined })}
+          <button onClick={cancelCondenseRun}
             className="self-start text-control text-ink-muted hover:text-ink px-3 py-1.5 rounded-control hover:bg-wash transition-colors">
             {t('common.cancel')}
           </button>
@@ -238,15 +239,15 @@ export default function CondenseDialog({ onFocusSegment }: { onFocusSegment?: (n
           </div>
           <p className="text-control text-ink-faint">{t('condense.copyCompareHint')}</p>
           <div className="flex items-center gap-2">
-            <button onClick={focusCopy} className="text-control bg-accent/10 text-accent-strong hover:bg-accent/20 px-3 py-2 rounded-control transition-colors">
+            <button onClick={focusCopy} disabled={!hasCopy} className="disabled:opacity-40 text-control bg-accent/10 text-accent-strong hover:bg-accent/20 px-3 py-2 rounded-control transition-colors">
               {t('condense.viewCopy')}
             </button>
-            <button onClick={archiveOriginal} data-condense-archive-original
-              className="text-control border border-line text-ink-muted hover:text-ink hover:bg-wash px-3 py-2 rounded-control transition-colors flex items-center gap-1.5">
+            <button onClick={archiveOriginal} disabled={!hasCopy} data-condense-archive-original
+              className="disabled:opacity-40 text-control border border-line text-ink-muted hover:text-ink hover:bg-wash px-3 py-2 rounded-control transition-colors flex items-center gap-1.5">
               <Archive size={13} strokeWidth={1.75} /> {t('condense.archiveOriginal')}
             </button>
           </div>
-          <button onClick={() => { useUiStore.getState().setCondenseRun({ status: 'idle' }); close(); }}
+          <button onClick={close}
             className="self-start text-control text-ink-faint hover:text-ink transition-colors">{t('common.close')}</button>
         </div>
       )}

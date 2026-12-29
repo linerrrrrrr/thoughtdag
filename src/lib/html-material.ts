@@ -4,6 +4,7 @@
 // canvas and reader original views. Heavy converters load lazily — non-HTML users
 // never pay for them (same pattern as mammoth for .docx).
 
+import cursorStyles from '../../runtime/design-system/cursors.css?raw';
 import documentTypography from '../design-system/typography-document.css?raw';
 import { figureLabel, rasterData } from './answer-assets';
 import { canvasTextExtensions, viewableExtensions } from '../../runtime/local-file-types.json';
@@ -323,9 +324,10 @@ const BASE_CSS = [
   ':root{color-scheme:light}',
   'html{margin:0;padding:0}html,body{overflow-x:hidden}',
   '::highlight(thoughtdag-ink){background-color:var(--tdag-ink,Mark);color:var(--tdag-ink-text,MarkText)}',
-  '::highlight(ruler-destination){background-color:Mark;color:MarkText}',
-  '::highlight(side-chat){background-color:Highlight;color:HighlightText}',
-  'html:is([data-tdag-pen],[data-side-chat-picking]) a{pointer-events:none!important}',
+  '::highlight(ruler-destination){background-color:rgb(107 92 231 / 16%)}',
+  'html[data-tdag-pen] a{pointer-events:none!important}',
+  // Import only the pen rule. Native control and canvas rules must stay out of authored pages.
+  cursorStyles.match(/^html\[data-tdag-pen\][^{]*\{[^{}]*\}/m)?.[0] ?? '',
   // Decks often suppress selection for slide gestures. Here they are static
   // reading surfaces, so a passage must be selectable before turning on the pen.
   'html[data-type-surface] body,html[data-type-surface] body :not(button,input,textarea,select,option){user-select:text!important}',

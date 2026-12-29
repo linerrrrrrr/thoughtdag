@@ -1,0 +1,130 @@
+.side-chat-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  color: var(--color-ink);
+  text-align: start;
+}
+
+.side-chat-body .branch-log {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: var(--spacing-control-gap) var(--spacing-section-gap) var(--spacing-related) var(--spacing-surface-inset);
+  user-select: text;
+}
+[data-side-placement='left'] .branch-log { padding-block-start: var(--spacing-section-gap); }
+
+.side-chat-turn {
+  --response-actions-gap: var(--spacing-related);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.side-chat-turn + .side-chat-turn { margin-block-start: var(--spacing-surface-inset); }
+.side-chat-turn .conversation-question:not(:empty) { margin-block-end: var(--spacing-section-gap); }
+.side-chat-turn .conversation-answer { user-select: text; }
+.side-chat-body .branch-messages:last-child { margin-block-end: 0; }
+.side-chat-stop {
+  align-self: flex-end;
+  flex: none;
+  margin: var(--spacing-related) var(--spacing-section-gap) var(--spacing-section-gap);
+}
+
+/* Keep the same editor frame, colours and native hit areas as a node. Only
+   the writing area scrolls when the available height shrinks. */
+.side-chat-body .side-chat-compose {
+  flex: none;
+  min-height: 0;
+  max-height: max(90px, 50%);
+  margin: var(--spacing-control-gap) var(--spacing-section-gap) var(--spacing-section-gap);
+}
+.side-chat-compose .question-composer-content {
+  display: flex;
+  flex-direction: column;
+}
+.side-chat-compose .question-attachments {
+  flex: none;
+  flex-wrap: nowrap;
+}
+.side-chat-compose .question-composer-input {
+  flex: 0 1 auto;
+  max-height: 3lh;
+  overflow-y: auto;
+  user-select: text;
+}
+[data-side-placement='passage'] .side-chat-compose .question-composer-input { max-height: 2lh; }
+[data-side-placement='passage']:not([data-answered]) .side-chat-compose {
+  max-height: calc(2lh + var(--spacing-control-size) + var(--spacing-control-gap) + 2 * var(--spacing-related) + 2px);
+}
+[data-side-placement='passage']:not([data-answered]) .branch-log { padding-block-end: var(--spacing-control-gap); }
+/* Short windows need a full text line below a file. Preserve the thumbnail,
+   file status and remove action on a single horizontally scrollable strip. */
+@container side-chat (height < 405px) {
+  .side-chat-body .side-chat-compose:has(.question-attachments) { max-height: max(110px, 50%); }
+  .side-chat-compose .question-attachments {
+    --attachment-height: 24px;
+    --attachment-art: 18px;
+    margin-block-end: var(--spacing-control-gap);
+  }
+  .side-chat-compose .question-file-copy { display: flex; gap: var(--spacing-control-gap); }
+  .side-chat-compose .question-attachment-detail { flex: none; max-width: 50%; }
+}
+.side-chat-compose .question-composer-more { display: inline-grid; }
+.side-chat-compose .question-composer-more[aria-expanded='true'] {
+  background: var(--color-wash);
+  color: var(--color-ink);
+}
+
+/* Reserve both edges of the model fill even when the adjacent mode is
+   unselected. Switching modes must not shift the buttons. */
+.side-chat-compose .node-ask-execution {
+  --question-picker-gap: var(--spacing-related);
+  column-gap: var(--question-picker-gap);
+}
+
+/* Six 32px targets need 4 + 4 + 2 + 8 + 8px between them. Enlarged
+   controls can exhaust the row even at the dock's minimum width. */
+@container question-bar (width < 218px) {
+  .side-chat-compose .question-composer-more { --overflow-picker: 1; }
+  .side-chat-compose .question-composer-bar [data-node-execution-picker] { display: none; }
+}
+
+/* Show the model first. The picker and its accessible name retain the
+   effort when there is only room for a single caption. */
+@container ask-execution (10rem <= width <= 20rem) {
+  .side-chat-compose .node-ask-execution .draft-model-trigger-anchor { min-width: var(--spacing-control-size); }
+  .side-chat-compose .node-ask-execution [data-model-picker-trigger] {
+    width: 100%;
+    padding-inline: var(--spacing-control-gap);
+    gap: var(--spacing-control-gap);
+  }
+  .side-chat-compose .node-ask-execution [data-model-picker-trigger] > span { display: block; }
+  .side-chat-compose .node-ask-execution [data-model-picker-trigger] > :is(svg:first-child, .lucide-chevron-down) { display: none; }
+}
+@container ask-execution (10rem <= width <= 12rem) {
+  .side-chat-compose .node-ask-execution [data-model-picker-trigger] > span + span { display: none; }
+}
+@container ask-execution (10rem <= width < 13rem) {
+  .side-chat-compose .node-ask-execution [data-model-picker-trigger]:has(> span + span) {
+    padding-inline: var(--question-action-gap);
+  }
+}
+@container ask-execution (20rem < width <= 26rem) {
+  .side-chat-compose .node-ask-execution [data-model-picker-trigger] {
+    padding-inline: var(--spacing-related);
+    gap: var(--spacing-control-gap);
+  }
+}
+@container side-chat (width < 19rem) or (height < 18rem) {
+  .side-chat-body .side-chat-compose {
+    margin-inline: var(--spacing-related);
+    margin-block-end: var(--spacing-related);
+    padding: var(--spacing-related);
+    gap: var(--spacing-control-gap);
+  }
+}

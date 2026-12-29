@@ -83,10 +83,12 @@ export default function AgentRulesFile({ canvasId, nodeId, attachment, fill, onE
             if (draft === undefined && attachment.nodeFileRevision) setDraft(baseKey, attachment.nodeFileRevision);
             setDraft(key, event.target.value, true);
           }} />
-        <div className="editor-actions" data-export-omit="edit">
+        <div data-type-surface="material-control" data-node-control className="editor-actions" data-export-omit="edit">
           <p className="material-edit-hint editor-hint">{t('content.draftExitHint')}</p>
-          <button type="button" data-editor-action="cancel" disabled={saving} onClick={discard}>{t('common.cancel')}</button>
-          <button type="button" data-editor-action="save" disabled={saving} onClick={() => void save()}>{t('common.save')}</button>
+          <div data-action-pair>
+            <button type="button" data-editor-action="cancel" disabled={saving} onClick={discard}>{t('common.cancel')}</button>
+            <button type="button" data-editor-action="save" disabled={saving} onClick={() => void save()}>{t('common.save')}</button>
+          </div>
         </div>
       </div>
     ) : (

@@ -253,4 +253,4 @@ function createNodeRunner({ timeoutMs = 30000 } = {}) {
   return { run, close, reset };
 }
 
-module.exports = { createNodeRunner, pythonCommand };
+module.exports = { createNodeRunner, pythonCommand, terminate };

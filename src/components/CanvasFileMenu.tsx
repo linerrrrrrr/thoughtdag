@@ -11,8 +11,7 @@ import { fileIconFor, fileKindIcons } from '../lib/content-icons';
 import { fileIdentity, fileSizeLabel } from '../lib/file-identity';
 import type { CanvasFileEntry, CanvasFileInfo } from '../lib/managed-document-file';
 import { navigateActionMenu } from '../lib/menu-keyboard';
-import { placeContextMenu } from '../lib/anchored-menu';
-import { uiRect, uiViewport } from '../lib/ui-scale';
+import { useContextMenuPosition } from '../lib/anchored-menu';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { isImeComposing } from '../utils';
 
@@ -43,21 +42,7 @@ export function CanvasFileMenu({ target, expanded, linked, canPaste, canChooseAp
   useDismissableLayer({ open: true, refs: [menu, choices], restoreFocusRef: tree, dismissOnFocusOutside: true, onDismiss: onClose });
   useDismissableLayer({ open: !!submenu, refs: [choices, trigger], restoreFocusRef: trigger,
     dismissOnFocusOutside: true, onDismiss: () => setSubmenu(undefined) });
-  useLayoutEffect(() => {
-    const place = () => {
-      if (!menu.current) return;
-      placeContextMenu(menu.current, target.x, target.y, !target.folder);
-      if (choices.current && trigger.current) {
-        const anchor = uiRect(menu.current), child = uiRect(choices.current), viewport = uiViewport();
-        const left = anchor.right + child.width <= viewport.width - 7 ? anchor.right : anchor.left - child.width;
-        choices.current.style.left = Math.max(8, left) + 'px';
-        choices.current.style.top = Math.max(8, Math.min(uiRect(trigger.current).top - 5, viewport.height - child.height - 8)) + 'px';
-      }
-    };
-    place();
-    window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
-  }, [target, submenu]);
+  useContextMenuPosition(menu, target, { reserveSide: !folder, submenu: submenu ? choices : undefined, trigger });
   useLayoutEffect(() => { menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true }); }, [target]);
   useLayoutEffect(() => {
     if (submenu === 'focus') choices.current?.querySelector('button')?.focus({ preventScroll: true });
@@ -100,7 +85,7 @@ export function CanvasFileMenu({ target, expanded, linked, canPaste, canChooseAp
     } else navigateActionMenu(event, onClose);
   }
   return createPortal(<>
-    <div ref={menu} role="menu" aria-label={t('canvasFiles.title')} data-canvas-file-menu data-type-surface="portal"
+    <div ref={menu} role="menu" aria-label={t('canvasFiles.title')} data-canvas-file-menu data-context-menu="point" data-type-surface="portal"
       className="canvas-file-menu text-control nodrag nopan nowheel" onContextMenu={e => e.preventDefault()}
       onKeyDown={keyboard} onScroll={() => setSubmenu(undefined)}>
       {items.map(({ id, label, icon: Icon, shortcut, divider, disabled }) => (
@@ -121,7 +106,7 @@ export function CanvasFileMenu({ target, expanded, linked, canPaste, canChooseAp
         </button>
       ))}
     </div>
-    {submenu && <div ref={choices} role="menu" aria-label={t('canvasFiles.openWith')} data-type-surface="portal" data-canvas-file-apps
+    {submenu && <div ref={choices} role="menu" aria-label={t('canvasFiles.openWith')} data-type-surface="portal" data-context-menu="point" data-canvas-file-apps
       onPointerEnter={() => window.clearTimeout(hoverTimer.current)}
       className="canvas-file-menu text-control nodrag nopan nowheel" onContextMenu={e => e.preventDefault()} onKeyDown={keyboard}>
       {apps.map(({ id, label, icon: Icon, divider }) => <button key={id} type="button" role="menuitem"
@@ -143,20 +128,20 @@ export function CanvasFileProperties({ info, linked, tree, onCopy, onClose }: {
   const Icon = info.folder ? Folder : fileKindIcons[identity.kind];
   const ext = identity.extension.slice(1).toUpperCase();
   const date = (value: number) => new Date(value).toLocaleString(locale);
-  return createPortal(<div data-type-surface="portal" className="canvas-file-properties-backdrop nodrag nopan nowheel">
-    <div role="dialog" aria-modal="true" aria-labelledby="canvas-file-properties-title" ref={ref}
+  return createPortal(<div data-type-surface="portal" data-scrim="viewport" data-scrim-light="neutral" className="canvas-file-properties-backdrop nodrag nopan nowheel">
+    <div role="dialog" aria-modal="true" data-dialog-layout="flow" tabIndex={-1} aria-labelledby="canvas-file-properties-title" ref={ref}
       className="canvas-file-properties text-control" data-canvas-file-properties>
       <header>
         <Icon size={18} aria-hidden />
         <h2 id="canvas-file-properties-title" className="text-title font-semibold">{name} · {t('canvasFiles.properties')}</h2>
-        <button type="button" aria-label={t('common.close')} onClick={onClose}><X size={16} aria-hidden /></button>
+        <button type="button" data-button="quiet" data-icon-only aria-label={t('common.close')} onClick={onClose}><X size={16} aria-hidden /></button>
       </header>
       <dl>
         <dt>{t('canvasFiles.type')}</dt>
         <dd>{info.folder ? t('canvasFiles.folder') : ext ? fmt(t('canvasFiles.fileType'), { ext }) : t('canvasFiles.file')}</dd>
         <dt>{t('canvasFiles.path')}</dt>
         <dd className="canvas-files-path"><span className="font-mono">{info.path}</span>
-          <button type="button" aria-label={t('local.copyPath')} onClick={onCopy}><ClipboardCopy size={15} aria-hidden /></button>
+          <button type="button" data-button="quiet" data-icon-only aria-label={t('local.copyPath')} onClick={onCopy}><ClipboardCopy size={15} aria-hidden /></button>
         </dd>
         {info.size !== undefined && <><dt>{t('canvasFiles.size')}</dt><dd>{fileSizeLabel(info.size)}</dd></>}
         {info.count !== undefined && <><dt>{t('canvasFiles.contents')}</dt><dd>{fmt(t('canvasFiles.items'), { n: info.count })}</dd></>}

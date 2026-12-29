@@ -61,7 +61,7 @@ function fixture() {
     child.stdin = { write(line) {
       const request = JSON.parse(line);
       if (!request.id) return true;
-      assert.ok(['initialize', 'model/list'].includes(request.method), 'catalog discovery must not start an inference turn');
+      assert.ok(['initialize', 'model/list', 'account/read', 'config/read'].includes(request.method), 'catalog discovery must not start an inference turn');
       const result = request.method === 'model/list'
         ? { data: [{ id: 'test-model', model: 'test-model', displayName: 'Fixture model', isDefault: true, supportedReasoningEfforts: [] }] }
         : {};

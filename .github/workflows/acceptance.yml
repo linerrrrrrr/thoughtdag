@@ -42,8 +42,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npx --yes npm@11.19.1 ci
+      - name: Prepare local notebook tests
+        if: contains(fromJSON(needs.scope.outputs.plan).checks, 'test:runnable-nodes') || contains(fromJSON(needs.scope.outputs.plan).checks, 'test:managed-notebook') || contains(fromJSON(needs.scope.outputs.plan).checks, 'test:node-run-service')
+        run: |
+          python3 -m venv "$RUNNER_TEMP/notebook"
+          "$RUNNER_TEMP/notebook/bin/python" -m pip install "jupyter_server>=2,<3" "ipykernel>=6,<8"
+          echo "$RUNNER_TEMP/notebook/bin" >> "$GITHUB_PATH"
       - name: Prepare browser checks
-        if: fromJSON(needs.scope.outputs.plan).jobs.core
+        if: fromJSON(needs.scope.outputs.plan).prepareBrowser
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y fonts-noto-cjk

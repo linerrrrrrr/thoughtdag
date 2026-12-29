@@ -1,13 +1,13 @@
 import type { ThoughtData, ThoughtNode } from '../types';
 import type { NodeChange } from '@xyflow/react';
 import { DEFAULT_NODE_WIDTH, NODE_CSS_WIDTH } from './constants';
-import { canvasNodeKind } from './canvas-search';
 import { estimateNodeHeight } from './layout';
 import { isFrameNode, resolveCarriedNodeIds } from './frames';
 import { FRAME_MIN_WIDTH, FRAME_MIN_HEIGHT } from './frame-sizing';
-import { contentHeightKey, getNodeContentHeightLimit, intendedContentHeight, pixelDimension, recordedNodeWidth } from './node-content-height';
+import { contentHeightKey, conversationMinHeight, getNodeContentHeightLimit, intendedContentHeight, pixelDimension, recordedNodeWidth } from './node-content-height';
 import { resizeEdgeAxes, type ResizeEdge } from './resize-controls';
 import { topicHeight, topicInsets, topicMinWidth, topicPadding } from './mind-map-geometry';
+import { useTopicBodyEdit } from './mind-map-editing';
 
 interface GeometryFields {
   width?: number;
@@ -19,9 +19,16 @@ interface GeometryFields {
   fitContentHeight?: true;
 }
 
-export type NodeGeometryPatch = GeometryFields | { heightPreset: 'goldenRatio' | 'toggleFit' };
-
 const goldenRatio = (1 + Math.sqrt(5)) / 2;
+// Placing two portrait golden rectangles side by side doubles their width.
+export const nodeAspectRatios = { goldenRatio, pairedGoldenRatio: 2 / goldenRatio };
+type RatioPreset = keyof typeof nodeAspectRatios;
+type Orientation = 'portrait' | 'landscape';
+
+export type NodeGeometryPatch = GeometryFields
+  | { heightPreset: RatioPreset; orientation: Orientation }
+  | { heightPreset: 'toggleFit' };
+
 const heightFields = ['keepOverviewHeight', 'contentHeightIntent', 'fitContentHeight', 'heightBeforeFit'] as const;
 const resizeFields = [...heightFields, 'overviewResizeHeight'] as const;
 const isMaterial = (kind: ThoughtData['stepKind']) => kind === 'markdown' || kind === 'file' || kind === 'link';
@@ -51,7 +58,7 @@ function restoreFields<T extends object>(live: T, original: T, keys: readonly (k
 export function restoreResizeGeometry(live: ThoughtNode, original: ThoughtNode): ThoughtNode {
   let data = restoreFields(live.data, original.data, resizeFields);
   if (data.mindMap && original.data.mindMap) {
-    const mindMap = restoreFields(data.mindMap, original.data.mindMap, ['paddingY']);
+    const mindMap = restoreFields(data.mindMap, original.data.mindMap, ['paddingY', 'fixedWidth', 'canvasHeight']);
     if (mindMap !== data.mindMap) data = { ...data, mindMap };
   }
   const sized = restoreFields(live, original, ['width', 'height']);
@@ -65,18 +72,9 @@ export function workingCardWidth(node: ThoughtNode): number {
   return recordedNodeWidth(node) ?? (isFrameNode(node) ? 640 : NODE_CSS_WIDTH);
 }
 
-/** Average the same kind across the entire canvas, including offscreen cards. */
-export function newNodeWidth(nodes: readonly ThoughtNode[], kind: Exclude<ReturnType<typeof canvasNodeKind>, 'frame'> = 'qa'): number {
-  let total = 0, count = 0;
-  for (const node of nodes) {
-    if (node.data.mindMap || canvasNodeKind(node) !== kind) continue;
-    total += workingCardWidth(node);
-    count++;
-  }
-  if (!count) return DEFAULT_NODE_WIDTH;
-  const mean = total / count;
-  if (kind === 'qa' || kind === 'distill' || isMaterial(kind)) return mean;
-  return Math.max(conversationMinWidth, mean);
+/** Follow-ups inherit the source's working width, including narrow material cards. */
+export function newQuestionWidth(parent?: ThoughtNode): number {
+  return parent ? workingCardWidth(parent) : DEFAULT_NODE_WIDTH;
 }
 
 /** Stored sizes describe the working card, even when semantic zoom changes its preview. */
@@ -89,17 +87,43 @@ export function effectiveNodeGeometry(node: ThoughtNode): { width: number; heigh
   };
 }
 
+function hasTopicPage(node: ThoughtNode) {
+  const topic = node.data.mindMap;
+  return topic && (!!topic.body && !topic.bodyFolded || useTopicBodyEdit.getState().session?.id === node.id);
+}
+
 export function nodeGeometryMinimum(node: ThoughtNode): { width: number; height: number } {
+  if (hasTopicPage(node)) {
+    const topic = node.data.mindMap!;
+    const font = (topic.layout ? 18 : 16) + (topic.size === 'large' ? 2 : topic.size === 'small' ? -2 : 0);
+    return { width: topicMinWidth, height: Math.ceil(font * 1.375) + 48 + 2 * ((topic.paddingY ?? topicInsets.y) + (topic.layout ? 3 : 2)) };
+  }
   if (node.data.mindMap) return { width: topicMinWidth,
     height: topicHeight(node) + 2 * (topicInsets.minY - (node.data.mindMap.paddingY ?? topicInsets.y)) };
   if (isFrameNode(node)) return { width: FRAME_MIN_WIDTH, height: FRAME_MIN_HEIGHT };
   if (isMaterial(node.data.stepKind)) return { width: 0, height: 120 };
-  return { width: conversationMinWidth, height: 240 };
+  return { width: conversationMinWidth, height: conversationMinHeight };
+}
+
+function presetHeight(node: ThoughtNode, preset: RatioPreset, orientation: Orientation): number {
+  const width = workingCardWidth(node);
+  const ratio = nodeAspectRatios[preset];
+  return Math.max(nodeGeometryMinimum(node).height, orientation === 'landscape' ? width / ratio : width * ratio);
+}
+
+/** Toggle from the saved dimensions so undo, reselection and mixed sizes need no button state. */
+export function nextRatioOrientation(nodes: ThoughtNode[], preset: RatioPreset): Orientation {
+  const landscape = nodes.every(node => {
+    const height = node.height ?? pixelDimension(node.style?.height);
+    return !node.data.fitContentHeight && height != null && Math.abs(height - presetHeight(node, preset, 'landscape')) < 0.01;
+  });
+  return landscape ? 'portrait' : 'landscape';
 }
 
 type MeasureHeight = typeof getNodeContentHeightLimit;
 
 export function nodeMaximumHeight(node: ThoughtNode, width?: number, measure: MeasureHeight = getNodeContentHeightLimit): number {
+  if (hasTopicPage(node)) return Infinity;
   if (node.data.mindMap) return topicHeight(node) + 2 * (topicInsets.maxY - (node.data.mindMap.paddingY ?? topicInsets.y));
   if (isFrameNode(node)) return Infinity;
   const limit = measure(node.id, width);
@@ -260,19 +284,28 @@ export function createResizeGesture(originals: ThoughtNode[], edge: ResizeEdge, 
   };
 }
 
-/** Width controls wrapping. A vertical drag adjusts padding, never a fixed material height. */
+/** A topic with content owns a viewport. A title alone keeps its natural height. */
 function resizeTopic(live: ThoughtNode, node: ThoughtNode, size: Size, patch: GeometryFields, axes?: Direction) {
   const topic = node.data.mindMap!;
   const width = Math.max(topicMinWidth, patch.width ?? size.width);
+  const page = hasTopicPage(node);
   const original = topic.paddingY ?? topicInsets.y;
-  const paddingY = topicPadding(topic, (patch.height ?? size.height) - size.height);
-  const height = size.height + 2 * (paddingY - original);
+  const paddingY = page ? original : topicPadding(topic, (patch.height ?? size.height) - size.height);
+  // An explicit number pins even the current natural height. A drag returning
+  // to its origin must instead restore the original sizing mode.
+  const manual = page && patch.height !== undefined && (!axes || patch.height !== size.height);
+  const height = manual ? Math.max(nodeGeometryMinimum(node).height, patch.height!) : size.height + 2 * (paddingY - original);
+  const canvasHeight = patch.autoHeight ? undefined : manual ? height : topic.canvasHeight;
   const y = axes && axes.y < 0 ? node.position.y + size.height - height : live.position.y;
   const x = axes && axes.x < 0 ? node.position.x + size.width - width : live.position.x;
   const saved = paddingY === original ? topic.paddingY : paddingY;
   if (live.width === width && live.height === undefined && live.data.mindMap?.paddingY === saved
-    && live.position.x === x && live.position.y === y) return live;
+    && live.data.mindMap?.canvasHeight === canvasHeight && live.position.x === x && live.position.y === y) return live;
   const mindMap = { ...live.data.mindMap! };
+  if (canvasHeight === undefined) delete mindMap.canvasHeight;
+  else mindMap.canvasHeight = canvasHeight;
+  if (width !== size.width) mindMap.fixedWidth = true;
+  else if (!topic.fixedWidth) delete mindMap.fixedWidth;
   if (saved === undefined) delete mindMap.paddingY;
   else mindMap.paddingY = saved;
   return { ...live, width, height: undefined, measured: { width, height }, position: { x, y },
@@ -382,7 +415,7 @@ export function applySelectionGeometry(nodes: ThoughtNode[], nodeIds: string[], 
           contentHeightIntent: saved?.contentHeightIntent } };
     }
     // A preset deliberately replaces the old aspect while retaining the lock for future edits.
-    const height = Math.max(nodeGeometryMinimum(node).height, workingCardWidth(node) / goldenRatio);
+    const height = presetHeight(node, patch.heightPreset, patch.orientation);
     if (height === node.height && !node.data.fitContentHeight) return node;
     changed = true;
     return { ...node, height, data: { ...node.data, fitContentHeight: undefined, heightBeforeFit: undefined,
@@ -410,7 +443,7 @@ function applyGeometry(nodes: ThoughtNode[], nodeIds: string[], patch: GeometryF
   const result = nodes.map(node => {
     let next = node;
     if (ids.has(node.id) && node.data.mindMap) {
-      if (patch.width !== undefined || patch.height !== undefined) next = resizeTopic(node, node, effectiveNodeGeometry(node), patch);
+      if (patch.width !== undefined || patch.height !== undefined || patch.autoHeight) next = resizeTopic(node, node, effectiveNodeGeometry(node), patch);
     } else if (ids.has(node.id)) {
       const current = effectiveNodeGeometry(node);
       const min = nodeGeometryMinimum(node);
@@ -473,7 +506,7 @@ function applyGeometry(nodes: ThoughtNode[], nodeIds: string[], patch: GeometryF
         }
       }
       // Locking a fitted card holds its current ratio across subsequent content changes.
-      if (node.data.fitContentHeight && locked && height === undefined) height = current.height;
+      if (node.data.fitContentHeight && locked && height === undefined) height = Math.max(min.height, current.height);
       if ((width !== undefined && width !== node.width) || (height !== undefined && height !== node.height)) {
         next = { ...next, ...(width !== undefined ? { width } : {}), ...(height !== undefined ? { height } : {}) };
       }

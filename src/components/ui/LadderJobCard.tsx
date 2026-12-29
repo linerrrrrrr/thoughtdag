@@ -18,13 +18,13 @@ export default function LadderJobCard() {
   if (!job) return null;
   const progress = job.total ? Math.min(1, (job.done + job.failed) / job.total) : 1;
   return (
-    <div className="fixed bottom-4 right-4 z-[85] w-[300px] bg-card border border-line rounded-panel shadow-lg px-4 py-3 animate-fade-in" data-ladder-job data-ladder-job-running={job.running ? 'yes' : 'no'}>
+    <div className="w-[300px] max-w-full [overflow-wrap:anywhere] bg-card border border-line rounded-panel shadow-lg px-4 py-3 animate-fade-in" data-ladder-job data-ladder-job-running={job.running ? 'yes' : 'no'}>
       <div className="flex items-center gap-2">
         <Layers size={14} strokeWidth={1.75} className="text-accent shrink-0" />
         <span className="text-control font-medium text-ink flex-1">{t('ladder.jobTitle')}</span>
         {job.running
           ? <button onClick={stopLadderJob} disabled={job.cancelled} className="flex items-center gap-1 text-control text-ink-muted hover:text-danger disabled:opacity-50" data-ladder-job-stop><Square size={10} strokeWidth={1.75} fill="currentColor" /> {job.cancelled ? t('ladder.jobStopping') : t('ladder.jobStop')}</button>
-          : <button onClick={dismissLadderJob} className="text-ink-faint hover:text-ink" aria-label={t('ladder.jobClose')} data-ladder-job-close><X size={13} strokeWidth={1.75} /></button>}
+          : <button onClick={dismissLadderJob} data-button="quiet" data-icon-only aria-label={t('ladder.jobClose')} data-ladder-job-close><X size={13} strokeWidth={1.75} /></button>}
       </div>
       <div className="mt-2 h-1 rounded-content bg-wash overflow-hidden"><div className="h-full bg-accent transition-[width] duration-300" style={{ width: `${Math.round(progress * 100)}%` }} /></div>
       <p className="mt-1.5 text-control text-ink-muted tabular-nums" data-ladder-job-line>

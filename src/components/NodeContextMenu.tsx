@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { createPortal } from 'react-dom';
@@ -6,6 +6,8 @@ import { Archive, ArchiveRestore, BookOpen, ChevronDown, ChevronRight, Clipboard
 import { useStore } from '../store';
 import { useUiStore, toast } from '../lib/ui-store';
 import { nodeKindIcons } from '../lib/content-icons';
+import { createTodo } from '../lib/todo-canvas';
+import { todoFile } from '../lib/todo';
 import { recapToMarkdown } from '../lib/recap';
 import { updateSummaries } from '../lib/ladder-reselect';
 import { useT, t as ti } from '../i18n';
@@ -14,8 +16,12 @@ import { copyText } from '../lib/export';
 import { isImeComposing } from '../utils';
 import { NodeDetailControls } from './CanvasDetailControl';
 import NodeDetailsButton from './NodeDetailsButton';
+import { StructureEntry } from './StructureEntry';
+import { SideChatMenu } from './side-chat/SideChatActions';
+import { isViewerMode } from '../lib/viewer-mode';
 import NodeTokenUsage from './NodeTokenUsage';
-import { screenToUi, uiViewport } from '../lib/ui-scale';
+import { followAnchoredMenu, useContextMenuPosition } from '../lib/anchored-menu';
+import { navigateActionMenu } from '../lib/menu-keyboard';
 import { nodeHeaderFocusTarget } from '../lib/node-header-focus';
 import { displayedCodexThreadId } from '../lib/codex-thread-link';
 import { openOriginalCodexThread } from '../lib/source-navigation';
@@ -33,17 +39,42 @@ import { isRunnableKind } from '../types';
 // genuinely useful — right-clicking selected TEXT is not intercepted
 // (see the onNodeContextMenu guard in App).
 
+interface HeaderMenu {
+  trigger: RefObject<HTMLButtonElement | null>;
+  card: RefObject<HTMLDivElement | null>;
+  menuId: string;
+  keyboard: boolean;
+  collapsed?: boolean;
+  toggleBody?: () => void;
+  onDetails?: () => void;
+}
+
 export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
-  x: number; y: number; nodeId: string; onClose: () => void;
-  header?: { trigger: RefObject<HTMLButtonElement | null>; card: RefObject<HTMLDivElement | null>; collapsed: boolean; toggleBody: () => void; canDelete: boolean };
-}) {
+  nodeId: string; onClose: () => void;
+} & ({ x: number; y: number; header?: undefined } | { x?: never; y?: never; header: HeaderMenu })) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const node = useStore((s) => s.nodes.find((n) => n.id === nodeId));
+  const [fullMaterial, setFullMaterial] = useState(false);
+  // The point menu lives outside React Flow. Follow the actual representation,
+  // including a detail change made while this menu is open.
+  useLayoutEffect(() => {
+    if (header || !node?.data.stepKind || node.data.stepKind === 'frame') return;
+    const host = document.querySelector(`.react-flow__node[data-id="${CSS.escape(nodeId)}"]`);
+    if (!host) return;
+    const sync = () => setFullMaterial(!!host.querySelector('[data-node-detail-level="full"]'));
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(host, { childList: true, subtree: true, attributeFilter: ['data-node-detail-level'] });
+    return () => observer.disconnect();
+  }, [header, nodeId, node?.data.stepKind]);
   const hasBranch = useStore(s => !header && node?.data.stepKind !== 'frame'
     && s.edges.some(edge => edge.source === nodeId && isStructuralEdge(edge)));
   const [renaming, setRenaming] = useState(false);
+  const renameButton = useRef<HTMLButtonElement>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [collected, setCollected] = useState(false);
+  const [usageHidden, setUsageHidden] = useState(false);
 
   const commitRename = () => {
     const current = useStore.getState().nodes.find((n) => n.id === nodeId);
@@ -59,9 +90,38 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
   useDismissableLayer({ dismissOnFocusOutside: true, dismissOnRightClickOutside: !header, open: !!node, refs: header ? [ref, header.trigger] : [ref],
     restoreFocusRef: header && { get current() { return nodeHeaderFocusTarget(header.card.current); } },
     onDismiss: onClose });
+  // Only an open menu observes the header. Container queries decide which
+  // commands need an overflow fallback as the canvas scales or resizes.
+  const trigger = header?.trigger;
+  const keyboard = header?.keyboard;
+  useLayoutEffect(() => {
+    const anchor = trigger?.current, menu = ref.current;
+    if (!anchor || !menu) return;
+    const main = anchor.closest('.node-header-main');
+    const sync = () => {
+      const hidden = (selector: string) => {
+        const control = main?.querySelector(selector);
+        return !!control && !control.getClientRects().length;
+      };
+      setCollected(hidden('[data-node-header-delete]'));
+      setUsageHidden(hidden('[data-node-token-usage]'));
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    if (main) observer.observe(main);
+    const stop = followAnchoredMenu(anchor, menu, 'end');
+    return () => { observer.disconnect(); stop(); };
+  }, [trigger]);
   // Own focus before deferred outside-focus checks from the canvas settle.
-  useEffect(() => { ref.current?.focus({ preventScroll: true }); }, [nodeId]);
-  const renameDismiss = useInlineEditDismiss({ active: renaming, ref, onOutside: commitRename, onCancel: () => setRenaming(false) });
+  useEffect(() => {
+    const menu = ref.current;
+    const first = keyboard && menu?.querySelector<HTMLButtonElement>('[data-node-details]');
+    (first || menu)?.focus({ preventScroll: true });
+  }, [nodeId, keyboard]);
+  const renameDismiss = useInlineEditDismiss({ active: renaming, ref, restoreFocusRef: renameButton,
+    onOutside: commitRename, onCancel: () => setRenaming(false) });
+
+  useContextMenuPosition(ref, node && !header ? { x, y } : null);
 
   if (!node) return null;
   const kind = node.data.stepKind;
@@ -70,23 +130,20 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
   const hasResponse = !isContent && !!node.data.response && !node.data.isLoading;
   const nodeCode = node.data.nodeNumber ? `#${node.data.nodeNumber}` : '';
   const contentToCopy = isContent
-    ? (kind === 'markdown' || kind === 'link' ? node.data.question : '')
+    ? (kind === 'markdown' || kind === 'link' || kind === 'todo' ? node.data.question : '')
     : node.data.response;
   const CopyContentIcon = isContent ? ClipboardCopy : Copy;
 
   const item = 'w-full text-left px-3 py-2 text-control text-ink hover:bg-wash transition-colors flex items-center gap-2.5';
   const icon = 'text-ink-faint shrink-0';
-
-  // Keep the menu inside the viewport (it renders at the pointer)
-  const MENU_W = renaming ? 260 : 272;
-  const MENU_H = header ? 228 : renaming ? 190 : 640;
-  const viewport = uiViewport();
-  const left = Math.max(8, Math.min(screenToUi(x), viewport.width - MENU_W - 8));
-  const top = Math.max(8, Math.min(screenToUi(y), viewport.height - MENU_H - 8));
+  const fullCard = header ? !header.collapsed : !!kind && fullMaterial;
+  const sideMenu = fullCard && !isViewerMode && !node.data.archived && !node.data.mindMap && kind !== 'frame' &&
+    <SideChatMenu id={nodeId} item={item} canCreate={!node.data.isLoading && (!!kind || hasResponse)} onClose={onClose} />;
 
   const run = (fn: () => void) => () => { onClose(); fn(); };
   const files = hasCanvasFileHost() ? node.data.attachments?.filter(isFileMaterial) ?? [] : [];
   const fileActions = files.map(file => <button type="button" className={item} key={file.id} data-move-file={file.id}
+    data-tooltip={files.length > 1 ? file.name : undefined} data-tooltip-overflow
     onClick={run(() => showFilePanel({ nodeId, attachmentId: file.id }))}>
     <FolderInput size={14} className={icon} /><span className="truncate">{files.length > 1 ? file.name + ' · ' : ''}{t('canvasFiles.move')}</span>
   </button>);
@@ -101,27 +158,41 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
   </button>;
 
   return createPortal((
-    <div ref={ref} tabIndex={-1} data-type-surface="portal" data-node-context-menu data-selection-menu data-node-header-overflow={header ? true : undefined}
+    <div ref={ref} id={header?.menuId} tabIndex={-1} data-type-surface="portal" data-node-context-menu data-context-menu={header ? 'anchor' : 'point'} data-selection-menu data-node-header-overflow={header ? true : undefined}
+      role="group" aria-label={t(header ? 'ctx.nodeActions' : renaming ? 'ctx.rename' : 'format.contentActions')}
       data-cursor="neutral" onBlur={renaming ? renameDismiss.onBlur : undefined}
       onPointerDown={header ? event => event.stopPropagation() : undefined}
       onMouseDown={header ? event => event.stopPropagation() : undefined}
       onFocus={header ? event => event.stopPropagation() : undefined}
-      onKeyDown={header ? event => { if (event.key !== 'Escape') event.stopPropagation(); } : undefined}
+      onKeyDown={event => {
+        if (header && event.key === 'ArrowRight' && event.target instanceof Element && event.target.closest('[data-ruler]')) {
+          event.preventDefault();
+          event.target.closest('button')?.click();
+        }
+        if (!renaming) navigateActionMenu(event);
+        if (header && event.key !== 'Escape') event.stopPropagation();
+      }}
       onKeyUp={header ? event => event.stopPropagation() : undefined}
       onClick={header ? event => event.stopPropagation() : undefined}
-      className="fixed z-[70] bg-card border border-line rounded-overlay shadow-lg py-1 overflow-y-auto animate-fade-in" style={{ left, top, width: MENU_W, maxHeight: Math.max(0, viewport.height - top - 8) }}>
+      onDoubleClick={header ? event => event.stopPropagation() : undefined}
+      className="z-[70] animate-fade-in" style={{ width: header ? collected || usageHidden || files.length ? 232 : 180 : renaming ? 260 : 272 }}>
       {header ? <>
-        <div className="px-3 py-2 border-b border-line"><NodeTokenUsage data={node.data} /></div>
-        <button type="button" className={item} onClick={run(header.toggleBody)}>
-          {header.collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-          {t(header.collapsed ? 'node.expandCard' : 'node.collapseCard')}
-        </button>
-        <NodeDetailsButton nodeId={nodeId} label className={item + ' justify-start!'} onToggle={onClose} />
+        <NodeDetailsButton nodeId={nodeId} label className={item + ' justify-start!'}
+          onToggle={() => { onClose(); header.onDetails?.(); }} />
+        {!kind && <StructureEntry nodeId={nodeId} data={node.data} label className={item} onOpen={onClose} restoreFocusRef={header.trigger} />}
+        {sideMenu}
         {fileActions}
-        {node.data.isLoading && <button type="button" className={item} onClick={run(() => useStore.getState().stopGeneration(nodeId))}>
+        {usageHidden && <div className="px-3 py-2 border-t border-line"><NodeTokenUsage data={node.data} /></div>}
+        {collected && <button type="button" className={item + ' disabled:opacity-40 when-unavailable'} disabled={!header.toggleBody}
+          onClick={header.toggleBody && run(header.toggleBody)}>
+          {header.collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+          {t(kind === 'todo' ? (header.collapsed ? 'todo.expandNode' : 'todo.foldNode')
+            : header.collapsed ? 'node.expandCard' : 'node.collapseCard')}
+        </button>}
+        {collected && node.data.isLoading && <button type="button" className={item} onClick={run(() => useStore.getState().stopGeneration(nodeId))}>
           <Square size={14} /> {t('actions.stop')}
         </button>}
-        {header.canDelete && remove}
+        {collected && remove}
       </> : renaming ? (
         <form className="p-3 space-y-2.5" onSubmit={(e) => {
           e.preventDefault();
@@ -148,12 +219,17 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
           <MessageCircle size={14} strokeWidth={1.75} className={icon} /> {t('question.showBubble')}
         </button>
       )}
+      {sideMenu}
       {fileActions}
+      {kind === 'file' && node.data.attachments.some(file => todoFile(file) && !file.isExtracting) &&
+        <button type="button" data-context-todo className={item} onClick={run(() => { createTodo(undefined, [nodeId]); })}>
+          <nodeKindIcons.todo size={14} className={icon} /> {t('todo.new')}
+        </button>}
       {kind !== 'frame' && (
         <button className={`${item} disabled:opacity-50 when-unavailable`} disabled={node.data.isLoading}
           aria-description={node.data.isLoading ? t('ctx.renameBusy') : undefined}
           data-tooltip={node.data.isLoading ? t('ctx.renameBusy') : undefined}
-          onClick={() => { setRenameDraft(node.data.displayName ?? ''); setRenaming(true); }} data-rename-node>
+          onClick={() => { setRenameDraft(node.data.displayName ?? ''); setRenaming(true); }} ref={renameButton} data-rename-node>
           <Pencil size={14} strokeWidth={1.75} className={icon} /> {t('ctx.rename')}
         </button>
       )}

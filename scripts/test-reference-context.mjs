@@ -264,12 +264,24 @@ try {
     for (const text of read()) assert.doesNotMatch(text, /Chosen words|Unrelated|Hidden ending|QUESTION_source_SENTINEL/);
   });
 
-  test('canvas chat omits visual links and shows both endpoints of two-way context', () => {
+  test('canvas chat omits visual links and ignores retired two-way conversation wires', () => {
     const nodes = [node('source'), node('target')];
     const make = edges => buildCanvasChat(nodes, edges, 'target', 'Read the canvas.', [], 'en', 40000).messages;
     assert.deepEqual(make([edge('source', 'target', { isAssociation: true })]), make([]));
-    const outline = make([edge('target', 'source', { isBidirectional: true })])[0].content;
-    assert.equal((outline.match(/（two-way /g) ?? []).length, 2);
+    assert.deepEqual(make([edge('target', 'source', { isBidirectional: true })]), make([]));
+  });
+
+  test('canvas chat exposes only an anchor alias and includes the whole graph exactly once', () => {
+    const topic = (id, nodeNumber) => node(id, { stepKind: 'markdown', nodeNumber, mindMap: { color: '#123456', folded: true } });
+    const nodes = [topic('root', 1), topic('branch', 2)];
+    const edges = [edge('root', 'branch', { mindMap: true })];
+    const ask = (focus, q) => buildCanvasChat(nodes, edges, focus, q, [], 'en', 10);
+    const blocked = ask('branch', '#2');
+    assert.equal(blocked.byId.has('branch'), false);
+    assert.doesNotMatch(JSON.stringify(blocked.messages), /QUESTION_branch_SENTINEL/);
+    const allowed = ask('root', '#1 #2 #1');
+    assert.deepEqual(allowed.context.filter(c => c.layer === 'reference').map(c => c.node), ['root']);
+    assert.equal(JSON.stringify(allowed.messages).split('QUESTION_branch_SENTINEL').length, 2);
   });
 
   test('canvas chat reference text and its delivery record follow the selected heading and budget', () => {
@@ -655,8 +667,10 @@ try {
     .replace(/import \{[^\n]+\} from '\.\.\/\.\.\/lib\/agents\/agent-runtime';/, 'const requestAgentStop = async () => {};')
     .replace("import { t, fmt } from '../../i18n';", 'const t = (key: string) => key; const fmt = (key: string) => key;')
     .replace("import { condenseGuard } from '../../lib/condense-guard';", 'const condenseGuard = () => false;');
+  // Keep the delete-only host guard lazy. Loading it here would recursively
+  // initialize the production store and Vite UI in this generation fixture.
   buildSync({ stdin: { contents: llmSource, resolveDir: join(root, 'src/store/slices'), loader: 'ts' },
-    bundle: true, format: 'esm', platform: 'node', outfile: llmBundle, external: [contextUrl], define: { 'import.meta.env': '{}' },
+    bundle: true, format: 'esm', platform: 'node', outfile: llmBundle, external: [contextUrl, '../../lib/runnable-deletion'], define: { 'import.meta.env': '{}' },
     loader: { '.css': 'empty' }, logLevel: 'silent' });
   const { createLlmSlice } = await import(pathToFileURL(llmBundle).href);
   const makeStore = (graph) => {
@@ -854,23 +868,22 @@ try {
     assert.deepEqual(globalThis.__capturedGeneration.messages.at(-1), { role: 'user', content: '' });
   });
 
-  await asyncTest('docked questions keep the current selection and publish their anchor only on a new node', async () => {
+  await asyncTest('docked follow-ups keep the canvas selection and notify once after creating a child', async () => {
     const store = makeStore({ nodes: [node('parent'), node('other')], edges: [], selectedNodeId: 'other', selectedNodeIds: ['other'] });
-    const anchor = { attId: 'pdf', page: 2, rects: [[0.1, 0.2, 0.3, 0.4]] };
     const created = [];
-    const options = { anchor, preserveSelection: true, onCreated: id => {
+    const options = { preserveSelection: true, onCreated: id => {
       created.push(id);
-      assert.deepEqual(store.get().nodes.find(n => n.id === id)?.data.anchor, anchor);
+      assert.equal(store.get().nodes.find(n => n.id === id)?.data.question, 'Continue the discussion');
     } };
-    await store.get().addQuestion('Read this passage', { ...options, parentId: 'missing' });
+    await store.get().addQuestion('Continue the discussion', { ...options, parentId: 'missing' });
     assert.equal(store.get().nodes.length, 2);
     assert.deepEqual(created, []);
-    await store.get().addQuestion('Read this passage', { ...options, parentId: 'parent' });
+    await store.get().addQuestion('Continue the discussion', { ...options, parentId: 'parent' });
     assert.equal(store.get().nodes.length, 3);
     assert.deepEqual(created, [store.get().nodes.at(-1).id]);
     assert.equal(store.get().selectedNodeId, 'other');
     assert.deepEqual(store.get().selectedNodeIds, ['other']);
-    assert.ok(store.get().nodes.slice(0, 2).every(n => !n.data.anchor));
+    assert.ok(store.get().edges.some(edge => edge.source === 'parent' && edge.target === created[0]));
   });
 
   await asyncTest('first-generation continuation respects attachment exclusion and ignores retired role options', async () => {

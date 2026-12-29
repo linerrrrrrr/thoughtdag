@@ -113,33 +113,20 @@ await withInteractionApp(async (page, settle) => {
   console.log('PASS manual instructions have an independent highlight in the canvas, offline HTML, chain and reference');
 
   const file = page.locator('[data-reader-attachment-select]');
-  const quote = page.locator('[data-reader-askbar] textarea');
+  const excerpt = page.locator('[data-reader-clip-markdown]');
   const body = id => page.locator('[data-reader-highlight-content][data-reading-attachment="' + id + '"]');
-  const ask = async (id, expected, value) => {
-    await file.selectOption(id);
-    await select(body(id), 'evidence');
-    await quote.waitFor();
-    assert.equal(await quote.inputValue(), expected);
-    await quote.fill(value);
-    await quote.press('Escape');
-    await quote.waitFor({ state: 'hidden' });
-  };
   await open('dock', 'files', { attachmentId: 'alpha' });
-  await ask('alpha', '', 'only-for-alpha');
-  await ask('red', '', 'for-red');
-  await ask('alpha', 'only-for-alpha', '');
-  await ask('red', 'for-red', '');
-  await ask('alpha', '', '');
-  const whole = page.locator('[data-reader-wholeask]');
-  for (const [id, expected] of [['alpha', ''], ['red', ''], ['alpha', 'whole-alpha']]) {
+  for (const id of ['alpha', 'red', 'alpha']) {
     await file.selectOption(id);
-    await page.locator('[data-reader-compose-toggle]').click();
-    assert.equal(await whole.inputValue(), expected);
-    if (id === 'alpha') await whole.fill('whole-alpha');
-    await whole.press('Escape');
-    await whole.waitFor({ state: 'hidden' });
+    await body(id).waitFor();
+    assert.equal(await excerpt.count(), 0);
+    await select(body(id), 'evidence');
+    await excerpt.waitFor();
+    assert.equal(await page.evaluate(() => window.getSelection().toString()), 'evidence');
   }
-  console.log('PASS selection and whole-document drafts remain private to each attachment, including an empty draft');
+  await page.keyboard.press('Escape');
+  await excerpt.waitFor({ state: 'hidden' });
+  console.log('PASS attachment switches clear excerpts and Escape dismisses the action');
 
   const guardedKeys = async element => {
     assert.deepEqual(await page.evaluate(() => window.__store.getState().selectedNodeIds), ['origin']);
@@ -186,7 +173,11 @@ await withInteractionApp(async (page, settle) => {
   await page.evaluate(() => { delete window.desktopAgents; });
   console.log('PASS dropdowns, node context menu and file tree consume their keys while a canvas node stays selected');
   await pen.focus();
+  // Text opens as a modal only when the viewport cannot accommodate a dock.
+  const previousViewport = page.viewportSize();
+  await page.setViewportSize({ width: 700, height: previousViewport.height });
   await open('full', 'files', { attachmentId: 'alpha', threadId: 'reply' });
+  await page.locator('[data-material-reader] [role="dialog"]').waitFor();
   const rail = page.locator('[data-reader-rail]');
   const menu = page.locator('[data-reader-highlight-menu]');
   assert.deepEqual(await rail.locator('[data-prompt-guidance-turn] mark').allTextContents(), ['Extra observation']);
@@ -200,31 +191,13 @@ await withInteractionApp(async (page, settle) => {
   await rail.waitFor({ state: 'hidden' });
   assert.ok(await page.evaluate(() => document.activeElement.closest('[data-material-reader]') !== null));
   await close();
+  await page.setViewportSize(previousViewport);
   await open('dock', 'files', { attachmentId: 'alpha', threadId: 'reply' });
   await rail.locator('[data-reader-highlight-menu-toggle]').click();
   await guardedKeys(menu);
   await page.keyboard.press('Escape');
-  const setReplyVersion = index => page.evaluate(index => window.__store.setState(state => ({
-    nodes: state.nodes.map(node => node.id !== 'reply' ? node : { ...node, data: {
-      ...node.data, responses: ['Answer', 'Answer'], promptVersions: ['v1', 'v2'], responseIndex: index,
-    } }),
-  })), index);
-  const answer = rail.locator('[data-turn-answer="reply"]');
-  await select(answer, 'Answer');
-  await quote.fill('for-first-version');
-  await setReplyVersion(1);
-  await settle();
-  assert.equal(await quote.count(), 0, 'An identical passage in a different version invalidates the old selection');
-  await select(answer, 'Answer');
-  await quote.waitFor();
-  assert.equal(await quote.inputValue(), '');
-  await quote.press('Escape');
-  await setReplyVersion(0);
-  await settle();
-  await select(answer, 'Answer');
-  await quote.waitFor();
-  assert.equal(await quote.inputValue(), 'for-first-version');
-  await quote.press('Escape');
+  await select(rail.locator('[data-turn-answer="reply"]'), 'Answer');
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), 'Answer');
   await close();
   console.log('PASS reader controls own local keys, only current guidance is shown, Escape keeps focus in the parent modal');
 
@@ -314,16 +287,16 @@ await withInteractionApp(async (page, settle) => {
     fileEditPreview(window.__projects.getState().activeId ?? 'default', 'files', 'alpha', value);
   }, value);
   await select(body('alpha'), 'evidence');
-  await quote.fill('text before replacement');
+  await excerpt.waitFor();
   await setPreview({ before: 'evidence', after: 'preview excerpt' });
   const preview = page.locator('[data-material-reader] [data-file-preview-original]');
   await preview.waitFor();
-  assert.equal(await quote.count(), 0, 'A pending passage must not survive when the preview replaces its text');
+  assert.equal(await excerpt.count(), 0, 'A pending passage must not survive when the preview replaces its text');
   const readerPen = page.locator('[data-reader-heading] [data-highlighter-toggle]');
   assert.ok(!await readerPen.isVisible() || !await readerPen.isEnabled());
   await select(preview, 'preview excerpt');
   await settle();
-  assert.equal(await quote.count(), 0);
+  assert.equal(await excerpt.count(), 0);
   const saved = () => page.evaluate(() => window.__store.getState().nodes.find(n => n.id === 'files').data.highlights);
   assert.equal((await saved()).length, 0);
   await setPreview(null);
@@ -338,8 +311,7 @@ await withInteractionApp(async (page, settle) => {
     await setReaderState({ [key]: false });
   }
   await select(body('alpha'), 'evidence');
-  await quote.waitFor();
-  assert.equal(await quote.inputValue(), 'text before replacement');
+  await excerpt.waitFor();
   await readerPen.click();
   assert.deepEqual((await saved()).map(mark => [mark.text, mark.attachmentId]), [['evidence', 'alpha']]);
   await close();

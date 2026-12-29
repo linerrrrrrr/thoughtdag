@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, LoaderCircle, Pencil, WandSparkles } from 'lucide-react';
+import { ChevronRight, Pencil } from 'lucide-react';
+import { MetadataFields } from '../design-system/MetadataFields';
 import type { ThoughtData } from '../types';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
@@ -12,9 +13,6 @@ import { useUiStore } from '../lib/ui-store';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { isViewerMode } from '../lib/viewer';
 import './ConversationSurface.css';
-
-const isGeometryControl = (target: EventTarget | null) => target instanceof Element
-  && !!target.closest('.react-flow__resize-control, .react-flow__controls');
 
 /** Title and summary form one explicit-save editing session, independent of the Q&A. */
 export default function NodeMetadataEditor({ id, data, name, preview, overview, open, onOpenChange, variant = 'canvas' }: {
@@ -37,6 +35,7 @@ export default function NodeMetadataEditor({ id, data, name, preview, overview, 
   const [error, setError] = useState('');
   const editorRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const adjacentPointerTarget = useRef<Element | null>(null);
   const requestRef = useRef<AbortController | null>(null);
   const revisionRef = useRef(0);
   const initialRef = useRef({ title: '', summary: '' });
@@ -118,67 +117,61 @@ export default function NodeMetadataEditor({ id, data, name, preview, overview, 
       }
     }
   };
+  // Closing on pointerdown would move the next disclosure away before
+  // click. Tab from Save still leaves the form even if it lands there.
+  const keepEditing = (target: EventTarget | null) => target instanceof Element
+    && (!!target.closest('.react-flow__resize-control, .react-flow__controls') || target === adjacentPointerTarget.current);
   const dismiss = useInlineEditDismiss({
     active: open, ref: editorRef, onOutside: () => close(), onCancel: () => close(true),
     restoreFocusRef: triggerRef,
-    ignoreOutside: event => isGeometryControl(event.target), ignoreFocusOutside: isGeometryControl,
+    ignoreOutside: event => {
+      const toggle = event.target instanceof Element ? event.target.closest('[data-highlight-disclosure]') : null;
+      adjacentPointerTarget.current = editorRef.current?.nextElementSibling?.contains(toggle) ? toggle : null;
+      return !!adjacentPointerTarget.current || keepEditing(event.target);
+    },
+    ignoreFocusOutside: keepEditing, dismissOnFocusOutside: true,
   });
 
   if (!open && overview) return (
     <div className="node-metadata-overview nodrag nopan" data-node-metadata data-type-surface="overview">
       <button ref={triggerRef} type="button" onClick={begin} disabled={isViewerMode || data.isLoading}
-        className="node-summary-preview"
+        className="node-summary-preview" data-tooltip={name} data-tooltip-overflow
         aria-label={t('node.metadataEdit')} aria-expanded={false} data-node-metadata-toggle>
         <span className="node-summary-heading">
-          <span className="node-summary-name" data-tooltip={name} data-tooltip-overflow data-node-name>{name}</span>
+          <span className="node-summary-name" data-node-name>{name}</span>
           {!isViewerMode && <Pencil size={13} className="node-summary-edit" aria-hidden="true" />}
         </span>
-        {previewText && previewText !== name && <span className="node-summary-text"   data-node-preview>{previewText}</span>}
+        {previewText && previewText !== name && (
+          <span className="node-summary-body">
+            <span className="node-summary-text" data-node-preview>{previewText}</span>
+          </span>
+        )}
       </button>
     </div>
   );
 
   if (isViewerMode && !open) return null;
   return (
-    <div ref={editorRef} onBlur={dismiss.onBlur} className={`node-metadata node-metadata--${variant}${open ? ' node-metadata--editing nowheel' : ''} nodrag nopan`}
-      data-node-metadata data-node-metadata-editor={open || undefined}>
+    <div ref={editorRef} onBlur={dismiss.onBlur} onFocusCapture={() => { adjacentPointerTarget.current = null; }}
+      className={`node-metadata node-metadata--${variant}${open ? ' node-metadata--editing nowheel' : ''} nodrag nopan`}
+      data-node-metadata data-node-metadata-editor={open || undefined} data-disclosure-layout={open ? 'form' : undefined}
+      onKeyDown={event => {
+        if (open && event.target !== triggerRef.current && event.key === 'Enter'
+          && (event.ctrlKey || event.metaKey) && !isImeComposing(event)) {
+          event.preventDefault(); save();
+        }
+      }}>
       <button ref={triggerRef} type="button" onClick={() => open ? close() : begin()} disabled={!open && data.isLoading}
-        className="node-metadata-toggle select-none"
-        aria-expanded={open} aria-controls={editorId} data-node-metadata-toggle>
-        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-        <span>{t('node.metadata')}</span>
-        {!open && hasDraft && <span>{t('node.metadataDraft')}</span>}
+        className="node-metadata-toggle" data-disclosure="section" data-tooltip={t('node.metadata')} data-tooltip-overflow
+        aria-expanded={open} aria-controls={open ? editorId : undefined} data-node-metadata-toggle>
+        <ChevronRight data-disclosure-indicator size={12} aria-hidden />
+        <span data-disclosure-label>{t('node.metadata')}</span>
+        {!open && hasDraft && <span data-disclosure-meta>{t('node.metadataDraft')}</span>}
       </button>
-      {open && <div id={editorId} className="node-metadata-fields"
-        onKeyDown={event => {
-          if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !isImeComposing(event)) {
-            event.preventDefault(); save();
-          }
-        }}>
-        <label className="node-metadata-field">
-          <span>{t('node.metadataTitle')}</span>
-          <input value={title} onChange={event => writeTitle(event.target.value)} autoFocus data-node-title-input data-editor="field"
-            placeholder={t('node.metadataTitlePlaceholder')} />
-        </label>
-        <label className="node-metadata-field">
-          <span>{t('node.metadataSummary')}</span>
-          <textarea value={summary} onChange={event => writeSummary(event.target.value)} rows={2} data-node-summary-input data-editor="body"
-            placeholder={t('node.metadataSummaryPlaceholder')}
-            className="nowheel" />
-        </label>
-        {error && <p role="alert" className="editor-error">{error}</p>}
-        <div className="node-metadata-actions editor-actions">
-          <button type="button" onClick={() => void generate()} disabled={busy || data.isLoading || !(data.question.trim() || data.response.trim())}
-            data-node-metadata-generate className="node-metadata-action">
-            {busy ? <LoaderCircle size={14} className="animate-spin" /> : <WandSparkles size={14} />}
-            {t(busy ? 'node.metadataGenerating' : 'node.metadataGenerate')}
-          </button>
-          <div>
-            <button type="button" onClick={() => close(true)} data-node-metadata-cancel data-editor-action="cancel">{t('common.cancel')}</button>
-            <button type="button" onClick={save} disabled={data.isLoading} data-node-metadata-save data-editor-action="save">{t('common.save')}</button>
-          </div>
-        </div>
-      </div>}
+      {open && <MetadataFields editorId={editorId} t={t} title={title} summary={summary}
+        writeTitle={writeTitle} writeSummary={writeSummary} busy={busy} error={error}
+        canGenerate={!data.isLoading && !!(data.question.trim() || data.response.trim())} saveDisabled={data.isLoading}
+        generate={() => void generate()} cancel={() => close(true)} save={save} />}
     </div>
   );
 }

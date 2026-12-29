@@ -74,7 +74,7 @@ export default function RecallChip({ nodeId }: { nodeId?: string } = {}) {
     setOpen(false);
   };
   const seg = (key: string, active: boolean, disabled: boolean, label: string, onClick: () => void, describedBy?: string) => (
-    <button key={key} type="button" aria-disabled={disabled || undefined} aria-describedby={describedBy} onClick={disabled ? undefined : onClick} className={`px-2 py-0.5 rounded-tag text-control whitespace-nowrap transition-colors ${active ? 'bg-action text-white' : disabled ? 'text-ink-faint opacity-50' : 'text-ink-muted hover:bg-wash'}`} data-recall-menu-option={key}>{label}</button>
+    <button key={key} type="button" data-segment aria-pressed={active} aria-disabled={disabled || undefined} aria-describedby={describedBy} onClick={disabled ? undefined : onClick} className="px-2 py-0.5 rounded-tag text-control whitespace-nowrap" data-recall-menu-option={key}>{label}</button>
   );
   return (
     <div ref={root} className="relative shrink-0">

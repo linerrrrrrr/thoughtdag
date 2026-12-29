@@ -1,0 +1,103 @@
+.mindmap-toolbar .canvas-toolbar-button.topic-link-action {
+  width: auto;
+  gap: var(--spacing-control-gap);
+  padding-inline: 8px;
+  white-space: nowrap;
+  color: var(--color-ink);
+  touch-action: none;
+}
+.mindmap-toolbar .topic-action-label { display: grid; }
+.mindmap-toolbar .topic-action-label > span { grid-area: 1 / 1; }
+.mindmap-toolbar [aria-pressed=true] .topic-action-label > span:first-child { visibility: hidden; }
+.mindmap-toolbar .topic-link-action[aria-pressed=true] {
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  color: var(--color-accent);
+}
+.mindmap-toolbar .topic-link-action[data-compact],
+.mindmap-toolbar[data-topic-icons] :is(.topic-link-action,.topic-body-action) {
+  width: calc(var(--spacing-control-size) + 4px);
+  padding: 0;
+}
+.mindmap-toolbar .topic-link-action[data-compact] > span,
+.mindmap-toolbar[data-topic-icons] :is(.mindmap-toolbar-divider,.topic-link-action>span,.topic-body-action>span) { display: none; }
+.mindmap-toolbar [data-topic-pair][aria-disabled=true] { color: var(--color-ink-faint); }
+/* Update the guide and pointer markers together during the gesture. */
+[data-topic-guide], [data-topic-guide] path,
+[data-topic-gesture], [data-topic-gesture] > *, .topic-drop-hint {
+  transition-property: none;
+}
+.react-flow__pane > [data-topic-guide] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  color: var(--color-accent);
+  z-index: 1;
+}
+/* A topic association runs outside React Flow's connection gesture. Give
+   the existing fixed input its normal hit area above the resize border. */
+.react-flow__pane:has(> [data-topic-gesture=associate]) .tdag-input-port[data-fixed-input]:not(.tdag-port-disabled) {
+  pointer-events: all;
+  z-index: 13;
+}
+.react-flow__pane > [data-topic-gesture] {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  color: var(--color-accent);
+}
+[data-topic-gesture] > * { position: absolute; pointer-events: none; top: 0; left: 0; }
+[data-topic-marker] {
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px currentColor;
+  background-color: color-mix(in srgb,currentColor 10%,transparent);
+}
+[data-topic-gesture][data-topic-hit=blocked], [data-mindmap-topic][data-topic-drop=blocked] { --topic-drop-color: var(--color-danger); }
+[data-topic-hit=blocked] [data-topic-marker] { color: var(--color-danger); }
+[data-topic-ghost]:not([hidden]) {
+  display: grid;
+  place-items: center;
+  border: 1px solid;
+  border-radius: 8px;
+  background: var(--color-card);
+  color: var(--color-ink);
+  font-weight: 500;
+  white-space: nowrap;
+  will-change: transform;
+}
+[data-topic-point] {
+  width: 10px;
+  height: 10px;
+  border: 2px solid currentColor;
+  background: var(--color-card);
+  border-radius: 50%;
+  box-shadow: 0 0 0 5px color-mix(in srgb,currentColor 18%,transparent);
+}
+[data-topic-point][data-near] { background: currentColor; }
+.react-flow__edge[data-topic-changing] { opacity: .25; }
+.mind-map-topic[data-topic-drop] {
+  outline: 2px solid var(--topic-drop-color,var(--color-accent));
+  outline-offset: 4px;
+}
+.topic-drop-hint {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  width: max-content;
+  max-width: min(380px, 90%);
+  pointer-events: none;
+  color: var(--color-ink);
+  background: var(--color-card);
+  border: 1px solid var(--color-line-strong);
+  padding: 7px 11px;
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-sm), var(--shadow-lg);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}

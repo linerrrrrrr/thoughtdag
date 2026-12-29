@@ -18,7 +18,7 @@ const newer = await docx('后续输入');
 const source = bytes => ({ name: '公式与表格.docx', content: bytes.toString('base64'), lang: 'zh-CN' });
 const draft = (bytes, expectedDraftRevision) => ({ content: bytes.toString('base64'), expectedDraftRevision });
 
-async function fixture(t, overrides = {}) {
+async function fixture(t, overrides = {}, convert = async () => assert.fail('Unexpected conversion')) {
   const root = await mkdtemp(path.join(tmpdir(), 'thoughtdag-embedded-office-'));
   const env = {
     THOUGHTDAG_PACKAGED_HOME: root,
@@ -39,7 +39,7 @@ async function fixture(t, overrides = {}) {
   });
   async function restart(nativeOrigin = origin) {
     await host?.close();
-    host = createOnlyOfficeHost({ dataRoot: root, env, nativeOrigin, nativeConvert: async () => assert.fail('Unexpected conversion'), now: () => clock,
+    host = createOnlyOfficeHost({ dataRoot: root, env, nativeOrigin, nativeConvert: convert, now: () => clock,
       fetchImpl: async () => { fetches++; throw new Error('Unexpected fetch'); } });
     await host.start();
     assert.equal(host.ingressAddress(), null, 'No callback or download listener');
@@ -50,9 +50,9 @@ async function fixture(t, overrides = {}) {
     api.listen(0, '127.0.0.1', resolve);
   });
   const apiOrigin = `http://127.0.0.1:${api.address().port}`;
-  async function request(route, body, session, headers) {
+  async function request(route, body, session, headers, signal) {
     const response = await fetch(apiOrigin + '/api/office/' + route, {
-      method: body === undefined ? 'GET' : 'POST',
+      method: body === undefined ? 'GET' : 'POST', signal,
       headers: { 'x-thoughtdag-office': '1', origin: apiOrigin,
         ...(session && { authorization: `Bearer ${session.clientToken}` }),
         ...(body !== undefined && { 'content-type': 'application/json' }), ...headers },
@@ -68,6 +68,78 @@ async function fixture(t, overrides = {}) {
   const metadata = async session => JSON.parse(await readFile(metadataFile(session), 'utf8'));
   return { restart, request, create, call, metadata, metadataFile, advance(ms) { clock += ms; } };
 }
+
+test('disconnecting an unfinished PDF request cancels only that conversion and allows a retry', { timeout: 10000 }, async t => {
+  const entered = Promise.withResolvers(), cancelled = Promise.withResolvers();
+  const signals = [];
+  const { create, call, request, metadata } = await fixture(t, {}, async ({ action, signal }) => {
+    assert.equal(action, 'pdf');
+    signals.push(signal);
+    if (signals.length === 1) {
+      entered.resolve(signal);
+      signal.addEventListener('abort', cancelled.resolve, { once: true });
+      await cancelled.promise;
+      signal.throwIfAborted();
+    }
+    return { content: 'JVBERi0=' };
+  });
+  const view = (await create(original, { mode: 'view', previewOnly: true })).result;
+  const before = await metadata(view);
+  const body = { action: 'pdf', revision: view.baseRevision };
+  const client = new AbortController();
+  const pending = request(`sessions/${view.id}/native`, body, view, undefined, client.signal);
+  const first = await Promise.race([entered.promise, pending]);
+  assert.ok(first instanceof AbortSignal && !first.aborted);
+  client.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  await cancelled.promise;
+  assert.equal(first.aborted, true);
+  assert.equal((await call(view, 'native', body)).status, 200);
+  assert.equal(signals[1].aborted, false, 'Normal response completion must not cancel the conversion');
+  assert.deepEqual(await metadata(view), before);
+});
+
+test('topic preparation only projects the current editor snapshot, without publishing it', async t => {
+  const actions = [];
+  const { request, create, call, metadata } = await fixture(t, {}, async ({ action, format, bytes }) => {
+    actions.push(action);
+    assert.equal(format, 'docx');
+    assert.deepEqual(bytes, action === 'export' ? original : edited);
+    return { content: action === 'export' ? source(edited).content : 'JVBERi0=' };
+  });
+  assert.deepEqual((await request('topic-engine')).result, { origin });
+  assert.equal((await request('topic-engine', undefined, undefined, { origin })).status, 403);
+  const scope = { projectId: 'canvas', nodeId: 'node', attachmentId: 'topic-body' };
+  const session = (await create(original, { scope, documentId: undefined, topicBody: true })).result;
+  const before = await metadata(session);
+  const body = { action: 'export', revision: session.draftRevision, binary: 'AA==', media: {}, topicPreview: true };
+  const ordinary = (await create()).result;
+  assert.equal((await call(ordinary, 'native', body)).status, 400);
+  assert.equal((await call(session, 'native', { ...body, revision: digest(edited) })).status, 409);
+  assert.equal((await call({ ...session, clientToken: 'incorrect' }, 'native', body)).status, 403);
+  assert.deepEqual((await call(session, 'native', body)).result, { content: source(edited).content, preview: 'JVBERi0=' });
+  assert.deepEqual(actions, ['export', 'pdf']);
+  assert.deepEqual(await metadata(session), before);
+});
+
+test('topic close deletes its own files and superseded sources without retiring an attachment with identical IDs', async t => {
+  const { create, call, metadataFile } = await fixture(t);
+  const source = { documentId: undefined, scope: { projectId: 'canvas', nodeId: 'node', attachmentId: 'topic-body' } };
+  const topic = { ...source, topicBody: true };
+  const ordinary = (await create(original, source)).result;
+  const first = (await create(original, topic)).result;
+  assert.notEqual(ordinary.id, first.id);
+  const current = (await create(edited, topic)).result;
+  assert.notEqual(current.id, first.id);
+  await assert.rejects(readFile(metadataFile(first)), { code: 'ENOENT' });
+  const { draftRevision } = (await call(current, 'draft', draft(newer, current.baseRevision))).result;
+  const close = { discard: true, expectedDraftRevision: draftRevision, expectedBaseRevision: current.baseRevision };
+  assert.equal((await call(current, 'close', { ...close, expectedDraftRevision: current.baseRevision })).status, 409);
+  assert.equal((await call(current, 'close', close)).status, 200);
+  await assert.rejects(readFile(metadataFile(current)), { code: 'ENOENT' });
+  assert.equal((await call(ordinary, 'status')).status, 200);
+  assert.equal((await create(original, source)).result.id, ordinary.id);
+});
 
 test('embedded host isolates the editor origin, ignores service settings and fails closed on unavailable assets', async t => {
   const { request, create, call, restart } = await fixture(t);

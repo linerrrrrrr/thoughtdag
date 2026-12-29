@@ -194,6 +194,89 @@ try {
       assert.equal(reordered.error, undefined); assert.deepEqual(normalized(reordered.nodes), normalized(expected.nodes));
     });
   }
+  const topic = (id, x, y, width, height, settings) => node(id, x, y, width, height,
+    { stepKind: 'markdown', mindMap: { color: '#1E96EB', ...settings } });
+  const map = [
+    topic('center', 450, 390, 180, 48, { layout: 'both', spacing: 'compact' }),
+    topic('left', 220, 280, 140, 50, { side: 'left', folded: true }),
+    topic('hidden', 20, 170, 115, 66, { side: 'left' }),
+    topic('right', 860.125, 483.25, 235, 80, { side: 'right' }),
+  ];
+  const branches = [edge('center', 'left', { mindMap: true, isBidirectional: true }),
+    edge('left', 'hidden', { mindMap: true, isAssociation: true }), edge('center', 'right', { mindMap: true })];
+  for (const direction of ['vertical', 'horizontal']) for (const method of ['chains', 'layers']) {
+    await test(`${direction} ${method} moves each mind map intact and orders external connections to branches`, async () => {
+      const other = [topic('other', 250, 200, 98, 42, { layout: 'right' }), topic('leaf', 460, 200, 120, 38, { side: 'right' })];
+      const nodes = [node('before', 100, 900), ...map, ...other, node('after'), node('follow')];
+      const flow = [edge('before', 'right'), edge('left', 'after'), edge('after', 'follow')];
+      const edges = [...branches, edge('other', 'leaf', { mindMap: true }), ...flow,
+        edge('center', 'leaf', { isBidirectional: true }), edge('right', 'other', { isAssociation: true })];
+      const before = structuredClone({ nodes, edges });
+      const result = await plan(nodes, edges, { direction, method, route: 'orthogonal' });
+      assert.equal(result.error, undefined);
+      assert.deepEqual({ nodes, edges }, before);
+      for (const tree of [map, other]) {
+        const moved = tree.map(n => get(result.nodes, n.id));
+        assert.deepEqual(normalized(moved), normalized(tree));
+        assert.deepEqual(moved.map(n => n.data.mindMap), tree.map(n => n.data.mindMap));
+        assert.ok(moved.every(n => n.data.edgeRouteDefault === 'orthogonal'));
+      }
+      assertOrder(result.nodes, map.flatMap(n => [edge('before', n.id), edge(n.id, 'after')]), direction);
+      assertOrder(result.nodes, flow, direction);
+      assertClear(result.nodes);
+      const again = await plan(result.nodes, edges, { direction, method, route: 'orthogonal' });
+      assert.equal(again.error, undefined);
+      assert.equal(again.nodes, result.nodes, 'reapplying a layout should keep the original node array');
+    });
+  }
+  await test('map membership, including legacy branch flags, invalidates a pending plan', () => {
+    const key = canvasLayoutInputKey(map, branches);
+    assert.notEqual(canvasLayoutInputKey(map, [edge('center', 'left', { isBidirectional: true }), ...branches.slice(1)]), key);
+    assert.notEqual(canvasLayoutInputKey([node('center', 450, 390, 180, 48, { stepKind: 'markdown' }), ...map.slice(1)], branches), key);
+  });
+  await test('partial topic selections stay fixed while other selected cards arrange around the map', async () => {
+    const nodes = [...map, node('a', 310, 310), node('b', 330, 300)];
+    const edges = [...branches, edge('a', 'b')];
+    const partial = await plan(nodes, edges, {}, ['center', 'left']);
+    assert.equal(partial.error, 'partial-mind-map');
+    assert.equal(partial.nodes, nodes);
+    const result = await plan(nodes, edges, {}, ['center', 'left', 'a', 'b']);
+    assert.equal(result.error, undefined);
+    for (const n of map) assert.equal(get(result.nodes, n.id), n);
+    assertOrder(result.nodes, [edge('a', 'b')], 'vertical');
+    assertClear(result.nodes);
+    const manual = await plan(nodes, edges, { method: 'manual', route: 'curve' }, ['left']);
+    assert.equal(manual.error, undefined);
+    assert.equal(get(manual.nodes, 'left').data.edgeRouteDefault, 'curve');
+    assert.deepEqual(manual.nodes.map(n => n.position), nodes.map(n => n.position));
+  });
+  await test('a frame fits the entire map including folded descendants and never cuts it apart', async () => {
+    const frame = node('frame', -120, -100, 1700, 1200, { stepKind: 'frame' });
+    const nodes = [frame, ...map, node('outside', 1900, 200)];
+    const result = await plan(nodes, branches, {}, ['frame']);
+    assert.equal(result.error, undefined);
+    assertTightFrame(result.nodes, 'frame');
+    assert.deepEqual(normalized(result.nodes.slice(1, 5)), normalized(map));
+    assert.equal(get(result.nodes, 'outside'), nodes.at(-1));
+    const split = [node('frame', -120, -100, 500, 1200, { stepKind: 'frame' }), ...map];
+    const blocked = await plan(split, branches);
+    assert.equal(blocked.error, 'mind-map-frame-conflict');
+    assert.equal(blocked.nodes, split);
+  });
+  await test('a fully selected map moves intact between fixed turns or stays put if it cannot fit', async () => {
+    const nodes = [node('before', 100, 500), ...map, node('after', 100, 1600)];
+    const edges = [...branches, edge('before', 'right'), edge('hidden', 'after')];
+    const selection = map.map(n => n.id);
+    const result = await plan(nodes, edges, {}, selection);
+    assert.equal(result.error, undefined);
+    assert.equal(get(result.nodes, 'before'), nodes[0]);
+    assert.equal(get(result.nodes, 'after'), nodes.at(-1));
+    assert.deepEqual(normalized(result.nodes.slice(1, -1)), normalized(map));
+    assertOrder(result.nodes, map.flatMap(n => [edge('before', n.id), edge(n.id, 'after')]), 'vertical');
+    const blocked = await plan([...nodes.slice(0, -1), node('after', 100, 850)], edges, {}, selection);
+    assert.equal(blocked.error, 'boundary-conflict');
+    assert.deepEqual(blocked.nodes.slice(1, -1), map);
+  });
   await test('retired metadata does not affect layout snapshots or geometry', async () => {
     const nodes = [node('a', 600, 900), node('b', 0, 0)], edges = [edge('a', 'b')];
     const imported = nodes.map(n => ({ ...n, data: { ...n.data, canvasGroupId: 'retired', previousCanvasGroupId: 'older' } }));

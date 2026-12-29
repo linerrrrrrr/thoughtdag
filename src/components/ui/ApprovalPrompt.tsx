@@ -31,12 +31,12 @@ export function ApprovalPrompt({ request, compact, draft, onDraft, onAnswer }: D
   const busy = !!request.answered;
   const kind = request.kind ?? 'confirm';
   const isApproval = kind === 'confirm';
+  const locationScope = isApproval && request.suggest && request.channel
+    ? `${t('approval.allowLocationTitle')} ${request.suggest}` : undefined;
   const isForm = kind === 'form' && (request.questions?.length ?? 0) > 0;
 
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   const btn = compact ? 'text-control px-2.5 py-1' : 'text-control px-3 py-1.5';
-  const primary = `${btn} ${isApproval ? 'text-approval-ink' : 'text-white'} rounded-control bg-action hover:bg-action-strong transition-colors disabled:opacity-50 whitespace-nowrap`;
-  const secondary = `${btn} text-ink rounded-control border border-line hover:bg-wash transition-colors disabled:opacity-50`;
 
   if (isApproval && request.toolName === 'codex') {
     return <CodexApprovalCard request={request} busy={busy} onAnswer={onAnswer} />;
@@ -54,10 +54,11 @@ export function ApprovalPrompt({ request, compact, draft, onDraft, onAnswer }: D
       <div className="flex items-center gap-2 text-control font-semibold text-warning">
         {isApproval ? <ShieldAlert size={14} strokeWidth={1.75} className="shrink-0" /> : <MessageCircleQuestion size={14} strokeWidth={1.75} className="shrink-0" />}
         <span>{isApproval ? t('approval.title') : t('approval.askTitle')}</span>
-        <span className="ml-auto font-mono font-normal text-control text-ink-faint truncate max-w-[40%]">{request.name}</span>
+        <span className="ml-auto font-mono font-normal text-control text-ink-faint truncate max-w-[40%]"
+          data-tooltip={request.name} data-tooltip-overflow>{request.name}</span>
       </div>
       {!isForm && (request.query || (isApproval && request.toolName)) && (
-        <div className={`mt-1.5 ${isApproval ? 'font-mono' : ''} text-ink bg-card rounded-content px-2 py-1.5 border border-line/60 whitespace-pre-wrap break-words ${compact ? 'text-control max-h-[72px] overflow-hidden' : 'text-control'}`}>
+        <div id={`${scopeId}-query`} className={`mt-1.5 ${isApproval ? 'font-mono' : ''} text-ink bg-card rounded-content px-2 py-1.5 border border-line/60 whitespace-pre-wrap break-words ${compact ? 'text-control max-h-[72px] overflow-hidden' : 'text-control'}`}>
           {showArgs && request.arguments ? request.arguments : (request.query || request.toolName)}
         </div>
       )}
@@ -77,7 +78,7 @@ export function ApprovalPrompt({ request, compact, draft, onDraft, onAnswer }: D
       {kind === 'select' && (
         <div className={`mt-2.5 flex flex-wrap items-center ${compact ? 'gap-1.5' : 'gap-2'}`}>
           {(request.options ?? []).map((o) => (
-            <button type="button" key={o} onClick={() => onAnswer({ value: o }, 'answered')} disabled={busy} className={`${secondary} max-w-full text-left whitespace-normal [overflow-wrap:anywhere]`} data-question-option={o}>{o}</button>
+            <button type="button" key={o} onClick={() => onAnswer({ value: o }, 'answered')} disabled={busy} data-button="secondary" className="text-left" data-question-option={o}>{o}</button>
           ))}
           <button type="button" onClick={() => onAnswer({ cancelled: true }, 'cancelled')} disabled={busy} className={`${btn} text-ink-faint hover:text-ink hover:underline disabled:opacity-50`}>{t('approval.skip')}</button>
         </div>
@@ -85,7 +86,7 @@ export function ApprovalPrompt({ request, compact, draft, onDraft, onAnswer }: D
 
       {(kind === 'input' || kind === 'editor') && (
         <div className="mt-2.5">
-          <textarea data-editor="body"
+          <textarea data-editor="body" aria-label={t('approval.answer')} aria-describedby={request.query ? `${scopeId}-query` : undefined}
             value={text}
             onChange={(e) => onDraft({ text: e.target.value })}
             onKeyDown={(e) => { e.stopPropagation(); if (kind === 'input' && e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) { e.preventDefault(); onAnswer({ value: text }, 'answered'); } }}
@@ -96,15 +97,15 @@ export function ApprovalPrompt({ request, compact, draft, onDraft, onAnswer }: D
             data-question-input
           />
           <div className={`mt-1.5 flex flex-wrap items-center ${compact ? 'gap-1.5' : 'gap-2'}`}>
-            <button type="button" onClick={() => onAnswer({ value: text }, 'answered')} disabled={busy} className={primary} data-question-submit>{t('approval.answer')}</button>
-            <button type="button" onClick={() => onAnswer({ cancelled: true }, 'cancelled')} disabled={busy} className={secondary}>{t('approval.skip')}</button>
+            <button type="button" onClick={() => onAnswer({ value: text }, 'answered')} disabled={busy} data-button="primary" data-question-submit>{t('approval.answer')}</button>
+            <button type="button" onClick={() => onAnswer({ cancelled: true }, 'cancelled')} disabled={busy} data-button="secondary">{t('approval.skip')}</button>
           </div>
         </div>
       )}
 
       {isApproval && (
         <div className={`mt-2.5 flex flex-wrap items-center ${compact ? 'gap-1.5' : 'gap-2'}`}>
-          <button type="button" onClick={() => onAnswer({ confirmed: true }, 'allowed-once')} disabled={busy} className={primary} data-approval-allow>{t('approval.allowOnce')}</button>
+          <button type="button" onClick={() => onAnswer({ confirmed: true }, 'allowed-once')} disabled={busy} data-button="primary" data-approval-allow>{t('approval.allowOnce')}</button>
           {request.rule && (
             <button type="button" onClick={() => onAnswer({ confirmed: true, scope: 'session' }, 'allowed-session')} disabled={busy} className={`${btn} text-accent rounded-control border border-accent/40 hover:bg-accent/10 transition-colors disabled:opacity-50 whitespace-nowrap`} aria-describedby={`${scopeId}-session`} data-approval-allow-session>{t('approval.allowSession')}</button>
           )}
@@ -114,19 +115,19 @@ export function ApprovalPrompt({ request, compact, draft, onDraft, onAnswer }: D
               disabled={busy}
               className={`${btn} text-accent rounded-control border border-accent/40 hover:bg-accent/10 transition-colors disabled:opacity-50 truncate ${compact ? 'max-w-[150px]' : 'max-w-[240px]'}`}
               data-approval-allow-location
-              aria-describedby={`${scopeId}-location`}
+              aria-describedby={`${scopeId}-location`} data-tooltip={locationScope}
             >
               {t('approval.allowLocation')} {request.suggest.split('/').filter(Boolean).pop()}
             </button>
           )}
-          <button type="button" onClick={() => onAnswer({ confirmed: false }, 'rejected')} disabled={busy} className={secondary} data-approval-reject>{t('approval.reject')}</button>
+          <button type="button" onClick={() => onAnswer({ confirmed: false }, 'rejected')} disabled={busy} data-button="secondary" data-approval-reject>{t('approval.reject')}</button>
           {!compact && request.arguments && request.arguments !== request.query && (
             <button type="button" onClick={() => setShowArgs((v) => !v)} className="text-control text-ink-faint hover:text-ink hover:underline ml-1">{t('approval.showArgs')}</button>
           )}
         </div>
       )}
       {isApproval && request.rule && <p id={`${scopeId}-session`} className="mt-1.5 text-control text-ink-faint break-words" data-approval-session-scope>{t(request.rule.startsWith('harness:') ? 'approval.allowSessionExactTitle' : 'approval.allowSessionTitle')}</p>}
-      {isApproval && request.suggest && request.channel && <p id={`${scopeId}-location`} className="mt-1.5 text-control text-ink-faint break-all" data-approval-location-scope>{t('approval.allowLocationTitle')} {request.suggest}</p>}
+      {locationScope && <p id={`${scopeId}-location`} className="mt-1.5 text-control text-ink-faint break-all" data-approval-location-scope>{locationScope}</p>}
       <div className="mt-1.5 text-control text-ink-faint">{busy ? t('approval.sending') : t(isApproval ? 'approval.waiting' : 'approval.waitingAsk')}</div>
     </div>
   );
@@ -176,7 +177,6 @@ function FormQuestions({ questions, compact, busy, draft, onDraft, onSubmit, onS
       ...(words(q) ? { custom: words(q) } : {}),
     })));
   };
-  const btn = compact ? 'text-control px-2.5 py-1' : 'text-control px-3 py-1.5';
   return (
     <div className={`mt-2 flex flex-col ${compact ? 'gap-2.5' : 'gap-3.5'}`} data-question-form>
       {questions.map((q) => {
@@ -232,8 +232,8 @@ function FormQuestions({ questions, compact, busy, draft, onDraft, onSubmit, onS
         );
       })}
       <div className={`flex flex-wrap items-center ${compact ? 'gap-1.5' : 'gap-2'}`}>
-        <button type="button" onClick={submit} disabled={busy || !ready} className={`${btn} text-white rounded-control bg-action hover:bg-action-strong transition-colors disabled:opacity-50 whitespace-nowrap`} data-question-submit>{t('approval.answer')}</button>
-        <button type="button" onClick={onSkip} disabled={busy} className={`${btn} text-ink rounded-control border border-line hover:bg-wash transition-colors disabled:opacity-50 whitespace-nowrap`} data-question-skip>{t('approval.skip')}</button>
+        <button type="button" onClick={submit} disabled={busy || !ready} data-button="primary" data-question-submit>{t('approval.answer')}</button>
+        <button type="button" onClick={onSkip} disabled={busy} data-button="secondary" data-question-skip>{t('approval.skip')}</button>
         {!ready && questions.length > 1 && <span className="text-control text-ink-faint">{t('approval.formAll')}</span>}
       </div>
     </div>

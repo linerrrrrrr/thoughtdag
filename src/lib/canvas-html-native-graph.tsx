@@ -1,5 +1,8 @@
 import { topicAppearance } from './mind-map-geometry';
+import { researchLabel } from './research/label';
+import { topicReadingFlow } from './mind-map-reflow';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { BookOpen } from 'lucide-react';
 import { Position, ReactFlow, ReactFlowProvider, type EdgeProps, type NodeProps } from '@xyflow/react';
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { isRunnableKind } from '../types';
@@ -9,6 +12,8 @@ import ContentNode from '../components/ContentNode';
 import FrameNode from '../components/FrameNode';
 import ThoughtEdgeView from '../components/ThoughtEdgeView';
 import NodeConnectionHandles from '../components/NodeConnectionHandles';
+import { TopicBody } from '../components/TopicBody';
+import { exportTopicPages } from './canvas-html-pdf';
 import { currentNativeGraph, currentNativeZoom } from './canvas-html-native-source';
 import { semanticZoomSnapshot, type SemanticZoomSnapshot } from './semantic-zoom-state';
 import { StaticSemanticZoom } from './use-map-mode';
@@ -23,7 +28,7 @@ import { edgeArrowSlots } from './edge-adornments';
 import { useEdgeRoutingPreferences } from './edge-routing-preferences';
 import { useConnectionLayoutPreferences, type ConnectionLayout } from './connection-layout-preferences';
 import { CanvasEdgeRouting, CanvasConnectionLayout, StaticEdgeLabels } from './edge-routing-context';
-import { isOverviewRulerHandle, overviewRulerMarks, rulerGeometry } from './overview-ruler';
+import { isOverviewRulerHandle, rulerDisplay, rulerGeometry } from './overview-ruler';
 import { getNodeNameSource } from './node-display-name';
 import { activeSummary } from '../utils';
 import { t } from '../i18n';
@@ -117,7 +122,7 @@ export function fillNativeGraphReading(root: HTMLElement, readings: ReadonlyMap<
 function markNativeNode(element: HTMLElement, node: ThoughtNode, mounted: boolean) {
   element.dataset.exportNode = node.id;
   if (node.data.stepKind === 'frame') element.dataset.exportFrame = '';
-  const marks = overviewRulerMarks(node.data);
+  const marks = rulerDisplay(node.data).visible;
   const indices = new Map(marks.map((mark, index) => [mark.id, index]));
   // A card without a live renderer can still have a measured port.
   // Place the static tick at that same height, including when the text wraps.
@@ -208,13 +213,19 @@ function nativeProjection(snapshot: ThoughtNode[], inputEdges: ThoughtEdge[], la
   return { nodes, edges };
 }
 
-// Material and runnable summaries reveal a preview at the last ladder level.
+// Each resolved tier has one view, regardless of how the user reached it.
 const readingViews = {
   glyph: { tier: 'glyph', level: 0 },
   map: { tier: 'map', level: 2 },
-  preview: { tier: 'map', level: 3 },
   work: { tier: 'work', level: 3 },
 } as const;
+
+// Expanding every folded report in place would stack long bodies over
+// adjacent branches. The offline reader can show the saved Markdown while
+// keeping the native topic geometry. Rich document pages stay on canvas.
+export function foldedTopicText(topic: ThoughtNode['data']['mindMap']) {
+  return topic?.bodyFolded && !topic.bodyDocument && !topic.figures?.length ? topic.body : undefined;
+}
 
 /** Render missing nodes and the other automatic views in one static pass.
  * The live camera, node locks and editing sessions stay in the application. */
@@ -228,13 +239,25 @@ function missingNativeElements(nodes: ThoughtNode[], edges: ThoughtEdge[], zoom:
     if (step === 'frame') return mounted ? null : <FrameNode {...props} />;
     if (props.data.mindMap) {
       if (mounted) return null;
+      const reading = foldedTopicText(props.data.mindMap);
       // A topic has one visual form at all zoom levels. Do not render it as
       // a material card, or mount the editable topic's hooks in the export.
       return <div className="mind-map-topic" data-mindmap-topic data-export-static-topic data-type-surface="canvas-geometry" data-cursor="neutral"
-        data-root-topic={!branches.has(props.id) || undefined} data-side={props.data.mindMap.side}
+        data-body-open={!!props.data.mindMap.body && !reading || undefined}
+        data-root-topic={!branches.has(props.id) || undefined}
         {...topicAppearance(props.data.mindMap)}>
         <CanvasConnectionLayout.Provider value={undefined}><NodeConnectionHandles id={props.id} centered /></CanvasConnectionLayout.Provider>
-        <div className="mind-map-topic-label" data-type-surface="topic-title"><span>{props.data.question}</span></div>
+        <div className="mind-map-topic-label" data-type-surface="topic-title">
+          <span>{props.data.question}{(props.data.mindMap.research || props.data.mindMap.researchMark) && <span
+            data-research-topic={props.data.mindMap.research?.verdict} data-topic-priority={props.data.mindMap.researchMark}
+            className={`block text-meta font-normal ${props.data.mindMap.researchMark ? 'text-accent' : 'text-ink-muted'}`}>
+            {researchLabel(props.data.mindMap.research, props.data.mindMap.researchMark)}
+          </span>}</span>
+          {reading && <button type="button" data-topic-toggle-body data-open-export-reader={props.id}
+            className="topic-toggle-body nodrag nopan" aria-label={t('reader.open')}><BookOpen size={15} aria-hidden /></button>}
+        </div>
+        {!reading && <TopicBody body={props.data.mindMap.body} figures={props.data.mindMap.figures} width={props.width}
+          canvasHeight={props.data.mindMap.canvasHeight} bodyDocument={props.data.mindMap.bodyDocument} />}
       </div>;
     }
     const adaptive = automatic && !props.data.detailLevel;
@@ -243,13 +266,11 @@ function missingNativeElements(nodes: ThoughtNode[], edges: ThoughtEdge[], zoom:
       : isContentKind(step) ? <ContentNode {...props} />
       : <ThoughtNodeView {...props} />;
     if (!adaptive) return card;
-    const hasPreview = isContentKind(step) || isRunnableKind(step);
-    const active = hasPreview && snapshot.tier === 'map' && snapshot.level === 3 ? 'preview' : snapshot.tier;
     return <>
       {!mounted && card}
       {Object.entries(readingViews).map(([view, state]) => {
-        if (view === active || (view === 'preview' && !hasPreview)) return null;
-        return <div key={view} data-export-view={view} data-initial-view={active}>
+        if (view === snapshot.tier) return null;
+        return <div key={view} data-export-view={view} data-initial-view={snapshot.tier}>
           <StaticSemanticZoom.Provider value={state}>{card}</StaticSemanticZoom.Provider>
         </div>;
       })}
@@ -298,6 +319,7 @@ export async function captureNativeGraph(rawNodes: ThoughtNode[], rawEdges: Thou
   const copy = (el: Element) => clonePassiveElement(el, assets);
   const nodeJobs = [...(view?.querySelectorAll<HTMLElement>(nodeLayer + ' > .react-flow__node[data-id]') ?? [])].flatMap(el => {
     if (!byId.has(el.dataset.id!)) return [];
+    if (byId.get(el.dataset.id!)?.data.mindMap?.bodyFolded || el.querySelector('[data-topic-body-editor]')) return [];
     visibleNodes.add(el.dataset.id!);
     return [copy(el)];
   });
@@ -343,6 +365,16 @@ export async function captureNativeGraph(rawNodes: ThoughtNode[], rawEdges: Thou
     const node = id && byId.get(id);
     if (object && node) {
       markNativeNode(object as HTMLElement, node, visibleNodes.has(node.id));
+      const topic = node.data.mindMap;
+      const pages = object.querySelector<HTMLElement>('[data-topic-pdf] .topic-pages');
+      if (topic?.bodyDocument && pages) {
+        await exportTopicPages(pages, topic.bodyDocument.pdf, topic.body ?? '');
+      }
+      const flow = object.querySelector<HTMLElement>('[data-topic-flow]');
+      if (topic?.bodyDocument && flow) {
+        try { flow.replaceChildren(await topicReadingFlow(topic.bodyDocument)); }
+        catch { flow.textContent = topic.body ?? ''; }
+      }
       if (object.hasAttribute('data-export-view')) variants.append(object);
       else copies.set(node.id, object as HTMLElement);
     }

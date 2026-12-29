@@ -247,6 +247,7 @@ export interface StreamCallbacks {
   onGuidanceReady?: (files: boolean) => void;
   /** The model selected by the proxy, including its default for an unknown selection. */
   onModelResolved?: (model: string) => void;
+  onEffortResolved?: (effort: string) => void;
   /** An authoritative public runtime item snapshot, including progress and command output. */
   onAgentActivity?: (item: import('../types').AgentActivityEntry) => void;
   /** The model started a tool call (web_search / arxiv_search / semantic_scholar). */
@@ -255,7 +256,7 @@ export interface StreamCallbacks {
   onGatewaySearch?: () => void;
   /** All sources consulted during generation (sent once, at the end). */
   onSources?: (sources: import('../types').Reference[]) => void;
-  /** Reasoning/thinking tokens (models that emit them; never enters context). */
+  /** Live thinking stays out of context. Only saved versions can be shared. */
   onReasoning?: (chunk: string, fullSoFar: string) => void;
   /** An agent runtime's tool call starting or ending, for the node's live trace. */
   onAgentTool?: (call: { id: string; name: string; query: string; phase: 'start' | 'end'; isError?: boolean }) => void;
@@ -315,6 +316,7 @@ export async function llmCallStream(
       session it continues, or which DSH session+turn anchor it forks from.
       The harness fields are ignored by every non-Harness backend. */
   harness?: { cwd?: string; workspaceRevision?: string; session?: string; forkSession?: string; forkAnchor?: string; extraContext?: string; sessionPath?: string; sessionId?: string; forkEntryId?: string; expectedTailEntryId?: string; nodeId?: string; continue?: boolean; permission?: 'auto' | 'allow'; agentOptions?: AgentTurnOptions },
+  chatEffort?: string,
 ): Promise<string> {
   // On the Workers deployment, OpenRouter models stream straight from the
   // browser — the proxy's CPU allowance can't survive big contexts + heavy
@@ -342,7 +344,7 @@ export async function llmCallStream(
 
   if (modelId && isLocalChat(modelId)) {
     await checkLocalChat(modelId, images);
-    return localChatStream(modelId, contextMessages, images, onChunk, signal, callbacks, toolPrefs?.explicitContextOnly);
+    return localChatStream(modelId, contextMessages, images, onChunk, signal, callbacks, toolPrefs?.explicitContextOnly, chatEffort);
   }
 
   // The proxy substituting a vision stand-in is a verdict on the model's
@@ -360,7 +362,7 @@ export async function llmCallStream(
     if (direct && modelId) {
       await guardDirectVision(modelId, imgs);
       callbacks?.onDispatch?.({ messages: contextMessages, images: imgs ?? [], model: modelId, toolPrefs: toolPrefs ?? {}, lane: 'direct' });
-      return directLlmStream(direct, modelId, contextMessages, chunkCb, signal, imgs, cbs, toolPrefs?.web, toolPrefs?.explicitContextOnly);
+      return directLlmStream(direct, modelId, contextMessages, chunkCb, signal, imgs, cbs, toolPrefs?.web, toolPrefs?.explicitContextOnly, chatEffort);
     }
     callbacks?.onDispatch?.({ messages: contextMessages, images: imgs ?? [], model: modelId ?? '', toolPrefs: toolPrefs ?? {}, lane: 'proxy' });
     return proxyStream(imgs, chunkCb);
@@ -422,6 +424,7 @@ export async function llmCallStream(
         ...(!plan && !toolPrefs?.explicitContextOnly && useUiStore.getState().anysearchKey ? { anysearchKey: useUiStore.getState().anysearchKey } : {}),
         model: modelId,
         providers: plan ? undefined : statelessProviders(),
+        ...(chatEffort && { effort: chatEffort }),
         ...(harness ? { harness } : {}),
       }),
       signal,
@@ -465,6 +468,7 @@ export async function llmCallStream(
           if (parsed.error) throw new Error(errorText(parsed.error, 'Upstream stream error'));
           if (typeof parsed.finishReason === 'string') finishReason = parsed.finishReason;
           if (typeof parsed.model === 'string') cbs.onModelResolved?.(parsed.model);
+          if (typeof parsed.effort === 'string') cbs.onEffortResolved?.(parsed.effort);
           if (parsed.text) {
             full += parsed.text;
             chunkCb(parsed.text, full);

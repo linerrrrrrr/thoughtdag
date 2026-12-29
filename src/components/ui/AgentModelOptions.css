@@ -213,7 +213,21 @@
   color: var(--color-ink-muted);
 }
 .draft-source-status svg { margin-top: 2px; }
-.draft-source-footer { border-top: 1px solid var(--color-line); }
+.draft-source-default {
+  display: inline-block;
+  margin-inline-start: 8px;
+  padding: 0 5px;
+  color: var(--color-accent-strong);
+  background: var(--color-wash);
+  border-radius: var(--radius-control);
+  vertical-align: middle;
+}
+[aria-pressed="true"] .draft-source-default { background: var(--color-card); }
+.draft-source-footer { border-top: 1px solid var(--color-line); display: flex; flex-wrap: wrap; justify-content: space-between; }
+.draft-source-footer .agent-options-model { width: auto; }
+.draft-source-heading:has(.draft-source-back) { flex-wrap: wrap; row-gap: 4px; }
+.draft-source-heading .draft-source-back { flex: none; }
+.draft-source-heading:has(.draft-source-back) .draft-source-title { flex: 1 1 auto; white-space: normal; overflow-wrap: anywhere; }
 .draft-source-footer > button { justify-content: flex-start; color: var(--color-ink-muted); }
 @media (pointer: coarse) {
   .draft-source-back { min-width: calc(44px / var(--ui-scale)); min-height: calc(44px / var(--ui-scale)); }

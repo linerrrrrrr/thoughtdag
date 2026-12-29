@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { inspectReadingDividers } from './fixtures/reading-dividers.mjs';
 import { openSettingsSection } from './fixtures/canvas-model-picker.mjs';
 
 const output = 'local-tests/node-status';
@@ -25,7 +26,11 @@ await page.route('**/api/**', route => {
   const request = route.request(), url = new URL(request.url());
   if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) writes.push({ method: request.method(), path: url.pathname });
   if (url.pathname === '/api/models') return route.fulfill({ json: {
-    models: [{ id: 'test/status', name: 'Local fixture', provider: 'test', vision: false }], default: 'test/status',
+    models: [
+      { id: 'test/status', name: 'Local fixture', provider: 'test', vision: false },
+      { id: 'api-connection:review:provider%2Fmodel-pro', modelId: 'provider/model-pro', name: 'model-pro',
+        provider: 'Example', sourceId: 'review', connectionName: 'Review lab', vision: false },
+    ], default: 'test/status',
   } });
   return route.fulfill({ json: { models: [], providers: [], sessions: [], topics: [], items: [], hits: [] } });
 });
@@ -142,8 +147,11 @@ const assertStatusLayout = async () => {
   assert.ok(composition.y >= Math.max(total.y + total.height, tools.y + tools.height), 'Composition bar sits below both labels');
   assert.ok(composition.x <= total.x + 1 && composition.x + composition.width >= tools.x + tools.width - 1, 'Composition bar spans the label group');
 };
-const assertGradient = async (label, boundaries) => {
-  const image = await bar().evaluate(element => getComputedStyle(element).backgroundImage);
+const assertGradient = async (label, boundaries, dividers = boundaries.slice(1, -1)) => {
+  const [image, overlay] = await bar().evaluate(element => [
+    getComputedStyle(element).backgroundImage,
+    getComputedStyle(element, '::after').backgroundImage,
+  ]);
   assert.match(image, /^linear-gradient\(/, `${label}: the composition uses one valid painted background`);
   assert.equal(await bar().locator(':scope > *').count(), 0, `${label}: no independently painted segments`);
   // Browsers may serialize each two-position color stop as one entry or as
@@ -159,6 +167,12 @@ const assertGradient = async (label, boundaries) => {
     if (index % 2 === 1) assert.equal(stops[index].color, stops[index - 1].color, `${label}: each part is solid, without blending`);
   }
   assert.equal(new Set(stops.map(stop => stop.color)).size, boundaries.length - 1, `${label}: only nonzero parts receive colors`);
+  const positions = [...new Set(Array.from(overlay.matchAll(/calc\(([\d.]+)%/g), match => Number(match[1])))];
+  if (!dividers.length) assert.equal(overlay, 'none', label);
+  assert.equal(positions.length, dividers.length, label + ' divider count: ' + overlay);
+  dividers.forEach((value, index) => {
+    assert.ok(Math.abs(positions[index] - value) < .002, label + ' divider alignment: ' + overlay);
+  });
 };
 
 try {
@@ -262,14 +276,20 @@ try {
   const metadata = node().locator('[data-node-metadata]');
   await metadata.locator('.node-metadata-fields').waitFor();
   const geometry = await metadata.evaluate(element => {
-    const style = getComputedStyle(element), fields = getComputedStyle(element.querySelector('.node-metadata-fields'));
+    const fields = getComputedStyle(element.querySelector('.node-metadata-fields'));
     const section = element.getBoundingClientRect(), card = element.parentElement.getBoundingClientRect();
     return {
-      bottom: parseFloat(style.borderBottomWidth), gapLeft: section.left - card.left, gapRight: card.right - section.right,
+      theme: document.documentElement.dataset.theme, zoom: window.__rf.getZoom(),
+      line: { surface: element.closest('.root-node') ? 'start' : 'next',
+        role: 'rows', left: section.left, right: section.right, y: section.bottom, scale: element.currentCSSZoom },
+      gapLeft: section.left - card.left, gapRight: card.right - section.right,
       innerBorder: fields.borderTopWidth, innerRadius: fields.borderTopLeftRadius, innerBackground: fields.backgroundColor,
     };
   });
-  assert.ok(geometry.bottom >= 1 && geometry.gapLeft <= 4 && geometry.gapRight <= 4, JSON.stringify(geometry));
+  assert.ok(Math.abs(geometry.gapLeft) <= 4 && Math.abs(geometry.gapRight) <= 4, JSON.stringify(geometry));
+  // The next row can paint this join. A transparent border is not evidence of a line.
+  const divider = await inspectReadingDividers(page, [geometry.line], 'metadata', geometry.theme, geometry.zoom);
+  assert.deepEqual(divider.failures, []);
   assert.equal(geometry.innerBorder, '0px');
   assert.equal(geometry.innerRadius, '0px');
   assert.equal(geometry.innerBackground, 'rgba(0, 0, 0, 0)');
@@ -289,10 +309,10 @@ try {
       assert.equal(await bar().isVisible(), false);
       assert.equal(await header.locator('[data-tool-marks]').isVisible(), false);
       const model = header.getByText('long-model-name-for-header-overflow-checks', { exact: true });
-      const fields = [header.locator('.node-header-identity button'), header.locator('[data-node-execution-kind]'), model, header.locator('[data-node-details]')];
+      const fields = [header.locator('.node-header-identity button'), header.locator('[data-node-execution-kind]'), model, header.locator('[data-node-header-menu]')];
       let previous;
       for (const field of fields) {
-        await within(field, header, 'Node identity, source, model and details stay inside the header');
+        await within(field, header, 'Node identity, source, model and menu stay inside the header');
         const box = await field.boundingBox();
         assert.ok(box.width > 0 && (!previous || box.x >= previous.x + previous.width - 1));
         if (previous) assert.ok(Math.abs(box.y + box.height / 2 - previous.y - previous.height / 2) < 2, 'Narrow fields share one row');
@@ -307,7 +327,7 @@ try {
   await language('zh');
   await lighting('light');
   const header = node().locator('.thought-node-header');
-  await patch({ data: { isLoading: true, condensedFrom: ['source-a', 'source-b'] } });
+  await patch({ data: { isLoading: true } });
   assert.equal(await usage().isVisible(), false);
   await header.getByRole('button', { name: '停止', exact: true }).click({ trial: true });
   const remove = header.getByRole('button', { name: '删除节点', exact: true });
@@ -318,8 +338,8 @@ try {
     await page.locator('[data-selection-menu]').getByRole('button', { name: '删除', exact: true }).click({ trial: true });
     await page.keyboard.press('Escape');
   }
-  await header.locator('[data-condensed-from]').click({ trial: true });
-  await patch({ data: { isLoading: false, condensedFrom: undefined } });
+  assert.equal(await header.locator('.node-header-status').isVisible(), false);
+  await patch({ data: { isLoading: false } });
   for (const width of [520, 360, 520]) {
     await resize(width);
     assert.equal(await usage().isVisible(), width === 520, `Usage at ${width}px working width`);
@@ -327,7 +347,7 @@ try {
   await assertStatusLayout();
   assert.match(await usage().innerText(), /150\s+tokens/);
   assert.equal((await node().locator('[data-tool-marks]').innerText()).trim(), '2');
-  const details = header.locator('[data-node-details]');
+  const details = header.locator('[data-node-header-menu]');
   const source = header.locator('[data-node-execution-kind]');
   const model = header.getByText('long-model-name-for-header-overflow-checks', { exact: true });
   const [sourceBox, modelBox, usageBox, detailsBox] = await Promise.all([source, model, usage(), details].map(field => field.boundingBox()));
@@ -335,6 +355,37 @@ try {
     && usageBox.x + usageBox.width <= detailsBox.x + 1, 'Wide fields follow A1 order');
   await header.screenshot({ path: `${output}/light-header-520.png` });
   check('Narrow and wide working cards restore usage with its data and keep conditional actions accessible');
+  const shortModel = 'codex/codex/gpt-5.4';
+  await page.mouse.move(1300, 850);
+  await patch({ data: { generatedBy: [shortModel], generatedEfforts: ['high'] } });
+  await resize(440);
+  await assertStatusLayout();
+  assert.ok(await header.locator('[data-node-header-model] .truncate').evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+    'A short model fits alongside a three-digit estimate and tool count');
+  const estimate = await usage().evaluate(el => {
+    const style = selector => getComputedStyle(el.querySelector(selector));
+    const amount = style('.node-token-amount'), unit = style('.node-token-total'), tools = style('.node-tool-marks');
+    return [amount.fontSize, amount.fontWeight, unit.fontSize, unit.fontWeight, tools.fontWeight,
+      amount.color !== unit.color, style('.node-tool-marks svg').strokeWidth];
+  });
+  assert.deepEqual(estimate, ['13px', '600', '12px', '500', '600', true, '2px']);
+  await resize(620);
+  for (const zoom of [1, .75, .67, .5, .4, .33, .25, 1.25, 1.5, 2]) {
+    await page.evaluate(zoom => window.__rf.setViewport({ x: 120, y: 160, zoom }, { duration: 0 }), zoom);
+    await page.waitForFunction(z => Math.abs(window.__rf.getZoom() - z) < .001, zoom);
+    const expectedHeight = 6 * Math.min(1, zoom);
+    await page.waitForFunction(h => {
+      const bar = document.querySelector('.react-flow__node[data-id="status-a"] [data-comp-bar]');
+      return bar && Math.abs(bar.getBoundingClientRect().height - h) < .1;
+    }, expectedHeight);
+    const height = (await bar().boundingBox()).height;
+    assert.ok(Math.abs(height - expectedHeight) < .1, `Bar at ${zoom}× was ${height}px`);
+    await assertGradient('Scaled estimate', [0, 10 / 150 * 100, 30 / 150 * 100, 110 / 150 * 100, 100]);
+  }
+  await reset();
+  await resize(520);
+  await patch({ data: { generatedBy: fixture.generatedBy, generatedEfforts: undefined } });
+  check('Token digits, tool count, narrow model and segment boundaries stay legible at working zooms');
   await patch({ data: { attachments: [], excludedAttachmentIds: [], reasonings: undefined, reasoningTokens: undefined } });
   assert.match(await usage().innerText(), /30\s+tokens/);
   assert.equal(await node().locator('[data-tool-marks]').count(), 0);
@@ -349,6 +400,13 @@ try {
   await tokenDetails().waitFor({ state: 'detached' });
   await screenshot('ordinary-turn-no-tools');
   check('Ordinary turns retain the question/answer composition without inventing a thinking segment');
+
+  await patch({ data: { reasoningTokens: [370] } });
+  await assertGradient('Question at 2.5%', [0, 2.5, 7.5, 100]);
+  await patch({ data: { reasoningTokens: [470] } });
+  await assertGradient('Short question', [0, 2, 6, 100], [6]);
+  await patch({ data: { reasoningTokens: undefined } });
+  check('A share below 2.5% keeps its exact width and suppresses only adjacent dividers');
 
   await page.mouse.move(1300, 850);
   await patch({ data: { response: '', responses: [''], tokenCount: 10 } });
@@ -367,11 +425,156 @@ try {
   await page.waitForTimeout(400);
   assert.equal(await tip().count(), 0);
   assert.equal(await bar().evaluate(element => getComputedStyle(element).backgroundImage), 'none', 'Empty content must not invent occupied color segments');
+  assert.equal(await bar().evaluate(element => getComputedStyle(element, '::after').backgroundImage), 'none');
   assert.equal(await bar().locator(':scope > *').count(), 0);
   await screenshot('empty-turn');
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, startupWrites, 'The inspected interactions do not issue write requests');
   check('Empty content has a zero total with no invented segments, runtime errors, or write requests');
+
+  const api = 'api-connection:review:provider%2Fmodel-pro';
+  const agent = 'codex/codex/model-agent';
+  const author = header.locator('.node-header-author');
+  const identifier = author.locator('[data-node-header-model]');
+  const modelText = identifier.locator('.truncate');
+  const effort = author.locator('[data-node-header-effort]');
+  const privateRouting = /api-connection:|%2F|codex-chat\/|thoughtdag_api_|(?:plan|copilot)_\d+_/i;
+  const assertAuthor = async (badge, name, level, connection) => {
+    assert.equal(await source.textContent(), badge);
+    assert.equal(await modelText.textContent(), name);
+    if (level) assert.equal(await effort.textContent(), '· ' + level);
+    else assert.equal(await effort.count(), 0, 'A missing level must stay absent');
+    assert.doesNotMatch(await author.innerText(), /ChatGPT #|GitHub Copilot #|Review lab|API 连接/);
+    const hint = await author.getAttribute('data-tooltip');
+    assert.doesNotMatch(hint, privateRouting);
+    assert.match(hint, connection);
+    return hint;
+  };
+  await patch({ data: {
+    question: fixture.question, response: fixture.response, responses: [fixture.response, 'Second answer'],
+    responseIndex: 0, model: agent, generatedBy: [api, agent], generatedEfforts: [null, 'high'],
+    agentOptions: { effort: 'low' },
+  } });
+  assert.equal(await source.getAttribute('data-node-execution-kind'), 'api');
+  const apiHint = await assertAuthor('Chat', 'model-pro', null, /Review lab.*API/);
+  assert.doesNotMatch(apiHint, / · high| · low/i);
+  assert.match(apiHint, /provider\/model-pro.*\n.*model-agent/);
+  const versions = node().locator('[data-response-versions] [role="group"] button');
+  await versions.last().click();
+  await effort.waitFor();
+  assert.equal(await source.getAttribute('data-node-execution-kind'), 'codex');
+  await assertAuthor('Codex Agent', 'model-agent', 'High', /Codex Agent · model-agent · High/);
+  for (const theme of ['light', 'dark']) {
+    await lighting(theme);
+    for (const detailLevel of ['full', 'summary']) {
+      await patch({ data: { detailLevel } });
+      const roles = await author.evaluate(el => ['[data-node-execution-kind]', '[data-node-header-model] .truncate', '[data-node-header-effort]']
+        .map(selector => {
+          const style = getComputedStyle(el.querySelector(selector));
+          return [style.fontWeight, style.color, style.fontSize];
+        }));
+      assert.deepEqual(roles.map(([weight]) => weight), ['700', '500', '500']);
+      assert.deepEqual(roles.map(role => role[2]), ['14px', '13px', '12px']);
+      assert.equal(roles[0][1], roles[1][1]);
+      assert.notEqual(roles[1][1], roles[2][1]);
+      assert.equal(await header.evaluate(el => el.scrollWidth > el.clientWidth + 1), false);
+    }
+  }
+  await patch({ data: { detailLevel: 'full' } });
+  await versions.first().click();
+  await effort.waitFor({ state: 'detached' });
+  await assertAuthor('Chat', 'model-pro', null, /Review lab/);
+  await patch({ data: { generatedBy: [agent], generatedEfforts: [null] } });
+  const noLevel = await assertAuthor('Codex Agent', 'model-agent', null, /Codex/);
+  assert.doesNotMatch(noLevel, / · Low/, 'Next-run effort is not evidence about a saved answer');
+  const plan = 'plan_1_00000000-0000-4000-a000-000000000001';
+  const github = 'copilot_2_00000000-0000-4000-a000-000000000002';
+  const account = 'codex/' + plan + '/gpt-5.4';
+  const copilot = 'copilot/' + github + '/model-agent';
+  const piApi = 'pi/thoughtdag_api_review/provider/model-pro';
+  await resize(650);
+  // The same model can travel through several connections. Only the hint identifies the connection.
+  for (const [model, badge, name, connection] of [
+    [api, 'Chat', 'model-pro', /Review lab.*API/],
+    ['codex-chat/model-agent', 'Chat', 'model-agent', /Codex/],
+    ['api-connection:' + plan + ':gpt-5.4', 'Chat', 'gpt-5.4', /ChatGPT #1/],
+    ['api-connection:' + github + ':model-agent', 'Chat', 'model-agent', /GitHub Copilot #2/],
+    [agent, 'Codex Agent', 'model-agent', /Codex 配置/],
+    [account, 'Codex Agent', 'gpt-5.4', /ChatGPT #1/],
+    ['codex/thoughtdag_api_review/provider/model-pro', 'Codex Agent', 'model-pro', /Review lab.*API/],
+    [copilot, 'Copilot Agent', 'model-agent', /GitHub Copilot #2/],
+    ['pi/provider/model-pro', 'Pi Agent', 'model-pro', /provider.*Pi 配置/],
+    [piApi, 'Pi Agent', 'model-pro', /Review lab.*API/],
+    ['claude/claude-code/opus', 'Claude Code Agent', 'opus', /Claude Code 配置/],
+  ]) {
+    await patch({ data: { model, generatedBy: [model], generatedEfforts: ['high'] } });
+    await assertAuthor(badge, name, 'High', connection);
+  }
+  check('Four Chat and seven Agent routes keep recorded levels on the card and connection identities in the hint');
+  await patch({ data: { model: piApi, generatedBy: [account], generatedEfforts: ['xhigh'] } });
+  const pinHint = await assertAuthor('Codex Agent', 'gpt-5.4', 'XHigh', /ChatGPT #1/);
+  assert.match(pinHint, /ChatGPT #1.*\n.*model-pro/, 'The next Pi API model stays separate from the current answer');
+  check('A different next-run Pi API pin never exposes the internal provider identifier');
+  const checkHint = async expected => {
+    await identifier.hover();
+    await tip().waitFor();
+    assert.match(await tip().innerText(), expected);
+    await page.mouse.move(1300, 850);
+    await tip().waitFor({ state: 'detached' });
+  };
+  const fits = element => element.evaluate(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1);
+  await patch({ data: { model: account, generatedBy: [account], generatedEfforts: ['high'] } });
+  for (const width of [360, 650]) {
+    await resize(width);
+    await assertAuthor('Codex Agent', 'gpt-5.4', 'High', /ChatGPT #1/);
+    assert.ok(await fits(modelText), 'A short model fits alongside its recorded level');
+    assert.ok(await fits(effort));
+    await checkHint(/Codex Agent · gpt-5\.4 · High.*ChatGPT #1/);
+  }
+  await patch({ data: { model: agent, generatedBy: [agent], generatedEfforts: ['persistent'] } });
+  for (const width of [360, 440]) {
+    await resize(width);
+    assert.equal(await usage().isVisible(), width === 440);
+    assert.ok(await fits(effort), 'Reserve the full effort label when the model is clipped');
+    await within(effort, identifier, 'Recorded level');
+    if (width === 360) assert.ok(await fits(modelText), 'The model fits when usage is hidden');
+    await checkHint(/Codex Agent · model-agent · Persistent/);
+  }
+  // Force clipping through the identifier length, independent of the system font's exact advance.
+  const longModel = 'codex/codex/long-model-name-for-header-overflow-checks';
+  await patch({ data: { model: longModel, generatedBy: [longModel] } });
+  assert.ok(await modelText.evaluate(el => el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1));
+  assert.ok(await fits(effort));
+  await within(effort, author, 'Level beside a clipped model');
+  await checkHint(/long-model-name-for-header-overflow-checks · Persistent/);
+  check('Narrow headers preserve the level and expose the full model and connection on hover');
+  await patch({ data: { generatedBy: [null] } });
+  assert.equal(await identifier.count(), 0, 'Unknown authors never inherit a pin');
+  assert.equal(await source.count(), 0, 'An unsourced answer has no execution badge');
+  assert.ok(await author.isHidden(), 'The empty author slot and its divider disappear together');
+  assert.ok(await header.locator('[data-node-header-fold]').isVisible());
+  assert.ok(await header.locator('[data-node-header-menu]').isVisible());
+  await patch({ data: { source: { question: fixture.question, response: fixture.response },
+    importSource: { runner: 'pi', sessionId: 'fixture', itemIds: ['turn'] } } });
+  assert.equal(await source.textContent(), 'Pi Agent');
+  assert.equal(await identifier.count(), 0, 'An imported runner alone cannot identify the original model');
+  await patch({ data: { source: undefined, importSource: undefined, model: agent,
+    generatedBy: [agent], generatedEfforts: ['high'], insertedAnswers: [{ origin: 'assistant' }] } });
+  assert.equal(await source.getAttribute('data-node-execution-kind'), 'assistant');
+  assert.equal(await identifier.count(), 0);
+  await patch({ data: { insertedAnswers: [], isLoading: true } });
+  assert.equal(await effort.count(), 0, 'An in-flight answer never borrows an earlier effort');
+  await resize(650);
+  await patch({ data: { model: api, executionKind: 'api', liveGeneration: { model: copilot, effort: 'medium' } } });
+  await assertAuthor('Copilot Agent', 'model-agent', 'Medium', /GitHub Copilot #2/);
+  await patch({ data: { model: agent, executionKind: 'codex', liveGeneration: { model: api, effort: 'low' } } });
+  await assertAuthor('Chat', 'model-pro', 'Low', /Review lab.*API/);
+  await patch({ data: { isLoading: false, liveGeneration: undefined } });
+  await assertAuthor('Codex Agent', 'model-agent', 'High', /Codex/);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(writes, startupWrites);
+  check('Header source, model and recorded effort follow the displayed answer across versions, themes and detail levels');
+
 } catch (error) {
   await screenshot('failure');
   throw error;

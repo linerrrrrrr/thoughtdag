@@ -1,4 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { observeDialogLayout } from './dialog-layout';
+
+// Selecting a node can mount its properties after the initiating editor.
+// Neither automatic surface should take Escape from the editor or its menus.
+export const selectionLayerPriority = { selection: -100, properties: -1 } as const;
 
 export type DismissReason = 'outside' | 'escape';
 export interface DismissableLayerOptions {
@@ -10,6 +15,7 @@ export interface DismissableLayerOptions {
   dismissOnRightClickOutside?: boolean;
   dismissOnEscape?: boolean;
   dismissOnFocusOutside?: boolean;
+  ignoreFocusOutside?: (target: EventTarget | null) => boolean;
   /** Canvas selections can clear while unrelated non-modal work panels stay open. */
   independentOutside?: boolean;
   restoreFocus?: boolean;
@@ -50,6 +56,27 @@ function orderedLayers(): Layer[] {
   });
 }
 function topLayer(): Layer | undefined { return orderedLayers().at(-1); }
+
+// Portals can put the top dialog earlier in DOM order. Reuse the dismissal
+// order and suppress only redundant paint, leaving hit targets and focus intact.
+function syncModalScrims() {
+  const covered = new Set<Node>();
+  // Native dialogs are above every portal. Inspect only registered layers at
+  // open/close time, without a document-wide :has() on the interactive page.
+  const scrims = orderedLayers().reverse().flatMap(layer => {
+    const scrim = roots(layer)[0]?.closest<HTMLElement>('[data-scrim]');
+    if (!scrim || scrim.dataset.scrim === 'none') return [];
+    const native = scrim.matches('dialog:modal');
+    return native || layer.options().modal ? [{ scrim, native }] : [];
+  });
+  for (const { scrim } of scrims.sort((a, b) => Number(b.native) - Number(a.native))) {
+    const viewport = scrim.ownerDocument;
+    const scope = scrim.dataset.scrim === 'surface' ? scrim.parentElement : viewport;
+    if (!scope) continue;
+    scrim.toggleAttribute('data-scrim-covered', covered.has(viewport) || covered.has(scope));
+    covered.add(scope);
+  }
+}
 
 export function hasDismissableLayer(): boolean { return !!topLayer(); }
 export function hasModalDismissableLayer(): boolean {
@@ -101,7 +128,8 @@ function onFocusIn(event: FocusEvent) {
   setTimeout(() => {
     if (document.activeElement !== target) return;
     for (const layer of orderedLayers().reverse()) {
-      if (contains(layer, target) || !layer.options().dismissOnFocusOutside) break;
+      const options = layer.options();
+      if (contains(layer, target) || !options.dismissOnFocusOutside || options.ignoreFocusOutside?.(target)) break;
       dismiss(layer, 'outside');
     }
   }, 0);
@@ -223,5 +251,15 @@ export function useDismissableLayer(options: DismissableLayerOptions): { isTopLa
       }
     };
   }, [options.open]);
+  useLayoutEffect(() => {
+    if (!options.open || !options.modal) return;
+    const panel = latest.current.refs.find(ref => ref.current?.hasAttribute('data-dialog-layout'))?.current;
+    if (panel) return observeDialogLayout(panel);
+  }, [options.open, options.modal]);
+  useEffect(() => {
+    if (!options.open || (!options.modal && !latest.current.refs.some(ref => ref.current?.closest('dialog[data-scrim]')))) return;
+    syncModalScrims();
+    return syncModalScrims;
+  }, [options.open, options.modal, options.priority]);
   return { isTopLayer: () => registered.current !== null && registered.current === topLayer() };
 }

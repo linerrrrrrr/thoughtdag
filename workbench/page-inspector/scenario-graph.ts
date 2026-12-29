@@ -146,10 +146,10 @@ function provenance(): Graph {
     card('context-stale',1,0,'两个出发点离得近吗？','桥北到市集相距约 180 米。',{displayName:'上游修改后的旧回答',lastGeneratedAt:observationDate}),
     card('context-reincluded',2,1,'能否恢复读取计时日志？','计时表已重新纳入本轮比较。',{displayName:'重新纳入上游文件',includedAttachmentIds:[log.id]}),
     card('context-pruned',1,1,'只看现场陈述能得出什么？','两处路口都有人停留。',{displayName:'排除上游文件',excludedAttachmentIds:[log.id]}),
-    card('context-distilled',2,0,'把两次核查合成一句话。','同一时段，沿河线路的遮荫更多。',{displayName:'带来源的提炼结果',condensedFrom:['source-first','source-second'],highlightMode:'off'}),
+    card('context-summary',2,0,'把两次核查合成一句话。','同一时段，沿河线路的遮荫更多。',{displayName:'两次核查的结论',highlightMode:'off'}),
   ];
   const edges = [wire('source-first','context-stale',{contextOrder:0}),wire('source-second','context-stale',{contextOrder:1,isCrossLink:true}),
-    wire('source-first','context-pruned'),wire('source-second','context-pruned',{isCrossLink:true}),wire('context-pruned','context-reincluded'),wire('context-stale','context-distilled')];
+    wire('source-first','context-pruned'),wire('source-second','context-pruned',{isCrossLink:true}),wire('context-pruned','context-reincluded'),wire('context-stale','context-summary')];
   const stale = nodes.find(node => node.id === 'context-stale')!;
   stale.data.lastContextHash = upstreamFingerprint(stale.id, nodes, edges);
   stale.data.lastContextParts = recordParts(upstreamParts(stale.id, nodes, edges));

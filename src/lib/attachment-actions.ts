@@ -13,6 +13,7 @@ async function fileBlob(file: AttachmentSource): Promise<Blob> {
     return (await fetch(file.imageUrl)).blob();
   }
   const type = file.type.split(';', 1)[0].trim().toLowerCase() || 'application/octet-stream';
+  if (type.startsWith('video/') || file.videoChunks) return (await import('./video-storage')).videoBlob(file);
   const office = hasNativeOfficeSource(file);
   const pdf = type === 'application/pdf';
   const content = await (office ? loadDocumentContent(file) : pdf ? loadNodePdfFile(file) : loadAttachmentContent(file));

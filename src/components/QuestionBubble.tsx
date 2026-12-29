@@ -22,7 +22,7 @@ export function renderQuestionBubble({ text, draft, branch, base, highlights, pe
       onDoubleClick={event => event.stopPropagation()}
       onClick={event => { event.stopPropagation(); branch.onEdit?.(); }}>{branch.content}</button>;
   }
-  return <div data-conversation-user-message data-highlight-turn={draft ? undefined : 'question'}
+  return <div data-conversation-user-message data-type-surface="node-prose" data-highlight-turn={draft ? undefined : 'question'}
     data-export-saved-question={draft ? text : undefined}
     data-highlighter-active={(!draft && penActive) || undefined} data-cursor="text"
     className={className ? presentation + ' ' + className : presentation} onDoubleClick={event => {

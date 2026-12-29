@@ -1,19 +1,33 @@
-import type { ThoughtData, ThoughtEdge, ThoughtNode } from '../types';
+import type { ThoughtData, ThoughtEdge, ThoughtNode, TopicFigure } from '../types';
 import { RUNNABLE_KINDS } from '../types';
 import { COLORS } from './constants';
+import { normalizeMindMapLinks } from './mind-map-context';
+import { rasterData } from './answer-assets';
 import { topicInsets, topicMinWidth, topicShapes, topicSizes, topicSpacings } from './mind-map-geometry';
 
 // One-way cleanup at storage/import boundaries. These names are accepted
 // only to remove retired configuration; no runtime consumes them.
 const RETIRED_NODE_FIELDS = [
-  'instruction', 'isRoot', 'isBranch', 'isEvaluator', 'branchContext', 'fanoutRoles',
+  'condensedFrom', 'instruction', 'isRoot', 'isBranch', 'isEvaluator', 'branchContext', 'fanoutRoles',
+  'study', 'studyCards',
   'autoRerun', 'autoRerunRounds', 'evaluatorTrigger',
   'rolePrompt', 'roleMode', 'roleSourceId', 'roleSourceNodeId', 'appliedRole',
 ] as const;
 const RETIRED_EDGE_FIELDS = [
   'isBranchFromSelection', 'branchYRatio', 'isWatch', 'followsTip', 'contextDepth',
 ] as const;
-const CURRENT_KINDS = new Set(['markdown', 'file', 'link', 'frame', ...RUNNABLE_KINDS]);
+const CURRENT_KINDS = new Set(['markdown', 'file', 'link', 'frame', 'todo', ...RUNNABLE_KINDS]);
+
+// Persistence also normalizes on unrelated graph edits. Scan each immutable
+// raster once instead of re-reading its full base64 string on every write.
+const validFigures = new WeakSet<TopicFigure>();
+function cleanFigure(image: TopicFigure | null) {
+  if (!image || validFigures.has(image)) return image || null;
+  if (!Number.isSafeInteger(image.width) || image.width <= 0 || !Number.isSafeInteger(image.height) || image.height <= 0
+    || !Number.isFinite(image.percent) || image.percent < 10 || image.percent > 100 || !rasterData(image.src)) return null;
+  validFigures.add(image);
+  return image;
+}
 
 // Only accept native topic metadata on markdown cards. Imported strings
 // ultimately reach a CSS custom property, so restrict colors to hex literals.
@@ -21,9 +35,33 @@ function normalizedTopic(data: ThoughtData) {
   const topic = data.mindMap;
   if (!topic || typeof topic !== 'object' || Array.isArray(topic) || data.stepKind !== 'markdown'
     || typeof topic.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(topic.color)) return undefined;
-  const { layout, side, folded, size, shape, filled, paddingX, paddingY, spacing } = topic;
+  const { layout, side, folded, size, shape, filled, paddingX, paddingY, spacing, body, figures, bodyFolded, fixedWidth } = topic;
+  const file = topic.bodyDocument;
+  const validFile = file && typeof file.docx === 'string' && file.docx.startsWith('UEsD')
+    && typeof file.pdf === 'string' && file.pdf.startsWith('JVBERi0') && Number.isFinite(file.aspect) && file.aspect > 0;
+  const images = !validFile && Array.isArray(figures) && typeof body === 'string' ? figures.map(cleanFigure) : undefined;
+  const { research, researchMark } = topic;
+  const validResearch = research && typeof research.run === 'string' && /^[a-zA-Z0-9_-]{1,96}$/.test(research.run)
+    && Number.isSafeInteger(research.round) && research.round > 0 && research.round <= 5
+    && (research.seat === 'chair' ? research.verdict === 'summary' :
+      ['A', 'B', 'C', 'D'].includes(research.seat) && ['advance', 'hold', 'drop'].includes(research.verdict));
+  const votes = validResearch && research.seat !== 'chair' && research.votes && typeof research.votes === 'object'
+    && !Array.isArray(research.votes) && Object.entries(research.votes).every(([seat, stance]) =>
+      seat !== research.seat && ['A', 'B', 'C', 'D'].includes(seat) && ['support', 'challenge', 'uncertain'].includes(stance))
+    ? research.votes : undefined;
   const clean = {
     color: topic.color,
+    ...(validResearch && { research: { run: research.run, round: research.round, seat: research.seat,
+      verdict: research.verdict, ...(votes && { votes }) } }),
+    ...((researchMark === 'focus' || researchMark === 'verify' || researchMark === 'park') && { researchMark }),
+    ...(typeof body === 'string' && { body }),
+    ...(validFile && { bodyDocument: { docx: file.docx, pdf: file.pdf, aspect: file.aspect,
+      ...(typeof file.width === 'number' && Number.isFinite(file.width) && file.width >= topicMinWidth && file.width <= 16384 && { width: file.width }) } }),
+    ...(images && { figures: images }),
+    ...(typeof bodyFolded === 'boolean' && { bodyFolded }),
+    ...(typeof fixedWidth === 'boolean' && { fixedWidth }),
+    ...(typeof topic.canvasHeight === 'number' && Number.isFinite(topic.canvasHeight)
+      && topic.canvasHeight > 0 && { canvasHeight: topic.canvasHeight }),
     ...((layout === 'left' || layout === 'right' || layout === 'both') && { layout }),
     ...((side === 'left' || side === 'right') && { side }),
     ...(typeof folded === 'boolean' && { folded }),
@@ -34,32 +72,22 @@ function normalizedTopic(data: ThoughtData) {
     ...(typeof paddingX === 'number' && paddingX >= topicInsets.minX && paddingX <= topicInsets.maxX && { paddingX }),
     ...(typeof paddingY === 'number' && paddingY >= topicInsets.minY && paddingY <= topicInsets.maxY && { paddingY }),
   };
-  return Object.keys(clean).length === Object.keys(topic).length ? topic : clean;
-}
-
-function normalizedSideChats(chats: ThoughtData['sideChats']) {
-  if (!Array.isArray(chats) || !chats.length) return undefined;
-  const ids = new Set<string>();
-  const valid = chats.filter(chat => {
-    if (!chat || typeof chat.id !== 'string' || !chat.id || ids.has(chat.id)
-      || typeof chat.passage !== 'string' || !Number.isFinite(chat.offset)
-      || (chat.side !== 'right' && chat.side !== 'left') || !Array.isArray(chat.turns)
-      || !chat.turns.every(turn => typeof turn?.question === 'string' && typeof turn.answer === 'string')) return false;
-    ids.add(chat.id);
-    return true;
-  });
-  return valid.length === chats.length ? chats : valid.length ? valid : undefined;
+  return Object.keys(clean).length === Object.keys(topic).length && (!research || Object.keys(research).length === (votes ? 5 : 4))
+    && !images?.some((image, i) => image !== figures?.[i]) ? topic : clean;
 }
 
 export function normalizeConversationNode(node: ThoughtNode): ThoughtNode {
   const original = node.data;
+  const idList = (ids: unknown) => Array.isArray(ids) && ids.every(id => typeof id === 'string' && id.length > 0);
+  const invalidRefs = original.graphReferenceIds !== undefined && (original.stepKind !== undefined || !idList(original.graphReferenceIds));
+  const versions = original.graphReferenceVersions;
+  const invalidVersions = versions !== undefined && (original.stepKind !== undefined || !Array.isArray(versions) || !versions.every(idList));
   // Persisted canvases and imports can contain kinds predating the live type.
   const storedKind: string | undefined = original.stepKind;
   const legacyMarkdown = storedKind === 'note';
   const retiredKind = storedKind !== undefined && !legacyMarkdown && !CURRENT_KINDS.has(storedKind);
-  const hasExternalPath = original.attachments?.some(att => 'sourcePath' in att);
+  const hasRetiredAttachmentFields = original.attachments?.some(att => 'sourcePath' in att || 'studyReview' in att);
   const topic = normalizedTopic(original);
-  const conversations = normalizedSideChats(original.sideChats ?? original.bookmarkChats as ThoughtData['sideChats']);
   // Older topics inherited a material card's fixed 120px height on resize.
   // Drop that constraint on import, preserving the chosen width and position.
   if (topic && (node.height != null || node.style?.height != null || node.initialHeight != null
@@ -68,19 +96,18 @@ export function normalizeConversationNode(node: ThoughtNode): ThoughtNode {
       width: Number.isFinite(node.width) ? Math.max(topicMinWidth, node.width!) : 120,
       style: node.style ? { ...node.style, height: undefined } : undefined };
   }
-  if (!legacyMarkdown && !retiredKind && !hasExternalPath && topic === original.mindMap
-    && conversations === original.sideChats && !('bookmarkChats' in original)
+  if (!invalidRefs && !invalidVersions && !legacyMarkdown && !retiredKind && !hasRetiredAttachmentFields && topic === original.mindMap
     && !RETIRED_NODE_FIELDS.some(key => key in original)) return node;
   const data: ThoughtData = { ...original };
-  delete data.bookmarkChats;
-  if (conversations) data.sideChats = conversations;
-  else delete data.sideChats;
+  if (invalidRefs) delete data.graphReferenceIds;
+  if (invalidVersions) delete data.graphReferenceVersions;
   if (topic) data.mindMap = topic;
   else delete data.mindMap;
-  if (hasExternalPath) data.attachments = original.attachments?.map(att => {
-    if (!('sourcePath' in att)) return att;
+  if (hasRetiredAttachmentFields) data.attachments = original.attachments?.map(att => {
+    if (!('sourcePath' in att) && !('studyReview' in att)) return att;
     const clean = { ...att };
     Reflect.deleteProperty(clean, 'sourcePath');
+    Reflect.deleteProperty(clean, 'studyReview');
     return clean;
   });
   // Keep old step text visible without changing an already submitted question.
@@ -132,9 +159,10 @@ export function normalizeConversationEdge(edge: ThoughtEdge): ThoughtEdge {
 }
 
 export function normalizeConversationGraph<T extends { nodes: ThoughtNode[]; edges: ThoughtEdge[] }>(graph: T): T {
+  const nodes = graph.nodes.map(normalizeConversationNode);
   return {
     ...graph,
-    nodes: graph.nodes.map(normalizeConversationNode),
-    edges: graph.edges.map(normalizeConversationEdge),
+    nodes,
+    edges: normalizeMindMapLinks(nodes, graph.edges.map(normalizeConversationEdge)),
   };
 }

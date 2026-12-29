@@ -4,7 +4,7 @@ import { useStore as useFlowStore } from '@xyflow/react';
 import { useStore } from '../store';
 import { useCanvasEditing } from '../lib/canvas-editing';
 import { canvasBoundsStyle } from '../lib/canvas-dimensions';
-import { useDismissableLayer } from '../lib/use-dismissable-layer';
+import { selectionLayerPriority, useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useT } from '../i18n';
 import { isImeComposing } from '../utils';
 import SelectionTargetControl from './SelectionTargetControl';
@@ -12,6 +12,7 @@ import SelectionRegionResizeHandle from './SelectionRegionResizeHandle';
 import { canvasObjectTarget, hasSelectionModifier, isCanvasPanTarget, regionCandidates, selectionDisplacement, selectionMoveRoots, targetIds } from '../lib/canvas-selection';
 import { selectionHits } from '../lib/selection-preview';
 import type { Rect } from '../lib/frames';
+import { useCanvasStateAttribute } from '../lib/use-canvas-state-attribute';
 import './SelectionResizeControls.css';
 
 /** A confirmed marquee is a canvas selection, not a temporary popup. */
@@ -28,12 +29,9 @@ export default function SelectionRegion({ leftDragPans = false, canResize = true
   const selectedNodeIds = useStore(state => state.selectedNodeIds);
   const root = useFlowStore(state => state.domNode);
   const additive = useFlowStore(state => state.multiSelectionActive);
-  // Share the modifier state with every contour, even without a drawn marquee.
-  useLayoutEffect(() => {
-    if (!root || !additive) return;
-    root.setAttribute('data-selection-additive', '');
-    return () => root.removeAttribute('data-selection-additive');
-  }, [root, additive]);
+  const drawing = useFlowStore(state => state.userSelectionActive && !!state.userSelectionRect);
+  useCanvasStateAttribute(root, 'data-selection-additive', additive);
+  useCanvasStateAttribute(root, 'data-selection-overlay', drawing ? 'marquee' : region ? 'region' : false);
   const ref = useRef<HTMLDivElement>(null);
   const geometry = useRef<{ region: typeof region; nodes: typeof nodes } | null>(null);
   const t = useT();
@@ -74,7 +72,7 @@ export default function SelectionRegion({ leftDragPans = false, canResize = true
     }
   }, [region, mode, editing, candidates, hasCandidates, target, nodes, edges, selectedNodeIds]);
   useDismissableLayer({
-    open: !!region, refs: [ref], priority: -100, restoreFocus: false, independentOutside: true,
+    open: !!region, refs: [ref], priority: selectionLayerPriority.selection, restoreFocus: false, independentOutside: true,
     onDismiss: reason => {
       const state = useCanvasEditing.getState();
       const detached = state.selectionRegionMode === 'inactive';

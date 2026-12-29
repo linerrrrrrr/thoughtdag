@@ -1,5 +1,7 @@
 // Exercise the real switcher and library with a pre-folder catalog, optionally migrated to an isolated SQLite database.
 import assert from 'node:assert/strict';
+import { expectCursor } from './fixtures/cursor.mjs';
+import { assertVisualGap, visualGap } from './fixtures/visual-spacing.mjs';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -88,6 +90,8 @@ async function checkLibraryEntryPoints(page) {
   const tip = page.locator('.tdag-tooltip');
   await trigger.click();
   const recent = menu.locator('[data-project-option="legacy-active"]');
+  await expectCursor(recent, 'neutral');
+  await expectCursor(menu.locator('[data-project-option="legacy-research"]'), 'action');
   const name = recent.locator('button:has([data-project-option-name])');
   await name.focus();
   await page.keyboard.press('Tab');
@@ -290,15 +294,17 @@ async function checkCollectionHierarchy(page, label) {
   const primary = main.locator('[data-library-new-canvas]');
   const utility = main.locator('[data-library-upload]');
   assert.ok(await header.locator('[data-library-new-canvas]').isVisible(), 'New canvas belongs to the page heading group');
-  const [headingBox, sectionBox, firstBox, nameBox, metaBox, headerBox] = await Promise.all(
-    [section.locator('.canvas-library-group-heading'), section, item, name, meta, header].map(target => target.boundingBox()));
-  const groupGap = sectionBox.y - headerBox.y - headerBox.height;
-  const headingGap = firstBox.y - headingBox.y - headingBox.height;
-  const detailGap = await item.evaluate(el => {
-    const first = el.querySelector('.canvas-library-card-name-row').getBoundingClientRect();
-    const second = el.querySelector('.canvas-library-card-uuid').getBoundingClientRect();
-    return second.top - first.bottom;
-  });
+  const scale = await main.evaluate(el => el.currentCSSZoom);
+  const options = { scale, scroll: main };
+  const heading = section.locator('.canvas-library-group-heading');
+  const { gap: groupGap } = await visualGap(header, heading, options);
+  const { gap: headingGap } = await visualGap(heading, item, options);
+  const { gap: detailGap } = await visualGap(name, item.locator('.canvas-library-card-uuid'), options);
+  // Preserving only the order would also accept a uniformly compressed page.
+  assertVisualGap(label + ' page header to group', { gap: groupGap }, 39, 2);
+  assertVisualGap(label + ' group to first card', { gap: headingGap }, 26, 2);
+  assertVisualGap(label + ' card title to identifier', { gap: detailGap }, 23, 2);
+  await main.evaluate(el => { el.scrollTop = 0; });
   await checkCardSpacing(page, label);
   assert.ok(groupGap > headingGap && headingGap > detailGap && detailGap > 0,
     `${label}: visible gaps must distinguish sections, their contents and related details; got ${[groupGap, headingGap, detailGap]}`);
@@ -798,12 +804,10 @@ try {
   await page.setViewportSize({ ...desktopViewport, height: 150 });
   await checkPageInsets(page, 'Empty folder, short window', 40, true);
   await page.setViewportSize(desktopViewport);
-  const [emptyBox, headingBox] = await Promise.all([
-    emptySection.locator('.canvas-library-empty').boundingBox(),
-    emptySection.locator('.canvas-library-group-heading').boundingBox(),
-  ]);
-  assert.ok(Math.abs(emptyBox.y - headingBox.y - headingBox.height - populatedHeadingGap) <= 0.5,
-    'An empty collection keeps the heading-to-content gap of a populated collection');
+  const { gap: emptyHeadingGap } = await visualGap(emptySection.locator('.canvas-library-group-heading'),
+    emptySection.locator('.canvas-library-empty'), { scale: await emptySection.evaluate(el => el.currentCSSZoom) });
+  assert.ok(Math.abs(emptyHeadingGap - populatedHeadingGap) <= 2,
+    `Empty and populated headings keep the same painted spacing: ${emptyHeadingGap} vs ${populatedHeadingGap}`);
   console.log('PASS named section and heading gap for a newly created empty folder');
   const researchButton = library(page).locator('[data-library-folder]').filter({ hasText: '用户研究' });
   const researchId = await researchButton.getAttribute('data-library-folder');
@@ -865,11 +869,12 @@ try {
   await folder(page, researchId).click();
   await waitForCards(page, 5);
   const related = library(page).locator('.canvas-library-map-edge[data-relation="association"]');
-  await related.waitFor({ state: 'attached' });
-  assert.equal(await related.getAttribute('marker-end'), null);
-  const shared = library(page).locator('.canvas-library-map-edge[data-relation="bidirectional"]');
-  assert.equal(await shared.getAttribute('marker-start'), null);
-  assert.equal(await shared.getAttribute('marker-end'), null);
+  await related.nth(1).waitFor({ state: 'attached' });
+  assert.equal(await related.count(), 2, 'The old two-way conversation link becomes an association');
+  for (const link of await related.all()) {
+    assert.equal(await link.getAttribute('marker-start'), null);
+    assert.equal(await link.getAttribute('marker-end'), null);
+  }
   const directed = library(page).locator('.canvas-library-map-edge[data-relation="continue"]');
   assert.equal(await directed.getAttribute('marker-start'), null);
   assert.match(await directed.getAttribute('marker-end'), /^url\(#/);
@@ -892,7 +897,8 @@ try {
   assert.equal(entries.length, 6);
   assert.ok(entries.every(entry => entry.name.endsWith('.thoughtdag.json')));
   const payloads = await Promise.all(entries.map(async entry => JSON.parse(await entry.async('string'))));
-  assert.deepEqual(payloads.find(record => record.nodes[0]?.id === 'first-interview').edges, interview.edges);
+  assert.deepEqual(payloads.find(record => record.nodes[0]?.id === 'first-interview').edges,
+    interview.edges.map(e => e.id === 'shared' ? { ...e, animated: false, data: { isAssociation: true } } : e));
   assert.deepEqual(payloads.map(record => record.name).sort(), ['访谈提纲','前期结论','观察笔记','空白画布',named,named].sort());
   assert.deepEqual(payloads.filter(record => record.name === named).map(record => record.nodes[0].data.question).sort(),
     ['点选加入的第一份','拖入加入的第二份'].sort(), 'Both different same-name canvases must survive as separate archive entries');
@@ -984,6 +990,16 @@ try {
   await checkPreviewFooter(page, mobilePreview);
   console.log('PASS expanded preview UUID copy target, overview footer and direct mobile actions');
   await page.screenshot({ path: join(output, 'dark-en-mobile-preview.png') });
+  const paintedScrims = () => library(page).evaluate(root => [root, ...root.querySelectorAll('[data-scrim]')]
+    .filter(el => getComputedStyle(el, '::before').content !== 'none')
+    .map(el => el.hasAttribute('data-library-preview-backdrop') ? 'preview' : el.firstElementChild?.dataset.libraryDialog));
+  assert.deepEqual(await paintedScrims(), ['preview']);
+  await mobilePreview.locator('[data-library-move]').click();
+  await page.locator('[data-library-dialog="move"]').waitFor();
+  assert.deepEqual(await paintedScrims(), ['move'], 'The move dialog owns the only scrim in the library');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-library-dialog="move"]').waitFor({ state: 'hidden' });
+  assert.deepEqual(await paintedScrims(), ['preview']);
   await mobilePreview.locator('[data-library-preview-dismiss]').click();
   await page.screenshot({ path: join(output, 'dark-en-mobile.png') });
   const enterPreview = await openCardPreview(page, 'legacy-research');

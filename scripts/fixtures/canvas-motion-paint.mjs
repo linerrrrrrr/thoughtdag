@@ -64,7 +64,7 @@ export function canvasPaintSample(bytes, { viewport, regions, colors, toolbarInk
         const pixel = image.color(x, y);
         area++;
         if (paintedInk(pixel, colors)) text++;
-        if (near(pixel, colors.card, 3)) surface++;
+        if (near(pixel, colors.surfaces[name], 3)) surface++;
         if (colors.minimap.some(color => near(pixel, color, 6))) symbols++;
       }
     }

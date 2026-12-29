@@ -54,6 +54,7 @@ try {
   await build({ entryPoints: ['cli/src/lib.ts'], outfile: out, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', define: { 'import.meta.env': '{}' } });
   const api = await import(pathToFileURL(out).href);
   api.setQuiet(true);
+  const currentVersion = (await api.loadFacts()).version;
   seedLegacy(files);
   const originalStats = files.map(({ file }) => statSync(file).mtimeMs);
   const migrated = await api.buildIndex(false);
@@ -62,7 +63,7 @@ try {
   assert.deepEqual(files.map(({ file }) => statSync(file).mtimeMs), originalStats, 'migration never rewrites original rollouts');
   for (const name of ['fact-index.json', 'interpretation-cache.json', 'text-index.json']) {
     const value = JSON.parse(readFileSync(path.join(home, name), 'utf8'));
-    assert.equal(value.version, 16);
+    assert.equal(value.version, currentVersion);
     assert.equal(Object.keys(value.sessions).length, 2);
     assert.ok(!value.sessions[files[2].file], `${name} excludes the guardian`);
   }

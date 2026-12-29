@@ -105,8 +105,8 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
   );
 
   return createPortal((
-    <div data-highlights-overview-dialog data-type-surface="portal" className="fixed inset-0 z-[60] bg-ink/30 flex items-center justify-center p-6">
-      <div ref={layerRef} role="dialog" aria-modal="true" aria-label={t('hlov.title')} tabIndex={-1} className="overview-dialog bg-card rounded-panel shadow-lg border border-line max-h-[calc(80*var(--ui-vh))] flex flex-col" onClick={(e) => e.stopPropagation()}>
+    <div data-highlights-overview-dialog data-type-surface="portal" data-scrim="viewport" className="fixed inset-0 z-[60] flex items-center justify-center p-6">
+      <div ref={layerRef} role="dialog" aria-modal="true" data-dialog-layout="split" aria-label={t('hlov.title')} tabIndex={-1} className="overview-dialog bg-card rounded-panel shadow-lg border border-line max-h-[min(100%,calc(80*var(--ui-vh)))]" onClick={(e) => e.stopPropagation()}>
         <div className="overview-dialog-heading px-5 py-3 border-b border-line shrink-0">
           <div className="overview-dialog-title">
             <Highlighter size={15} strokeWidth={1.75} className="shrink-0 text-highlight-ink" />
@@ -117,12 +117,12 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
             {sortBtn('time', t('hlov.byTime'))}
             {sortBtn('node', t('hlov.byNode'))}
           </div>
-          <button onClick={close} aria-label={fmt(t('common.closeNamed'), { name: t('hlov.title') })} className="text-ink-faint hover:text-ink w-7 h-7 rounded-control hover:bg-wash flex items-center justify-center transition-colors ml-1">
+          <button onClick={close} aria-label={fmt(t('common.closeNamed'), { name: t('hlov.title') })} data-button="quiet" data-icon-only>
             <X size={15} strokeWidth={1.75} />
           </button>
         </div>
 
-        <div role="list" aria-label={t('hlov.records')} className="flex-1 min-h-0 overflow-y-auto px-5 py-3">
+        <div role="list" aria-label={t('hlov.records')} data-dialog-body className="px-5 py-3">
           {entries.length === 0 && <p className="text-control text-ink-faint italic py-2">{t('hlov.empty')}</p>}
           {entries.map((e, i) => {
             const entry = fmt(t('hlov.record'),{n:i + 1,name:overviewEntryExcerpt(e.text) || e.nodeTitle});
@@ -132,7 +132,7 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
                 {e.showGroup && (
                   <div className="text-control text-ink-faint font-medium mt-3 mb-1 first:mt-0 truncate" data-tooltip={e.nodeTitle} data-tooltip-overflow>{e.nodeTitle}</div>
                 )}
-                <div role="listitem" aria-label={entry} className="group flex items-start gap-2.5 py-1.5 border-b border-line/50 last:border-0">
+                <div role="listitem" aria-label={entry} data-action-scope className="flex items-start gap-2.5 py-1.5 border-b border-line/50 last:border-0">
                   <input
                     type="checkbox"
                     aria-label={fmt(t('hlov.selectRecord'),{entry})}
@@ -157,8 +157,8 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
                   <button
                     onClick={() => removeHighlight(e.nodeId, e.hlId)}
                     aria-label={fmt(t('hlov.deleteRecord'),{entry})}
-                    data-tooltip={t('actions.deleteHighlight')} data-tooltip-icon-only
-                    className="w-5 h-5 rounded-control flex items-center justify-center transition-colors shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 object-action-danger" data-icon-only
+                    data-tooltip={t('actions.deleteHighlight')} data-tooltip-icon-only data-reveal-action
+                    className="w-5 h-5 rounded-control flex items-center justify-center transition-colors shrink-0 object-action-danger" data-icon-only
                   >
                     <Trash2 size={12} strokeWidth={1.75} />
                   </button>
@@ -176,10 +176,10 @@ export default function HighlightsOverviewModal({ onLocate }: { onLocate: (nodeI
                 value={intent}
                 onChange={(e) => setIntent(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !isImeComposing(e)) weavePicked(); }}
-                placeholder={t('toolbar.intentPlaceholder')}
+                aria-label={t('toolbar.intentLabel')} placeholder={t('toolbar.intentPlaceholder')}
                 className="min-w-0 flex-1"
               />
-              <button onClick={weavePicked} className="text-control bg-action hover:bg-action-strong text-white px-3 py-2 rounded-control transition-colors shrink-0">
+              <button onClick={weavePicked} data-button="primary">
                 {fmt(t('hlov.weavePicked'), { n: picked.size })}
               </button>
             </div>

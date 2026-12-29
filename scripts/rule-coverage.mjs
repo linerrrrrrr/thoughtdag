@@ -141,6 +141,85 @@ export function acceptanceTable(markdown) {
   return rows;
 }
 
+// The audit tables are the source for both the written guide and the report.
+// Validate references here so a renamed control or test cannot leave a dead path.
+export function readDesignAudit(markdown, exists = hasFile) {
+  const lines = markdown.split(/\r?\n/);
+  function rows(first, width) {
+    const start = lines.findIndex(line => line.startsWith('| ' + first + ' |'));
+    if (start < 0 || !lines[start + 1]?.startsWith('| ---')) throw new Error('Missing design table: ' + first);
+    const items = [];
+    for (let i = start + 2; lines[i]?.startsWith('|'); i++) {
+      const cells = lines[i].split('|').slice(1, -1).map(value => value.trim());
+      if (cells.length !== width || cells.some(value => !filled(value))) throw new Error('Incomplete design row: ' + lines[i]);
+      items.push(cells);
+    }
+    if (!items.length) throw new Error('Empty design table: ' + first);
+    return items;
+  }
+  function sources(cell) {
+    const refs = [...cell.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)];
+    if (!refs.length || refs.length !== (cell.match(/\]\(/g) ?? []).length) throw new Error('Missing design reference: ' + cell);
+    return refs.map(([, label, href]) => {
+      const file = path.posix.normalize(path.posix.join('docs/reference', href.split('#')[0]));
+      if (!/^(?:DESIGN\.md|(?:src|scripts|docs|runtime)\/[\w./-]+)$/.test(file) || !exists(file)) {
+        throw new Error('Missing design file: ' + file);
+      }
+      return { label, file };
+    });
+  }
+  const layers = rows('层', 4).map(([title, question, source, risk], i) => {
+    if (!title.startsWith((i + 1) + ' ')) throw new Error('Unexpected design layer: ' + title);
+    return { id: i + 1, title, question, sources: sources(source), risk };
+  });
+  if (layers.length !== 5) throw new Error('Expected five design layers');
+  function ids(value) {
+    const keys = value.split('、').map(Number);
+    if (keys.some((id, i) => !layers[id - 1] || id <= (keys[i - 1] ?? 0))) throw new Error('Invalid design layers: ' + value);
+    return keys;
+  }
+  const issues = rows('缺口层级', 4).map(([levels, symptom, reason, change]) => ({ layers: ids(levels), symptom, reason, change }));
+  const paths = rows('核对层级', 4).map(([levels, action, expected, source]) => ({
+    layers: ids(levels), action, expected, checks: sources(source).map(({ file }) => {
+      if (!/^scripts\/test-[\w-]+\.mjs$/.test(file)) throw new Error('Invalid design test: ' + file);
+      return path.posix.basename(file);
+    }),
+  }));
+  for (const { id, title } of layers) {
+    if (!paths.some(row => row.layers.includes(id))) throw new Error('No design acceptance path: ' + title);
+  }
+  return { layers, issues, paths };
+}
+
+// A suite can run several unrelated checks. Only the exact script (or a
+// flag-free npm alias) identifies which behavior a matrix cell exercises.
+export function linkDesignEvidence(paths, rows, commands, scripts) {
+  const canonical = key => /^node scripts\/([\w.-]+\.mjs)$/.exec(scripts[key])?.[1] ?? key;
+  const links = new Map();
+  const documented = commands.map(c => c.check);
+  for (const [index, path] of paths.entries()) {
+    for (const key of path.checks) {
+      if (!planOwner(key, documented, scripts)) throw new Error('Design check missing from acceptance table: ' + key);
+      const id = canonical(key);
+      if (!links.has(id)) links.set(id, { paths: [], cells: [] });
+      const link = links.get(id);
+      if (!link.paths.includes(index)) link.paths.push(index);
+    }
+  }
+  for (const { name, cells } of rows) {
+    for (const [rule, cell] of Object.entries(cells)) {
+      if (cell.status !== 'covered' && cell.status !== 'partial') continue;
+      for (const id of new Set(cell.checks.map(canonical))) {
+        links.get(id)?.cells.push({ name, rule, status: cell.status });
+      }
+    }
+  }
+  for (const [id, { cells }] of links) {
+    if (!cells.length) throw new Error('Design check missing from applicable journey rules: ' + id);
+  }
+  return key => links.get(canonical(key));
+}
+
 export function collectCoverage() {
   const inventory = componentInventory();
   const registry = json('src/design-system/typography-registry.json');
@@ -169,19 +248,24 @@ export function collectCoverage() {
     if (!filled(label) || !filled(description) || !hasFile(file)) errors.push('Invalid rule: ' + name);
   }
   const evidence = {};
+  const audit = readDesignAudit(read('docs/reference/design-system-audit.md'));
+  const auditChecks = new Set(audit.paths.flatMap(row => row.checks));
   const commands = acceptanceTable(read('docs/reference/design-acceptance.md'));
-  const checks = new Set([...commands.map(r => r.check), ...journeys.flatMap(j => Object.values(j.cells).flatMap(c => c.checks))]);
+  const linkFor = linkDesignEvidence(audit.paths, journeys, commands, scripts);
+  const checks = new Set([...auditChecks, ...commands.map(r => r.check), ...journeys.flatMap(j => Object.values(j.cells).flatMap(c => c.checks))]);
   for (const key of checks) {
     if (!checkExists(key)) errors.push('Missing check: ' + key);
     const npm = Object.hasOwn(scripts, key);
     const command = npm ? 'npm run ' + key : key.startsWith('cli/test/') ? 'npm --prefix cli test' : 'node scripts/' + key;
-    evidence[key] = { command, owner: planOwner(key, selected, scripts) };
+    const design = linkFor(key);
+    evidence[key] = { command, owner: planOwner(key, selected, scripts), ...(design && { design }) };
+    if (auditChecks.has(key) && !evidence[key].owner) errors.push('Design test missing from acceptance plan: ' + key);
     if (npm) for (const [, file] of scripts[key].matchAll(/(?:^|\s)(scripts\/[\w./-]+\.[cm]?[jt]s)\b/g)) {
       if (!hasFile(file)) errors.push('Missing npm script target: ' + file);
     }
   }
   if (errors.length) throw new Error([...new Set(errors)].join('\n') + '\nSee docs/reference/rule-coverage.md');
-  return { rules, journeys, inventory, commands, evidence,
+  return { rules, journeys, inventory, commands, evidence, audit,
     messages: en.size, surfaces: files.size, overlays: overlays.groups.flatMap(g => g.surfaces).length };
 }
 
@@ -194,6 +278,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   const data = collectCoverage();
   const planned = data.commands.filter(c => data.evidence[c.check].owner).length;
   console.log('PASS', data.journeys.length, 'journeys ×', Object.keys(data.rules).length, 'rules,',
+    data.audit.layers.length, 'design layers,', data.audit.paths.length, 'acceptance paths,',
     data.inventory.length, 'workbench entries,', data.surfaces, 'surface files,', data.overlays, 'overlays,',
     data.messages, 'message pairs.', planned + '/' + data.commands.length, 'documented commands in local plan.');
   if (process.argv.includes('--report')) {

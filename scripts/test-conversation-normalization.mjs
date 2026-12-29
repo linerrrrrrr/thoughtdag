@@ -47,6 +47,25 @@ try {
   assert.equal(oldSteps.nodes[0].data.instruction, 'Enter a city');
   console.log('PASS old steps become ordinary turns, retain text and answers, and stay stable across reloads');
 
+  const document = { id: 'pdf', name: 'Notes.pdf', type: 'application/pdf', content: 'JVBERg==' };
+  const materials = {
+    nodes: [
+      node('outline', { stepKind: 'markdown', question: '## Notes', study: { kind: 'chapter' } }),
+      node('paper', { stepKind: 'file', studyCards: [{ prompt: 'Private' }],
+        attachments: [{ ...document, studyReview: { planId: 'outline' } }] }),
+      node('list', { stepKind: 'todo', todo: { groups: [{ id: 'g', title: 'Keep me' }] } }),
+    ],
+    edges: [{ id: 'ref', source: 'outline', target: 'paper', data: { isAssociation: true } }],
+  };
+  const ordinary = normalizeConversationGraph(materials);
+  assert.deepEqual(ordinary.nodes[0], node('outline', { stepKind: 'markdown', question: '## Notes' }));
+  assert.deepEqual(ordinary.nodes[1], node('paper', { stepKind: 'file', attachments: [document] }));
+  assert.equal(ordinary.nodes[2], materials.nodes[2]);
+  assert.deepEqual(ordinary.edges, materials.edges);
+  assert.equal(materials.nodes[1].data.attachments[0].studyReview.planId, 'outline');
+  assert.deepEqual(normalizeConversationGraph(ordinary), ordinary);
+  console.log('PASS retired metadata leaves Markdown, PDF files, tasks and links intact');
+
   const origin = { runner: 'codex', sessionId: 'original', itemIds: [] };
   const imported = [node('before', { importSource: origin }), node('annotation', { stepKind: 'markdown', importSource: origin }),
     node('after', { importSource: origin }), node('outside')];
@@ -59,7 +78,7 @@ try {
     [onward, ...intentional, { ...incoming, target: 'after' }]);
   assert.deepEqual(healLegacyMarkdownEdges(imported, [incoming]), [incoming], 'preserve inputs without an imported onward turn');
   const saved = {
-    nodes: [node('opening', { isRoot: false, rolePrompt: 'Old inherited role', roleMode: 'set-next' }), node('source', { isBranch: true }), node('target', {
+    nodes: [node('opening', { isRoot: false, rolePrompt: 'Old inherited role', roleMode: 'set-next' }), node('source', { isBranch: true, condensedFrom: ['old-a', 'old-b'] }), node('target', {
       isRoot: true, isEvaluator: true, autoRerun: true, autoRerunRounds: 5, evaluatorTrigger: 'auto',
       rolePrompt: 'Old own role', roleMode: 'reset', roleSourceId: 'opening', roleSourceNodeId: 'opening', appliedRole: 'Old saved role',
       stepKind: 'review', fanoutRoles: [{ name: 'Old role', prompt: 'Old instruction' }],
@@ -76,6 +95,8 @@ try {
   const original = JSON.stringify(saved);
   const cleaned = normalizeConversationGraph(saved);
   assert.equal(JSON.stringify(saved), original, 'loading does not mutate the source backup');
+  assert.equal('condensedFrom' in cleaned.nodes[1].data, false, 'old copies shed the source ids');
+  assert.equal(cleaned.nodes[1].data.response, 'Answer source');
   assert.deepEqual(normalizeConversationGraph(cleaned), cleaned, 'reload and export cannot duplicate the selected quote');
   assert.equal(cleaned.nodes[2].data.response, 'Answer target', 'saved answers survive cleanup');
   assert.deepEqual(cleaned.nodes[2].data.responses, ['Answer target']);
@@ -143,7 +164,19 @@ try {
   assert.equal(branch.data.isAssociation, true);
   const mixed = { ...branch, data: { isAssociation: true } };
   const shared = { ...branch, data: { isBidirectional: true, contextOrder: 1, reverseContextOrder: 2 } };
-  assert.deepEqual(normalizeConversationGraph({ nodes: topics, edges: [mixed, shared] }).edges, [mixed, shared]);
+  assert.deepEqual(normalizeConversationGraph({ nodes: topics, edges: [mixed, shared] }).edges,
+    [mixed, { ...shared, animated: false, data: { isAssociation: true, contextOrder: 1 } }]);
+  const invalid = { ...mixed, target: 'ordinary' };
+  assert.deepEqual(normalizeConversationGraph({ nodes: topics, edges: [invalid] }).edges, []);
+  const importedMap = normalizeConversationGraph({
+    nodes: topics.slice(0, 2).map(n => ({ ...n, data: { ...n.data, mindMap: { ...style, kind: 'legacy' } } })),
+    edges: [{ ...branch, data: { ...branch.data, unknownFlag: true, label: 'Branch' } },
+      { id: 'note', source: 'child', target: 'map', data: { isAssociation: true, unknownFlag: true, label: 'Note' } }],
+  });
+  assert.deepEqual(importedMap.nodes.map(n => n.data.mindMap), [style, style]);
+  assert.deepEqual(importedMap.edges[0].data, { mindMap: true, isBidirectional: true, label: 'Branch' });
+  assert.deepEqual(importedMap.edges[1].data, { isAssociation: true, label: 'Note' });
+  assert.deepEqual(normalizeConversationGraph(importedMap), importedMap);
   assert.deepEqual(normalizeConversationGraph(restored), restored);
   console.log('PASS topic metadata, color validation and legacy two-way branch restore');
 } finally {

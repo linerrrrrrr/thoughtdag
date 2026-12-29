@@ -1,7 +1,4 @@
-// Hero video · Scene 1 — "直接追问，或摘到画布" / "Ask or clip"
-// Records the real app: load the example canvas → open the embedded PDF in
-// the MaterialReader → ask directly from a selected passage → select it again
-// and clip it → reveal both the wired Q&A and edge-less provenance-bearing note.
+// Hero video, scene 1. Clip a PDF passage to a separate canvas node and show its source page.
 // Usage: node record-hero-scene1.mjs [zh|en]   (default zh)
 // Output: video/public/scene1-<lang>.mp4 (1600×900, H.264, ≥6.5s effective).
 import { chromium } from '/Users/chatchan/Library/CloudStorage/Dropbox/Academic/1_Postdoc/ResearchIdeas/thoughtdag-main/node_modules/playwright-core/index.mjs';
@@ -23,16 +20,12 @@ const COPY = {
     exampleBtnFallback: '示例',
     fallbackFileText:
       '# 持续注意的回路机制\n\n持续注意的维持依赖工作记忆与外部线索的耦合回路：内部表征提供目标，环境线索按节拍把注意拉回目标。\n\n双任务实验显示，移除外部线索后，注意维持时间显著下降，说明回路的一半在环境里。',
-    question: '这段证据意味着什么？',
-    answer: '它说明结果依赖具体条件，而不是一个普遍效应。',
   },
   en: {
     exampleBtn: 'Load example canvas', // i18n en.ts landing.loadExample
     exampleBtnFallback: 'example',
     fallbackFileText:
       '# The loop mechanism of sustained attention\n\nSustained attention rides a coupled loop of working memory and external cues: internal representations hold the goal, and environmental cues pull attention back to it on a beat.\n\nDual-task experiments show that removing external cues sharply shortens sustained attention — half the loop lives in the environment.',
-    question: 'What does this evidence mean?',
-    answer: 'The result depends on a specific condition, not a universal effect.',
   },
 }[LANG];
 
@@ -65,13 +58,6 @@ await page.route('**/api/**', async (route) => {
     });
     return;
   }
-  if (req.url().includes('/api/stream')) {
-    // Never resolves during the take: the node keeps its honest loading state
-    // while the store-paced streaming below writes the visible answer.
-    await new Promise((r) => setTimeout(r, 120000));
-    await route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'data: [DONE]\n\n' }).catch(() => {});
-    return;
-  }
   await route.fulfill({ status: 200, contentType: 'application/json', body: '{"text":"ok"}' });
 });
 
@@ -80,7 +66,6 @@ await page.goto('http://localhost:5173');
 await page.addStyleTag({
   content: `
     [data-material-reader] > div { width: 97vw !important; height: 96vh !important; max-width: none !important; }
-    [data-reader-askbar] { left: 50% !important; top: auto !important; bottom: 38px !important; transform: translateX(-50%) !important; }
   `,
 });
 
@@ -93,7 +78,7 @@ if (await exampleBtn.count()) {
 }
 await page.waitForTimeout(2000);
 
-// strip the pre-grown reading-loop nodes so our ask lands on a clean page
+// Start the recording with just the source document in the reader.
 await page.evaluate(() => {
   const grown = ['brief-ask', 'brief-digest', 'ex-brief-ask', 'ex-brief-digest'];
   window.__store.setState((s) => ({
@@ -228,57 +213,6 @@ if (target.kind === 'span') {
     }
   }, [target.needle]);
 }
-await page.waitForSelector('[data-reader-askbar] textarea', { timeout: 5000 });
-await page.waitForTimeout(120);
-
-// ── ask directly from the selected passage: this creates a real context edge ──
-const askbar = page.locator('[data-reader-askbar]');
-await askbar.locator('textarea').fill(COPY.question);
-await page.waitForTimeout(120);
-await askbar.locator('button').last().click();
-await page.waitForTimeout(180);
-const questionId = await page.evaluate(() => window.__store.getState().selectedNodeId);
-if (!questionId) throw new Error('direct question did not land on the canvas');
-await page.evaluate(([id, answer]) => {
-  window.__store.setState((s) => ({
-    nodes: s.nodes.map((n) => n.id === id
-      ? {
-          ...n,
-          data: {
-            ...n.data,
-            response: answer,
-            responses: [answer],
-            responseIndex: 0,
-            isLoading: false,
-            tokenCount: 18,
-          },
-        }
-      : n),
-  }));
-}, [questionId, COPY.answer]);
-
-// Re-select the same source passage to show the second action: clip to canvas.
-await page.evaluate(([needle]) => {
-  const reader = document.querySelector('[data-material-reader]');
-  const walker = document.createTreeWalker(reader, NodeFilter.SHOW_TEXT);
-  let node;
-  while ((node = walker.nextNode())) {
-    const i = node.textContent?.indexOf(needle) ?? -1;
-    if (i >= 0 && node.parentElement?.offsetParent) {
-      const r = document.createRange();
-      r.setStart(node, i);
-      r.setEnd(node, Math.min(node.textContent.length, i + needle.length + 28));
-      const sel = getSelection();
-      sel.removeAllRanges();
-      sel.addRange(r);
-      node.parentElement.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-      return;
-    }
-  }
-}, [target.needle]);
-await page.waitForSelector('[data-reader-clip-markdown]', { state: 'visible', timeout: 5000 });
-await page.waitForTimeout(100);
-
 // ── clip the selected passage into an edge-less, page-linked note ────────
 const clipButton = page.locator('[data-reader-clip-markdown]');
 await clipButton.waitFor({ state: 'visible' });
@@ -293,21 +227,20 @@ const clipId = await page.evaluate(() => {
 });
 if (!clipId) throw new Error('clipped note did not land on the canvas');
 
-// Close the reader and frame the source, wired Q&A, and edge-less clip.
-await page.evaluate(([sourceId, askedId, clippedId]) => {
+// Show the source and the clipped note side by side.
+await page.evaluate(([sourceId, clippedId]) => {
   window.__store.setState((s) => ({
     nodes: s.nodes
-      .filter((n) => n.id === sourceId || n.id === askedId || n.id === clippedId)
+      .filter((n) => n.id === sourceId || n.id === clippedId)
       .map((n) => {
         if (n.id === sourceId) return { ...n, position: { x: 0, y: 260 }, data: { ...n.data, isCollapsed: false } };
-        if (n.id === askedId) return { ...n, position: { x: 590, y: 0 } };
-        return { ...n, position: { x: 590, y: 390 } };
+        return { ...n, position: { x: 590, y: 260 } };
       }),
-    edges: s.edges.filter((e) => e.source === sourceId && e.target === askedId),
+    edges: [],
     selectedNodeId: null,
     selectedNodeIds: [],
   }));
-}, [fileNodeId, questionId, clipId]);
+}, [fileNodeId, clipId]);
 await page.evaluate(() => window.__ui.getState().setReaderNodeId(null));
 await page.waitForTimeout(120);
 await page.evaluate(() => {

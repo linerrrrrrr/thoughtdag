@@ -6,6 +6,7 @@ import { constants } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { _electron } from 'playwright-core';
+import { clickDocumentAction } from './node-header-actions.mjs';
 import JSZip from 'jszip';
 import officePaths from '../../runtime/office-paths.cjs';
 
@@ -192,7 +193,7 @@ async function save(index, mode) {
 }
 
 async function close() {
-  await page.locator('[data-office-close]').first().click();
+  await clickDocumentAction(page.locator('.material-file-header').first(), '[data-office-close]');
   await page.locator('[data-office-open]').first().waitFor();
   assert.equal((await disk()).revision, lastRevision);
 }

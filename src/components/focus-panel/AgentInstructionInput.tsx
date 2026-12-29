@@ -72,7 +72,7 @@ export default function AgentInstructionInput({ nodeId, open, position, triggerR
       {error && <p className="editor-error mt-2" role="alert">{error}</p>}
       <div className="editor-actions mt-3">
         <button type="button" onClick={cancel} data-editor-action="cancel">{t('common.cancel')}</button>
-        <button type="button" className="agent-instruction-send" data-agent-instruction-send
+        <button type="button" data-button="primary" data-agent-instruction-send
           disabled={sending || !draft.trim() || !canSteerAgentNode(nodeId)} onClick={() => void send()}>
           <Send size={14} strokeWidth={1.75} />{t('common.send')}
         </button>

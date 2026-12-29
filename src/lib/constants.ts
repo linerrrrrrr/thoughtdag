@@ -13,8 +13,8 @@ export const PDF_VISION_PAGE_THRESHOLD = 10;
 // Undo stack depth (full-graph snapshots).
 export const HISTORY_LIMIT = 50;
 
-// Initial width for the first card of each kind on a canvas.
-export const DEFAULT_NODE_WIDTH = 700;
+// Independent cards use a fixed width in canvas units, regardless of zoom.
+export const DEFAULT_NODE_WIDTH = 800;
 
 // Legacy conversation cards saved without an explicit width.
 export const NODE_CSS_WIDTH = 520;

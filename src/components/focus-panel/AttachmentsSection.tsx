@@ -37,24 +37,24 @@ export default function AttachmentsSection({
   const hasContent = attachments.length > 0 || inherited.length > 0;
 
   return (
-    <div className="panel-card px-4 py-3">
-      <details open className="group">
-        <summary className="text-control font-semibold text-warm-ink hover:text-ink transition-colors flex items-center gap-1.5 select-none">
-          <ChevronRight size={12} strokeWidth={1.75} className="transition-transform group-open:rotate-90" />
-          {t('attach.title')}
+    <div className="panel-card">
+      <details open>
+        <summary data-disclosure="panel" className="focus-material-heading font-semibold text-warm-ink hover:text-ink transition-colors">
+          <ChevronRight size={12} strokeWidth={1.75} data-disclosure-indicator aria-hidden />
+          <span data-disclosure-label>{t('attach.title')}</span>
           {hasContent && (
-            <span className="text-ink-faint font-normal ml-1">
+            <span data-disclosure-meta className="text-ink-faint font-normal ml-1">
               {fmt(t('attach.local'), { n: attachments.length })}{inherited.length > 0 ? ` ${fmt(t('attach.inheritedBadge'), { n: inherited.length })}` : ''}
             </span>
           )}
         </summary>
-        <div className="mt-2 space-y-3">
+        <div className="focus-material-body space-y-3">
           {/* Local attachments */}
           {attachments.length > 0 && (
             <div className="space-y-1.5">
               <span className="text-control text-ink-faint font-medium">{t('attach.thisNode')}</span>
               {attachments.map((att) => {
-                return <div key={att.id} className="flex items-center gap-2 bg-wash rounded-content px-3 py-2 group">
+                return <div key={att.id} data-action-scope className="flex items-center gap-2 bg-wash rounded-content px-3 py-2">
                   <div className="min-w-0 flex-1">
                     <AttachmentRowButton attachment={att} owner={nodeId} origin={nodeId}>
                     <span className="text-meta text-ink-faint">
@@ -100,7 +100,7 @@ export default function AttachmentsSection({
                   {!isViewerMode && <button
                     data-export-omit="edit" onClick={() => removeAttachment(nodeId, att.id)}
                     aria-label={t('actions.removeAttachment')}
-                    className="text-ink-faint hover:text-danger transition-colors shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                    data-reveal-action className="text-ink-faint hover:text-danger transition-colors shrink-0"
                   >
                     <X size={14} strokeWidth={1.75} />
                   </button>}

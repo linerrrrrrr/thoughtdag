@@ -68,6 +68,30 @@ try {
   write('sample.html', document);
   broken(dock, content.replace('data-type-surface="node-input"', 'data-type-surface="portal"'), /\.dock must use/);
   broken(dock, content.replace('source', 'source<span className="dock" data-type-surface="node-input">duplicate</span>'), /applies its scale twice/);
+  // The two reciprocal conversions are the only permitted scale inside
+  // each registered parent. An absolute zoom or repeated conversion fails.
+  for (const [outer, inner, ratio] of [
+    ['conversation', 'node-prose', 'var(--node-prose-ratio, 1)'],
+    ['canvas-object', 'material-control', 'calc(1 / var(--node-prose-ratio, 1))'],
+  ]) {
+    const bounds = { ...manifest.boundaries, [dock]: { '.outer': outer, '.inner': inner } };
+    write(registryFile, JSON.stringify({ ...manifest, boundaries: bounds }));
+    const box = `<span className="inner" data-type-surface="${inner}">status</span>`;
+    const component = `export default function Dock(){return <div className="outer" data-type-surface="${outer}">${box}</div>}`;
+    const rules = css + `[data-type-surface="${outer}"]{zoom:var(--canvas-node-control-scale)}
+      [data-type-surface="${outer}"] [data-type-surface="${inner}"]{zoom:${ratio}}`;
+    write(dock, component);
+    write(sheet, rules);
+    assert.equal(diagnostics(), '');
+    broken(sheet, rules.replace(ratio, 'var(--canvas-conversation-scale)'), /applies its scale twice/);
+    broken(dock, component.replace('status', box), /applies its scale twice/);
+    broken(dock, component.replace(`data-type-surface="${inner}"`, ''), /must use data-type-surface/);
+  }
+  write(registryFile, JSON.stringify(manifest));
+  write(dock, content);
+  write(sheet, css);
+  broken('src/index.css', tokens + '\n.test { --canvas-node-control-scale: 1 }', /can only be defined by/);
+  broken('src/index.css', tokens + '\n.test { --node-prose-ratio: 2 }', /can only be defined by/);
   broken(owner, app.replace('<Dock/>', '<Dock/><span>Uncompensated</span>'), /canvas-geometry contains text/);
   broken(owner, app.replace('<Dock/>', '<Dock/>{flag && <span>{t("source")}</span>}'), /canvas-geometry contains text/);
   broken(owner, app.replace('export function Card', 'function Bare(){ return <span>unguarded</span>; }\nexport function Card').replace('<Dock/>', '<Bare/>'), /canvas-geometry contains text/);

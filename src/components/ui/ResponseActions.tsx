@@ -69,12 +69,23 @@ export function MessageCopyButton({ kind, text }: { kind: 'question' | 'response
   </>;
 }
 
+export function DeleteResponseVersion({ nodeId, index }: { nodeId: string; index: number }) {
+  const t = useT();
+  if (isViewerMode) return null;
+  return <button type="button"
+    className="nodrag object-action-danger grid size-8 shrink-0 place-items-center rounded-control focus-visible:outline-2 focus-visible:outline-accent" data-icon-only
+    onClick={event => { event.stopPropagation(); useStore.getState().deleteVersion(nodeId, index); }}
+    aria-label={t('common.deleteVersion')}>
+    <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
+  </button>;
+}
+
 export function ResponseVersions({ nodeId, index, count, allowDelete = true }: {
   nodeId: string; index: number; count: number; allowDelete?: boolean;
 }) {
   const t = useT();
   const navigate = (direction: 'prev' | 'next') => useStore.getState().navigateVersion(nodeId, direction);
-  return <div className="nodrag ml-1 inline-flex shrink-0 items-center gap-1.5 text-control text-ink-muted"
+  return <div data-response-versions className="nodrag ml-1 inline-flex shrink-0 items-center gap-1.5 text-control text-ink-muted"
     onClick={event => event.stopPropagation()}>
     <div role="group" aria-label={t('actions.responseVersions')}
       className="inline-flex items-center rounded-content border border-line">
@@ -89,11 +100,6 @@ export function ResponseVersions({ nodeId, index, count, allowDelete = true }: {
         <ChevronRight size={15} strokeWidth={1.75} aria-hidden="true" />
       </button>
     </div>
-    {allowDelete && !isViewerMode && <button type="button"
-      className="object-action-danger grid size-8 place-items-center rounded-control focus-visible:outline-2 focus-visible:outline-accent" data-icon-only
-      onClick={() => useStore.getState().deleteVersion(nodeId, index)}
-      aria-label={t('common.deleteVersion')}>
-      <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-    </button>}
+    {allowDelete && <DeleteResponseVersion nodeId={nodeId} index={index} />}
   </div>;
 }

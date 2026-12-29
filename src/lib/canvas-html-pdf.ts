@@ -5,7 +5,25 @@ import { MessageSquare } from 'lucide-react';
 import { fmt, t } from '../i18n';
 import type { Attachment, PdfAnnotation } from '../types';
 import { loadPdfjs, readPdfPageBytes } from './pdf-document-cache';
-import { isPdfPointNote } from './pdf-mark';
+import { openPdf } from './attachments';
+import { isPdfPointNote, pdfInkGroups, pdfInkStyle, pdfQuadClip } from './pdf-mark';
+
+// The live canvas renders only nearby pages. Export the entire saved document,
+// including topics which were folded or editing when the export started.
+export async function exportTopicPages(root: HTMLElement, pdf: string, text: string) {
+  const doc = await openPdf(pdf);
+  try {
+    root.hidden = false;
+    root.replaceChildren();
+    for (let i = 1; i <= doc.numPages; i++) {
+      const image = document.createElement('img');
+      Object.assign(image, await pageImage(await doc.getPage(i)));
+      image.alt = i === 1 ? text : '';
+      image.loading = 'lazy';
+      root.append(image);
+    }
+  } finally { await doc.destroy(); }
+}
 
 async function pageImage(page: PDFPageProxy) {
   const natural = page.getViewport({ scale: 1 });
@@ -30,9 +48,7 @@ function pageFigure(page: number, src: string | undefined, marks: PdfAnnotation[
   figure.className = 'pdf-document-page-wrap';
   const label = fmt(t('pdfDocument.page'), { page });
   const caption = document.createElement('figcaption');
-  const pageLabel = document.createElement('div');
-  pageLabel.className = 'pdf-document-page-label text-meta text-ink-faint';
-  pageLabel.textContent = label;
+  figure.setAttribute('aria-label', label);
   const sheet = document.createElement('div');
   sheet.className = 'pdf-sheet pdf-document-page';
   sheet.setAttribute('data-pdf-page', '');
@@ -45,11 +61,14 @@ function pageFigure(page: number, src: string | undefined, marks: PdfAnnotation[
     image.loading = 'lazy';
     sheet.append(image);
   }
-  for (const mark of marks) {
+  const overlay = document.createElement('div');
+  overlay.className = 'pdf-document-ink';
+  for (const group of pdfInkGroups(marks)) {
+    const mark = group[0], style = pdfInkStyle(group);
     let anchor: HTMLElement | undefined;
-    for (const rect of mark.rects ?? []) {
+    for (const [i, rect] of mark.rects.entries()) {
       if (!src || rect.length !== 4 || !rect.every(Number.isFinite)) continue;
-      const [left, top, width, height] = rect.map(value => `${Math.max(0, Math.min(1, value)) * 100}%`);
+      const [left, top, width, height] = rect.map(value => value * 100 + '%');
       const ink = document.createElement('button');
       anchor ??= ink;
       ink.type = 'button';
@@ -57,33 +76,40 @@ function pageFigure(page: number, src: string | undefined, marks: PdfAnnotation[
       ink.dataset.pdfAnnotation = mark.id;
       ink.setAttribute('aria-label', mark.comment || mark.text || t('pdfDocument.savedMark'));
       if (isPdfPointNote(mark)) ink.dataset.pointNote = '';
-      const backgroundColor = /^#[\da-f]{6}$/i.test(mark.color) ? mark.color : '#f4cc48';
-      Object.assign(ink.style, { left, top, width, height, backgroundColor });
-      sheet.append(ink);
+      Object.assign(ink.style, { left, top, width, height, ...style, pointerEvents: 'auto', clipPath: pdfQuadClip(mark, i) ?? '' });
+      overlay.append(ink);
     }
-    if (anchor) {
+    const comment = group.find(entry => entry.comment);
+    if (anchor && comment) {
       const pin = document.createElement('button');
       pin.type = 'button';
       pin.className = 'pdf-document-comment-pin';
-      pin.dataset.pdfCommentPin = mark.id;
+      pin.dataset.pdfCommentPin = comment.id;
       pin.style.top = anchor.style.top;
-      pin.setAttribute('aria-label', mark.comment || t('pdfDocument.savedMark'));
+      pin.setAttribute('aria-label', comment.comment!);
       pin.innerHTML = renderToStaticMarkup(createElement(MessageSquare, { size: 13 }));
       sheet.append(pin);
-    } else {
-      anchor = document.createElement('span');
-      caption.append(anchor);
     }
-    anchor.dataset.pdfMark = mark.id;
-    for (const text of [mark.text, mark.comment]) {
-      if (!text) continue;
-      const note = document.createElement('p');
-      note.dataset.readingPdfNote = mark.id;
-      note.textContent = text;
-      caption.append(note);
+    for (const entry of group) {
+      // Each connection still needs its own destination in a static export.
+      const target = anchor && entry === mark ? anchor : document.createElement('span');
+      if (!anchor) caption.append(target);
+      else if (target !== anchor) {
+        Object.assign(target.style, { position: 'absolute', inset: '0', pointerEvents: 'none' });
+        anchor.append(target);
+      }
+      target.dataset.pdfMark = entry.id;
+      for (const text of [entry.text, entry.comment]) {
+        if (!text) continue;
+        const note = document.createElement('p');
+        note.dataset.readingPdfNote = entry.id;
+        note.textContent = text;
+        caption.append(note);
+      }
     }
   }
-  figure.append(pageLabel, sheet);
+  if (overlay.childElementCount) sheet.append(overlay);
+  figure.append(sheet);
   if (caption.hasChildNodes()) figure.append(caption);
   return figure.outerHTML;
 }

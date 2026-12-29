@@ -10,17 +10,23 @@ Use this page to locate the main areas of the app. The labels and gestures below
 
 Use the upper-left toolbar to switch canvases or choose the default answer model. The model menu also has a shortcut to its settings.
 
-Click the activity icon beside the model picker to open **Tasks and usage**. The number counts running node tasks across all canvases in this window. Tasks and prompt queues you started keep running when you switch canvases. Click a task to return to its canvas and select its node. Open a task marked **Needs input** to respond there. The panel also shows remaining usage, reset times and credits when the connected Codex account provides them.
+Click the pulse icon in a rounded square beside the model picker to open **Tasks and usage**. The number counts running node tasks across all canvases in this window. Tasks and prompt queues you started keep running when you switch canvases. Click a task to return to its canvas and select its node. Open a task marked **Needs input** to respond there. The panel also shows remaining usage, reset times and credits when the connected Codex account provides them.
 
 The upper-right toolbar provides the following controls.
 
 - **Settings** opens a large dialog centered over the canvas. Choose a category under **Canvas** or [**Models and tools**](/guides/models-tools#connect-and-select-a-model). On narrow screens, use the category selector at the top.
 - [**Frame navigator**](/guides/canvas-projects#use-frames), shown only when frames exist;
 - [**Search nodes**](/guides/canvas-projects#find-a-node) and [**Local auto-backup**](/guides/data-sharing#automatic-folder-backup);
-- [**Layout**](/guides/canvas-projects#arrange-the-graph) arranges nodes on the current canvas or within the selection. **Settings → Connection routing** controls the default path, bends and obstacle avoidance across canvases on this device. Example layouts affect only the preview.
+- [**Layout**](/guides/canvas-projects#arrange-the-graph) arranges nodes on the current canvas or within the selection. **Settings → Connection routing** controls the default path, bends and obstacle avoidance across canvases on this device. Dragging either sample node affects only the preview.
 - [**More actions**](#more-actions-menu), [undo and redo](/guides/data-sharing#recover-changes).
 
 Under **Settings → Appearance & controls**, choose the language, theme and canvas background. Grid paper also enables node snapping. **Show annotations** controls the visibility of frames and unconnected material nodes. Under **Node display**, choose the default detail level, typography and input area layout.
+
+In full view, click the chat icon in a document, Markdown, or link node’s header to start or resume a side chat. On code and to-do nodes, use **Node actions** in the header. Choose **New side chat** from the node menu for a separate conversation.
+
+Select text in an answer, material, or code preview and click **Ask** beside it. You can also click **Ask about text** in the left toolbar first, then drag over the passage. Selecting the same passage again reopens its conversation. PDF and Office previews need selectable text. Quoting a passage leaves the file’s annotations unchanged. Under **Settings → Appearance & controls → Canvas controls**, you can turn each entry on or off independently. When both are off, you can still start a side chat from a node.
+
+A side chat docked on the left fills the visible height of its node. As you pan up or down, the side chat shrinks to its minimum height and stays that size as it moves off the canvas with the node. Pan back to continue editing your draft.
 
 ### **More actions** menu
 
@@ -30,7 +36,7 @@ The upper-right **⋯** contains lower-frequency canvas-wide actions:
 |---|---|
 | [**All highlights**](/guides/organize#highlight-and-weave) | Collects every highlight on the canvas for locating, weaving, or Markdown export. Appears only when highlights exist. |
 | [**All materials**](/guides/materials#other-material-flows) | Lists files, images, links, and other material nodes and locates them on the canvas. Appears only when material exists. |
-| [**Condense**](/guides/organize#condense-a-path) | Finds conversation runs whose granularity can drop and creates a condensed copy beside the original graph. The original stays unchanged. |
+| [**Condense**](/guides/organize#condense-a-path) | Combines each selected run into one regular Q&A node in a copy to the right. The original stays unchanged. |
 | [**Diagnose canvas**](/features#organize-and-review) | Reports structural issues such as residual edges, shadow references, blind-pool breaches, and unusually long chains; it does not silently repair them. |
 | [**Export canvas**](/guides/data-sharing#manual-import-and-export) | Saves the full canvas as a JSON file with an optional read-only mark. |
 | [**Share canvas (.html)**](/guides/data-sharing#share-a-canvas-file) | Saves an offline browser view with the sender's global and per-node detail settings. |
@@ -44,7 +50,7 @@ Menu items depend on what the current canvas contains.
 
 ## 2. Canvas
 
-The canvas is the main workspace. Hold the middle or right mouse button and drag to pan, or hold Space and left-drag. The wheel and two-finger scrolling pan by default. Pinch or use ⌘/Ctrl + scroll to zoom. Turn off **Wheel pans the canvas** under **Settings → Appearance & controls** to zoom with the wheel. Left-drag on empty space to box-select, double-click empty space to create a question, and drag a node to reposition it. Selecting one or more nodes opens [Object format](/guides/canvas-projects#object-format-panel) below the toolbar, with **Align** and a direct **Create frame** button. Zoom controls appear at the bottom, and the minimap can also pan and zoom the view. See [Canvas, navigation, and frames](/guides/canvas-projects) for the complete interaction guide.
+The canvas is the main workspace. Hold the middle or right mouse button and drag to pan, or hold Space and left-drag. The wheel and two-finger scrolling pan by default. Pinch or use ⌘/Ctrl + scroll to zoom. Turn off **Wheel pans the canvas** under **Settings → Appearance & controls** to zoom with the wheel. Left-drag on empty space to box-select, double-click empty space to create a question, and drag a node to reposition it. Select one or more nodes to open [Selection properties](/guides/canvas-projects#object-format-panel), where you can open the **Align** menu or click **Create frame** to group the selected nodes. Zoom controls appear at the bottom, and the minimap can also pan and zoom the view. See [Canvas, navigation, and frames](/guides/canvas-projects) for the complete interaction guide.
 
 ## 3. Nodes
 
@@ -52,8 +58,8 @@ The canvas has three main node families:
 
 | Type | What it stores | How to create and open it |
 | --- | --- | --- |
-| **Question and answer** | One question and its answer versions | Ask a question or continue from an existing answer; double-click the node to open the [floating panel](/guides/conversations#floating-panel-areas) |
-| **Markdown node** | Editable text or Markdown | Create a Markdown node, or paste ordinary text onto the canvas |
+| **Conversation** | One question and its answer versions | Ask a question or continue from an existing answer. Double-click the blank area of the header to open [node details](/guides/conversations#floating-panel-areas) |
+| **Markdown node** | Editable text or Markdown | Choose **Documents → New Markdown node** on the left toolbar or paste ordinary text onto the canvas |
 | **Material** | PDFs, images, Word `.docx`, HTML, Markdown, plain text and common code files, plus web snapshots | Drop or paste a file; pasting a single web URL stores the fetched page and timestamp; double-click to enter the [material reader](/guides/materials#understand-the-reader) |
 
 A question-and-answer node stores one question and its answer versions. **Double-click the question** to edit it; use the **pencil button** at the end of an answer to edit that answer. **Right-click a node** for its action menu; see [Conversation nodes and panel](/guides/conversations#node-right-click-menu).
@@ -72,7 +78,7 @@ After a longer answer finishes, ThoughtDAG generates a short map summary in the 
 
 These icons are **not additional node types**. They are semantic navigation marks and do not change the node content or automatically change model context. Short or unclassified exchanges remain neutral dots in the farthest zoom tier.
 
-Reviewer and condensed nodes use their own dedicated marks. See [Versions, staleness, and replay](/guides/versions-replay) and [Merge, highlight, and condense](/guides/organize) for their behavior.
+[Condense](/guides/organize#condense-a-path) creates ordinary Q&A nodes. Their headers, search results and minimap colors follow the same rules as other turns.
 
 ![English node right-click menu](/screenshots/interface-overview/en/node-context-menu-en.png)
 
@@ -83,9 +89,9 @@ Reviewer and condensed nodes use their own dedicated marks. See [Versions, stale
 
 Selecting a convertible wire shows its token estimate and conversion action. You can also delete the wire. See [Control context](/guides/context-control).
 
-## 5. Floating panel
+## 5. Node details {#_5-floating-panel}
 
-The [floating panel](/guides/conversations#floating-panel-areas) shows the full question and answer, active version, highlights, token estimates, attachments, and recall. It floats above the canvas without changing node positions. Conversation details have no context-node list or source-ordering section.
+[Node details](/guides/conversations#floating-panel-areas) can stay open on the right while you read material on the left. Use **Conversation** to edit the name and summary, review highlights, read the exchange and switch versions. **Materials** shows the token estimate, attachments, recall results and related conversations.
 
 ## 6. Continue on the canvas
 

@@ -53,6 +53,18 @@ const choose = async (field, value) => {
 const chosen = async field => field === 'avoid'
   ? (await item('routing-avoid').getByRole('switch').getAttribute('aria-checked')) === 'true' ? 'on' : 'off'
   : item(`routing-${field}`).locator('input[type="number"]').inputValue();
+const sliderLimits = field => item(`routing-${field}`).getByRole('slider').evaluate(el => [Number(el.min), Number(el.max)]);
+const expectDefaultControls = async () => {
+  for (const [field, value, min, max, inputMax] of [
+    ['curvature', '50', 25, 75, 100], ['endpoint-perpendicularity', '100', 50, 100, 100], ['lead-length', '2', 0, 8, 120],
+  ]) {
+    const group = item(`routing-${field}`);
+    assert.equal(await chosen(field), value);
+    assert.equal(await group.getByRole('slider').inputValue(), value);
+    assert.deepEqual(await sliderLimits(field), [min, max]);
+    assert.deepEqual(await group.getByRole('spinbutton').evaluate(el => [Number(el.min), Number(el.max)]), [0, inputMax]);
+  }
+};
 const storedPreferences = () => page.evaluate(() => JSON.parse(localStorage.getItem('thoughtdag.edgeRouting') ?? 'null'));
 const graph = () => page.evaluate(() => {
   const state = window.__store.getState();
@@ -80,7 +92,26 @@ const routing = () => page.evaluate(() => ['curve', 'orthogonal'].map(id => {
 const paths = async () => (await routing()).map(edge => edge.d);
 const preview = kind => item('routing-' + kind + '-preview');
 const routeMode = value => item('routing-mode').locator(`input[value="${value}"]`);
-const scene = value => item('routing-scene').locator(`input[value="${value}"]`);
+const previewNode = id => page.locator(`[data-preview-node="${id}"]`);
+const previewPositions = () => item('preview-node').evaluateAll(nodes => nodes.map(node =>
+  [node.x.baseVal.value, node.y.baseVal.value]));
+const dragPreviewNode = async (id, [x, y], beforeRelease) => {
+  const node = previewNode(id);
+  await node.scrollIntoViewIfNeeded();
+  const [start, end] = await node.evaluate((rect, [x, y]) => {
+    const matrix = rect.getScreenCTM();
+    // Grab away from the center to catch jumps at pointer down and under interface zoom.
+    return [[rect.x.baseVal.value, rect.y.baseVal.value], [x, y]].map(([left, top]) => {
+      const point = new DOMPoint(left + 12, top + 8).matrixTransform(matrix);
+      return [point.x, point.y];
+    });
+  }, [x, y]);
+  await page.mouse.move(...start);
+  await page.mouse.down();
+  await page.mouse.move(...end, { steps: 5 });
+  if (beforeRelease) await beforeRelease();
+  await page.mouse.up();
+};
 const previewPath = kind => preview(kind).locator('[data-preview-route]').getAttribute('d');
 const previewClearance = () => preview('avoidance').evaluate(svg => {
   const path = svg.querySelector('[data-preview-route]');
@@ -201,9 +232,7 @@ try {
   assert.equal(await page.locator('[data-layout-tab]').count(), 0);
   assert.equal(await chosen('avoid'), 'on');
   assert.equal(await chosen('clearance'), '20');
-  assert.equal(await chosen('curvature'), '25');
-  assert.equal(await chosen('lead-length'), '28');
-  assert.equal(await chosen('endpoint-perpendicularity'), '100');
+  await expectDefaultControls();
   const panel = item('settings-panel');
   const fixedInputs = item('connection-layout-enabled');
   assert.equal(await fixedInputs.count(), 0);
@@ -220,48 +249,158 @@ try {
   await open();
   await settled();
   for (const kind of ['curve', 'avoidance']) {
-    assert.equal(await panel.getByRole('img', { name: /\S/ }).and(preview(kind)).count(), 1, kind + ' preview has an accessible name');
+    const role = kind === 'curve' ? 'group' : 'img';
+    assert.equal(await panel.getByRole(role, { name: /\S/ }).and(preview(kind)).count(), 1, kind + ' preview has an accessible name');
     assert.equal(await preview(kind).locator('text:visible').count(), 0, kind + ' preview contains only the diagram');
   }
   for (const name of ['中段弯曲程度', '两端直线长度', '转弯时机', '避让距离']) {
-    assert.equal(await panel.getByRole('spinbutton', { name, exact: true }).isVisible(), true, name + ' keeps its field label');
+    const number = panel.getByRole('spinbutton', { name, exact: true });
+    assert.equal(await number.isVisible(), true, name + ' keeps its field label');
     const slider = panel.getByRole('slider', { name, exact: true });
-    assert.ok(await slider.evaluate(el => document.getElementById(el.getAttribute('aria-describedby'))?.innerText.trim()));
+    const help = panel.getByRole('button', { name: `查看「${name}」说明` });
+    const hint = await help.getAttribute('data-tooltip');
+    assert.ok(hint);
+    assert.equal(await panel.getByText(hint, { exact: true }).isVisible(), false);
+    for (const control of [number, slider, help]) {
+      assert.equal(await control.evaluate(el => document.getElementById(el.getAttribute('aria-describedby'))?.textContent), hint);
+    }
   }
   assert.equal(await panel.getByRole('slider').count(), 4, 'each routing value has one slider');
+  await panel.screenshot({ path: output + '/defaults-zh.png' });
+  const help = item('routing-curvature').getByRole('button');
+  const bendSlider = item('routing-curvature').getByRole('slider');
+  const tip = page.getByRole('tooltip');
+  const beforeHelp = await storedPreferences();
+  await help.scrollIntoViewIfNeeded();
+  const sliderPosition = await bendSlider.boundingBox();
+  await help.hover();
+  await tip.waitFor();
+  assert.equal(await tip.innerText(), '数值越大，中段的弯曲越明显。');
+  await page.mouse.move(0, 0);
+  await tip.waitFor({ state: 'hidden' });
+  await item('routing-curvature').getByRole('spinbutton').press('Shift+Tab');
+  await tip.waitFor();
+  assert.equal(await help.evaluate(el => el === document.activeElement), true);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await tip.waitFor({ state: 'hidden' });
+  assert.ok(await panel.isVisible(), 'Escape closes only the activated help');
+  await help.click();
+  await page.mouse.move(0, 0);
+  assert.equal(await tip.innerText(), await help.getAttribute('data-tooltip'));
+  assert.deepEqual(await bendSlider.boundingBox(), sliderPosition, 'showing help keeps the slider in place');
+  await help.click();
+  await tip.waitFor({ state: 'hidden' });
+  const timing = item('routing-endpoint-perpendicularity');
+  await timing.getByRole('button').click();
+  const textBox = await tip.boundingBox();
+  const next = item('routing-lead-length');
+  const nextLabel = await next.locator('label[for]').boundingBox();
+  assert.ok(textBox.y + textBox.height <= nextLabel.y || textBox.x >= nextLabel.x + nextLabel.width,
+    'The explanation leaves the next title readable');
+  const track = await next.getByRole('slider').boundingBox();
+  const x = (Math.max(textBox.x, track.x) + Math.min(textBox.x + textBox.width, track.x + track.width)) / 2;
+  const y = track.y + track.height / 2;
+  assert.ok(x > track.x && x < track.x + track.width && x > textBox.x && x < textBox.x + textBox.width &&
+    y >= textBox.y && y < textBox.y + textBox.height, JSON.stringify({ textBox, track }));
+  assert.ok(await tip.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), { x, y }));
+  await page.mouse.click(x, y);
+  assert.equal(await chosen('lead-length'), '2', 'clicking the explanation cannot move the slider behind it');
+  assert.equal(await chosen('endpoint-perpendicularity'), '100');
+  assert.ok(await panel.isVisible());
+  const avoidHelp = panel.getByRole('button', { name: '查看「避开其他节点」说明' });
+  await avoidHelp.click();
+  assert.equal(await tip.innerText(), '连线尽量绕过途中的节点。');
+  await page.keyboard.press('Tab');
+  await tip.waitFor({ state: 'hidden' });
+  assert.equal(await item('routing-avoid').getByRole('switch').evaluate(el => el === document.activeElement), true);
+  assert.deepEqual(await storedPreferences(), beforeHelp);
+  check('routing help works on hover, keyboard focus and activation without moving fields or saving settings');
   const initialAvoidancePath = await previewPath('avoidance');
   const initialCurvePath = await previewPath('curve');
+  assert.equal(await item('routing-preview').locator(':scope > :not(svg)').count(), 0, 'the preview has no caption');
+  assert.ok(await preview('curve').evaluate(svg => {
+    const diagram = svg.getBoundingClientRect(), panel = svg.parentElement.getBoundingClientRect();
+    return Math.abs(diagram.top + diagram.bottom - panel.top - panel.bottom) < 1;
+  }), 'the diagram is vertically centered in the preview');
   const field = 'endpoint-perpendicularity';
   const sampleSelector = '[data-routing-curve-preview] [data-preview-route]';
   assert.equal(await item('routing-reset').isDisabled(), true);
-  const prefsBeforeScenes = await storedPreferences();
-  const canvasBeforeScenes = await paths();
-  await scene('offset').focus();
-  await page.keyboard.press('ArrowRight');
-  assert.ok(await scene('shallow').isChecked());
+  await expectNormalEnds(2, sampleSelector);
+  const prefsBeforeDrag = await storedPreferences();
+  const canvasBeforeDrag = await paths();
+  const initialPositions = await previewPositions();
+  const [source, target] = initialPositions;
+  assert.equal(await item('routing-scene').count(), 0);
+  assert.equal(await preview('curve').getByRole('group', { name: /方向键/ }).count(), 2);
+  assert.equal(await previewNode('source').evaluate(node => getComputedStyle(node).cursor), 'grab');
+  await dragPreviewNode('source', [129, 46]);
+  assert.deepEqual(await previewPositions(), [[129, 46], target]);
   assert.notEqual(await previewPath('curve'), initialCurvePath);
-  assert.equal(await preview('curve').getAttribute('data-preview-out'), 'right');
-  await page.keyboard.press('ArrowRight');
-  assert.ok(await scene('stacked').isChecked());
+  const previousPort = await preview('curve').getAttribute('data-preview-in');
+  await dragPreviewNode('target', [129, 138], async () => {
+    assert.equal(await previewNode('target').evaluate(node => getComputedStyle(node).cursor), 'grabbing');
+    assert.deepEqual(await previewPositions(), [[129, 46], [129, 138]]);
+    assert.equal(await preview('curve').getAttribute('data-preview-in'), previousPort, 'dragging retains the attached port');
+  });
   assert.equal(await preview('curve').getAttribute('data-preview-out'), 'bottom');
   assert.equal(await preview('curve').getAttribute('data-preview-in'), 'top');
   assert.ok(await page.locator(sampleSelector).evaluate(path => {
     const length = path.getTotalLength();
     return Math.abs(length - (path.getPointAtLength(length).y - path.getPointAtLength(0).y)) < 0.01;
   }), 'stacked topics keep a straight vertical connection');
-  assert.ok(await item('routing-shortened').isVisible(), 'the preview distinguishes available space from the requested value');
-  assert.equal(await chosen('lead-length'), '28');
+  assert.equal(await item('routing-shortened').count(), 0, 'the default leads fit the stacked example');
+  assert.equal(await chosen('lead-length'), '2');
   await panel.screenshot({ path: output + '/stacked.png' });
-  await item('routing-scene').locator('label:has(input[value="offset"])').click();
+  await previewNode('target').press('ArrowLeft');
+  await previewNode('source').press('Shift+ArrowDown');
+  assert.deepEqual(await previewPositions(), [[129, 56], [128, 138]]);
+  await dragPreviewNode('source', [225, 138]);
+  assert.equal(await preview('curve').getAttribute('data-preview-out'), 'left', 'both nodes can cross and share a row');
+  assert.equal(await preview('curve').getAttribute('data-preview-in'), 'right');
+  await dragPreviewNode('source', [-90, -75]);
+  assert.deepEqual(await previewPositions(), [[4, 4], [128, 138]], 'pointer capture keeps the whole node within reach');
+  await dragPreviewNode('source', source);
+  await dragPreviewNode('target', target);
   assert.equal(await item('routing-shortened').count(), 0);
   assert.equal(await previewPath('curve'), initialCurvePath);
-  assert.deepEqual(await storedPreferences(), prefsBeforeScenes);
-  (await paths()).forEach((path, index) => samePath(path, canvasBeforeScenes[index], 'previewing does not change canvas paths'));
+  assert.equal(await item('routing-reset').isDisabled(), true);
+  assert.deepEqual(await storedPreferences(), prefsBeforeDrag);
+  (await paths()).forEach((path, index) => samePath(path, canvasBeforeDrag[index], 'previewing does not change canvas paths'));
   assert.deepEqual(await graph(), originalGraph);
-  check('example layouts choose real ports without writing preferences, positions or history');
+  check('both preview nodes move freely and choose real ports without writing preferences, canvas positions or history');
+  await dragPreviewNode('target', [source[0], target[1]]);
+  await choose('lead-length', '28');
+  assert.match(await item('routing-shortened').textContent(), /[\d.]+ px/);
+  assert.equal(await item('routing-shortened').isVisible(), false, 'shortening details stay in the accessible description');
+  assert.deepEqual(await sliderLimits('lead-length'), [0, 120]);
+  const leadSlider = item('routing-lead-length').getByRole('slider');
+  const leadBox = await leadSlider.boundingBox();
+  await page.mouse.move(leadBox.x + leadBox.width * 0.25, leadBox.y + leadBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(leadBox.x + leadBox.width * 0.06, leadBox.y + leadBox.height / 2, { steps: 4 });
+  const shortLead = Number(await chosen('lead-length'));
+  assert.ok(shortLead > 0 && shortLead < 8);
+  assert.deepEqual(await sliderLimits('lead-length'), [0, 120], 'keep the scale during the drag');
+  await page.mouse.up();
+  await leadSlider.press('Home');
+  assert.equal(await chosen('lead-length'), '0');
+  assert.deepEqual(await sliderLimits('lead-length'), [0, 120], 'keep the scale while the slider is focused');
+  await leadSlider.press('Tab');
+  assert.deepEqual(await sliderLimits('lead-length'), [0, 8]);
+  await leadSlider.press('End');
+  assert.equal(await chosen('lead-length'), '8');
+  await leadSlider.press('ArrowLeft');
+  assert.equal(await chosen('lead-length'), '7.9');
+  await item('routing-reset').click();
+  await dragPreviewNode('target', target);
+  await expectDefaultControls();
+  assert.equal(await previewPath('curve'), initialCurvePath);
+  assert.deepEqual(await graph(), originalGraph);
+  check('fine sliders preserve full numeric input, stable keyboard adjustments and the original graph');
   await choose(field, '50');
-  await expectNormalEnds(28, sampleSelector);
-  assert.equal(await chosen('lead-length'), '28');
+  await expectNormalEnds(2, sampleSelector);
+  assert.equal(await chosen('lead-length'), '2');
   assert.notEqual(await previewPath('avoidance'), initialAvoidancePath, 'the curve changes near both ends of a detour');
   assert.notEqual((await paths())[0], defaults[0].d);
   samePath((await paths())[1], defaults[1].d, 'perpendicularity leaves the explicit elbow unchanged');
@@ -278,6 +417,7 @@ try {
   assert.equal(await item('routing-curvature').count(), 0);
   assert.equal(await item('routing-endpoint-perpendicularity').count(), 0);
   assert.equal(await chosen('corner-radius'), '12');
+  assert.ok(await panel.getByRole('button', { name: '查看「转角半径」说明' }).isVisible());
   assert.equal(await preview('orthogonal').isVisible(), true);
   assert.match(await previewPath('avoidance'), /L/, 'the avoidance diagram shows the selected elbow route');
   const elbows = await paths();
@@ -285,8 +425,9 @@ try {
   samePath(elbows[1], defaults[1].d, 'an explicitly styled edge keeps its route');
   assert.deepEqual(await graph(), originalGraph, 'changing the device default preserves graph and history');
   await choose('avoid', 'off');
+  assert.equal(await avoidHelp.getAttribute('data-tooltip'), '关闭后，连线可能穿过其他节点。');
   assert.equal(await panel.getByRole('slider').count(), 2, 'elbow mode retains its lead and corner controls with avoidance off');
-  assert.equal(await panel.getByRole('img').count(), 1, 'the path preview remains available with avoidance off');
+  assert.equal(await preview('orthogonal').isVisible(), true, 'the path preview remains available with avoidance off');
   const defaultElbow = await previewPath('orthogonal');
   await choose('corner-radius', '0');
   assert.doesNotMatch(await previewPath('orthogonal'), /[QC]/, 'zero radius renders sharp corners');
@@ -336,8 +477,8 @@ try {
   await open();
   await page.evaluate(() => window.__store.getState().setSelectedNodeIds(['source-curve', 'target-curve']));
   await choose('avoid', 'off');
-  assert.deepEqual(await storedPreferences(), { defaultRoute: 'curve', avoidObstacles: false, obstacleClearance: 20, curvature: 0.25,
-    endpointPerpendicularity: 1, leadLength: 28, cornerRadius: 12 });
+  assert.deepEqual(await storedPreferences(), { defaultRoute: 'curve', avoidObstacles: false, obstacleClearance: 20, curvature: 0.5,
+    endpointPerpendicularity: 1, leadLength: 2, cornerRadius: 12 });
   assert.equal(await item('routing-clearance').count(), 0, 'closing avoidance removes its numeric and slider controls');
   assert.equal(await preview('avoidance').count(), 0, 'closing avoidance collapses its preview');
   await item('settings-panel').screenshot({ path: output + '/zh-disabled.png' });
@@ -415,6 +556,12 @@ try {
   const error = item('routing-clearance').locator('[data-invalid]');
   assert.ok(await error.isVisible());
   assert.match(await error.innerText(), /8.*64.*48 px/);
+  assert.equal(await clearanceInput.getAttribute('aria-describedby'), await error.getAttribute('id'));
+  await item('routing-clearance').getByRole('button').click();
+  assert.equal(await tip.innerText(), '连线与其他节点之间尽量留出的距离。');
+  await clearanceInput.click();
+  await tip.waitFor({ state: 'hidden' });
+  assert.equal(await clearanceInput.inputValue(), '65', 'help preserves the invalid draft');
   await item('settings-panel').screenshot({ path: output + '/zh-invalid.png' });
   assert.equal((await storedPreferences()).obstacleClearance, 48, 'invalid clearance never replaces the last valid setting');
   assert.equal(await clearanceRange.inputValue(), '48', 'the slider shows the last effective value while text is invalid');
@@ -456,10 +603,12 @@ try {
   const curveGraph = await graph();
   await choose('avoid', 'off');
   await choose('curvature', '0');
+  assert.deepEqual(await sliderLimits('curvature'), [0, 100]);
   await settled();
   const shallow = await paths();
   const shallowCurvePreview = await previewPath('curve');
   await choose('curvature', '73.2');
+  assert.deepEqual(await sliderLimits('curvature'), [25, 75]);
   await settled();
   const curved = await paths();
   assert.notEqual(await previewPath('curve'), shallowCurvePreview, 'curve bend redraws the sample curve');
@@ -467,7 +616,7 @@ try {
   assert.equal(curved[1], shallow[1], 'curvature does not change an orthogonal path');
   assert.deepEqual(await graph(), curveGraph);
   assert.deepEqual(await storedPreferences(), { defaultRoute: 'curve', avoidObstacles: false, obstacleClearance: 37.4, curvature: 73.2 / 100,
-    endpointPerpendicularity: 1, leadLength: 28, cornerRadius: 12 });
+    endpointPerpendicularity: 1, leadLength: 2, cornerRadius: 12 });
   const leadPreview = await previewPath('curve');
   assert.match(leadPreview, /^M\s+[-\d.e]+\s+[-\d.e]+\s+L\s/);
   await choose('lead-length', '48');
@@ -501,6 +650,7 @@ try {
   assert.equal((await storedPreferences()).leadLength, 48, 'an empty draft retains the applied lead');
   assert.equal(await chosen(field), '50');
   await choose(field, '40');
+  assert.deepEqual(await sliderLimits(field), [0, 100]);
   await expectNormalEnds(48);
   assert.equal((await storedPreferences()).leadLength, 48, 'perpendicularity remains editable with an empty lead draft');
   assert.equal((await storedPreferences()).endpointPerpendicularity, 0.4);
@@ -572,6 +722,8 @@ try {
   assert.deepEqual(await graph(), beforePreview);
   sameViewport(switchViewport, await viewport(), 'switching from layout preview restores the viewport');
   assert.equal(await chosen('curvature'), '73.2');
+  assert.equal(await chosen('lead-length'), '28');
+  assert.deepEqual(await sliderLimits('lead-length'), [0, 120], 'reopening preserves the long lead and full scale');
   check('switching separate panels retains layout drafts and live connection settings while removing layout previews');
 
   await choose('curvature', '62.5');
@@ -625,9 +777,53 @@ try {
     assert.ok(bounds && bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= width + 1 && bounds.y + bounds.height <= height + 1,
       lang + '/' + theme + '/' + width + ': routing card fits viewport');
     const fields = item('routing-settings');
-    const groups = ['routing-reset', 'routing-mode', 'routing-scene', 'routing-curve-preview', 'routing-curvature', 'routing-endpoint-perpendicularity', 'routing-lead-length',
+    const groups = ['routing-reset', 'routing-mode', 'routing-curve-preview', 'routing-curvature', 'routing-endpoint-perpendicularity', 'routing-lead-length',
       'routing-avoid', 'routing-avoidance-preview', 'routing-clearance'];
     await panel.screenshot({ path: output + '/top-' + lang + '-' + theme + '-' + width + '.png' });
+    if (lang === 'en' && theme === 'dark') {
+      const diagram = preview('curve');
+      await diagram.scrollIntoViewIfNeeded();
+      const before = await diagram.boundingBox();
+      await dragPreviewNode('source', [source[0], target[1]]);
+      assert.deepEqual(await previewPositions(), [[source[0], target[1]], target]);
+      assert.equal((await diagram.boundingBox()).y, before.y, 'moving a node keeps the diagram stationary');
+      if (width === 390) {
+        const touch = await context.newCDPSession(page);
+        try {
+          await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+          const box = await previewNode('target').boundingBox();
+          const x = box.x + box.width / 2, y = box.y + box.height / 2;
+          await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+          for (const offset of [24, 48, 72]) await touch.send('Input.dispatchTouchEvent', {
+            type: 'touchMove', touchPoints: [{ x, y: y - offset }],
+          });
+          await page.waitForFunction(expected => {
+            const rect = document.querySelector('[data-preview-node="target"]');
+            return rect && Math.abs(rect.getBoundingClientRect().y - expected) < 1;
+          }, box.y - 72);
+          assert.equal(await previewNode('target').getAttribute('data-cursor'), 'dragging');
+          await touch.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+          await page.locator('[data-preview-node="target"][data-cursor="draggable"]').waitFor();
+          const endHelp = panel.getByRole('button', { name: 'Help for Straight length at each end' });
+          await endHelp.scrollIntoViewIfNeeded();
+          const button = await endHelp.boundingBox();
+          const tap = async () => {
+            await touch.send('Input.dispatchTouchEvent', { type: 'touchStart',
+              touchPoints: [{ x: button.x + button.width / 2, y: button.y + button.height / 2 }] });
+            await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+          };
+          await tap();
+          assert.equal(await tip.innerText(), await endHelp.getAttribute('data-tooltip'));
+          const bubble = await tip.boundingBox();
+          assert.ok(bubble.x >= 0 && bubble.x + bubble.width <= width && bubble.y >= 0 && bubble.y + bubble.height <= height);
+          await tap();
+          await tip.waitFor({ state: 'hidden' });
+        } finally {
+          await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+          await touch.detach();
+        }
+      }
+    }
     for (const group of groups) {
       const control = item(group);
       await control.scrollIntoViewIfNeeded();
@@ -653,8 +849,9 @@ try {
   await choose(field, '0');
   await choose('lead-length', '10');
   await choose('avoid', 'off');
-  await item('routing-scene').locator('label:has(input[value="shallow"])').click();
-  await panel.locator('[data-preview-scene="shallow"]').waitFor();
+  await dragPreviewNode('source', [source[0], 102]);
+  await dragPreviewNode('target', [target[0], 82]);
+  const shallowPositions = await previewPositions();
   const shallowTangents = await page.locator(sampleSelector).evaluate(path => {
     const [first, second] = path.getAttribute('d').match(/C[^CML]+/g).map(s => s.slice(1).trim().split(/[ ,]+/).map(Number));
     const [, , x1, y1, x, y] = first;
@@ -667,18 +864,22 @@ try {
   await curvatureInput.fill('');
   await item('routing-mode').locator('label:has(input[value="orthogonal"])').click();
   await choose('corner-radius', '45');
-  assert.ok(await scene('shallow').isChecked());
+  assert.deepEqual(await previewPositions(), shallowPositions, 'changing the line style keeps both positions');
+  const elbowPath = await previewPath('orthogonal');
+  await dragPreviewNode('source', [70, 52]);
+  assert.notEqual(await previewPath('orthogonal'), elbowPath, 'both path styles support dragging');
   await panel.screenshot({ path: output + '/elbow.png' });
   await item('routing-reset').click();
-  assert.deepEqual(await storedPreferences(), { defaultRoute: 'curve', curvature: 0.25, endpointPerpendicularity: 1,
-    leadLength: 28, avoidObstacles: true, obstacleClearance: 20, cornerRadius: 12 });
+  assert.deepEqual(await storedPreferences(), { defaultRoute: 'curve', curvature: 0.5, endpointPerpendicularity: 1,
+    leadLength: 2, avoidObstacles: true, obstacleClearance: 20, cornerRadius: 12 });
   assert.equal(await item('routing-reset').isDisabled(), true);
-  assert.equal(await chosen('curvature'), '25');
+  await expectDefaultControls();
   assert.deepEqual(await graph(), beforeReset);
   await close();
   await open();
-  assert.ok(await scene('offset').isChecked(), 'sample layout is local to the open page');
-  assert.equal(await chosen('curvature'), '25', 'reset removes hidden incomplete inputs');
+  assert.deepEqual(await previewPositions(), initialPositions, 'sample layout is local to the open page');
+  await expectDefaultControls();
+  assert.equal(await previewPath('curve'), initialCurvePath, 'reset restores the original curve and clears hidden drafts');
   check('reset covers hidden routing values and drafts without modifying the graph');
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);

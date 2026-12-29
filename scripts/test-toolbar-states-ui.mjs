@@ -224,13 +224,28 @@ try {
       assert.equal(await item(entry).getAttribute('aria-expanded'), 'false');
     }
     await openModelConnection(page, 'agents');
-    for (const [entry, menu] of [['agent-connection-toggle', 'agent-connect'], ['agent-permission-chip', 'agent-permission-menu']]) {
-      await item(entry).click();
-      await item(menu).waitFor();
-      assert.equal(await item(entry).getAttribute('aria-expanded'), 'true');
+    // Discovery and canvas permissions are separate scopes. The global
+    // reconnect command stays visible even when every tool is collapsed.
+    for (const [scope, container, entry, content] of [
+      ['tools', '[data-runtime="codex"]', 'agent-connection-toggle', 'agent-connection-details'],
+      ['canvas', '[data-agent-permissions="codex"]', 'agent-permission-chip', 'agent-permission-menu'],
+    ]) {
+      await page.locator(`[data-agent-scope="${scope}"]`).click();
+      const section = page.locator(container);
+      const toggle = section.locator(`[data-${entry}]`);
+      const details = section.locator(`[data-${content}]`);
+      if (await toggle.getAttribute('aria-expanded') === 'true') await toggle.click();
+      const indicator = await toggle.locator('[data-disclosure-indicator]').elementHandle();
+      await toggle.click();
+      await details.waitFor();
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+      assert.equal(await toggle.getAttribute('aria-controls'), await details.getAttribute('id'));
+      assert.ok(await indicator.evaluate(el => el.isConnected), 'Expanding keeps the indicator in place');
       await page.keyboard.press('Escape');
-      assert.equal(await item(entry).getAttribute('aria-expanded'), 'false');
-      assert.equal(await item(entry).evaluate(el => el === document.activeElement), true);
+      await details.waitFor({ state: 'detached' });
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+      assert.equal(await toggle.getAttribute('aria-controls'), null);
+      assert.equal(await toggle.evaluate(el => el === document.activeElement), true);
     }
     await page.keyboard.press('Escape');
     await none();

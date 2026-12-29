@@ -9,7 +9,7 @@ import type { FunctionDefinition, FunctionRuleProfile } from '../src/lib/functio
 import { createFunctionProfiles } from '../src/lib/function-profiles.ts';
 
 const profiles = createFunctionProfiles({ bodySize: 16, controlSize: 14, metaSize: 12, density: .75,
-  selectedStroke: 2.5, edgeStrokeMinZoom: .32, edgeHitBase: 20, edgeHitMinimum: 14,
+  selectedStroke: 2.5, edgeHitBase: 20, edgeHitMinimum: 14,
   edgeOrderMinZoom: .6, summaryMinZoom: .32 });
 const profile = profiles.edgeStroke;
 const value = (p: FunctionRuleProfile, definition: FunctionDefinition, z = 1) => {
@@ -37,14 +37,14 @@ test('native drag freezes the domain, writes the expression and can be cancelled
   state = reduceFunctionSession(profile, state, { type: 'move', handleId: 'base', point: { x: 1, y: 10 } });
   state = reduceFunctionSession(profile, state, { type: 'zoom', zoom: 1 });
   near(value(profile, activeDefinition(profile, state)), 10);
-  assert.match(state.text, /10 \* max/);
+  assert.match(state.text, /10 \* z$/);
   assert.deepEqual(functionChart(profile, state).domain, domain);
   state = reduceFunctionSession(profile, state, { type: 'cancel' });
   assert.deepEqual(state, before);
 });
 
 test('end settles exactly once and stale pointer moves do not mutate a function', () => {
-  let state = createFunctionSession(profile);
+  let state = createFunctionSession(profile, { kind: 'floor', base: 2.5, threshold: .32 });
   state = reduceFunctionSession(profile, state, { type: 'begin', handleId: 'threshold' });
   state = reduceFunctionSession(profile, state, { type: 'move', handleId: 'threshold', point: { x: .5, y: 1 } });
   state = reduceFunctionSession(profile, state, { type: 'end' });

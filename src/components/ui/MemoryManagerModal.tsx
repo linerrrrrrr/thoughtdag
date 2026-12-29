@@ -18,7 +18,7 @@ export default function MemoryManagerModal() {
   if (!open) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 bg-ink/30 flex items-center justify-center p-6" data-type-surface="portal" data-memory-manager>
+    <div data-scrim="viewport" className="fixed inset-0 z-50 flex items-center justify-center p-6" data-type-surface="portal" data-memory-manager>
       <div ref={ref} role="dialog" aria-modal="true" aria-label={t('memory.managerTitle')} tabIndex={-1} className="bg-surface border border-line rounded-panel shadow-lg w-full max-w-[980px] h-[min(680px,calc(90*var(--ui-vh)))] flex flex-col overflow-hidden">
         <div className="flex items-start gap-3 px-5 pt-4 pb-3 border-b border-line">
           <div className="flex-1 min-w-0">

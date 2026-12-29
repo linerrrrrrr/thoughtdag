@@ -1,4 +1,31 @@
 [
+  {"key":"TodoOverview","file":"src/components/TodoNode.tsx","symbol":"TodoOverview","group":"content","selector":"[data-todo-overview]"},
+  {"key":"ReferencePicker","file":"src/components/TodoFiles.tsx","symbol":"ReferencePicker","group":"content","selector":"[data-reference-picker]"},
+  {"key":"TodoModel","file":"src/components/TodoDialogue.tsx","symbol":"TodoModel","group":"content","selector":".todo-model"},
+  {"key":"TurnEditor","file":"src/components/TodoDialogue.tsx","symbol":"TurnEditor","group":"content","selector":"[data-chat-editor]"},
+  {"key":"TodoEntry","file":"src/components/TodoDialogue.tsx","symbol":"TodoEntry","group":"content","selector":"[data-turn-id]"},
+  {"key":"ChapterStatus","file":"src/components/StructureManager.tsx","symbol":"Status","group":"content"},
+  {"key":"ResearchCard","file":"src/components/ResearchPanel.tsx","symbol":"ResearchCard","group":"content"},
+  {"key":"BranchMark","file":"src/components/ResearchPanel.tsx","symbol":"BranchMark","group":"content"},
+  {"key":"ResearchSetup","file":"src/components/ResearchPanel.tsx","symbol":"ResearchSetup","group":"content"},
+  {"key":"ResearchProgress","file":"src/components/ResearchPanel.tsx","symbol":"ResearchProgress","group":"content"},
+  {"key":"ResearchWindow","file":"src/components/ResearchPanel.tsx","symbol":"ResearchWindow","group":"content"},
+  {"key":"ResearchFollowUp","file":"src/components/ResearchPanel.tsx","symbol":"ResearchFollowUp","group":"content"},
+  {"key":"ResearchRecord","file":"src/components/ResearchPanel.tsx","symbol":"ResearchRecord","group":"content"},
+  {"key":"ChapterDivider","file":"src/components/StructureManager.tsx","symbol":"Divider","group":"content"},
+  {"key":"ChapterWorkspace","file":"src/components/StructureManager.tsx","symbol":"Workspace","group":"content"},
+  {"key":"ChapterFinder","file":"src/components/structure/ChapterHeader.tsx","symbol":"Finder","group":"content"},
+  {"key":"RulerIcon","file":"src/components/StructureEntry.tsx","symbol":"RulerIcon","group":"content"},
+  {"key":"RulerPreview","file":"src/components/structure/RulerCard.tsx","symbol":"RulerPreview","group":"content"},
+  {"key":"RulerOptions","file":"src/components/structure/RulerCard.tsx","symbol":"RulerOptions","group":"content"},
+  {"key":"ChapterFlowLayer","file":"src/components/structure/ChapterTree.tsx","symbol":"FlowLayer","group":"content"},
+  {"key":"ChapterSelectionTools","file":"src/components/structure/ChapterTree.tsx","symbol":"SelectionTools","group":"content"},
+  {"key":"ChapterReadingTools","file":"src/components/structure/ReadingPane.tsx","symbol":"ReadingTools","group":"content"},
+  {"key":"ChapterTextRows","file":"src/components/structure/SourceContent.tsx","symbol":"TextRows","group":"content"},
+  {"key":"ChapterOriginalPage","file":"src/components/structure/SourceContent.tsx","symbol":"OriginalPage","group":"content"},
+  {"key":"ChapterMiniature","file":"src/components/structure/DocumentOverview.tsx","symbol":"Miniature","group":"content"},
+  {"key":"ChapterOverviewPeek","file":"src/components/structure/DocumentOverview.tsx","symbol":"OverviewPeek","group":"content"},
+  {"key":"ChapterSelectedText","file":"src/components/structure/ChapterFooter.tsx","symbol":"SelectedText","group":"content"},
   {
     "key": "FilePreview",
     "file": "src/components/ConversationLink.tsx",
@@ -69,12 +96,6 @@
     "key": "Table",
     "file": "src/components/Markdown.tsx",
     "symbol": "Table",
-    "group": "content"
-  },
-  {
-    "key": "DigestBody",
-    "file": "src/components/MaterialReader.tsx",
-    "symbol": "DigestBody",
     "group": "content"
   },
   {
@@ -231,6 +252,18 @@
     "key": "AttachmentRowButton",
     "file": "src/components/focus-panel/AttachmentsSection.tsx",
     "symbol": "AttachmentRowButton",
+    "group": "content"
+  },
+  {
+    "key": "TopicPdf",
+    "file": "src/components/TopicBody.tsx",
+    "symbol": "TopicPdf",
+    "group": "content"
+  },
+  {
+    "key": "TopicReflow",
+    "file": "src/components/TopicBody.tsx",
+    "symbol": "TopicReflow",
     "group": "content"
   }
 ]

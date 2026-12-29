@@ -319,6 +319,7 @@ export function createOnlyOfficeHost({ dataRoot, nativeOrigin, nativeConvert, ve
       || !CAPABILITY.test(session.callbackToken) || !REVISION.test(session.baseRevision) || !REVISION.test(session.draftRevision)
       || !REVISION.test(session.initialRevision) || !REVISION.test(session.scope) || !/^[\w.-]{1,128}$/.test(session.key)
       || (session.previewOnly !== undefined && typeof session.previewOnly !== 'boolean')
+      || (session.topicBody !== undefined && (session.topicBody !== true || session.mode !== 'edit' || session.fileType !== 'docx'))
       || !officeType(session.name) || (session.fileType ?? 'docx') !== officeType(session.name)
       || (session.embedded !== undefined && typeof session.embedded !== 'boolean')
       || (session.previewOnly && (session.mode !== 'view' || session.baseRevision !== session.draftRevision))
@@ -349,7 +350,7 @@ export function createOnlyOfficeHost({ dataRoot, nativeOrigin, nativeConvert, ve
       const selected = JSON.parse((await readFile(slot, 1024)).toString('utf8'));
       if (selected.id === session.id) await fs.rm(slot, { force: true });
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    await fs.rm(sessionDir(session.id), { recursive: true, force: true });
+    await fs.rm(sessionDir(session.id), { recursive: true, force: true, maxRetries: 3, retryDelay: 80 });
     localActivity.delete(session.id);
     if (editors.get(session.scope)?.id === session.id) editors.delete(session.scope);
     return true;
@@ -375,7 +376,8 @@ export function createOnlyOfficeHost({ dataRoot, nativeOrigin, nativeConvert, ve
       // an editor from a previous launch can be rebuilt from its attachment.
       const local = clean && embedded && session.embedded;
       const lastUse = local ? localActivity.get(session.id) : undefined;
-      if (clean && (session.closed || local) && now() - Math.max(session.touchedAt, lastUse || 0) > options.retentionMs) {
+      const retiredTopic = clean && session.topicBody && (session.finalized || session.id === replacing);
+      if (retiredTopic || (clean && (session.closed || local) && now() - Math.max(session.touchedAt, lastUse || 0) > options.retentionMs)) {
         await removeCleanSession(session);
         continue;
       }
@@ -513,7 +515,8 @@ export function createOnlyOfficeHost({ dataRoot, nativeOrigin, nativeConvert, ve
         permissions: { edit: editable, review: editable, comment: editable, fillForms: editable, download: true, print: true } },
       editorConfig: { mode: session.mode, lang: /^zh(?:-|$)/i.test(lang || '') ? 'zh-CN' : 'en', ...(callbackUrl && { callbackUrl }),
         user: { id: `td-${session.scope.slice(0, 24)}`, name: 'ThoughtDAG' },
-        customization: { autosave: true, forcesave: editable, compactHeader: true, compactToolbar: true, toolbarHideFileName: true } },
+        customization: { autosave: true, forcesave: editable, compactHeader: true, compactToolbar: true, toolbarHideFileName: true,
+          layout: { leftMenu: { mode: false }, rightMenu: { mode: false } } } },
     };
     return { ...config, token: embedded ? '' : sign(config, options.secret, now(), 7 * 86400) };
   }
@@ -550,6 +553,7 @@ export function createOnlyOfficeHost({ dataRoot, nativeOrigin, nativeConvert, ve
     const id = random(16);
     const previewOnly = body.previewOnly === true;
     const session = { version: 1, id, scope, name: body.name, fileType: officeType(body.name), mode, ...(previewOnly && { previewOnly: true }),
+      ...(body.topicBody === true && { topicBody: true }),
       ...(embedded && { embedded: true }),
       key: `td-${id}-${random(8)}`, clientToken: random(32), fileToken: random(32), callbackToken: random(32),
       baseRevision: sourceRevision, draftRevision: sourceRevision, initialRevision: sourceRevision,
@@ -603,15 +607,25 @@ export function createOnlyOfficeHost({ dataRoot, nativeOrigin, nativeConvert, ve
   }
 
   async function createSession(body) {
-    const scope = identity(body), { bytes, sourceRevision } = sourceDocument(body);
+    const identityKey = identity(body), { bytes, sourceRevision } = sourceDocument(body);
+    // A topic owns its only canonical package in the canvas. Never reuse or
+    // collect an attachment slot, even if it has the same user-supplied IDs.
+    if (body.topicBody !== undefined && (body.topicBody !== true || body.mode !== 'edit'
+      || officeType(body.name) !== 'docx' || body.documentId || body.scope?.fileId)) throw fail(400, 'invalid_document_mode');
+    const scope = body.topicBody ? hash('topic-body:' + identityKey) : identityKey;
     if (!['edit', 'view'].includes(body.mode)) throw fail(400, 'invalid_document_mode');
     if (body.previewOnly !== undefined && (typeof body.previewOnly !== 'boolean' || (body.previewOnly && body.mode !== 'view'))) {
       throw fail(400, 'invalid_document_mode');
     }
     const open = () => locked(async () => {
       let session = await existingSession(body, scope), replacing;
-      if (session && (session.scope !== scope || session.mode !== body.mode || !!session.previewOnly !== !!body.previewOnly)) {
+      if (session && (session.scope !== scope || session.mode !== body.mode || !!session.previewOnly !== !!body.previewOnly
+        || !!session.topicBody !== !!body.topicBody)) {
         throw fail(500, 'invalid_storage');
+      }
+      if (session?.topicBody && session.finalized) {
+        await removeCleanSession(session);
+        session = undefined;
       }
       if (session?.finalized || (session && !!session.embedded !== embedded
         && (session.mode === 'view' || (protectLiveEditors && session.baseRevision === session.draftRevision)))) {
@@ -708,7 +722,7 @@ export function createOnlyOfficeHost({ dataRoot, nativeOrigin, nativeConvert, ve
     });
   }
 
-  async function convertNative(id, body) {
+  async function convertNative(id, body, response) {
     const { action, revision, binary, media } = body || {};
     if (!['open', 'pdf', 'export'].includes(action) || typeof revision !== 'string' || !REVISION.test(revision)) {
       throw fail(400, 'invalid_native_operation');
@@ -716,6 +730,9 @@ export function createOnlyOfficeHost({ dataRoot, nativeOrigin, nativeConvert, ve
     if (action !== 'export' && (binary !== undefined || media !== undefined)) throw fail(400, 'invalid_native_input');
     const { format, bytes } = await locked(async () => {
       const session = await ownedSession(id);
+      if (body.topicPreview && (action !== 'export' || !session.topicBody || session.fileType !== 'docx')) {
+        throw fail(400, 'invalid_native_operation');
+      }
       if (action === 'export') {
         await requireCurrentEditor(session);
         if (revision !== session.draftRevision) throw fail(409, 'draft_revision_mismatch');
@@ -727,8 +744,25 @@ export function createOnlyOfficeHost({ dataRoot, nativeOrigin, nativeConvert, ve
     });
     // A conversion is a projection. Only /draft may publish a new revision,
     // and it checks the same expected draft again after the converter returns.
-    const result = await nativeConvert({ action, format, bytes, binary, media });
-    if (action === 'export') decodeContent(result?.content, options.maxBytes, format);
+    // Each native PDF request owns its conversion. Remote /preview readers
+    // share a revision flight and must not be cancelled by one disconnect.
+    const controller = action === 'pdf' || body.topicPreview ? new AbortController() : undefined;
+    if (controller) {
+      if (response.destroyed) return;
+      response.once('close', () => {
+        if (!response.writableEnded) controller.abort();
+      });
+    }
+    const result = await nativeConvert({ action, format, bytes, binary, media, signal: controller?.signal });
+    if (action === 'export') {
+      const exported = decodeContent(result?.content, options.maxBytes, format);
+      // A speculative projection has no revision, storage or save authority.
+      // Use only the exact package produced by this authenticated export.
+      if (body.topicPreview && !response.destroyed) {
+        const preview = await nativeConvert({ action: 'pdf', format, bytes: exported, signal: controller.signal });
+        return { content: result.content, preview: preview.content };
+      }
+    }
     return result;
   }
 
@@ -743,10 +777,12 @@ export function createOnlyOfficeHost({ dataRoot, nativeOrigin, nativeConvert, ve
         // A lost HTTP response can be retried even after a subsequent open.
         if (discard !== current.finalized.discard || expectedBaseRevision !== current.baseRevision
           || expectedDraftRevision !== current.finalized.draftRevision) throw fail(409, 'session_closed');
+        if (current.topicBody) await removeCleanSession(current);
         return { closed: true };
       }
       await requireCurrentEditor(current);
       if (pending.has(current.id) || saveFlights.has(current.id)) throw fail(409, 'office_busy');
+      if (current.topicBody && previewActive(current.id)) throw fail(409, 'office_busy');
       if (current.baseRevision !== expectedBaseRevision) throw fail(409, 'source_revision_mismatch');
       if (current.draftRevision !== expectedDraftRevision) throw fail(409, 'draft_revision_mismatch');
       if (!discard && current.draftRevision !== current.baseRevision) throw fail(409, 'unsaved_draft');
@@ -767,6 +803,10 @@ export function createOnlyOfficeHost({ dataRoot, nativeOrigin, nativeConvert, ve
       await persist(current);
       editors.delete(current.scope);
       localActivity.delete(current.id);
+      if (current.topicBody) {
+        await removeCleanSession(current);
+        return { closed: true };
+      }
       // Failure to collect unreachable bytes must not make a successful,
       // irreversible discard look like a recoverable close failure.
       for (const revision of obsolete) {
@@ -1068,6 +1108,11 @@ export function createOnlyOfficeHost({ dataRoot, nativeOrigin, nativeConvert, ve
         || (env.THOUGHTDAG_PACKAGED_HOME && req.headers.origin !== `http://${req.headers.host}`))) throw fail(403, 'forbidden');
       await start();
       if (url.pathname === PREFIX + '/health' && req.method === 'GET') { send(res, 200, await health()); return; }
+      // Asset origin only. This read never allocates an editor or a document.
+      if (url.pathname === PREFIX + '/topic-engine' && req.method === 'GET') {
+        send(res, 200, { origin: embedded && !startupError && !stopped ? embeddedOrigin : null });
+        return;
+      }
       if (!options.configured || options.reason || startupError || stopped) throw fail(503, options.reason || startupError || 'document_service_not_configured');
       if (url.pathname === PREFIX + '/sessions' && req.method === 'POST') {
         const body = await jsonBody(req, Math.ceil(options.maxBytes * 4 / 3) + 16384);
@@ -1091,7 +1136,7 @@ export function createOnlyOfficeHost({ dataRoot, nativeOrigin, nativeConvert, ve
       }
       if (action === 'native' && req.method === 'POST') {
         const body = await jsonBody(req, Math.ceil(options.maxBytes * 4 / 3) + 16384);
-        send(res, 200, await convertNative(session.id, body));
+        send(res, 200, await convertNative(session.id, body, res));
         return;
       }
       if (action === 'document' && req.method === 'GET') {

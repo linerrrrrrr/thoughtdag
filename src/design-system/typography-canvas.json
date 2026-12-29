@@ -1,17 +1,22 @@
 {
   "boundaries": {
-    "src/components/SideChatMarks.tsx": { "[data-chat-marks]": ["side-chat-reading", "reading"] },
-    "src/components/SideChat.tsx": {
-      "[data-side-chat-projection]": "canvas-geometry",
-      ".side-chat-sheet": "canvas-object",
-      "[data-side-chat=window]": ["side-chat-reading", "reading"]
+    "src/components/side-chat/SideChatSlot.tsx": {
+      "[data-menu-node]": "canvas-geometry",
+      "[data-rail-chat]": "node-badge",
+      "[data-flow-fold]": "node-badge",
+      ".side-chat-head": "conversation",
+      "[data-side-placement]": "canvas-geometry"
     },
+    "src/components/side-chat/SideChatBody.tsx": {
+      ".side-chat-body": "conversation",
+      ".branch-log": "node-prose"
+    },
+    "src/components/TopicBody.tsx": { "[data-topic-body]": "canvas-object" },
     "src/components/MindMapTopic.tsx": {
       "[data-mindmap-topic]": "canvas-geometry",
-      ".mind-map-topic-label": "topic-title",
-      "[data-topic-collapse]": "topic-action",
-      "[data-topic-add]": "topic-action"
+      ".mind-map-topic-label": "topic-title"
     },
+    "src/components/TopicLink.tsx": { "[data-topic-ghost]": "topic-title", ".topic-drop-hint": "canvas-screen-tools" },
     "src/components/MindMapToolbar.tsx": { "NodeToolbar": "canvas-screen-tools" },
     "src/lib/canvas-html-native-graph.tsx": {
       "[data-mindmap-topic]": "canvas-geometry",
@@ -46,10 +51,24 @@
       "[data-canvas-controls]": "canvas-controls"
     },
     "src/components/ContentNode.tsx": {
+      "[data-node-control]": "material-control",
       "[data-node-detail-level]": "canvas-geometry",
       ".material-header": "canvas-object",
       ".material-content": "canvas-object"
     },
+    "src/components/AgentRulesFile.tsx": { "[data-node-control]": "material-control" },
+    "src/components/DocumentAttachmentCard.tsx": { "[data-node-control]": "material-control" },
+    "src/components/DocumentEditPreview.tsx": { "[data-node-control]": "material-control" },
+    "src/components/FileAttachmentHeader.tsx": { "[data-node-control]": "material-control" },
+    "src/components/FileTextPreview.tsx": { "[data-node-control]": "material-control" },
+    "src/components/OfficeDocumentEditor.tsx": { "[data-node-control]": "material-control" },
+    "src/components/OfficeDocumentPreview.tsx": { "[data-node-control]": "material-control" },
+    "src/components/PdfDocumentView.tsx": { "[data-node-control]": "material-control" },
+    "src/components/RunnableCodeEditor.tsx": { "[data-node-control]": "material-control" },
+    "src/components/RunnableEnvironmentPanel.tsx": { "[data-node-control]": "material-control" },
+    "src/components/RunnableWorkspace.tsx": { "[data-node-control]": "material-control" },
+    "src/components/VideoMaterial.tsx": { "[data-node-control]": "material-control" },
+    "src/components/QuestionBubble.tsx": { "[data-conversation-user-message]": "node-prose" },
     "src/components/FrameNode.tsx": {
       "[data-frame-node]": "canvas-geometry",
       "[data-frame-label-measure]": "canvas-object",
@@ -65,7 +84,8 @@
       "[data-node-overview]": "overview"
     },
     "src/components/OverviewRuler.tsx": {
-      "[data-overview-ruler]": "canvas-geometry"
+      "[data-overview-ruler]": "canvas-geometry",
+      ".ruler-number": "ruler-number"
     },
     "src/components/RunnableNode.tsx": {
       "[data-node-detail-level]": "canvas-geometry",
@@ -81,11 +101,18 @@
       ".edge-label-content": "edge-label"
     },
     "src/components/ThoughtNode.tsx": {
+      "[data-conversation-answer]": "node-prose",
       "[data-node-detail-level]": "canvas-geometry",
       ".conversation-node-content": "conversation",
       ".thought-node-header": "overview",
-      "[data-focus-down]": "node-badge",
-      "[data-stale-dot]": "node-badge"
+      ".node-border-labels": "node-badge"
+    },
+    "src/components/TodoNode.tsx": {
+      "[data-node-detail-level]": "canvas-geometry",
+      ".conversation-node-content": "conversation",
+      ".thought-node-header": "overview",
+      ".todo-overview": "overview",
+      ".node-border-labels": "node-badge"
     },
     "src/components/ui/ModelPicker.tsx": {
       ".draft-source-panel": [

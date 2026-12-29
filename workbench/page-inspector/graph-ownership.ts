@@ -21,8 +21,9 @@ const port = '.react-flow__handle[data-connection-role][data-connection-side]';
 const edgeLabel = '[data-edge-annotation]';
 const edgeOrder = '[data-merge-order][data-context-edge-id]';
 const arrow = '[data-edge-direction]';
-const resize = '[data-frame-node] .react-flow__resize-control';
-export const graphObjectSelector = [nodeCard,edge,port,edgeLabel,edgeOrder,arrow,resize,'[data-frame-header]'].join(',');
+// Frames and nodes now mount the same direction-labelled resize buttons.
+// Keep their component parent and accessible names like other native controls.
+export const graphObjectSelector = [nodeCard,edge,port,edgeLabel,edgeOrder,arrow,'[data-frame-header]'].join(',');
 const layers = '.react-flow,.react-flow__renderer,.react-flow__pane,.react-flow__viewport,.react-flow__nodes,.react-flow__edges,.react-flow__edgelabel-renderer,.react-flow__background';
 
 function graphIndex(root:Element) {
@@ -44,7 +45,7 @@ export function graphInspectionKey(el:Element):string | undefined {
   if (el.matches(port)) return 'NodeConnectionHandles';
   if (el.matches(edgeLabel + ',' + edgeOrder)) return 'LabelLayer';
   if (el.matches(edge + ',' + arrow)) return 'ThoughtEdgeView';
-  if (el.matches('[data-frame-header],' + resize)) return 'FrameNode';
+  if (el.matches('[data-frame-header]')) return 'FrameNode';
   if (!el.matches(nodeCard)) return;
   if (el.hasAttribute('data-frame-node')) return 'FrameNode';
   if (el.hasAttribute('data-runnable-node')) return 'RunnableNode';
@@ -90,10 +91,6 @@ export function graphInspectionTitle(el:Element):string | undefined {
   if (el.matches(edgeLabel)) return '连线标注 · ' + el.textContent!.trim();
   if (el.matches(edgeOrder)) return '上下文合流顺序 · ' + el.getAttribute('data-merge-order');
   if (el.matches(arrow)) return '连线方向箭头';
-  if (el.matches(resize)) {
-    const direction = ['top','bottom','left','right'].map((side,i) => el.classList.contains(side) ? ['上','下','左','右'][i] : '').join('');
-    return '分区' + direction + (el.classList.contains('line') ? '边调整手柄' : '角调整手柄');
-  }
   if (el.matches('[data-frame-header]')) return '分区标题栏';
   const root = el.closest('.react-flow');
   if (!root) return;
@@ -112,7 +109,7 @@ export function graphInspectionParent(element:Element):Element | null {
     return id ? root.querySelector('[data-graph-edge="' + CSS.escape(id) + '"]') : null;
   }
   if (element.matches(arrow)) return element.closest(edge);
-  if (element.matches(port + ',[data-frame-header],' + resize)) return element.closest(nodeCard);
+  if (element.matches(port + ',[data-frame-header]')) return element.closest(nodeCard);
   if (!graphObjectKind(element)) return null;
   const parentId = element.matches(nodeCard) && graphIndex(root)?.nodes.get(element.parentElement!.getAttribute('data-id')!)?.parentId;
   return (parentId && cardFor(root,parentId)) || root.querySelector('.react-flow__pane');

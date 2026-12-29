@@ -3,7 +3,9 @@ import { useProjects } from '../../../src/store/projects';
 import { set as saveSampleValue } from '../../../src/lib/disk-storage';
 import { useUiStore } from '../../../src/lib/ui-store';
 import { setModelsCache, type ModelData } from '../../../src/lib/use-models';
-import { saveProviders } from '../../../src/lib/runtime-providers';
+import { apiConnectionModelId } from '../../../runtime/api-model-sources.mjs';
+import { agentCatalog } from '../../../src/lib/agents/agent-runtime';
+import { saveProviders, type RuntimeProvider } from '../../../src/lib/runtime-providers';
 import type { ApprovalRequest, ApprovalRecord, ThoughtNode } from '../../../src/types';
 import { initialModel, initialModelCapabilities } from '../picker-models';
 
@@ -58,6 +60,58 @@ export function createPreviewAgentBridge(): DesktopAgentsBridge {
   };
 }
 
+// Settings specimens exercise the same two independent sign-ins and API path
+// as the app, with no access to real credentials, providers or native tools.
+const subscription = 'plan_1_00000000-0000-0000-0000-000000000001';
+const github = 'copilot_1_00000000-0000-0000-0000-000000000002';
+const previewApi: RuntimeProvider = {
+  id: 'api-preview', preset: 'custom', name: '阅读助手', connectionName: '本地演示连接',
+  baseURL: 'https://preview.invalid/v1', apiKey: '', protocol: 'responses', access: 'none',
+  models: [{ id: 'reading-chat', vision: true }, { id: 'notes-mini' }],
+};
+
+function previewConnections(providers: RuntimeProvider[]): ModelData {
+  const modelId = 'gpt-6.2-sol';
+  return {
+    default: apiConnectionModelId(subscription, modelId),
+    planChat: { copilot: true, accounts: [
+      { id: subscription, email: 'reader@example.org', connected: true },
+      { id: github, handle: '@studio', connected: true },
+    ] },
+    models: [
+      ...[subscription, github].map(sourceId => ({
+        id: apiConnectionModelId(sourceId, modelId), sourceId, modelId,
+        provider: sourceId === github ? 'GitHub Copilot' : 'ChatGPT',
+        name: 'GPT-6.2-Sol', vision: true, ...agentCapabilities,
+      })),
+      ...providers.flatMap(p => p.models.map(m => ({ ...m, id: apiConnectionModelId(p.id, m.id),
+        modelId: m.id, sourceId: p.id, provider: p.name, connectionName: p.connectionName, name: m.id, vision: !!m.vision }))),
+    ],
+  };
+}
+
+async function previewSettings() {
+  const bridge = createPreviewAgentBridge();
+  window.desktopAgents = {
+    ...bridge, capabilities: { nativePicker: false, copilot: true },
+    models: async (runtime = 'codex') => {
+      if (runtime === 'copilot') return { installed: true, bundled: true, default: null, models: [] };
+      const model = runtime === 'claude-code' ? 'sonnet' : 'gpt-6.2-sol';
+      return {
+        installed: true, localChat: runtime === 'codex', apiConnections: runtime !== 'claude-code',
+        connection: runtime === 'pi' ? undefined : runtime === 'codex'
+          ? { kind: 'account', service: 'ChatGPT', email: 'reader@example.org' } : { kind: 'account', service: 'Claude' },
+        default: model, models: [{ id: model, name: model, provider: runtime === 'pi' ? 'openai' : runtime,
+          reasoning: true, vision: true, ...agentCapabilities }],
+      };
+    },
+  };
+  saveProviders([previewApi]);
+  const data = previewConnections([previewApi]);
+  const { models, runtimes } = await agentCatalog();
+  return { ...data, models: [...data.models, ...models], runtimes, agentsPending: false };
+}
+
 // Called inside an isolated specimen iframe before any of its product components mount.
 export async function prepareControls() {
   // Grant only inside this specimen. Never ask the browser for a real permission.
@@ -77,10 +131,8 @@ export async function prepareControls() {
   await saveSampleValue('thoughtdag:projects', catalog);
   useProjects.setState(catalog);
   const example = new URLSearchParams(location.search).get('wb-example');
-  if (example === 'WorkspaceProvidersPage' || example === 'ProviderConnectionForm') {
-    saveProviders([{ id: 'api-preview', preset: 'custom', name: '阅读助手', connectionName: '本地演示连接',
-      baseURL: 'https://preview.invalid/v1', apiKey: '', models: [{ id: 'reading-chat', vision: true }] }]);
-  }
+  const connections = /^(Workspace(Agents|Providers|Accounts|Apis)Page|BrowserNotificationSettings|Answer|Connection|Api(Connection|ModelSelection|Catalog)|ChoiceStrip|PlanLogin|Agent(Tool|Verification|Permission|Effort(Settings|Row)|Cwd|Connection)|DirectoryPath|EffortControl|ProviderConnectionForm)/.test(example ?? '');
+  const data = connections ? await previewSettings() : modelData;
   let nodes = structuredClone(demoNodes);
   let edges = [{ id: 'sample-link', source: sampleId, target: draftId }];
   if (example === 'WaitingPill' || example === 'ApprovalCard') nodes[0].data.isLoading = true;
@@ -100,12 +152,15 @@ export async function prepareControls() {
       }
       return Promise.resolve(Response.json({ error: 'document_service_not_configured' }, { status: 503 }));
     }
-    if (path.origin === location.origin && path.pathname === '/api/models') return Promise.resolve(Response.json(modelData));
-    if (path.origin === location.origin && path.pathname === '/api/probe-models') {
+    if (connections && path.pathname.startsWith('/api/plan-chat/')) return Promise.resolve(Response.json({}, { status: 403 }));
+    if (connections && path.pathname === '/api/agent-connection/check') return Promise.resolve(Response.json({ ok: true }));
+    if (path.pathname === '/api/models') return Promise.resolve(Response.json(data));
+    if (path.pathname === '/api/probe-models') {
       return Promise.resolve(Response.json({ models: [{ id: 'reading-chat', vision: true }, { id: 'notes-mini', vision: false }] }));
     }
-    if (path.origin === location.origin && path.pathname === '/api/runtime-providers') {
-      return Promise.resolve(Response.json(modelData));
+    if (path.pathname === '/api/runtime-providers') {
+      const { providers } = JSON.parse(String(init?.body ?? '{}'));
+      return Promise.resolve(Response.json(connections ? previewConnections(providers ?? []) : modelData));
     }
     if (path.origin === location.origin && path.pathname === '/api/stream' && example === 'CondenseDialog') {
       const delta = JSON.stringify({ text: '先保留原始记录，再整理阅读时间和反复出现的问题。' });
@@ -118,5 +173,7 @@ export async function prepareControls() {
       useStore.setState(s => ({ nodes: s.nodes.map(node => node.id === id ? { ...node, data: { ...node.data, response: '已完成示例工具调用。', responses: ['已完成示例工具调用。'] } } : node) }));
     } });
   useUiStore.setState({ selectedModel: apiModel, harnessHost: null, judge: { ...useUiStore.getState().judge, provider: 'none' } });
-  setModelsCache(modelData);
+  if (connections) useUiStore.setState({ selectedModel: data.default,
+    answerDefaults: { chat: data.default, mode: 'chat', agent: agentModel } });
+  setModelsCache(data);
 }

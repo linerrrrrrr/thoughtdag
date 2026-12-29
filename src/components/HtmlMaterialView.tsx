@@ -317,7 +317,7 @@ function bindCanvasPage(frame: HTMLIFrameElement, doc: Document) {
       frame.closest<HTMLElement>('.react-flow__node')?.focus({ preventScroll: true });
     }
   };
-  for (const type of ['click', 'dblclick', 'auxclick', 'contextmenu'] as const) doc.addEventListener(type, relayMouse);
+  for (const type of ['mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu'] as const) doc.addEventListener(type, relayMouse);
   doc.addEventListener('wheel', event => {
     if ((event.ctrlKey || event.metaKey) && !frame.dispatchEvent(new WheelEvent('wheel', event))) event.preventDefault();
   }, { passive: false });

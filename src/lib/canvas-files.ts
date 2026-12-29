@@ -6,7 +6,6 @@ import type { Attachment, ThoughtNode } from '../types';
 import { t } from '../i18n';
 import { canvasFiles, type CanvasFileEntry, type FileBinding } from './managed-document-file';
 import { decodeBytes, internAttachment } from './attachment-vault';
-import { newNodeWidth } from './node-geometry';
 import { placeNewNodes } from './layout';
 import type { InsertionTarget } from './canvas-insertion';
 import { officeFormat, officeMime } from './office-formats';
@@ -92,10 +91,9 @@ export async function placeTreeFile(canvasId: string, path: string, position: In
       }
       const graph = store.getState();
       graph.pushHistory();
-      const card = { ...node, width: newNodeWidth(graph.nodes, 'file') };
-      if (typeof position === 'function') card.position = position(card, graph.nodes);
-      const nodes = [...graph.nodes, card];
-      graph.setNodes(options.findRoom ? placeNewNodes(nodes, graph.edges, [node.id], card.position) : nodes);
+      if (typeof position === 'function') node.position = position(node, graph.nodes);
+      const nodes = [...graph.nodes, node];
+      graph.setNodes(options.findRoom ? placeNewNodes(nodes, graph.edges, [node.id], node.position) : nodes);
       graph.pushHistory();
       attached = store.getState().nodes.find(item => item.id === node.id);
       fileTreeChanged();

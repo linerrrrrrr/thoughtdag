@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { PDFDocument } from 'pdf-lib';
 import { documentBrowser } from './fixtures/original-file-browser.mjs';
+import { clickDocumentAction, openDocumentMenu } from './fixtures/node-header-actions.mjs';
+import { setInitialCamera } from './fixtures/canvas-camera.mjs';
 
 const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:5180';
 const executablePath = process.env.CHROME_PATH ?? [
@@ -31,7 +33,7 @@ try {
   for (let number = 1; number <= 24; number++) book.addPage([500, 690]).drawText('Original page ' + number, { x: 40, y: 620 });
   const bytes = Buffer.from(await book.save());
   await page.evaluate(({ content, size }) => {
-    const notes = [{ id: 'note', page: 1, kind: 'note', rects: [[.2, .2, .03, .02]], comment: 'Published note' }];
+    const notes = [{ id: 'note', page: 1, text: 'Original page', kind: 'highlight', rects: [[.2, .2, .03, .02]], comment: 'Published note' }];
     const nodes = Array.from({ length: 3 }, (_, i) => ({
       id: 'book-' + i, type: 'thought', dragHandle: '.drag-handle', position: { x: 100 + i * 405, y: 110 }, width: 390, height: 490,
       data: { stepKind: 'file', question: '', response: '', responses: [], responseIndex: 0,
@@ -72,7 +74,7 @@ try {
   await page.waitForFunction(() => {
     const viewport = document.querySelector('.react-flow__viewport');
     const camera = new DOMMatrix(getComputedStyle(viewport).transform);
-    const button = document.querySelector('[data-document-card="pdf-0"] [data-document-freeze]');
+    const button = document.querySelector('[data-document-card="pdf-0"] [data-document-more]');
     if (!button) return false;
     const box = button.getBoundingClientRect();
     return Math.abs(camera.a - 1) < .001 && Math.abs(camera.e) < .1 && Math.abs(camera.f) < .1
@@ -80,17 +82,20 @@ try {
   });
   const card = page.locator('[data-document-card="pdf-0"]');
   const pin = card.locator('[data-pdf-comment-pin="note"]');
-  const toggle = card.locator('[data-document-freeze]');
+  const toggle = '[data-document-freeze="pdf-0"]';
   const text = card.locator('[data-page="1"] .tdag-textlayer span').first();
   await text.waitFor();
   await text.evaluate(element => { window.__warmText = element; });
-  await pin.click();
-  await card.locator('textarea').fill('Unsaved revision');
-  await toggle.click();
+  await card.locator('[data-pdf-mode="comment"]').click();
+  await card.locator('[data-pdf-annotation="note"]').click();
+  await page.locator('[data-pdf-edit-comment]').click();
+  await page.locator('[data-pdf-comment-editor] textarea').fill('Unsaved revision');
+  await clickDocumentAction(card, toggle);
   await card.locator('[data-pdf-mode]').first().waitFor({ state: 'detached' });
   await pin.click();
-  assert.equal(await card.locator('[data-pdf-comment-editor] textarea, [data-pdf-delete-annotation], [data-pdf-save]').count(), 0);
-  assert.match(await card.locator('[data-pdf-comment-editor]').innerText(), /Published note/);
+  assert.equal(await page.locator('[data-pdf-comment-editor] textarea').count(), 0);
+  assert.equal(await card.locator('[data-pdf-erasable], [data-pdf-save]').count(), 0);
+  assert.match(await page.locator('[data-pdf-comment-preview]').innerText(), /Published note/);
   await page.keyboard.press('Escape');
   assert.equal(await text.evaluate(element => {
     const range = document.createRange(), selection = window.getSelection();
@@ -105,17 +110,27 @@ try {
   await reader.locator('[data-page="1"] .tdag-textlayer span').first().waitFor();
   assert.equal(await reader.locator('[data-pdf-mode]').count(), 0);
   await reader.locator('[data-pdf-comment-pin="note"]').click();
-  assert.match(await reader.locator('[data-pdf-comment-editor]').innerText(), /Published note/);
+  assert.match(await page.locator('[data-pdf-comment-preview]').innerText(), /Published note/);
   await page.locator('[data-reader-heading] [data-document-freeze]').click();
-  await reader.locator('[data-pdf-mode="comment"]').waitFor();
-  await reader.locator('[data-pdf-comment-pin="note"]').click();
-  assert.equal(await reader.locator('textarea').inputValue(), 'Unsaved revision');
-  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
-  assert.equal(await page.locator('[data-document-card="pdf-1"] [data-document-freeze]').getAttribute('aria-pressed'), 'true');
+  await reader.locator('[data-pdf-mode="comment"]').click();
+  await reader.locator('[data-pdf-annotation="note"]').click();
+  assert.equal(await page.locator('[data-pdf-comment-editor] textarea').inputValue(), 'Unsaved revision');
   await page.evaluate(() => window.__ui.getState().setReaderNodeId(null));
-  await toggle.click();
-  await page.waitForFunction(() => [...document.querySelectorAll('[data-document-card] [data-document-freeze]')]
-    .every(button => button.getAttribute('aria-pressed') === 'true'));
+  await reader.waitFor({ state: 'detached' });
+  // Closing the dock can animate the canvas back. Settle all three anchors
+  // before checking each file's own menu and returning to the warm page.
+  await setInitialCamera(page, { x: 0, y: 0, zoom: 1 });
+  assert.equal(await (await openDocumentMenu(card)).locator(toggle).getAttribute('aria-pressed'), 'false');
+  await clickDocumentAction(card, toggle);
+  // Leave the selected document before opening an adjacent file. Its
+  // properties panel otherwise occupies the final book's right-hand tools.
+  await page.mouse.click(650, 760);
+  for (const id of ['pdf-0', 'pdf-1', 'pdf-2']) {
+    const menu = await openDocumentMenu(page.locator(`[data-document-card="${id}"]`));
+    assert.equal(await menu.locator(`[data-document-freeze="${id}"]`).getAttribute('aria-pressed'), 'true');
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+  }
   console.log('PASS frozen original pages, read-only notes and uncommitted comment drafts in both views');
 
   await page.evaluate(() => window.getSelection()?.removeAllRanges());

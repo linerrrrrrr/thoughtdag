@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Loader2, Pencil, Plus, Sparkles, Square, Tags, Trash2 } from 'lucide-react';
 import { whyBridge, hasWhy } from '../../lib/why-bridge';
 import { judgeCall } from '../../lib/judge';
@@ -6,7 +6,9 @@ import { proposeTopics, startLabeling, LABEL_CHUNK } from '../../lib/topics';
 import { useUiStore } from '../../lib/ui-store';
 import { useInlineEditDismiss } from '../../lib/use-inline-edit-dismiss';
 import { HitCards } from './RecallResults';
+import SettingsHelp from './SettingsHelp';
 import { useT, fmt } from '../../i18n';
+import './TopicsPanel.css';
 
 // The topic table and its labelling job, on the memory page. The person
 // names the topics (or takes the model's proposals), the judge labels
@@ -33,13 +35,15 @@ export default function TopicsPanel({ onOpened, onChanged }: { onOpened?: () => 
   const [info, setInfo] = useState<WhyTopics | null>(null);
   const [draft, setDraftState] = useState<Draft[] | null>(null);
   const [saving, setSaving] = useState(false);
+  const helpId = useId();
+  const headerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const setDraft = (next: Draft[]) => {
     setDraftState(next);
     useUiStore.getState().setDraft(DRAFT_KEY, JSON.stringify(next), true);
   };
   const cancelEdit = () => { useUiStore.getState().setDraft(DRAFT_KEY, ''); setDraftState(null); };
-  const { onBlur } = useInlineEditDismiss({ active: draft !== null, ref: editorRef, onOutside: () => setDraftState(null), onCancel: cancelEdit });
+  const { onBlur } = useInlineEditDismiss({ active: draft !== null, ref: editorRef, actionsRef: headerRef, onOutside: () => setDraftState(null), onCancel: cancelEdit });
   const [proposing, setProposing] = useState(false);
   const [proposed, setProposed] = useState<Draft[] | null>(null);
   const [browse, setBrowse] = useState<{ id: string; hits: WhyFindHit[]; total: number } | { id: string; loading: true } | null>(null);
@@ -94,44 +98,62 @@ export default function TopicsPanel({ onOpened, onChanged }: { onOpened?: () => 
   const allLabeled = !!info && info.turns > 0 && info.labeled >= info.turns;
 
   return (
-    <section className="mt-8 border-t border-line pt-5" data-topics-panel>
-      <div className="flex items-center gap-2">
-        <Tags size={14} strokeWidth={1.75} className="text-accent" />
-        <span className="text-title font-semibold text-ink">{t('topics.title')}</span>
-        <span className="flex-1" />
+    <section className="@container mb-section-gap overflow-hidden rounded-content border border-line bg-card" data-topics-panel>
+      <div ref={headerRef} onBlur={onBlur} className="flex flex-wrap items-center gap-x-related gap-y-control-gap bg-panel-head border-b border-divider px-surface-inset py-related @max-[410px]:px-section-gap @max-[320px]:gap-x-control-gap">
+        <div className="flex items-center gap-related">
+          <Tags size={14} strokeWidth={1.75} className="text-accent" aria-hidden="true" />
+          <span className="text-title font-semibold text-ink [&:lang(en)]:[text-box:trim-both_cap_alphabetic]">{t('topics.title')}</span>
+          <div className="-ml-control-gap">
+            <SettingsHelp id={helpId} label={t('topics.title')} hint={t('topics.hint')} above />
+          </div>
+        </div>
         {!draft && (
-          <>
-            <button onClick={() => void propose()} disabled={proposing} className="text-control px-2.5 py-1 rounded-control text-accent hover:bg-accent/10 disabled:opacity-50 flex items-center gap-1" data-topics-propose>
+          <div className="ml-auto flex flex-wrap items-center gap-related @max-[320px]:gap-control-gap">
+            <button type="button" onClick={() => void propose()} disabled={proposing} className="min-h-control-size text-control px-related @max-[320px]:px-control-gap py-1 rounded-control text-accent hover:bg-accent/10 disabled:opacity-50 flex items-center gap-1" data-topics-propose>
               {proposing ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} strokeWidth={1.75} />} {proposing ? t('topics.proposing') : t('topics.propose')}
             </button>
-            <button onClick={() => setDraft(cachedDraft() ?? (topics.length ? topics.map((x) => ({ id: x.id, name: x.name, description: x.description })) : [{ name: '', description: '' }]))} className="text-control px-2.5 py-1 rounded-control text-ink-muted hover:bg-wash flex items-center gap-1" data-topics-edit>
+            <button type="button" onClick={() => setDraft(cachedDraft() ?? (topics.length ? topics.map((x) => ({ id: x.id, name: x.name, description: x.description })) : [{ name: '', description: '' }]))} className="min-h-control-size text-control px-related @max-[320px]:px-control-gap py-1 rounded-control text-ink-muted hover:bg-wash flex items-center gap-1" data-topics-edit>
               <Pencil size={12} strokeWidth={1.75} /> {t('topics.edit')}
             </button>
-          </>
+          </div>
         )}
       </div>
-      <p className="text-control text-ink-faint mt-0.5 mb-3 max-w-[720px]">{t('topics.hint')}</p>
-
       {draft ? (
-        <div ref={editorRef} onBlur={onBlur} className="space-y-1.5 max-w-[720px]" data-topics-editor>
-          {draft.map((d, i) => (
-            <div key={i} className="flex items-center gap-2">
-              <input data-editor="field" autoFocus={i === 0} value={d.name} onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} placeholder={t('topics.name')} className="w-[min(40%,180px)]" data-topic-name />
-              <input data-editor="field" value={d.description} onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, description: e.target.value } : x)))} placeholder={t('topics.description')} className="flex-1" data-topic-description />
-              <button onClick={() => setDraft(draft.filter((_, j) => j !== i))} className="p-1 object-action-danger" data-icon-only aria-label={t('topics.remove')}><Trash2 size={12} strokeWidth={1.75} /></button>
+        <div ref={editorRef} onBlur={onBlur} data-topics-editor>
+          <div className="grid gap-related px-surface-inset pt-section-gap pb-surface-inset @max-[410px]:p-section-gap @max-[410px]:gap-section-gap">
+            <div className="topic-columns text-meta font-medium text-ink-muted" aria-hidden="true">
+              <span>{t('topics.name')}</span>
+              <span>{t('topics.scope')}</span>
             </div>
-          ))}
-          <div className="editor-actions pt-1">
-            <button onClick={() => setDraft([...draft, { name: '', description: '' }])} className="text-control px-2 py-1 rounded-control text-ink-muted hover:bg-wash flex items-center gap-1" data-topics-add><Plus size={12} /> {t('topics.add')}</button>
-            <span className="flex-1" />
-            <button onClick={cancelEdit} data-editor-action="cancel">{t('topics.cancel')}</button>
-            <button onClick={() => void save(draft, true)} disabled={saving} data-editor-action="save" data-topics-save>{t('topics.save')}</button>
+            {draft.map((d, i) => (
+              <div key={i} className="topic-fields">
+                <label>
+                  <span>{t('topics.name')}</span>
+                  <input data-editor="field" autoFocus={i === 0} value={d.name} onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
+                    placeholder={t('topics.name')} aria-label={`${t('topics.name')} ${i + 1}`} data-topic-name />
+                </label>
+                <label>
+                  <span>{t('topics.scope')}</span>
+                  <input data-editor="field" value={d.description} onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, description: e.target.value } : x)))}
+                    placeholder={t('topics.description')} aria-label={`${t('topics.scope')} ${i + 1}`} data-topic-description />
+                </label>
+                <button type="button" onClick={() => setDraft(draft.filter((_, j) => j !== i))} className="flex size-control-size items-center justify-center rounded-control object-action-danger"
+                  data-icon-only aria-label={`${t('topics.remove')} ${i + 1}`} data-tooltip={t('topics.remove')} data-tooltip-icon-only><Trash2 size={13} strokeWidth={1.75} /></button>
+              </div>
+            ))}
+          </div>
+          <div className="editor-actions border-t border-divider px-surface-inset py-section-gap @max-[410px]:px-section-gap">
+            <button onClick={() => setDraft([...draft, { name: '', description: '' }])} data-button="quiet" className="me-auto" data-topics-add><Plus size={12} /> {t('topics.add')}</button>
+            <div data-action-pair>
+              <button onClick={cancelEdit} data-editor-action="cancel">{t('topics.cancel')}</button>
+              <button onClick={() => void save(draft, true)} disabled={saving} data-editor-action="save" data-topics-save>{t('topics.save')}</button>
+            </div>
           </div>
         </div>
       ) : topics.length === 0 ? (
-        <p className="text-control text-ink-faint italic" data-topics-none>{t('topics.none')}</p>
+        <p className="px-surface-inset py-section-gap text-control text-ink-faint italic" data-topics-none>{t('topics.none')}</p>
       ) : (
-        <div className="flex flex-wrap gap-1.5" data-topics-list>
+        <div className="flex flex-wrap gap-1.5 px-surface-inset pt-section-gap [&>button]:wrap-anywhere" data-topics-list>
           {topics.map((x) => (
             <button key={x.id} onClick={() => void open(x.id)}  className={`text-control px-2.5 py-1 rounded-tag border transition-colors ${browse?.id === x.id ? 'bg-accent/10 border-accent/40 text-accent' : 'border-line text-ink hover:bg-wash'}`} data-topic-chip={x.id}>
               {x.name} <span className="text-ink-faint font-mono">{fmt(t('topics.count'), { n: x.count })}</span>
@@ -141,7 +163,7 @@ export default function TopicsPanel({ onOpened, onChanged }: { onOpened?: () => 
       )}
 
       {proposed && !draft && (
-        <div className="mt-3" data-topics-proposed>
+        <div className="px-surface-inset pt-section-gap last:pb-section-gap wrap-anywhere" data-topics-proposed>
           <div className="text-control text-ink-muted mb-1">{proposed.length ? t('topics.proposed') : t('topics.proposedNone')}</div>
           <div className="flex flex-wrap gap-1.5 items-center">
             {proposed.map((p) => (
@@ -153,7 +175,7 @@ export default function TopicsPanel({ onOpened, onChanged }: { onOpened?: () => 
       )}
 
       {topics.length > 0 && !draft && info && (
-        <div className="mt-3 flex items-center gap-3 text-control text-ink-muted flex-wrap" data-topics-status>
+        <div className="px-surface-inset py-section-gap flex items-center gap-x-section-gap gap-y-related text-control text-ink-muted flex-wrap" data-topics-status>
           <span data-topics-labeled>{fmt(t('topics.labeled'), { n: info.labeled, m: info.turns })}</span>
           {st?.running ? (
             <>
@@ -168,13 +190,14 @@ export default function TopicsPanel({ onOpened, onChanged }: { onOpened?: () => 
             </button>
           )}
           {!canLabel && !st?.running && <span className="text-ink-faint">{t('topics.needJudge')}</span>}
+          <span className="w-full text-meta">{t('topics.billing')}</span>
           {st?.lastError && <span className="text-warning">{fmt(t('topics.lastError'), { e: st.lastError })}</span>}
         </div>
       )}
-      {error && <p className="editor-error mt-2" data-topics-error>{error}</p>}
+      {error && <p className="editor-error px-surface-inset pb-section-gap" data-topics-error>{error}</p>}
 
       {browse && (
-        <div className="mt-4" data-topics-browse>
+        <div className="px-surface-inset pb-section-gap" data-topics-browse>
           {'loading' in browse ? <Loader2 size={12} className="animate-spin text-ink-faint" /> : (
             <>
               <div className="text-control font-medium text-ink-muted px-1 pb-1">{fmt(t('topics.browse'), { name: topics.find((x) => x.id === browse.id)?.name ?? '', n: browse.total })}</div>

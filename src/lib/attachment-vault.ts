@@ -1,4 +1,4 @@
-import { get as idbGet, set as idbSet, del as idbDel, keys as idbKeys } from './disk-storage';
+import { get as idbGet, set as idbSet, del as idbDel, keys as idbKeys, diskStorageNamespace } from './disk-storage';
 import type { Attachment, ThoughtNode } from '../types';
 import { isNotebook } from './notebook';
 import { hasNativeOfficeSource, isOfficeDocument, officeFormat, officeMime } from './office-formats';
@@ -17,6 +17,25 @@ import { hasNativeOfficeSource, isOfficeDocument, officeFormat, officeMime } fro
 // resurrect them); orphans are swept by gcVault() at boot instead.
 
 const KEY_PREFIX = 'att-content:';
+const VIDEO_PENDING = 'att-pending-video:';
+type VideoUpload = { ids: string[]; expires: number };
+
+/** A browser's boot sweep can run while a different tab is importing. Reserve
+ * all addresses before writing the first chunk. A crash before graph commit
+ * leaves a bounded grace period, then the next sweep reclaims the orphan. */
+export async function allocateVideoIds(count: number): Promise<string[]> {
+  const ids = Array.from({ length: count }, () => crypto.randomUUID());
+  if (ids.length && diskStorageNamespace() === 'browser') {
+    const upload: VideoUpload = { ids, expires: Date.now() + 24 * 60 * 60 * 1000 };
+    await idbSet(VIDEO_PENDING + ids[0], upload);
+  }
+  return ids;
+}
+
+export async function abandonVideoUpload(ids: string[]) {
+  await Promise.allSettled(ids.map(id => idbDel(vaultKey(id))));
+  if (ids.length && diskStorageNamespace() === 'browser') await idbDel(VIDEO_PENDING + ids[0]).catch(() => {});
+}
 const vaultKey = (attId: string) => `${KEY_PREFIX}${attId}`;
 const REVISION_PREFIX = 'att-docx-revision:';
 const revisionKey = (revision: string) => `${REVISION_PREFIX}${revision}`;
@@ -25,6 +44,7 @@ const pdfRevisionKey = (revision: string) => `att-pdf-revision:${revision}`;
 /** The local host can materialize a stored document without sending its
  * potentially large base64 payload through the renderer. */
 export function nodeFileVaultKey(att: Attachment): string | undefined {
+  if (att.type.startsWith('video/') && !att.videoChunks) return att.contentInVault ? vaultKey(att.contentVaultId ?? att.id) : undefined;
   if (att.type === 'application/pdf') {
     if (att.pdfFileContent !== undefined) return undefined;
     if (att.pdfFileRevision) return pdfRevisionKey(att.pdfFileRevision);
@@ -51,6 +71,8 @@ export type DocumentRevisionPatch = Pick<Attachment,
   'editedDocxRevision' | 'editedDocxContent' | 'editedDocxSavedAt'>;
 
 export function encodeBytes(bytes: Uint8Array): string {
+  const native = (bytes as Uint8Array & { toBase64?: () => string }).toBase64;
+  if (native) return native.call(bytes);
   let binary = '';
   for (let i = 0; i < bytes.length; i += 0x8000) {
     binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -125,10 +147,30 @@ async function migrateOfficeAttachment(att: Attachment): Promise<Attachment> {
   }
 }
 
+// Only the object produced by this exact write can vouch for its inline
+// predecessor. Restored attachments and copies must verify the stored bytes.
+const officeTransfers = new WeakMap<Attachment, WeakRef<Attachment>>();
+export function inlineOfficeSource(file: Attachment) {
+  return officeTransfers.get(file)?.deref();
+}
+
 /** Move a bulky payload into the vault; returns the lightened attachment.
     Other (and already-vaulted) attachments pass through unchanged. */
 export async function internAttachment(att: Attachment): Promise<Attachment> {
   let next = att;
+  if (att.videoParts?.length && att.type.startsWith('video/')) {
+    const videoChunks = await allocateVideoIds(att.videoParts.length);
+    try {
+      for (const [index, part] of att.videoParts.entries()) {
+        if (!part || typeof part !== 'string') throw new Error('Invalid media chunk');
+        await idbSet(vaultKey(videoChunks[index]), part);
+      }
+    } catch (error) {
+      await abandonVideoUpload(videoChunks);
+      throw error;
+    }
+    return { ...att, content: '', contentInVault: true, contentVaultId: undefined, videoChunks, videoParts: undefined };
+  }
   if (shouldVault(att)) {
     let id = att.contentVaultId ?? att.id;
     const existing = await idbGet<string>(vaultKey(id));
@@ -149,6 +191,9 @@ export async function internAttachment(att: Attachment): Promise<Attachment> {
   if (att.pdfFileContent !== undefined) {
     next = { ...next, pdfFileRevision: await savePdfFileRevision(att.pdfFileContent) };
     delete next.pdfFileContent;
+  }
+  if (next !== att && hasNativeOfficeSource(att) && !nodeFileVaultKey(att) && nodeFileVaultKey(next)) {
+    officeTransfers.set(next, new WeakRef(att));
   }
   return needsOfficeMigration(next) ? migrateOfficeAttachment(next) : next;
 }
@@ -172,7 +217,16 @@ export async function loadDocumentContent(att: Attachment): Promise<string> {
 export async function inlineVaultedAttachment(file: Attachment): Promise<Attachment> {
   if (!file.contentInVault && !file.editedDocxRevision && !file.pdfFileRevision) return file;
   const snapshot = { ...file };
-  if (file.contentInVault) {
+  if (file.videoChunks?.length) {
+    snapshot.videoParts = [];
+    for (const id of file.videoChunks) {
+      const part = await readVaultContent(vaultKey(id));
+      if (!part) throw new Error('Missing video chunk');
+      snapshot.videoParts.push(part);
+    }
+    delete snapshot.videoChunks;
+    delete snapshot.contentInVault;
+  } else if (file.contentInVault) {
     snapshot.content = await loadAttachmentContent(file);
     if (!snapshot.content) throw new Error(`Original attachment is missing: ${file.name}`);
     delete snapshot.contentInVault;
@@ -225,13 +279,21 @@ export const internNodes = (nodes: ThoughtNode[]) => mapNodeAttachments(nodes, i
  * a copied attachment can reference a revision owned by a different ID. */
 export async function gcVault(referencedIds: Set<string>, referencedDocxRevisions?: ReadonlySet<string>): Promise<number> {
   const all = (await idbKeys()) as string[];
+  const pending = new Set<string>();
+  for (const k of all) {
+    if (typeof k !== 'string' || !k.startsWith(VIDEO_PENDING)) continue;
+    const upload = await idbGet<VideoUpload>(k);
+    if (!upload || !Array.isArray(upload.ids)) continue;
+    if (upload.expires > Date.now()) upload.ids.forEach(id => pending.add(id));
+    else await idbDel(k);
+  }
   let swept = 0;
   for (const k of all) {
     if (typeof k !== 'string') continue;
     if (k.startsWith(REVISION_PREFIX)) {
       if (!referencedDocxRevisions || referencedDocxRevisions.has(k.slice(REVISION_PREFIX.length))) continue;
     } else if (k.startsWith(KEY_PREFIX)) {
-      if (referencedIds.has(k.slice(KEY_PREFIX.length))) continue;
+      if (referencedIds.has(k.slice(KEY_PREFIX.length)) || pending.has(k.slice(KEY_PREFIX.length))) continue;
     } else continue;
     await idbDel(k);
     swept++;

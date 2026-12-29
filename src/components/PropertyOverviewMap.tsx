@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ChevronRight, Ellipsis, FileText, Grid3X3, Hand, MessageSquare, PanelsTopLeft, Scan, StickyNote } from 'lucide-react';
+import { ChevronDown, ChevronRight, FileText, Grid3X3, Hand, MessageSquare, PanelsTopLeft, Scan, StickyNote, Trash2 } from 'lucide-react';
+import { NodeMenuIcon } from '../design-system/NodeMenuIcon';
+import { useRulerAppearance } from '../lib/overview-ruler-style';
+import { RulerSample } from './RulerSample';
 import './PropertyOverviewMap.css';
 
 export type PropertyOverviewScene = 'node' | 'canvas' | 'interface';
@@ -78,6 +81,7 @@ export function PropertyOverviewMap({ scene, onScene, onOpen, families, labels, 
   const noteRef = useRef<HTMLElement>(null);
   const targetRef = useRef<HTMLElement>(null);
   const [geometry, setGeometry] = useState(initialGeometry);
+  const { style: rulerStyle, trackWidth, design } = useRulerAppearance();
   const [shell, reading, handles, bodyInsets, overviewType, compactLayout] = families.node;
   const [coordinates, edges, frames, ports, clearance, ruler] = families.canvas;
   const [toolbar, interfaceType, corners, settings, rhythm, collection] = families.interface;
@@ -174,7 +178,7 @@ export function PropertyOverviewMap({ scene, onScene, onOpen, families, labels, 
         <div className="property-overview-map__ruler">
           {entry(ruler)}
           <label data-cursor="action" className="property-overview-map__ruler-track" htmlFor={entryId(ruler)} data-rule-hot={ruler} aria-hidden="true">
-            {[0, 1, 2, 3, 4, 5].map(tick => <i key={tick} />)}
+            <RulerSample tall style={rulerStyle} width={trackWidth} design={design} />
           </label>
         </div>
       </div>}
@@ -182,8 +186,8 @@ export function PropertyOverviewMap({ scene, onScene, onOpen, families, labels, 
         <article className="property-overview-map__full-node" data-rule-part={shell}>
           {entry(shell, 'property-overview-map__shell-entry')}
           <div className="property-overview-map__example-head" data-rule-part={handles}>
-            <span><MessageSquare aria-hidden="true" />{sample.node.conversation}</span>
-            {entry(handles, '', null, <Ellipsis aria-hidden="true" />)}
+            <span><ChevronDown aria-hidden="true" />{sample.node.conversation}</span>
+            {entry(handles, '', null, <><NodeMenuIcon /><Trash2 aria-hidden="true" /></>)}
           </div>
           <div className="property-overview-map__type-area" data-rule-part={reading}>
             {entry(reading)}<p className="property-overview-map__reading-text">{sample.node.bodyLead}<br />

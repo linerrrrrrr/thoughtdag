@@ -34,7 +34,10 @@ export async function gcVaultAtBoot(): Promise<void> {
     // graph save. A sweep based on one window cannot establish ownership.
     if (diskStorageNamespace() !== 'browser') return;
     const ids = new Set<string>();
-    const keep = (a: Attachment) => ids.add(a.contentVaultId ?? a.id);
+    const keep = (a: Attachment) => {
+      ids.add(a.contentVaultId ?? a.id);
+      for (const id of a.videoChunks ?? []) ids.add(id);
+    };
     const keepNode = (n: ThoughtNode) => {
       for (const a of n.data.attachments ?? []) keep(a);
       for (const record of n.data.promptGuidance ?? []) for (const a of record.attachments) keep(a);

@@ -8,19 +8,23 @@ import { chromium } from 'playwright-core';
 import { PDFDocument } from 'pdf-lib';
 import { createOfficeRuntime } from '../runtime/onlyoffice-service.mjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
+import { clickDocumentAction } from './fixtures/node-header-actions.mjs';
 import { createOfficeDocumentFixture, seedOfficeDocument, alignOfficeCanvas } from './fixtures/office-document-fixture.mjs';
+import { visualGap, assertVisualGap } from './fixtures/visual-spacing.mjs';
 import { assertSettingsModal, openSettingsSection } from './fixtures/canvas-model-picker.mjs';
 
+const { roles, measurement } = JSON.parse(await readFile(new URL('../src/design-system/settings-spacing.json', import.meta.url), 'utf8'));
 const output = path.resolve('local-tests/office-settings-ui');
 await mkdir(output, { recursive: true });
 const dataRoot = await mkdtemp(path.join(output, 'settings-'));
-const report = { checks: [], layouts: [], errors: [], modeRequests: [], deploymentRequests: [], unexpected: [] };
+const report = { checks: [], layouts: [], spacing: [], errors: [], modeRequests: [], deploymentRequests: [], unexpected: [] };
 const check = name => { report.checks.push(name); console.log('PASS', name); };
 const pdf = await PDFDocument.create();
 pdf.addPage([595, 842]).drawText('Settings');
 const projection = Buffer.from(await pdf.save());
 const service = 'https://document-service.test';
-let healthy = true;
+let healthy = true, missing = false;
+let editRequests = 0;
 const host = createOfficeRuntime({
   dataRoot, defaultMode: 'server', nativeOrigin: 'http://127.0.0.1:33351',
   nativeConvert: async ({ action }) => {
@@ -65,6 +69,18 @@ async function layout(width, height, lang, theme, state) {
   const scroll = panel.locator('.settings-page-scroll');
   await scroll.evaluate(element => { element.scrollTop = 0; });
   await panel.screenshot({ path: path.join(output, key + '.png'), animations: 'disabled' });
+  if (state === 'editing' && width >= 1400) {
+    const scale = await panel.evaluate(element => element.currentCSSZoom);
+    const modes = one('.office-modes');
+    const row = modes.locator('.office-settings-row').first();
+    const first = await visualGap(row.locator('.settings-field-title'), row.locator('.settings-field-hint'), { scale, scroll });
+    const scope = await visualGap(one('[data-office-settings] > div:first-child .settings-field-hint'), modes, { scale, scroll });
+    const divider = await visualGap(modes, one('[data-office-files] h4'), { scale, scroll, divider: one('[data-office-files]') });
+    report.spacing.push({ key, scale, first, scope, divider });
+    assertVisualGap('Mode name to explanation', first, roles['text-hint'].px, measurement.tolerancePx);
+    assertVisualGap('Canvas scope to mode list', scope, 20, measurement.tolerancePx);
+    assertVisualGap('Mode list to open files', divider, roles.section.px, measurement.tolerancePx);
+  }
   const dimensions = await scroll.evaluate(element => {
     const bounds = element.getBoundingClientRect();
     const buttons = [...element.querySelectorAll('button')].map(button => {
@@ -77,7 +93,7 @@ async function layout(width, height, lang, theme, state) {
   report.layouts.push({ key, ...dimensions });
   assert.ok(dimensions.contentWidth <= dimensions.width + 1, key + ' has no horizontal overflow');
   assert.deepEqual(dimensions.buttons.filter(item => item.clipped || item.height < 10), [], key);
-  assert.equal(await panel.getByText(lang === 'zh' ? '文档服务器' : 'Document server', { exact: true }).count(), 1);
+  assert.equal(await panel.getByText(lang === 'zh' ? '文档服务' : 'Document service', { exact: true }).count(), 1);
 }
 
 try {
@@ -108,6 +124,14 @@ try {
     }
     if (url.origin === origin) {
       if (url.pathname === '/__thoughtdag_storage') return route.fulfill({ status: 404, body: '' });
+      if (url.pathname === '/api/office/sessions' && request.method() === 'POST' && request.postDataJSON().mode === 'edit') {
+        editRequests++;
+        if (missing) return route.fulfill({ status: 503, json: { error: 'document_service_not_configured' } });
+      }
+      if (missing && url.pathname === '/api/office/runtime' && request.method() === 'GET') {
+        return route.fulfill({ json: { mode: 'server', server: { configured: false, available: false },
+          local: { configured: true, available: true }, editors: [] } });
+      }
       if (url.pathname === '/api/office/deployment') {
         const body = request.method() === 'POST' ? request.postDataJSON() : null;
         report.deploymentRequests.push(body);
@@ -131,10 +155,25 @@ try {
   await page.goto(origin, { waitUntil: 'domcontentloaded', timeout: 90000 });
   await seedOfficeDocument(page, await createOfficeDocumentFixture());
   await alignOfficeCanvas(page);
+  assert.equal(await one('[data-office-save]').count(), 0);
+  await clickDocumentAction(one('[data-file-header="office-file"]'), '[data-office-settings-entry]');
+  await current('server').waitFor();
+  await one('[data-office-return]').waitFor();
+  await layout(1440, 1000, 'zh', 'light', 'from-document');
+  await one('[data-office-settings] [data-tooltip-toggle]').click();
+  await one('[data-office-settings] [aria-expanded="true"]').waitFor();
+  await page.keyboard.press('Escape');
+  await one('[data-office-settings] [aria-expanded="true"]').waitFor({ state: 'hidden' });
+  await one('[data-office-return]').click();
+  await one('[data-settings-panel]').waitFor({ state: 'hidden' });
+  assert.equal(await one('[data-test-document]').count(), 0);
+  assert.equal(report.deploymentRequests.length, 0);
+  check('Help dismisses first and Back to document returns to the same card without entering edit mode');
   await one('[data-office-open]').click();
   await one('[data-office-ready="true"]').waitFor();
   await openSettingsSection(page, 'office');
   await current('server').waitFor();
+  assert.equal(await one('[data-office-return]').count(), 0);
   assert.equal(await target('local').isDisabled(), true);
   assert.equal(await one('[data-settings-panel]').getByText('Equations.docx').count(), 1);
   assert.equal(report.deploymentRequests.length, 0);
@@ -159,7 +198,7 @@ try {
   assert.ok(await target('server').isDisabled(), 'A failed switch refreshes target availability');
   await layout(320, 700, 'en', 'light', 'unavailable');
   healthy = true;
-  await one('[data-office-settings] button:not([data-office-mode])').click();
+  await one('[data-office-refresh]').click();
   await one('[data-office-mode="server"]:enabled').waitFor();
   await target('server').click();
   await current('server').waitFor();
@@ -169,7 +208,11 @@ try {
   assert.deepEqual(report.modeRequests, ['local', 'server', 'server', 'local']);
   check('Explicit close enables switching, failed health check preserves persisted selection, retry succeeds');
 
-  await one('[data-office-deployment] button').first().click();
+  await one('[data-office-manage]').click();
+  await one('[data-office-instructions]').click();
+  await one('#office-instructions').waitFor();
+  assert.deepEqual(report.deploymentRequests, []);
+  await one('[data-office-inspect]').click();
   await deploy('offline').waitFor();
   await layout(320, 700, 'zh', 'dark', 'deployment');
   await deploy('install').click();
@@ -206,6 +249,52 @@ try {
   assert.deepEqual(report.errors, []);
   assert.deepEqual(report.unexpected, []);
   check('Narrow mobile selector navigates back, Escape closes settings, no model or container contacted');
+  await page.setViewportSize({ width: 1480, height: 1000 });
+  await openSettingsSection(page, 'office');
+  await target('server').click();
+  await current('server').waitFor();
+  assert.equal(await persisted(), 'server');
+  await page.keyboard.press('Escape');
+  await one('[data-settings-panel]').waitFor({ state: 'hidden' });
+  await page.evaluate(async () => {
+    (await import('/src/i18n/index.ts')).useI18n.getState().setLang('zh');
+    window.__ui.getState().setReaderNodeId('office-node', { attachmentId: 'office-file' });
+  });
+  const heading = one('[data-reader-heading]');
+  const reader = one('[data-reader-body] [data-office-document]');
+  await reader.locator('.tdag-textlayer').first().waitFor();
+  assert.equal(editRequests, 1);
+  const probes = report.deploymentRequests.length;
+  missing = true;
+  await heading.locator('[data-office-open]').click();
+  await reader.locator('[data-office-retry]').waitFor();
+  await reader.locator('.tdag-textlayer').first().waitFor();
+  assert.equal(await heading.locator('[data-office-settings-entry], [data-office-save]').count(), 0);
+  await one('[data-reader-docked]').screenshot({ path: path.join(output, 'connection-failure.png') });
+  await reader.locator('[data-office-read]').click();
+  assert.equal(await reader.locator('[data-office-retry]').count(), 0);
+  await heading.locator('[data-office-open]').click();
+  await reader.locator('[data-office-settings-entry]').click();
+  await current('server').waitFor();
+  await layout(1440, 1000, 'zh', 'light', 'unconfigured');
+  assert.equal(await target('local').isDisabled(), true);
+  assert.equal(await one('[data-office-manage]').count(), 1);
+  await one('[data-office-manage]').click();
+  await one('[data-office-inspect]').waitFor();
+  await one('[data-office-manage]').click();
+  assert.equal(report.deploymentRequests.length, probes);
+  await one('[data-office-close-file]').click();
+  await one('[data-office-mode="local"]:enabled').waitFor();
+  missing = false;
+  await target('local').click();
+  await current('local').waitFor();
+  await one('[data-office-return]').click();
+  await reader.locator('.tdag-textlayer').first().waitFor();
+  assert.equal(await heading.locator('[data-office-open]').isVisible(), true);
+  assert.equal(await persisted(), 'local');
+  assert.equal(editRequests, 3, 'Switching must not start the original document automatically');
+  assert.equal(report.deploymentRequests.length, probes);
+  check('A failed editor keeps the reading page and returns to the same reader after explicit close and mode selection');
   report.passed = true;
 } finally {
   await page?.screenshot({ path: path.join(output, 'end.png') }).catch(() => {});

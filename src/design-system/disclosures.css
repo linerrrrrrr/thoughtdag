@@ -1,0 +1,94 @@
+:root {
+  --disclosure-form-gap: var(--spacing-control-gap);
+  --disclosure-height: calc(var(--spacing-control-size) + 2 * var(--spacing-control-gap));
+}
+
+@layer components {
+  /* Only the indicator turns. The title and hit box stay in flow. */
+  [data-disclosure] {
+    display: flex;
+    align-items: center;
+    inline-size: 100%;
+    min-inline-size: 0;
+    gap: var(--spacing-tight);
+    font-size: var(--text-control);
+    line-height: var(--text-control--line-height);
+    text-align: start;
+    user-select: none;
+  }
+  [data-disclosure] > svg, [data-disclosure-indicator] { flex: none; }
+  [data-disclosure='section'] {
+    min-block-size: var(--disclosure-height);
+    padding-block: var(--spacing-control-gap);
+    font-weight: var(--font-weight-medium);
+    color: var(--conversation-muted, var(--color-ink-muted));
+  }
+  [data-disclosure='section']:lang(zh) > span { text-box: trim-both cap alphabetic; }
+  [data-disclosure='section']:enabled:hover { color: var(--color-ink); }
+  [data-disclosure='section']:disabled { opacity: .5; }
+  [data-disclosure='section'] > [data-disclosure-meta] {
+    font-size: var(--text-meta);
+    line-height: var(--text-meta--line-height);
+  }
+  [data-disclosure-label], [data-disclosure-meta] {
+    min-inline-size: 0;
+    /* Cap-height trimming leaves CJK ascenders and descenders outside
+       the line box. Preserve glyph overhang on all four edges. */
+    overflow: clip;
+    overflow-clip-margin: .25em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  [data-disclosure-meta] { flex-shrink: 2; }
+  [aria-expanded='true'] > [data-disclosure-indicator],
+  details[open] > summary > [data-disclosure-indicator] { transform: rotate(90deg); }
+  @media (prefers-reduced-motion: no-preference) {
+    [data-disclosure-indicator] { transition: transform 140ms ease-out; }
+  }
+
+  /* An auxiliary button yields its label before the disclosure title.
+     Keep the full button name on hover and keyboard focus. */
+  [data-disclosure-row] {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-related);
+    flex: none;
+    container: disclosure-row / inline-size;
+    font-size: var(--text-control);
+  }
+  [data-disclosure-row] > [data-disclosure] { flex: 1; }
+  [data-disclosure-row] > [data-button]:not([data-icon-only]) { padding-inline: var(--spacing-related); }
+  /* Include the count, both icons and their hit boxes in the width budget. */
+  @container disclosure-row (width < 23em) {
+    [data-disclosure-row] > [data-button][data-tooltip-icon-only] {
+      padding-inline: 0;
+      inline-size: var(--spacing-control-size);
+    }
+    [data-disclosure-row] > [data-button][data-tooltip-icon-only] > [data-button-label] { display: none; }
+  }
+
+  /* Keep the gap outside the heading's hit area. Only the fields scroll
+     while the header and the final action row remain available. */
+  [data-disclosure-layout='form'] {
+    container: disclosure-form / inline-size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: max-content minmax(0, auto) max-content;
+    align-content: start;
+  }
+  [data-disclosure-layout='form'] > [data-disclosure] {
+    margin-block-end: var(--disclosure-form-gap);
+    color: var(--color-ink);
+  }
+  [data-disclosure-layout='form']:has(> [data-action-group='inline']) {
+    padding-block-end: var(--inline-action-clearance);
+  }
+  [data-disclosure-layout='form'] > [data-action-group='inline'] {
+    margin-block-start: var(--inline-action-clearance);
+  }
+  @container disclosure-form (width < 324px) {
+    [data-disclosure-layout='form'] > [data-disclosure-fields] { margin-block-start: var(--disclosure-field-gap, 0px); }
+  }
+}
+
+[data-disclosure]:focus-visible { outline-offset: -2px; }

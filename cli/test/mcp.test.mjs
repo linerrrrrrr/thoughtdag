@@ -3,14 +3,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { CLI, tmp } from './fixture.mjs';
 
-const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'thoughtdag.mjs');
-const tmp = mkdtempSync(join(tmpdir(), 'td-mcp-'));
-const ccRoot = join(tmp, 'claude'); const home = join(tmp, 'home'); const proj = join(tmp, 'proj');
+const ccRoot = join(tmp, 'claude'); const proj = join(tmp, 'proj');
 mkdirSync(join(ccRoot, 'proj'), { recursive: true }); mkdirSync(proj, { recursive: true });
 const L = (o) => JSON.stringify(o);
 const cc = (uuid, parent, type, content) => L({ type, uuid, parentUuid: parent, sessionId: 'sid-m', cwd: proj, isSidechain: false, timestamp: '2026-08-21T14:02:00.000Z', message: { role: type, content } });
@@ -20,7 +17,7 @@ writeFileSync(join(ccRoot, 'proj', 'sid-m.jsonl'), [
   cc('r1', 'a1', 'user', [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }]),
   cc('a2', 'r1', 'assistant', [{ type: 'text', text: '加好了。\n\n重试用指数退避，三次为限。' }]),
 ].join('\n'));
-const env = { ...process.env, THOUGHTDAG_HOME: home, THOUGHTDAG_SESSION_ROOTS: ccRoot, THOUGHTDAG_CANVAS_ROOTS: join(tmp, 'none') };
+const env = { ...process.env, THOUGHTDAG_SESSION_ROOTS: ccRoot };
 execFileSync(process.execPath, [CLI, 'index'], { env, cwd: proj, stdio: 'ignore' });
 
 /** drive the server: send frames, collect responses by id */
@@ -72,5 +69,4 @@ test('the tools answer with the same text the CLI prints', async () => {
   assert.match(text(13), /## Question\n\n给 api\.ts 加重试/);
   assert.equal(text(14), 'src/nothing.ts: no history');
   assert.equal(msgs.find((m) => m.id === 15).result.isError, true);
-  rmSync(tmp, { recursive: true, force: true });
 });

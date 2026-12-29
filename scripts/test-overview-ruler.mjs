@@ -3,12 +3,20 @@ import { build } from 'esbuild';
 
 const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
   export * from './src/lib/overview-ruler.ts';
+  export * from './src/lib/ruler-design.ts';
+  export { readingBand, readingInk, readingLightness, readingCut } from './src/lib/ruler-gradient.ts';
+  export { documentLines } from './src/lib/ruler-reading.ts';
+  export { structureRevision } from './src/lib/structure/model.ts';
+  export { canvasRulerTicks, rulerPositions, condensedChapters } from './src/lib/ruler-ports.ts';
+  export { rulerGlyph, rulerRail, rulerMapSize, chapterNumbers } from './src/lib/ruler-glyph.ts';
   export * from './src/lib/docx-ruler-data.ts';
   export { setDraftDocxHighlights } from './src/lib/docx-highlight-drafts.ts';
   export { buildIncomingContext, upstreamFingerprint, upstreamParts } from './src/store/context-builder.ts';
 ` }, bundle: true, platform: 'node', format: 'esm', loader: { '.css': 'text' }, write: false });
 const { overviewRulerMarks, overviewRulerTicks, isOverviewRulerHandle, resolveRulerHandle, remapOverviewRulerHandle,
-  liveDocxRulerData, savedDocxRulerEdges, setDraftDocxHighlights, rulerChapterExcerpt,
+  rulerPreset, rulerDesign, rulerPlan, OVERVIEW_RULER_STYLES, withRulerDesign, withRulerPreset, normalizeRulerAppearance, sameRulerDesign, rulerColumns, rulerRail,
+  rulerNodeGap, rulerMapSize, normalizeDesign, rulerSelection,
+  readingBand, readingInk, readingLightness, readingCut, documentLines, structureRevision, rulerPositions, canvasRulerTicks, condensedChapters, rulerGlyph, chapterNumbers, liveDocxRulerData, savedDocxRulerEdges, setDraftDocxHighlights, rulerChapterExcerpt,
   buildIncomingContext, upstreamFingerprint, upstreamParts } =
   await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`);
 const base = { question: '', response: '', attachments: [], highlights: [] };
@@ -48,6 +56,302 @@ assert.deepEqual(packed.map(tick => tick.top), [0, 5, 10, 15, 20], 'A short trac
 assert.deepEqual(packed.map(tick => tick.mark.id), crowded.map(mark => mark.id));
 assert.ok(packed.every(tick => tick.left === 0 && tick.width === 20), 'Crowding never creates an extra column');
 assert.equal(overviewRulerTicks(repeat, 100), fallbackTicks, 'Screen coordinates never enter the source geometry cache');
+const sharedRow = [{ ...crowded[0], chapter: { kind: 'chapter' } }, crowded[1]];
+assert.deepEqual(canvasRulerTicks(sharedRow, 100, 'number').map(tick => tick.top), [43, 57]);
+const separated = canvasRulerTicks(sharedRow, 100, 'dual-track');
+assert.deepEqual(separated.map(tick => tick.top), [50, 50], 'Independent tracks preserve co-located passages');
+assert.equal(canvasRulerTicks(sharedRow, 100, 'dual-track'), separated);
+assert.deepEqual(canvasRulerTicks(sharedRow, 100, 'dual-track', new Map([['0', 12], ['1', 11]]))
+  .map(tick => [tick.mark.id, tick.top]), [['1', 11], ['0', 12]], 'Measured lanes retain keyboard reading order');
+const pref = normalizeRulerAppearance({ style: 'dual-track', trackWidth: 9 });
+assert.deepEqual(pref, { style: 'dual-track', trackWidth: 9 });
+assert.equal(rulerDesign(pref).width, 9, 'An explicitly saved legacy width still renders');
+assert.equal(rulerSelection(pref).builtin, undefined, 'A user width is not the six-unit preset');
+assert.equal(rulerDesign(withRulerPreset(pref, 'dual-track')).width, 6);
+const custom = withRulerDesign(withRulerPreset(pref, 'number'), { reading: true, lines: true, width: 17, lanes: 'separate' });
+const restored = normalizeRulerAppearance({ ...custom, saved: [{ name: 'Book', params: custom.design }] });
+assert.ok(sameRulerDesign(custom.design, restored.saved[0].params));
+assert.equal(withRulerPreset(restored, 'single-gradient').design, undefined);
+assert.equal(withRulerPreset(restored, 'minimap').saved.length, 1);
+assert.equal(rulerColumns(custom.design).length, 2);
+const retired = normalizeRulerAppearance({ style: 'number', design: { lanes: 'triple' } });
+assert.equal(rulerColumns(retired.design).length, 1);
+const near = (a, b, message) => assert.ok(Math.abs(a - b) < 1e-6, message + ': ' + a + ' vs ' + b);
+near(rulerGlyph('number', 'chapter', 9, 2, custom.design).end, 24, 'Number-only outlet');
+assert.equal(rulerGlyph('number', 'chapter', 9, 2, { ...custom.design, nodeGap: 8, numberSize: 12 }).end, 24.75);
+assert.ok(rulerGlyph('number', 'section', 9, 2, custom.design).end < rulerColumns(custom.design)[1].left);
+const styles = ['number-line', 'number', 'dual-track', 'single-gradient', 'minimap', 'marginalia'];
+assert.deepEqual(new Set(OVERVIEW_RULER_STYLES), new Set(styles));
+const plans = new Set(styles.map(key => JSON.stringify(rulerPlan(rulerPreset(key)))));
+assert.equal(plans.size, styles.length, 'Every preset has a distinct effective set of rules');
+const originalAppearance = withRulerPreset(pref, 'number-line');
+const retuned = withRulerDesign(originalAppearance, { reading: true, method: 'slant', power: 55 });
+assert.ok(retuned.design);
+const paused = withRulerDesign(retuned, { reading: false });
+assert.ok(sameRulerDesign(rulerDesign(paused), rulerPreset('number-line')));
+assert.deepEqual(withRulerDesign(paused, { reading: true }).design, retuned.design,
+  'Disabling a layer keeps its settings until the user selects a preset again');
+const legacy = normalizeRulerAppearance({ style: 'number', trackWidth: 6, design: { solid: true, reading: true } });
+assert.deepEqual(rulerDesign(legacy), { ...rulerPreset('number'), solid: true, reading: true },
+  'Existing user combinations gain the new defaults without changing their active layers');
+for (const fillRange of [false, true]) {
+  for (const trackContent of [false, true]) {
+    const params = { ...rulerPreset('single-gradient'), fillRange, trackContent };
+    const draft = withRulerDesign(withRulerPreset(originalAppearance, 'single-gradient'), { fillRange, trackContent });
+    const saved = normalizeRulerAppearance({ ...draft, saved: [{ name: 'Track', params }] });
+    assert.deepEqual(rulerDesign(saved), params);
+    assert.deepEqual(saved.saved[0].params, params);
+    assert.equal(rulerPlan(params).distribution.fill, fillRange);
+    assert.equal(rulerPlan(params).layout.trackContent, trackContent);
+  }
+}
+assert.equal(legacy.design.trackContent, false, 'Older preferences keep full-length rails');
+const mixedDesign = { ...rulerPreset('marginalia'), section: 'long', lines: true, step: 6 };
+for (const summary of ['none', 'coverage', 'count']) {
+  const params = { ...mixedDesign, summary, previous: true, scale: 'chapter' };
+  const migrated = normalizeRulerAppearance({ style: 'marginalia', design: params, saved: [{ name: 'Mixed', params }] });
+  assert.deepEqual(migrated.design, mixedDesign);
+  assert.deepEqual(migrated.saved[0].params, mixedDesign);
+}
+const single = rulerPreset('single-gradient');
+assert.deepEqual(normalizeDesign({}), rulerPreset('number-line'));
+assert.deepEqual(normalizeRulerAppearance({ saved: [{ name: 'Old', params: { nodeGap: 12 } }] }).saved[0].params,
+  { ...rulerPreset('number-line'), nodeGap: 12 }, 'Legacy partial combinations retain their original layers');
+assert.deepEqual(single, { ...rulerPreset('number-line'), reading: true, lines: true, step: 3,
+  fillRange: false, trackContent: false, maxLength: 96, tail: 30, bandTop: 32, bandBottom: 72, inkStart: 29, inkEnd: 58 });
+const previousBand = normalizeRulerAppearance({ style: 'reading' });
+assert.deepEqual(previousBand.design, { ...rulerPreset('number-line'), mark: 'ticks', reading: true, solid: true });
+const indexed = normalizeRulerAppearance({ style: 'highlight-index' }).design;
+assert.ok(indexed.point && indexed.lanes === 'separate' && indexed.mark === 'ticks');
+assert.deepEqual(canvasRulerTicks(sharedRow, 100, 'number-line', undefined, indexed).map(t => t.top), [50, 50]);
+const layered = Array.from({ length: 100 }, (_, i) => ({
+  ...crowded[0], id: 'layer-' + i, page: 2, attachmentId: 'pdf', pdfRect: [.1, .2, .1, .1],
+}));
+const stacked = canvasRulerTicks(layered, 100, 'number-line', undefined, indexed);
+assert.equal(stacked.length, 1);
+assert.deepEqual(stacked[0].members.map(m => m.id), layered.map(m => m.id));
+for (const style of styles) {
+  const seed = withRulerPreset(pref, style);
+  const design = rulerDesign(seed);
+  const rail = rulerRail(design, 3);
+  assert.deepEqual(rail.columns, rulerColumns(design, 3));
+  for (const kind of ['chapter', 'section', 'highlight']) {
+    const glyph = rulerGlyph(style, kind, 9, 3, design);
+    assert.ok(rail.outer >= glyph.end);
+  }
+  const draft = withRulerDesign(seed, mixedDesign);
+  assert.deepEqual(rulerPlan(rulerDesign(draft)), rulerPlan(mixedDesign), 'Entry preset does not affect the combined design');
+  assert.deepEqual(normalizeRulerAppearance({ ...draft, saved: [{ name: 'Mixed', params: mixedDesign }] }).saved[0].params, mixedDesign);
+  const recovered = withRulerDesign(draft, rulerPreset('marginalia'));
+  assert.equal(recovered.style, 'marginalia');
+  assert.equal(recovered.design, undefined);
+}
+assert.equal(rulerPlan(mixedDesign).chapter.number, true);
+assert.equal(rulerPlan(mixedDesign).chapter.span, true);
+assert.deepEqual(rulerPlan(mixedDesign).highlight, { point: false });
+assert.ok(sameRulerDesign(mixedDesign, { ...mixedDesign, scale: 'chapter' }));
+const shortSection = rulerGlyph('number', 'section', 9, 2, { ...mixedDesign, section: 'short' });
+const longSection = rulerGlyph('number', 'section', 9, 2, mixedDesign);
+const pointSection = rulerGlyph('number', 'section', 9, 2, { ...mixedDesign, section: 'point' });
+assert.ok(longSection.width > shortSection.width);
+assert.equal(pointSection.height, pointSection.width);
+assert.equal(longSection.end, shortSection.end, 'Changing the length of a right-aligned section preserves its outlet');
+console.log('PASS six distinct presets, inactive controls, legacy drafts and independent composition');
+const defaults = {
+  nodeGap: 10, numberSize: 8, chapterLength: 45, chapterWeight: 35, sectionLength: 60,
+  sectionWeight: 60, highlightLength: 100, highlightWeight: 60, mapWidth: 65, mapWeight: 50,
+};
+const changed = {
+  nodeGap: 6, numberSize: 10, chapterLength: 50, chapterWeight: 55, sectionLength: 65,
+  sectionWeight: 65, highlightLength: 70, highlightWeight: 75, mapWidth: 80, mapWeight: 85,
+};
+for (const style of styles) {
+  const design = rulerPreset(style);
+  const gap = defaults.nodeGap;
+  const rail = rulerRail(design);
+  assert.equal(rulerNodeGap(design), gap, style + ' node gap');
+  for (const [key, value] of Object.entries(defaults)) {
+    assert.equal(design[key], value, style + ' default ' + key);
+    assert.equal(normalizeDesign({}, design)[key], value, style + ' missing ' + key);
+  }
+  assert.ok(sameRulerDesign(design, { ...design, ...defaults }));
+  for (const nodeGap of [0, 2, 32]) {
+    const shifted = { ...design, nodeGap };
+    const delta = nodeGap - gap;
+    const moved = rulerRail(shifted);
+    assert.equal(rulerPlan(shifted).layout.gap, nodeGap);
+    near(moved.outer - rail.outer, delta, style + ' outer edge');
+    moved.columns.forEach((lane, i) => {
+      near(lane.left - rail.columns[i].left, delta, style + ' lane ' + i);
+      assert.equal(lane.width, rail.columns[i].width);
+    });
+    for (const kind of ['chapter', 'section', 'highlight']) {
+      const before = rulerGlyph(style, kind);
+      const after = rulerGlyph(style, kind, 6, 2, shifted);
+      near(after.end - before.end, delta, style + ' ' + kind + ' outlet');
+      near(after.left + after.width, after.end, style + ' painted endpoint');
+      if (before.labelX !== undefined) near(after.labelX - before.labelX, delta, style + ' label');
+      assert.equal(after.width, before.width);
+      assert.equal(after.height, before.height);
+    }
+  }
+  const draft = withRulerDesign(withRulerPreset(pref, style), changed);
+  const roundTrip = normalizeRulerAppearance(JSON.parse(JSON.stringify({ ...draft, saved: [{ name: style, params: draft.design }] })));
+  assert.deepEqual(roundTrip.design, { ...rulerPreset(style), ...changed });
+  assert.deepEqual(roundTrip.saved[0].params, roundTrip.design);
+  const named = normalizeRulerAppearance({ ...roundTrip, savedName: style });
+  const adjusted = withRulerDesign(named, { nodeGap: 21 });
+  assert.equal(rulerSelection(named).name, style);
+  assert.equal(rulerSelection(adjusted).name, undefined);
+  assert.deepEqual(adjusted.saved[0].params, roundTrip.design);
+  assert.deepEqual(rulerDesign(withRulerPreset(adjusted, style)), design);
+}
+const full = { ...rulerPreset('number-line'), lines: true };
+assert.equal(rulerNodeGap(full), defaults.nodeGap);
+const dimensions = design => {
+  const glyph = kind => rulerGlyph('number-line', kind, 6, 2, design);
+  const map = rulerMapSize(design, rulerColumns(design)[0].width);
+  return {
+    nodeGap: rulerColumns(design)[0].left, numberSize: glyph('chapter').labelX - rulerNodeGap(design),
+    chapterLength: glyph('chapter').width, chapterWeight: glyph('chapter').height,
+    sectionLength: glyph('section').width, sectionWeight: glyph('section').height,
+    highlightLength: glyph('highlight').width, highlightWeight: glyph('highlight').height,
+    mapWidth: map.length, mapWeight: map.weight,
+  };
+};
+// The reference artwork still uses a 17-unit number column at 12 px and unscaled strokes at 100%.
+const painted = dimensions(full);
+const reference = {
+  numberSize: 17 / 2, chapterLength: 12, chapterWeight: 1.6, sectionLength: 9, sectionWeight: 1.2,
+  highlightLength: 15, highlightWeight: 2.6, mapWidth: rulerColumns(full)[0].width - 6, mapWeight: 1.35,
+};
+for (const [key, size] of Object.entries(reference)) {
+  near(painted[key], size * defaults[key] / (key === 'numberSize' ? 12 : 100), key + ' default geometry');
+}
+for (const [key, value] of Object.entries(changed)) {
+  const adjusted = { ...full, [key]: value };
+  assert.ok(!sameRulerDesign(full, adjusted), key + ' is active');
+  near(dimensions(adjusted)[key] / painted[key], value / defaults[key], key);
+  const [min, max] = { nodeGap: [0, 32], numberSize: [5, 16], mapWidth: [10, 120] }[key] ?? [10, 130];
+  assert.equal(normalizeDesign({ [key]: -10 })[key], min);
+  assert.equal(normalizeDesign({ [key]: 500 })[key], max);
+  near(dimensions({ ...full, [key]: min })[key] / painted[key], min / defaults[key], key + ' minimum');
+}
+const tiny = { ...rulerPreset('single-gradient'), nodeGap: 0, numberSize: 5, step: 2,
+  chapterLength: 10, chapterWeight: 10, sectionLength: 10, sectionWeight: 10,
+  highlightLength: 10, highlightWeight: 10, mapWidth: 10, mapWeight: 10 };
+const tinyCopy = normalizeRulerAppearance({ design: tiny, saved: [{ name: 'Small', params: tiny }] });
+assert.deepEqual(tinyCopy.design, tiny);
+assert.deepEqual(tinyCopy.saved[0].params, tiny);
+assert.equal(rulerMapSize(tiny, 10).weight, .1);
+const narrow = rulerRail({ ...tiny, mark: 'ticks', width: 4, point: true, section: 'point',
+  sectionWeight: 130, highlightWeight: 130 });
+for (const glyph of [narrow.glyphs.section, narrow.glyphs.highlight]) {
+  assert.ok(glyph.end >= glyph.height, 'Dots fit outside the node even if the linked line is shorter');
+}
+for (const style of styles) {
+  const tight = { ...rulerPreset(style), nodeGap: 0, numberSize: 5, width: 4,
+    chapterLength: 130, sectionLength: 130, highlightLength: 130 };
+  for (const glyph of Object.values(rulerRail(tight).glyphs)) {
+    assert.ok(glyph.left >= 0, style + ' wide marks stay outside the node with no gap');
+    near(glyph.left + glyph.width, glyph.end, style + ' wide mark outlet');
+  }
+}
+for (const [design, inactive] of [
+  [rulerPreset('number'), { chapterLength: 50, chapterWeight: 55 }],
+  [rulerPreset('dual-track'), { numberSize: 10 }],
+  [rulerPreset('number-line'), { mapWidth: 80, mapWeight: 85 }],
+  [{ ...full, section: 'point' }, { sectionLength: 65 }],
+]) assert.ok(sameRulerDesign(design, { ...design, ...inactive }), 'Hidden size controls cannot change the active design');
+console.log('PASS ten size controls, saved combinations and anchor offsets across all six presets');
+const addresses = [0, .5, 1].map((fraction, i) => ({ ...sharedRow[0], id: 'addr' + i, fraction }));
+const coords = new Map([['addr0', 215], ['addr1', 376], ['addr2', 548]]);
+const light = rulerPreset('single-gradient');
+const bounds = rulerPositions(addresses, 900, 'single-gradient', coords, light);
+assert.deepEqual([bounds.from, bounds.to], [208, 555]);
+for (const raw of [null, {}, { style: 'unknown' }]) {
+  const startup = normalizeRulerAppearance(raw);
+  assert.deepEqual(startup, { style: 'number-line', trackWidth: 6 });
+  assert.equal(rulerPlan(rulerDesign(startup)).progress, undefined);
+  assert.equal(rulerSelection(startup).builtin, 'number-line');
+}
+assert.deepEqual(rulerDesign(normalizeRulerAppearance({ style: 'single-gradient' })), single,
+  'An explicit gradient preference survives the change of default');
+const plainMargin = withRulerDesign(normalizeRulerAppearance({ style: 'marginalia' }), { reading: false });
+assert.deepEqual(rulerDesign(normalizeRulerAppearance(plainMargin)), { ...rulerPreset('marginalia'), reading: false },
+  'Hiding the band preserves the chapter spans and separate highlight lane');
+const storedBand = { ...light, maxLength: 72, tail: 48, power: 78, inkStart: 63, inkEnd: 89 };
+assert.deepEqual(normalizeRulerAppearance({ style: 'single-gradient', design: storedBand }).design, storedBand);
+assert.deepEqual(normalizeDesign({ inkStart: 65 }).inkEnd, 75);
+const gradient = readingBand(light, 900, bounds, 3);
+assert.ok(gradient.at(0) < bounds.from && gradient.at(1) + gradient.length > bounds.to, 'Tails extend beyond the occupied range');
+const filled = rulerPositions(addresses, 900, 'single-gradient', coords, { ...light, fillRange: true });
+assert.deepEqual([filled.from, filled.to], [0, 900]);
+assert.deepEqual(filled.ticks.map(t => t.mark.id), addresses.map(m => m.id));
+const short = readingBand({ ...light, tail: 0 }, 900, bounds, 3);
+assert.ok(gradient.length > short.length);
+for (const f of [0, .2, .5, .8, 1]) {
+  assert.ok(Math.abs(gradient.at(f) + gradient.length / 2 - short.at(f) - short.length / 2) < 1e-6);
+}
+assert.equal(gradient.depth(.5), 1);
+assert.equal(readingInk(light, 1, gradient.maxWhite, false, false), 'rgb(255,255,255)');
+assert.equal(readingInk(light, 0, gradient.maxWhite, false, false), '');
+assert.equal(readingBand({ ...light, power: 25 }, 900, bounds, 3).maxWhite, 0);
+const tunedCurves = { ...light, bandTop: 18, bandBottom: 57, inkStart: 19, inkEnd: 64 };
+assert.equal(readingLightness(light, .29, 1, false), 0);
+near(readingLightness(light, .58, 1, false), 1, 'End of single-track ink transition');
+assert.ok(readingLightness(tunedCurves, .26, 1, false) > 0);
+assert.equal(readingLightness(tunedCurves, .64, 1, false), 1);
+assert.equal(readingLightness(tunedCurves, 1, 0, false), 0);
+assert.ok(readingCut(tunedCurves, .52, .9, .54, false) > readingCut(rulerPreset('number-line'), .52, .9, .54, false));
+assert.deepEqual(normalizeRulerAppearance({ style: 'single-gradient', design: tunedCurves }).design, tunedCurves);
+assert.deepEqual(normalizeRulerAppearance({ saved: [{ name: 'Test', params: tunedCurves }] }).saved[0].params, tunedCurves);
+const oldNarrow = normalizeDesign({ method: 'complement' });
+assert.deepEqual([oldNarrow.bandTop, oldNarrow.bandBottom, oldNarrow.inkStart, oldNarrow.inkEnd], [35, 70, 45, 79]);
+const limits = normalizeDesign({ bandTop: 92, bandBottom: -6, inkStart: 87, inkEnd: 17 });
+assert.deepEqual([limits.bandTop, limits.bandBottom, limits.inkStart, limits.inkEnd], [46, 54, 65, 75]);
+assert.ok(sameRulerDesign({ ...light, reading: false }, { ...tunedCurves, reading: false }));
+assert.ok(!sameRulerDesign(light, tunedCurves));
+for (const method of ['luminance', 'complement', 'slant']) {
+  for (const [pages, visible] of [[0, 1], [530, 1 / 530]]) {
+    const originalBand = readingBand({ ...light, method }, 900, bounds, 3, pages, visible);
+    const next = readingBand({ ...tunedCurves, method }, 900, bounds, 3, pages, visible);
+    assert.equal(originalBand.length, next.length);
+    assert.notEqual(originalBand.light, next.light);
+    assert.notEqual(originalBand.dark, next.dark);
+    for (const f of [0, .1, .3, .7, 1]) assert.equal(originalBand.at(f), next.at(f));
+    for (const [bandTop, bandBottom] of [[12, 54], [46, 54], [46, 88], [12, 88]]) {
+      const curve = readingBand({ ...tunedCurves, method, bandTop, bandBottom }, 900, bounds, 3, pages, visible);
+      for (let i = 0; i <= 200; i++) {
+        const x = i / 400, y = curve.depth(x), z = curve.depth(1 - x);
+        assert.ok(y >= 0 && y <= 1 && z >= 0 && z <= 1);
+        assert.ok(y >= curve.depth(x - .0025) - 1e-9 && z >= curve.depth(1 - x + .0025) - 1e-9);
+      }
+    }
+  }
+}
+console.log('PASS both functions, bounds, saved values, adaptive profiles and fixed positions');
+const book = readingBand(light, 900, bounds, 3, 530, 1 / 530);
+assert.ok(book.length < gradient.length);
+assert.ok(Math.abs(book.at(.5) + book.length / 2 - 376) < .01, 'Long documents pass through the packed chapter marks');
+const bookFile = { id: 'long', type: 'application/pdf', name: 'book.pdf', numPages: 530, extractedText: 'Text' };
+bookFile.readingStructure = { version: 1, revision: structureRevision(bookFile), body: 'Text', sections: [],
+  lines: [{ start: 0, page: 265, y: .5, left: .2, right: .7 }] };
+const projected = documentLines(bookFile, 1060);
+assert.equal(projected[0].top, 529);
+assert.ok(Math.abs(projected[0].length - .5) < .001);
+console.log('PASS custom designs, occupied range, capped band, feathering and 530-page projection');
+const many = Array.from({ length: 101 }, (_, id) => ({ ...sharedRow[0], id: String(id) }));
+const numbers = chapterNumbers(many);
+assert.deepEqual([numbers.get('0'), numbers.get('99')], ['01', '100']);
+const dense = canvasRulerTicks(many, 241, 'number-line'), condensed = condensedChapters(dense);
+assert.equal(dense.length, 101, 'Overlapping numbers must not merge or remove any ports');
+const labels = dense.filter(tick => !condensed.has(tick.mark.id));
+assert.equal(labels[0].mark.id, '0');
+assert.equal(labels.at(-1).mark.id, '100');
+assert.ok(labels.every((tick, i) => i === 0 || tick.top - labels[i - 1].top >= 14));
+assert.equal(condensedChapters(canvasRulerTicks(many, 1500, 'number')).size, 0);
+assert.equal(rulerGlyph('number-line', 'chapter', 6, 3).end, rulerGlyph('number-line', 'highlight', 6, 3).end);
 assert.ok(repeat[0].fraction < .2 && repeat[1].fraction > .8);
 assert.equal(overviewRulerMarks(answer), repeat, 'Canvas geometry can reuse the marks by data identity');
 assert.equal(overviewRulerMarks({ ...answer, response: 'no matching text' }).length, 0);

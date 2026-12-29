@@ -78,7 +78,7 @@ const APP_DIR = resolve(__dirname, '../dist-app')
 const { writeBackup, BackupRequestError } = require(resolve(__dirname, 'runtime', 'backup-write.cjs'))
 // the zstd container walk shared with the desktop shell (#80)
 const zstdFrames = require(resolve(__dirname, 'runtime', 'zstd-frames.cjs'))
-const { apiCatalogModel, apiProviderCatalog, isApiConnectionId, parseApiConnectionModelId } = (() => {
+const { apiCatalogModel, apiProviderCatalog, apiReasoning, isApiConnectionId, parseApiConnectionModelId } = (() => {
   try { return require(resolve(__dirname, 'runtime', 'api-model-sources.mjs')) }
   catch (error) {
     if (error?.code !== 'MODULE_NOT_FOUND') throw error
@@ -491,11 +491,11 @@ function ownProvidersOf(list) {
       .map(m => (typeof m === 'string' ? { id: m } : m))
       .filter(m => m && typeof m.id === 'string' && m.id)
       .slice(0, OWN_MODEL_CAP)
-      .map(m => ({ id: m.id, ...(typeof m.vision === 'boolean' ? { vision: m.vision } : {}) }))
+      .map(m => ({ id: m.id, ...apiReasoning(m, baseURL), ...(typeof m.vision === 'boolean' ? { vision: m.vision } : {}) }))
     if (models.length === 0) continue
     const id = isApiConnectionId(p.id) ? p.id : undefined
     const connectionName = typeof p.connectionName === 'string' ? p.connectionName : undefined
-    out.push({ id, name, connectionName, baseURL, apiKey: typeof p.apiKey === 'string' ? p.apiKey : '', models })
+    out.push({ id, name, connectionName, baseURL, responses: p.protocol === 'responses', apiKey: typeof p.apiKey === 'string' ? p.apiKey : '', models })
   }
   return out
 }
@@ -504,7 +504,7 @@ function ownProvidersOf(list) {
 function ownModelEntries(providers, hostedModels) {
   const taken = new Set(hostedModels.map(model => model.id))
   const hostedSources = new Set(hostedModels.filter(model => model.provider !== AGENT_GROUP).map(model => model.provider))
-  const { entries } = apiProviderCatalog(providers, () => model => ({ vision: model.vision }), hostedSources)
+  const { entries } = apiProviderCatalog(providers, (_provider, baseURL) => model => ({ vision: model.vision, ...apiReasoning(model, baseURL) }), hostedSources)
   return Object.entries(entries).filter(([id]) => !taken.has(id)).map(([id, entry]) => apiCatalogModel(id, entry))
 }
 
@@ -550,20 +550,33 @@ const quietRefused = new Set()
 const UNCHANGEABLE_STATUS = new Set([401, 402, 403, 429])
 const REFUSAL_STATUS = new Set([400, 404, 422])
 
-/** One chat-completions request to the interface; the response as fetched (the caller reads it).
+function ownEffort({ provider, model }, body) {
+  return provider.models.find(entry => entry.id === model)?.efforts?.includes(body?.effort) ? body.effort : undefined
+}
+
+/** One request in the connection's chosen protocol. The caller reads the response.
  *  `left`: aborts when the caller has gone, so the interface stops working (and billing) for nobody. */
 async function ownRequest(target, body, stream, left) {
   const { provider, model } = target
   // OpenRouter searches through its `:online` variant and takes a reasoning switch
-  const openrouter = isOpenRouterURL(provider.baseURL)
+  const openrouter = !provider.responses && isOpenRouterURL(provider.baseURL)
+  const effort = ownEffort(target, body)
   const id = openrouter && !body?.explicitContextOnly && body?.webSearch && !model.endsWith(':online') ? `${model}:online` : model
   const messages = ownMessagesOf(body)
   const headers = { 'content-type': 'application/json', ...(provider.apiKey ? { authorization: `Bearer ${provider.apiKey}` } : {}), ...(openrouter ? { 'HTTP-Referer': 'https://github.com/chenxiachan/thoughtdag', 'X-Title': 'ThoughtDAG' } : {}) }
   const send = async (thinking) => {
-    const payload = { model: id, messages, stream, ...(openrouter ? { reasoning: { enabled: thinking } } : {}) }
+    const payload = provider.responses ? {
+      model: id, stream, store: false, ...(effort && { reasoning: { effort } }),
+      input: messages.map(message => Array.isArray(message.content)
+        ? { role: message.role, content: message.content.map(part => part.type === 'image_url'
+          ? { type: 'input_image', image_url: part.image_url.url } : { type: 'input_text', text: part.text }) }
+        : message),
+    } : { model: id, messages, stream, ...(openrouter
+      ? { reasoning: effort && thinking ? { effort } : { enabled: thinking } }
+      : effort && { reasoning_effort: effort }) }
     const deadline = AbortSignal.timeout(10 * 60 * 1000)
     const signal = left && typeof AbortSignal.any === 'function' ? AbortSignal.any([deadline, left]) : deadline
-    const res = await fetch(`${provider.baseURL}/chat/completions`, { method: 'POST', headers, body: JSON.stringify(payload), signal })
+    const res = await fetch(provider.baseURL + (provider.responses ? '/responses' : '/chat/completions'), { method: 'POST', headers, body: JSON.stringify(payload), signal })
     if (res.ok) return res
     const text = await res.text().catch(() => '')
     let detail = text.slice(0, 300)
@@ -602,6 +615,14 @@ async function ownStream(res, target, body, signal) {
       let parsed
       try { parsed = JSON.parse(data) } catch { continue }
       if (parsed?.error) { res.write(`data: ${JSON.stringify({ error: parsed.error.message ?? String(parsed.error) })}\n\n`); return }
+      if (target.provider.responses) {
+        if (parsed.type === 'response.completed') return 'stop'
+        if (parsed.type === 'response.incomplete') return parsed.response?.incomplete_details?.reason === 'max_output_tokens' ? 'length' : 'interrupted'
+        if (parsed.type === 'response.failed' || parsed.type === 'error') throw new HttpError(502, parsed.response?.error?.message || parsed.message || 'Model request failed')
+        const key = parsed.type === 'response.output_text.delta' ? 'text' : parsed.type === 'response.reasoning_summary_text.delta' ? 'reasoning' : undefined
+        if (key && typeof parsed.delta === 'string') res.write(`data: ${JSON.stringify({ [key]: parsed.delta })}\n\n`)
+        continue
+      }
       const choice = parsed?.choices?.[0]
       if (choice?.finish_reason) finishReason = choice.finish_reason
       const delta = choice?.delta ?? {}
@@ -616,6 +637,10 @@ async function ownStream(res, target, body, signal) {
 async function ownCall(target, body, left) {
   const upstream = await ownRequest(target, body, false, left)
   const j = await upstream.json()
+  if (target.provider.responses) {
+    if (j?.status === 'failed') throw new HttpError(502, j.error?.message || 'Model request failed')
+    return (j?.output ?? []).flatMap(item => item.content ?? []).filter(part => part.type === 'output_text').map(part => part.text).join('')
+  }
   const c = j?.choices?.[0]?.message?.content
   return typeof c === 'string' ? c : Array.isArray(c) ? c.map(x => (typeof x?.text === 'string' ? x.text : '')).join('') : ''
 }
@@ -1451,6 +1476,7 @@ export async function apply(ctx, config) {
           const list = Array.isArray(j?.data) ? j.data : Array.isArray(j?.models) ? j.models : []
           const models = list.map(m => ({
             id: typeof (m?.id ?? m?.name) === 'string' ? (m.id ?? m.name).replace(/^models\//, '') : '',
+            ...apiReasoning(m, baseURL),
             ...(typeof m?.created === 'number' ? { created: m.created } : {}),
             ...(Array.isArray(m?.architecture?.input_modalities) ? { vision: m.architecture.input_modalities.includes('image') } : {}),
             ...(typeof m?.context_length === 'number' ? { contextLength: m.context_length } : {}),
@@ -1526,7 +1552,7 @@ export async function apply(ctx, config) {
           try {
             const finishReason = await ownStream(res, own, body, left.signal) ?? 'interrupted'
             if (!left.signal.aborted) {
-              res.write(`data: ${JSON.stringify({ model: body.model, finishReason })}\n\n`)
+              res.write(`data: ${JSON.stringify({ model: body.model, effort: ownEffort(own, body), finishReason })}\n\n`)
               res.write('data: [DONE]\n\n')
             }
           } catch (error) {

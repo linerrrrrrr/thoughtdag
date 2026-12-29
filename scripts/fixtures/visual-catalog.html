@@ -27,10 +27,6 @@
     window.setTheme = theme => useAppearance.getState().setLighting(theme, { persist: false });
     window.setTheme('light');
     async function render() {
-      if (key === 'SideChatSettings') {
-        const { default: Panel } = await import('../../src/components/ui/SideChatSettings');
-        return el(Panel);
-      }
       if (key === 'MindMapProperties') {
         const { default: Panel } = await import('../../src/components/MindMapProperties');
         return el(Panel, { nodes: [{ id: 'root', data: { mindMap: { color: '#1E96EB', filled: true } } }] });

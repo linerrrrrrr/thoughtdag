@@ -1,18 +1,39 @@
 import { appSettings } from './disk-storage';
+import { loadPanelWidth } from './constants';
 import { isViewerMode } from './viewer-mode';
+import { inVisualFrame } from './visual-frame';
 import { create } from 'zustand';
 import { t } from '../i18n';
 import { browserRenderStore } from './browser-render-store';
 import { cancelContextJobs, usesRecall } from './context-policy';
-import type { AgentRuntime, NodeDetailLevel } from '../types';
+import type { AgentRuntime, Attachment, NodeDetailLevel } from '../types';
 import { readAgentEffortDefaults, withAgentEffortDefault, type AgentEffortDefaults } from './agent-effort';
-import type { QuestionExecutionSelection } from './node-execution';
+import { modelExecutionKind, type QuestionExecutionSelection } from './node-execution';
 import type { OverviewRulerMark } from './overview-ruler';
 import type { JudgeSettings } from './judge';
+import type { NodeShadow, SelectionShadow } from './appearance';
+
+export interface StructureTarget {
+  id: string;
+  project: string | null;
+  nodeId: string;
+  fileId: string;
+  trigger: import('react').RefObject<HTMLButtonElement | null>;
+}
+
+interface OfficeSettingsOrigin {
+  projectId: string;
+  nodeId: string;
+  attachment: Attachment;
+  reader: boolean;
+  host: HTMLElement | null;
+}
 
 interface ReaderJump {
+  videoTime?: number;
+  passageText?: string;
+  passageStart?: number;
   officeTarget?: NonNullable<import('../types').ThoughtData['anchor']>['officeTarget'];
-  officeQuote?: string;
   editDocument?: boolean;
   page?: number;
   threadId?: string;
@@ -55,17 +76,52 @@ function judgePreferences({ enabled, provider, prevProvider, cloudflareAccount, 
   return JSON.stringify({ enabled, provider, prevProvider, cloudflareAccount, customUrl, customModel });
 }
 const MODEL_KEY = 'thoughtdag.model';
+export type AnswerLane = 'chat' | 'agent';
+export interface AnswerDefaults { chat: string | null; agent: string | null; mode: AnswerLane }
+export interface ConnectionEntry {
+  from: 'landing' | 'node' | 'toolbar';
+  lane: AnswerLane;
+  model?: string;
+  detail?: boolean;
+}
+const LANE_KEY = 'thoughtdag.answerModels';
+function loadAnswerDefaults(): AnswerDefaults {
+  const selected = appSettings.getItem(MODEL_KEY) || null;
+  const mode = modelExecutionKind(selected) === 'api' ? 'chat' : 'agent';
+  const defaults: AnswerDefaults = { mode, chat: null, agent: null };
+  try {
+    const lanes = JSON.parse(appSettings.getItem(LANE_KEY) || '{}');
+    if (typeof lanes.chat === 'string' && modelExecutionKind(lanes.chat) === 'api') defaults.chat = lanes.chat;
+    if (typeof lanes.agent === 'string' && modelExecutionKind(lanes.agent) !== 'api') defaults.agent = lanes.agent;
+  } catch { /* A legacy selection remains valid on its own. */ }
+  defaults[mode] = selected;
+  return defaults;
+}
+const initialModels = loadAnswerDefaults();
+function saveAnswerDefaults(answerDefaults: AnswerDefaults) {
+  const selectedModel = answerDefaults[answerDefaults.mode];
+  appSettings.setItem(LANE_KEY, JSON.stringify(answerDefaults));
+  if (selectedModel) appSettings.setItem(MODEL_KEY, selectedModel);
+  else appSettings.removeItem(MODEL_KEY);
+  return { answerDefaults, selectedModel };
+}
 const EFFORT_DEFAULTS_KEY = 'thoughtdag.agentEffortDefaults';
 function saveAgentEffortDefaults(agentEffortDefaults: AgentEffortDefaults) {
   appSettings.setItem(EFFORT_DEFAULTS_KEY, JSON.stringify(agentEffortDefaults));
   return { agentEffortDefaults };
 }
-export type SettingsSection = 'general' | 'nodes' | 'edges' | 'highlights' | 'office' | 'code' | 'providers' | 'sideChat' | 'agents' | 'judge' | 'tools';
+export type SettingsSection = 'general' | 'visual' | 'demoCanvas' | 'nodes' | 'edges' | 'highlights' | 'office' | 'code' | 'accounts' | 'apis' | 'providers' | 'agents' | 'judge' | 'tools';
+export type VisualPreview =
+  | { section: 'visual'; nodeShadow?: NodeShadow; selectionShadow?: SelectionShadow }
+  | { section: 'nodes'; rulerPreset?: import('./ruler-design').OverviewRulerStyle }
+  | { section: 'general' | 'edges' };
 const MCP_KEY = 'thoughtdag.mcpTools';
 try { appSettings.removeItem('thoughtdag.autoRefreshPaused'); } catch { /* Retired preference has no runtime effect. */ }
 const HIDE_ANNOTATIONS_KEY = 'thoughtdag.hideAnnotations';
 /** Pan by default; preserve an explicitly saved opt-out. */
 const WHEEL_PANS_KEY = 'thoughtdag.wheelPans';
+const ASK_IN_TOOLBAR_KEY = 'thoughtdag.askInToolbar';
+const ASK_ON_SELECTION_KEY = 'thoughtdag.askOnSelection';
 const CANVAS_DETAIL_KEY = 'thoughtdag.canvasDetail';
 
 export interface LadderJob { total: number; done: number; failed: number; skipped: number; model: string; running: boolean; cancelled: boolean; finishedAt?: number; /** the last transport error, shown when something did not succeed */ lastError?: string }
@@ -104,10 +160,15 @@ interface UiState {
   annotationsHidden: boolean;
   /** Canvas wheel: true (default) pans; modified wheel always zooms at the viewport center. */
   wheelPans: boolean;
+  askInToolbar: boolean;
+  setAskInToolbar: (enabled: boolean) => void;
+  askOnSelection: boolean;
+  setAskOnSelection: (enabled: boolean) => void;
   canvasDetail: 'auto' | NodeDetailLevel;
   setCanvasDetail: (detail: 'auto' | NodeDetailLevel) => void;
   /** Reading target is independent of the canvas selection. */
   attachmentTarget: import('./attachment-open-target').AttachmentOpenTarget | null;
+  structureTarget: StructureTarget | null;
   panelOpen: boolean;
   panelNodeId: string | null;
   panelApprovalId?: string;
@@ -132,7 +193,9 @@ interface UiState {
   readerMode: 'dock' | 'full';
   /** The docked reader's column width (persisted on drag end). */
   readerWidth: number;
-  /** Selected LLM id; null = server default. */
+  answerDefaults: AnswerDefaults;
+  setAnswerDefaults: (defaults: AnswerDefaults) => void;
+  /** Selected LLM id, mirrored for existing callers. */
   selectedModel: string | null;
   agentEffortDefaults: AgentEffortDefaults;
   dismissToast: (id: string) => void;
@@ -187,8 +250,12 @@ interface UiState {
   /** Workspace preferences and connection setup share one tool card. */
   apiKeyModalOpen: boolean;
   apiKeyModalSection: SettingsSection;
-  /** Existing setup and OAuth entry points open the answer-model page by default. */
-  setApiKeyModalOpen: (open: boolean, section?: SettingsSection) => void;
+  connectionEntry?: ConnectionEntry;
+  officeSettingsOrigin?: OfficeSettingsOrigin;
+  openOfficeSettings: (origin: OfficeSettingsOrigin) => void;
+  setApiKeyModalOpen: (open: boolean, section?: SettingsSection, entry?: ConnectionEntry) => void;
+  visualPreview: VisualPreview | null;
+  setVisualPreview: (value: VisualPreview | null) => void;
   /** Monotonic signal: each bump asks the global model picker to drop open
       (the "look, your models are here" moment after a connect succeeds). */
   modelPickerPing: number;
@@ -220,7 +287,7 @@ interface UiState {
     current: number; total: number; streaming: string;
     error?: string;
     originalIds: string[];
-    distillIds: string[];
+    resultIds: string[];
   };
   setCondenseRun: (patch: Partial<UiState['condenseRun']>) => void;
   /** Preset to show on the answer-model settings page (landing quick-connect). */
@@ -301,6 +368,16 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
   mcpEnabled: appSettings.getItem(MCP_KEY) === 'on',
   annotationsHidden: appSettings.getItem(HIDE_ANNOTATIONS_KEY) === 'yes',
   wheelPans: appSettings.getItem(WHEEL_PANS_KEY) !== 'off',
+  askInToolbar: appSettings.getItem(ASK_IN_TOOLBAR_KEY) !== 'off',
+  setAskInToolbar: (askInToolbar) => {
+    try { appSettings.setItem(ASK_IN_TOOLBAR_KEY, askInToolbar ? 'on' : 'off'); } catch { /* Keep the choice for this session. */ }
+    set({ askInToolbar });
+  },
+  askOnSelection: appSettings.getItem(ASK_ON_SELECTION_KEY) !== 'off',
+  setAskOnSelection: (askOnSelection) => {
+    try { appSettings.setItem(ASK_ON_SELECTION_KEY, askOnSelection ? 'on' : 'off'); } catch { /* Keep the choice for this session. */ }
+    set({ askOnSelection });
+  },
   canvasDetail: (() => {
     const saved = appSettings.getItem(CANVAS_DETAIL_KEY);
     return saved === 'compact' || saved === 'summary' || saved === 'full' ? saved : 'auto';
@@ -310,10 +387,13 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
     set({ canvasDetail });
   },
   attachmentTarget: null,
+  structureTarget: null,
   panelOpen: false,
   panelNodeId: null,
-  panelWidth: (() => { const raw = appSettings.getItem('thoughtdag.panelWidth'); const n = raw ? parseInt(raw, 10) : NaN; return Number.isFinite(n) ? n : 520; })(),
-  selectedModel: appSettings.getItem(MODEL_KEY) || null,
+  panelWidth: loadPanelWidth(),
+  answerDefaults: initialModels,
+  selectedModel: initialModels[initialModels.mode],
+  setAnswerDefaults: defaults => set(saveAnswerDefaults(defaults)),
   agentEffortDefaults: readAgentEffortDefaults(appSettings.getItem(EFFORT_DEFAULTS_KEY), appSettings.getItem('thoughtdag.agentEffort')),
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
   resolveConfirm: (ok) => {
@@ -408,9 +488,17 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
   setHarnessHost: (h) => set({ harnessHost: h }),
   apiKeyModalOpen: false,
   apiKeyModalSection: 'general',
-  setApiKeyModalOpen: (open, section) => set(open
-    ? { apiKeyModalOpen: true, apiKeyModalSection: section ?? 'providers' }
-    : { apiKeyModalOpen: false }),
+  visualPreview: null,
+  setVisualPreview: visualPreview => !window.frameElement?.hasAttribute('data-visual-frame') && set(visualPreview
+    ? { visualPreview, apiKeyModalOpen: false, connectionEntry: undefined, officeSettingsOrigin: undefined }
+    : { visualPreview: null }),
+  openOfficeSettings: origin => !inVisualFrame() && set({
+    apiKeyModalOpen: true, apiKeyModalSection: 'office', officeSettingsOrigin: origin, connectionEntry: undefined,
+  }),
+  setApiKeyModalOpen: (open, section, entry) => !inVisualFrame() && set(state => ({
+    apiKeyModalOpen: open, apiKeyModalSection: open ? section ?? 'apis' : state.apiKeyModalSection,
+    connectionEntry: open ? entry : undefined, officeSettingsOrigin: open && state.apiKeyModalOpen ? state.officeSettingsOrigin : undefined,
+  })),
   modelPickerPing: 0,
   searchHitIds: null,
   setSearchHitIds: (ids) => set({ searchHitIds: ids }),
@@ -426,7 +514,7 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
   setCondenseDialogOpen: (v) => set({ condenseDialogOpen: v, ...(v ? {} : { condenseHighlightIds: [] }) }),
   condenseHighlightIds: [],
   setCondenseHighlightIds: (ids) => set({ condenseHighlightIds: ids }),
-  condenseRun: { status: 'idle', current: 0, total: 0, streaming: '', originalIds: [], distillIds: [] },
+  condenseRun: { status: 'idle', current: 0, total: 0, streaming: '', originalIds: [], resultIds: [] },
   setCondenseRun: (patch) => set((s) => ({ condenseRun: { ...s.condenseRun, ...patch } })),
   apiKeyPresetHint: null,
   setApiKeyPresetHint: (id) => set({ apiKeyPresetHint: id }),
@@ -477,10 +565,9 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
     try { appSettings.setItem(WHEEL_PANS_KEY, pans ? 'on' : 'off'); } catch { /* the choice still holds for this session */ }
     set({ wheelPans: pans });
   },
-  setSelectedModel: (model) => {
-    if (model) appSettings.setItem(MODEL_KEY, model);
-    else appSettings.removeItem(MODEL_KEY);
-    set({ selectedModel: model });
+  setSelectedModel: model => {
+    const mode = modelExecutionKind(model) === 'api' ? 'chat' : 'agent';
+    set(saveAnswerDefaults({ ...get().answerDefaults, mode, [mode]: model }));
   },
   setAgentEffortDefault: (runtime, level, provider) => {
     set(saveAgentEffortDefaults(withAgentEffortDefault(get().agentEffortDefaults, runtime, level, provider)));

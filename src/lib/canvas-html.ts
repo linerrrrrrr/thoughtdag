@@ -6,9 +6,9 @@ import { FrameNavigationMenu } from '../components/FrameNode';
 import { useI18n } from '../i18n';
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { isRunnableKind } from '../types';
-import { canvasHtmlAssets, mathStyles } from './canvas-html-assets';
+import { canvasFonts, canvasHtmlAssets, mathStyles } from './canvas-html-assets';
 import { escapeHtml, renderNodeReadingHtml } from './canvas-html-content';
-import { captureNativeGraph } from './canvas-html-native-graph';
+import { captureNativeGraph, foldedTopicText } from './canvas-html-native-graph';
 import { readDesignRuleTokens } from './design-rule-tokens';
 import { canvasZoom } from './ui-scale';
 import { canvasFunctionStyles } from './canvas-function-styles';
@@ -16,11 +16,13 @@ import { useCanvasTypographyPreferences } from './canvas-typography-preferences'
 import { captureCanvasSurface, clonePassiveElement } from './canvas-html-surface';
 import { applyReadonlyCanvas } from './canvas-html-readonly';
 import { READER_STRIP_WIDTH, type ReaderDock } from './reader-dock';
+import { canExpandReader } from './document-copy';
 import { useUiStore } from './ui-store';
 import { isContentKind } from './content';
 import { isFrameNode } from './frames';
 import { isStructuralEdge } from './graph';
-import { overviewRulerMarks } from './overview-ruler';
+import { rulerDisplay } from './overview-ruler';
+import { foldedBranches } from './structure/ruler';
 import readerStyles from './canvas-html-viewer.css?raw';
 import offlineTypography from '../design-system/typography-offline.css?raw';
 import cursorStyles from '../../runtime/design-system/cursors.css?raw';
@@ -30,6 +32,11 @@ import navigation from 'virtual:thoughtdag-offline-canvas';
 /** Freeze the actual application at export time. The file carries its DOM and
  * styles, plus navigation code. Application event handlers never enter the file. */
 export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges: ThoughtEdge[]): Promise<string> {
+  const folded = foldedBranches(nodes, edges, data => rulerDisplay(data).hidden);
+  if (folded.edges.size) {
+    nodes = nodes.map(node => folded.nodes.has(node.id) ? { ...node, hidden: true } : node);
+    edges = edges.map(edge => folded.edges.has(edge.id) ? { ...edge, hidden: true } : edge);
+  }
   const lang = useI18n.getState().lang === 'zh' ? 'zh-CN' : 'en';
   const assets = canvasHtmlAssets(document.documentElement.dataset.theme === 'dark');
   const { readerMode, readerWidth, readerNodeId, wheelPans } = useUiStore.getState();
@@ -59,9 +66,16 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
   const editingMarkdown = surface.root.querySelector<HTMLElement>('[data-reader-markdown-editor]');
   const capturedReader = editingMarkdown?.closest<HTMLElement>('[data-material-reader]');
   const readings = new Map<string, string>();
-  const readableNodes = new Map(nodes.filter(node => !node.hidden && !isFrameNode(node)).map(node => [node.id, node]));
+  const readableNodes = new Map(nodes.filter(node => !node.hidden && !isFrameNode(node) && !node.data.mindMap).map(node => [node.id, node]));
+  for (const node of nodes) {
+    const body = foldedTopicText(node.data.mindMap);
+    if (!body || node.hidden) continue;
+    readableNodes.set(node.id, { ...node, data: { ...node.data, mindMap: undefined, stepKind: 'markdown',
+      question: body, displayName: node.data.question, attachments: [], highlights: [] } });
+  }
   const relatedByParent = new Map<string, Set<ThoughtNode>>();
   for (const edge of edges) {
+    if (edge.hidden) continue;
     const child = readableNodes.get(edge.target);
     if (!child || child.data.digestOf || isContentKind(child.data.stepKind) || isRunnableKind(child.data.stepKind)
       || !isStructuralEdge(edge)) continue;
@@ -83,8 +97,9 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
         : markup;
       capturedReader.replaceWith(savedReader.content);
     }
-    const markIds = overviewRulerMarks(node.data).map(mark => mark.id);
-    readers.push(`<template data-reading-node="${escapeHtml(node.id)}" data-mark-ids="${escapeHtml(JSON.stringify(markIds))}">${markup}</template>`);
+    const markIds = rulerDisplay(node.data).visible.map(mark => mark.id);
+    const expandable = node.data.stepKind === 'file' && canExpandReader(node.data.attachments?.[0]);
+    readers.push(`<template data-reading-node="${escapeHtml(node.id)}"${expandable ? ' data-reader-expandable' : ''} data-mark-ids="${escapeHtml(JSON.stringify(markIds))}">${markup}</template>`);
     const dockMarkup = renderToStaticMarkup(createElement(CanvasExportReader, { node, body: '', dock, relatedQuestions }));
     readers.push(`<template data-reading-dock="${escapeHtml(node.id)}">${dockMarkup}</template>`);
     const strip = renderToStaticMarkup(createElement(CanvasExportReader, { node, body: '', dock: { ...dock, collapsed: true, width: READER_STRIP_WIDTH } }));
@@ -110,8 +125,9 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
 <html data-type-surface="offline-viewer" lang="${lang}" ${surface.htmlAttributes.replace(/\b(?:lang|data-type-surface)="[^"]*"/g, '')}><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="${escapeHtml(thoughtDagMark)}">
-<meta name="referrer" content="no-referrer"><title>${escapeHtml(name)}</title><style>${surface.css}
-${assets.hasMath ? mathStyles : ''}
+<meta name="referrer" content="no-referrer"><title>${escapeHtml(name)}</title><style>${canvasFonts}
+${surface.css}
+${assets.hasMath || surface.root.querySelector('.katex') ? mathStyles : ''}
 ${readerStyles}
 ${offlineTypography}
 ${cursorStyles}</style></head>

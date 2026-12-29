@@ -1,4 +1,5 @@
-import type { ThoughtNode } from '../types';
+import type { ThoughtEdge, ThoughtNode } from '../types';
+import { isMindMapAnchor } from './mind-map-context';
 
 function validNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
@@ -37,7 +38,7 @@ export function numberCanvasNodes(nodes: ThoughtNode[], lastNodeNumber = 0, prev
 }
 
 /** An explicit #number resolves within the current canvas, in mention order. */
-export function resolveNodeNumberReferences(text: string, nodes: ThoughtNode[]) {
+export function resolveNodeNumberReferences(text: string, nodes: ThoughtNode[], edges?: ThoughtEdge[]) {
   const mentioned = new Set<number>();
   for (const match of text.matchAll(/(?<![a-zA-Z0-9_/#＃])[#＃]([0-9０-９]+)(?![a-zA-Z0-9０-９_])/g)) {
     const number = Number(match[1].normalize('NFKC'));
@@ -49,7 +50,8 @@ export function resolveNodeNumberReferences(text: string, nodes: ThoughtNode[]) 
     const byNumber = new Map(nodes.filter(n => n.data.stepKind !== 'frame').map(n => [n.data.nodeNumber, n]));
     for (const number of mentioned) {
       const node = byNumber.get(number);
-      if (node) found.push(node);
+      // Callers without hierarchy information cannot grant access to a topic.
+      if (node && (!node.data.mindMap || (edges && isMindMapAnchor(node, edges)))) found.push(node);
       else missing.push(number);
     }
   }

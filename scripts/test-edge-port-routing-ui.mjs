@@ -56,6 +56,7 @@ try {
     const load = path => import([...performance.getEntriesByType('resource')].reverse()
       .find(entry => new URL(entry.name).pathname === path)?.name ?? path);
     window.__portRouting = (await load('/src/lib/edge-routing-preferences.ts')).useEdgeRoutingPreferences;
+    window.__portAppearance = (await load('/src/lib/appearance.ts')).useAppearance;
     window.__portLayout = (await load('/src/lib/connection-layout-preferences.ts')).useConnectionLayoutPreferences;
     window.__portExport = (await load('/src/lib/canvas-html.ts')).buildCanvasHtml;
     window.__portContext = (await load('/src/store/context-builder.ts')).buildContext;
@@ -92,12 +93,12 @@ try {
       context: JSON.stringify(window.__portContext('target', state.nodes, state.edges).messages) };
   });
   const original = await graph();
-  const settings = async (mode, leadLength, endpointPerpendicularity = 1) => {
-    await page.evaluate(({ mode, leadLength, endpointPerpendicularity }) => {
+  const settings = async (mode, leadLength, endpointPerpendicularity = 1, curvature = 0.25) => {
+    await page.evaluate(({ mode, leadLength, endpointPerpendicularity, curvature }) => {
       const preferences = window.__portRouting.getState();
       preferences.setSettings({ ...preferences.settings, defaultRoute: mode, leadLength,
-        cornerRadius: 12, curvature: 0.25, endpointPerpendicularity, avoidObstacles: true, obstacleClearance: 20 });
-    }, { mode, leadLength, endpointPerpendicularity });
+        cornerRadius: 12, curvature, endpointPerpendicularity, avoidObstacles: true, obstacleClearance: 20 });
+    }, { mode, leadLength, endpointPerpendicularity, curvature });
     await settle();
   };
   const geometry = (surface = page) => surface.evaluate(() => {
@@ -192,8 +193,10 @@ try {
   }
   check('the skill-card arrangement chooses bottom-to-left and remains clear in both styles at 0, 28 and 80 px');
 
-  for (const [mode, leadLength, perpendicularity] of [['curve', 28, 1], ['curve', 48, 0.5], ['orthogonal', 80, 0.5]]) {
-    await settings(mode, leadLength, perpendicularity);
+  for (const [mode, leadLength, perpendicularity, curvature = 0.25] of [
+    ['curve', 2, 1, 0.5], ['curve', 28, 1], ['curve', 48, 0.5], ['orthogonal', 80, 0.5],
+  ]) {
+    await settings(mode, leadLength, perpendicularity, curvature);
     const before = await geometry();
     const html = await page.evaluate(async () => {
       const { nodes, edges } = window.__store.getState();
@@ -208,6 +211,7 @@ try {
     await offline.waitForTimeout(300);
     const savedSettings = await offline.locator('[data-export-routes]').evaluate(flow => JSON.parse(flow.dataset.exportRoutes).settings);
     assert.equal(savedSettings.leadLength, leadLength); assert.equal(savedSettings.cornerRadius, 12);
+    assert.equal(savedSettings.curvature, curvature);
     assert.equal(savedSettings.endpointPerpendicularity, perpendicularity);
     const after = await geometry(offline);
     for (const route of after) {
@@ -301,19 +305,17 @@ try {
     window.__store.setState({ edges });
   });
   await settle();
-  for (const [id, order] of [['source', 2], ['target', 1]]) {
-    await page.evaluate(id => window.__contextInspection.getState().trace(id, 'download'), id);
-    await page.locator('[data-graph-edge="download"][data-context-edge-active]').waitFor({ state: 'attached' });
-    await page.locator(`[data-context-edge-id="download"][data-merge-order="${order}"]`).waitFor({ state: 'attached' });
-  }
+  const retired = page.locator('[data-graph-edge="download"]');
+  assert.equal(await retired.getAttribute('data-edge-purpose'), 'association');
+  assert.equal(await retired.locator('[data-edge-direction], [marker-start], [marker-end]').count(), 0);
+  assert.equal(await page.locator('[data-context-edge-id="download"]').count(), 0);
   const assertTwoWay = async edge => {
     assert.equal(await edge.getAttribute('data-edge-purpose'), 'bidirectional');
     assert.equal(await edge.locator('.react-flow__edge-path').evaluate(path => getComputedStyle(path).strokeDasharray), 'none');
     assert.equal(await edge.locator('[data-edge-direction], [marker-start], [marker-end]').count(), 0);
   };
-  await assertTwoWay(page.locator('[data-graph-edge="download"]'));
   assert.equal(await page.locator('[data-edge-direction="extra"][data-edge-end="target"]').count(), 1);
-  check('a two-way edge has no arrows and inspection honors each end’s own merge order');
+  check('a retired two-way wire has no arrows or input order');
 
   await page.evaluate(async () => {
     window.__contextInspection.getState().close();
@@ -331,7 +333,19 @@ try {
   await settle();
   const branch = page.locator('[data-mindmap-edge][data-edge-purpose="bidirectional"]');
   await assertTwoWay(branch);
-  assert.equal(await branch.locator('.react-flow__edge-path').evaluate(path => path.style.stroke), 'rgb(119, 68, 221)');
+  const branchStroke = () => branch.locator('.react-flow__edge-path').evaluate(path => getComputedStyle(path).stroke);
+  const darkStroke = await branchStroke();
+  const outline = await page.locator('[data-mindmap-topic][data-node-id="target"]').evaluate(el => getComputedStyle(el, '::before').boxShadow);
+  assert.ok(outline.includes(darkStroke), 'The dark outline and its incoming branch share one color');
+  await page.evaluate(() => window.__portAppearance.getState().setLighting('light'));
+  await settle();
+  const lightStroke = await branchStroke();
+  assert.equal(lightStroke, 'rgb(119, 68, 221)');
+  assert.notEqual(darkStroke, lightStroke);
+  await page.evaluate(() => window.__portAppearance.getState().setLighting('dark'));
+  await settle();
+  assert.equal(await branchStroke(), darkStroke);
+  assert.equal(await page.evaluate(() => window.__store.getState().edges[0].style.stroke), '#7744dd');
   await page.screenshot({ path: `${output}/mind-map-branch.png` });
   check('legacy mind map branches keep their color and two-way context on one arrowless route');
   await page.evaluate(() => {
@@ -350,7 +364,7 @@ try {
     assert.equal(routes.length, 5);
     for (const route of routes) {
       assert.ok(!route.absent, route.id + ' has a visible path');
-      assert.equal(route.purpose, 'bidirectional');
+      assert.equal(route.purpose, route.id === 'download' ? 'bidirectional' : 'association');
       assert.equal(route.arrowCount, 0, route.id);
       near(route.start.x, route.sourceTip.x, route.id + ' starts at output x');
       near(route.start.y, route.sourceTip.y, route.id + ' starts at output y');
@@ -395,7 +409,12 @@ try {
   for (const [from, to] of [['source', 'file'], ['snapshot', 'source'], ['note', 'file']]) {
     const card = id => page.locator(`.react-flow__node[data-id="${id}"]`);
     await card(from).hover();
-    const output = await card(from).locator('[data-handleid="out-bottom"]').boundingBox();
+    if (from === 'source') await card(from).locator('.mind-map-topic-label').click();
+    const origin = from === 'source' ? page.locator('[data-topic-action="associate"]')
+      : card(from).locator('[data-handleid="out-bottom"]');
+    await origin.waitFor();
+    if (from === 'source') await settle();
+    const output = await origin.boundingBox();
     const input = await card(to).locator('[data-handleid="in-top"]').boundingBox();
     await page.mouse.move(output.x + output.width / 2, output.y + output.height / 2);
     await page.mouse.down();
@@ -405,6 +424,7 @@ try {
     const added = await page.evaluate(([from, to]) =>
       window.__store.getState().edges.find(edge => edge.source === from && edge.target === to), [from, to]);
     assert.ok(added, `${from} can connect to the input port on ${to}`);
+    if (from === 'source') assert.ok(added.data.isAssociation && !added.data.mindMap);
     assert.equal(await page.locator(`[data-graph-edge="${added.id}"] .react-flow__edge-path`).count(), 1);
   }
   check('real fixed-port gestures connect topics and materials in either direction and between materials');

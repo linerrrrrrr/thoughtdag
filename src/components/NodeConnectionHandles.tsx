@@ -32,11 +32,12 @@ export function PromptQueueSourceHandle({ ownerId, side, style, className, ...pr
 }
 
 /** Canvas geometry chooses where to draw each role; the edge owns its context semantics. */
-export default function NodeConnectionHandles({ id, muted = false, large = false, centered = false, queueEntry = false }: {
+export default function NodeConnectionHandles({ id, muted = false, large = false, centered = false, receiveOnly = false, queueEntry = false }: {
   id: string;
   muted?: boolean;
   large?: boolean;
   centered?: boolean;
+  receiveOnly?: boolean;
   queueEntry?: boolean;
 }) {
   const layout = useContext(CanvasConnectionLayout);
@@ -77,7 +78,7 @@ export default function NodeConnectionHandles({ id, muted = false, large = false
       const used = fixed || outgoing.has(side) || side === naturalOutput || running && side === 'right';
       const props = { type: 'source' as const, position: POSITIONS[side], id: anchorHandle('source', side),
         className: `${common} tdag-output-port ${used ? 'tdag-port-used' : 'tdag-port-candidate'} ${connectingFrom !== null ? 'tdag-port-connecting' : ''}`,
-        style: positioning(side), isConnectable: connectable, isConnectableStart: connectable && (connectingFrom === null || connectingFrom === id),
+        style: positioning(side), isConnectable: connectable, isConnectableStart: !receiveOnly && connectable && (connectingFrom === null || connectingFrom === id),
         isConnectableEnd: false };
       return running && (side === 'right' || side === 'left')
         ? <PromptQueueSourceHandle key={`out-${side}`} {...props} ownerId={id} side={side} />

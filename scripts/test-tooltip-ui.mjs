@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { setInitialCamera } from './fixtures/canvas-camera.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium',
@@ -89,9 +90,9 @@ try {
     nodes[1].data.responses = [nodes[1].data.response];
     window.__store.setState({ nodes, edges: [], selectedNodeIds: [], selectedNodeId: null,
       history: [{ nodes, edges: [] }], historyIndex: 0 });
-    window.__rf.setViewport({ x: 0, y: 0, zoom: 1 });
   });
-  await page.waitForTimeout(400);
+  await page.waitForFunction(() => window.__rf.getNodes().filter(n => n.measured?.height).length === 2);
+  await setInitialCamera(page, { x: 0, y: 0, zoom: 1 });
   const startupWrites = [...writes];
 
   const layout = page.locator('[data-layout-entry]');
@@ -101,6 +102,29 @@ try {
   assert.ok(await layout.getAttribute('aria-label'), 'the accessible name survives suppression');
   await reset();
   assert.equal(await layout.getAttribute('title'), null, 'native titles stay absent after leaving');
+
+  // The result row, not just its inner text, owns the complete title.
+  const resultTitle = '研究问题 · ' + '这一段标题需要在搜索结果中截断'.repeat(4);
+  await page.evaluate(title => window.__store.setState(state => ({
+    nodes: state.nodes.map(node => node.id === 'b' ? { ...node, data: { ...node.data, displayName: title } } : node),
+  })), resultTitle);
+  await page.locator('[data-search-entry]').click();
+  await page.locator('[data-search-input]').fill('研究问题');
+  const shortHit = page.locator('[data-search-result="a"] button');
+  const longHit = page.locator('[data-search-result="b"] button');
+  await hover(shortHit);
+  await noTip('A short search title and its match count stay quiet');
+  await hover(longHit);
+  assert.equal(await tip.innerText(), resultTitle);
+  await reset();
+  await tabTo(longHit);
+  await tip.waitFor();
+  assert.equal(await tip.innerText(), resultTitle);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-search-input]').waitFor({ state: 'hidden' });
+  await page.evaluate(() => window.__store.setState(state => ({
+    nodes: state.nodes.map(node => node.id === 'b' ? { ...node, data: { ...node.data, displayName: '节点 b' } } : node),
+  })));
 
   // Verify the real toolbar after its visible labels collapse to icons.
   let compactSeen = false;
@@ -203,8 +227,11 @@ try {
   await page.waitForFunction(() => document.hasFocus());
   assert.ok(await image.evaluate(el => document.activeElement === el), 'The viewer restores the same image focus');
   await noTip('Restoring window focus must not reopen the link hint');
-  await page.mouse.move(1440, 410, { steps: 5 });
-  assert.ok(await page.locator('.react-flow__pane').evaluate(el => el.matches(':hover')));
+  // The pane also matches :hover while the pointer is over a nested answer.
+  const blank = { x: 1440, y: 410 };
+  await page.mouse.move(blank.x, blank.y, { steps: 5 });
+  assert.ok(await page.locator('.react-flow__pane').evaluate((el, p) => document.elementFromPoint(p.x, p.y) === el, blank),
+    'The actual wheel target must be empty canvas');
   await page.mouse.wheel(0, 180);
   await page.mouse.move(1450, 430, { steps: 5 });
   await page.waitForFunction(y => window.__rf.getViewport().y !== y, home.y);
@@ -240,6 +267,7 @@ try {
   assert.ok(await image.evaluate(el => el.matches(':hover')));
   await noTip('Moving the canvas cancels a pending hover timer');
   await hover(more);
+  await tip.waitFor();
   await page.evaluate(view => window.__rf.setViewport(view), home);
   await page.waitForTimeout(100);
   assert.equal(await tip.innerText(), await more.getAttribute('aria-label'), 'A fixed toolbar hint stays with its control');
@@ -288,6 +316,7 @@ try {
   assert.equal(await name.getAttribute('aria-describedby'), 'saved-description', 'A clipped name preserves other accessible descriptions');
   await hover(page.locator('#tooltip-both'));
   assert.equal(await tip.innerText(), '选择模型：模型名称', 'a collapsed command identifies its action as well as the current value');
+  assert.ok(await tip.evaluate(el => el.offsetWidth < 340), 'Short hints keep their natural width');
   await reset();
   await tabTo(page.locator('#tooltip-both'));
   await tip.waitFor();
@@ -308,6 +337,115 @@ try {
   await tip.waitFor({ state: 'detached' });
   assert.ok(await name.evaluate(el => el === document.activeElement), 'Pointer focus does not pin a clipped name');
   assert.equal(await name.getAttribute('title'), null, 'clicking never restores a native title');
+
+  // Moving an anchor must not change the wrapping of the same hint.
+  const caption = '根据所选资料和对话记录生成草稿，采用后就能逐项勾选。';
+  await name.evaluate((button, text) => {
+    button.dataset.tooltip = text;
+    button.firstElementChild.textContent = text;
+    Object.assign(button.style, { position: 'fixed', right: '50%', bottom: '0' });
+  }, caption);
+  await hover(name);
+  const center = await tip.boundingBox();
+  await reset();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await name.evaluate(button => { button.style.right = '0'; });
+  // Reduced motion still transitions the fixture's right offset for a frame.
+  await page.waitForFunction(() => Math.abs(document.querySelector('#tooltip-name').getBoundingClientRect().right - innerWidth) < 1);
+  await tabTo(name);
+  await tip.waitFor();
+  const edge = await tip.boundingBox();
+  const scale = await page.evaluate(() => Number(getComputedStyle(document.body).zoom));
+  const inset = 12 * scale;
+  assert.equal(await tip.innerText(), caption);
+  assert.ok(Math.abs(center.width - 340 * scale) < 1);
+  assert.ok(Math.abs(edge.width - center.width) < 1 && Math.abs(edge.height - center.height) < 1,
+    'A right-edge hint keeps the width and line breaks of a centered hint');
+  assert.ok(Math.abs(page.viewportSize().width - edge.x - edge.width - inset) < 1);
+  assert.ok(edge.y + edge.height < (await name.boundingBox()).y, 'A long hint flips above the bottom control');
+  await page.mouse.move(edge.x + 4, edge.y + edge.height / 2);
+  assert.equal(await tip.count(), 1, 'The hover area follows the shifted hint on its first frame');
+
+  await name.evaluate(button => { Object.assign(button.style, { left: '0', right: 'auto' }); });
+  await hover(name);
+  const left = await tip.boundingBox();
+  assert.ok(Math.abs(left.x - inset) < 1 && left.width === center.width && left.height === center.height);
+
+  await page.setViewportSize({ width: 240, height: 700 });
+  const path = 'C:/work/' + 'longfilename'.repeat(8) + '.pdf';
+  await name.evaluate((button, text) => {
+    button.dataset.tooltip = text;
+    button.firstElementChild.textContent = text;
+  }, path);
+  await hover(name);
+  const narrow = await tip.boundingBox();
+  assert.equal(await tip.innerText(), path);
+  assert.ok(Math.abs(narrow.x - inset) < 1 && Math.abs(240 - narrow.x - narrow.width - inset) < 1,
+    'Only the viewport limits a long hint on narrow screens');
+  assert.ok(await tip.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  const longPath = 'C:/work/' + '资料文件夹/'.repeat(240) + 'end.pdf';
+  await name.evaluate((button, text) => {
+    button.dataset.tooltip = text;
+    button.firstElementChild.textContent = text;
+  }, longPath);
+  await hover(name);
+  const tall = await tip.boundingBox();
+  assert.ok(tall.y >= inset - 1 && tall.y + tall.height <= (await name.boundingBox()).y);
+  assert.equal(await tip.innerText(), longPath);
+  assert.ok(await tip.evaluate(el => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth + 1));
+  await page.mouse.move(tall.x + tall.width / 2, tall.y + tall.height / 2);
+  await page.mouse.wheel(0, 5000);
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.tdag-tooltip');
+    return el && el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+  });
+  await page.keyboard.press('Escape');
+  await noTip('A scrollable path can still be dismissed');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.setViewportSize({ width: 1760, height: 1000 });
+  await page.evaluate(() => {
+    const fixture = document.querySelector('#tooltip-content-fixture');
+    fixture.style.cssText = 'position:fixed;top:120px;left:40px;display:grid;gap:16px;width:320px;background:white;z-index:100';
+    fixture.innerHTML = '<button id="row" style="display:flex" data-tooltip="短标题" data-tooltip-overflow>'
+      + '<span>短标题</span><span class="truncate" style="width:10px">另一个状态</span></button>'
+      + '<button id="padded" class="truncate" style="width:max-content;padding-inline:22px" data-tooltip="课程讲义" data-tooltip-overflow>课程讲义</button>'
+      + '<div style="width:80px;overflow:hidden"><button id="outer-clip" data-tooltip="外层裁切的名称" data-tooltip-overflow style="white-space:nowrap">外层裁切的名称</button></div>'
+      + '<div id="scroll-owner" style="overflow:auto;height:56px"><button id="scroll-trigger" data-tooltip="锚点说明">锚点</button><div style="height:160px"></div></div>'
+      + '<button id="multi" aria-describedby="inline extra" data-tooltip="完整说明">操作</button>'
+      + '<span id="inline">完整说明</span><span id="extra">已有附加说明</span>'
+      + '<button id="sr" data-tooltip="画布设置">画布设置<span class="sr-only">切换</span></button>';
+  });
+  await hover(page.locator('#row'));
+  await noTip('An unrelated clipped status cannot repeat a fully visible name');
+  const padded = page.locator('#padded');
+  await padded.evaluate(el => { el.style.width = (el.offsetWidth - 8) + 'px'; });
+  await hover(padded);
+  assert.equal(await tip.innerText(), '课程讲义', 'Ellipsis clips the caption inside its padding');
+  await hover(page.locator('#outer-clip'));
+  assert.equal(await tip.innerText(), '外层裁切的名称');
+  const scroll = async y => page.locator('#scroll-owner').evaluate((el, value) => new Promise(resolve => {
+    el.addEventListener('scroll', () => requestAnimationFrame(() => resolve()), { once: true });
+    el.scrollTop = value;
+  }), y);
+  await scroll(8);
+  assert.equal(await tip.innerText(), '外层裁切的名称', 'Scrolling an unrelated region preserves the hint');
+  await scroll(0);
+  await hover(page.locator('#scroll-trigger'));
+  assert.equal(await tip.innerText(), '锚点说明');
+  await scroll(5);
+  await tip.waitFor({ state: 'detached' });
+  await hover(page.locator('#sr'));
+  await noTip('A screen reader suffix is not a difference in the visible label');
+  const multi = page.locator('#multi');
+  await hover(multi);
+  await noTip('A visible matching note stays silent even with additional descriptions');
+  await reset();
+  await page.locator('#inline').evaluate(el => { el.hidden = true; });
+  await tabTo(multi);
+  await tip.waitFor();
+  assert.equal(await tip.innerText(), '完整说明');
+  assert.equal(await multi.getAttribute('aria-describedby'), 'inline extra');
+  await page.keyboard.press('Escape');
   await page.evaluate(() => document.querySelector('#tooltip-content-fixture').remove());
 
   // The note surface remains keyboard-editable without a header action.
@@ -320,8 +458,7 @@ try {
   assert.equal(await note.locator('textarea').inputValue(), 'Markdown 节点正文');
   await page.keyboard.press('Escape');
   await reset();
-  await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }));
-  await page.waitForTimeout(100);
+  await setInitialCamera(page, { x: 0, y: 0, zoom: 1 });
   await page.screenshot({ path: `${output}/canvas.png` });
 
   await reset();
@@ -381,11 +518,45 @@ try {
     'The replacement action fits inside the narrow reader header');
   await page.evaluate(() => window.__ui.getState().setReaderNodeId('ex-brief'));
   const bodyTab = readerHeading.getByRole('button', { name: '正文', exact: true });
+  await bodyTab.waitFor();
+  const pdfMore = readerHeading.locator('[data-document-more]');
+  const pdfMenu = page.locator('[data-document-actions-menu]');
+  assert.equal(await pdfMore.count(), 0, 'The original view keeps direct download');
   await bodyTab.click();
-  await readerHeading.getByRole('button', { name: '识别为 Markdown', exact: true }).click();
-  await readerHeading.getByRole('button', { name: '识别 2 页并替换已有提取文本？', exact: true }).waitFor();
-  await bodyTab.focus();
-  await readerHeading.getByRole('button', { name: '识别为 Markdown', exact: true }).waitFor();
+  assert.equal(await readerHeading.locator('[data-pdf-recognize]').count(), 0);
+  await pdfMore.click();
+  const replaceText = pdfMenu.getByRole('menuitem', { name: '重新识别并替换正文', exact: true });
+  await replaceText.waitFor();
+  assert.ok(await replaceText.evaluate(el => getComputedStyle(el).cursor === 'pointer' && el.scrollWidth <= el.clientWidth));
+  await replaceText.click();
+  const recognition = page.getByRole('alertdialog');
+  await recognition.waitFor();
+  assert.match(await recognition.innerText(), /重新识别 2 页.*替换现有正文/);
+  assert.ok(await recognition.getByRole('button', { name: '取消' }).evaluate(el => el === document.activeElement));
+  await page.keyboard.press('Escape');
+  await recognition.waitFor({ state: 'detached' });
+  assert.equal(await pdfMenu.count(), 0);
+  assert.equal(await bodyTab.getAttribute('aria-pressed'), 'true');
+  const changeBody = patch => page.evaluate(data => {
+    const store = window.__store.getState();
+    const pdf = store.nodes.find(node => node.id === 'ex-brief').data.attachments[0];
+    store.setAttachmentData('ex-brief', pdf.id, data);
+  }, patch);
+  await changeBody({ extractedText: '<!-- tdag-page:1 -->', editedText: undefined });
+  await pdfMore.click();
+  const firstRecognition = pdfMenu.getByRole('menuitem', { name: '识别为 Markdown', exact: true });
+  await firstRecognition.waitFor();
+  assert.equal(await pdfMenu.locator('[data-reader-copy-body]').count(), 0, 'Page markers alone cannot be copied');
+  await firstRecognition.click();
+  await recognition.waitFor();
+  assert.match(await recognition.innerText(), /识别 2 页并生成正文/);
+  await recognition.getByRole('button', { name: '取消' }).click();
+  await changeBody({ editedText: '已校对的正文' });
+  await pdfMore.click();
+  await replaceText.waitFor();
+  await page.keyboard.press('Escape');
+  await pdfMenu.waitFor({ state: 'detached' });
+  assert.ok(await bodyTab.isVisible());
   const longFilename = '访谈纪要与参考材料'.repeat(8) + '.pdf';
   await page.evaluate(filename => {
     window.desktopAgents = { ...window.desktopAgents, managedDocument: async ({ op }) => op === 'treeList'

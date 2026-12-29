@@ -77,6 +77,31 @@ try {
     assert.ok(state().nodes.every(n => !n.selected));
     assert.equal(state().historyIndex, 0, 'Selecting objects does not record geometry history');
   });
+  await test('reselecting the only active card is silent but still repairs stale outlines and IDs', () => {
+    const store = start(), state = () => store.getState();
+    state().setSelectedNodeId('b');
+    const selected = state();
+    let changes = 0;
+    const stop = store.subscribe(() => { changes++; });
+    state().setSelectedNodeId('b');
+    stop();
+    assert.equal(changes, 0);
+    assert.equal(state(), selected);
+    store.setState({ nodes: state().nodes.map(n => ({ ...n, selected: n.id === 'a' })) });
+    state().setSelectedNodeId('b');
+    assert.deepEqual(state().nodes.filter(n => n.selected).map(n => n.id), ['b']);
+    store.setState({ selectedNodeIds: ['a'] });
+    state().setSelectedNodeId('b');
+    assert.deepEqual(state().selectedNodeIds, ['b']);
+    state().setSelectedNodeIds(['a', 'b']);
+    state().setSelectedNodeId('b');
+    assert.deepEqual(state().selectedNodeIds, ['b']);
+    store.setState({ nodes: state().nodes.filter(n => n.id !== 'b') });
+    state().setSelectedNodeId('b');
+    assert.equal(state().selectedNodeId, null);
+    assert.deepEqual(state().selectedNodeIds, []);
+    assert.equal(state().historyIndex, 0);
+  });
   await test('selection normalizes missing and duplicate IDs without expanding old metadata', () => {
     const store = start(true);
     store.getState().setSelectedNodeIds(['b', 'b', 'missing']);

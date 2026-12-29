@@ -129,7 +129,8 @@ function preserveDocxAnchors(saved: DocumentHighlight[], previous: readonly Docu
 /** Read direct text highlighting from the saved main story. Table and paragraph
  * fills and point comments are separate Word features and have no ruler socket. */
 export async function docxReadingMetadata(source: ArrayBuffer | string, previous: readonly DocumentHighlight[] = [],
-  previousChapters: readonly DocxChapter[] | null = []) {
+  previousChapters: readonly DocxChapter[] | null = [],
+  onStory?: (text: string, headings: readonly { start: number; end: number; depth: number }[]) => void) {
   const { default: JSZip } = await import('jszip');
   const archive = await JSZip.loadAsync(source, { base64: typeof source === 'string' });
   const xml = await archive.file('word/document.xml')?.async('string');
@@ -176,7 +177,8 @@ export async function docxReadingMetadata(source: ArrayBuffer | string, previous
     }
   });
   const documentHighlights = preserveDocxAnchors(spans, previous, collected.length, new Set(paragraphs.map(para => para.blockId)));
-  const body = documentHighlights.length || headings.length ? pieces.join('') : '';
+  const body = onStory || documentHighlights.length || headings.length ? pieces.join('') : '';
+  onStory?.(body, headings);
   if (documentHighlights.length) {
     for (const mark of documentHighlights) {
       const from = Math.round(mark.fraction * body.length - mark.text.length / 2), to = from + mark.text.length;

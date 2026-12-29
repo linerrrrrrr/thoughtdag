@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
-import AgentConnectionSectionView from '../../../src/components/ui/AgentConnectionSection';
 import CanvasModelList from '../../../src/components/ui/CanvasModelList';
 import CanvasModelMenu from '../../../src/components/ui/CanvasModelMenu';
 import ModelPicker from '../../../src/components/ui/ModelPicker';
@@ -21,16 +20,6 @@ import '../../../src/design-system/settings-spacing.css';
 
 export { ModelPicker, DefaultModelSettings, JudgeSettings, JudgeToggle, CanvasTypographySettings, LangSwitch, SearchToggles };
 
-// Inherit the settings tokens without adding the modal's frame geometry.
-function AgentSettingsExample({ children }: { children: ReactNode }) {
-  return <div className="workspace-settings" style={{ display: 'contents' }}>
-    <div style={{ container: 'settings-fields / inline-size' }}>{children}</div>
-  </div>;
-}
-
-export function AgentConnectionSection() {
-  return <AgentSettingsExample><AgentConnectionSectionView /></AgentSettingsExample>;
-}
 export function Models() {
   const [active, setActive] = useState(apiModel);
   return <CanvasModelList models={modelData.models} activeId={active} onPick={setActive} />;
@@ -38,7 +27,7 @@ export function Models() {
 export function Menu() {
   const [settings, setSettings] = useState(false);
   return settings ? <><button className="text-control text-accent" onClick={() => setSettings(false)}>返回模型菜单</button><DefaultModelSettings /></>
-    : <CanvasModelMenu models={<Models />} onSettings={() => setSettings(true)} />;
+    : <CanvasModelMenu onPick={() => {}} onSettings={() => setSettings(true)} />;
 }
 export function Tools() {
   const [draft, change] = useState('');

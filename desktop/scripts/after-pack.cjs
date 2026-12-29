@@ -22,6 +22,11 @@ module.exports = async function afterPack(context) {
     { recursive: true },
   );
   console.log('afterPack: payload node_modules restored into', resources);
+  if (context.electronPlatformName === 'darwin') {
+    const { Arch } = require('electron-builder');
+    const { stageMacCopilot } = require('./stage-mac-copilot.cjs');
+    stageMacCopilot(path.join(resources, 'payload', 'node_modules'), Arch[context.arch]);
+  }
   const runtime = context.packager.config.extraMetadata?.documentRuntime;
   if (runtime === 'native-evaluation' || runtime === 'native') {
     const { digest } = await import('../../runtime/embedded-office.mjs');

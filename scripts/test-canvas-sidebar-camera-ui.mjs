@@ -1,3 +1,4 @@
+import { openNodeAction } from './fixtures/node-header-actions.mjs';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
@@ -31,9 +32,9 @@ const dock = page.locator('[data-reader-docked]');
 const details = page.locator('[data-focus-panel]');
 // A pointer press on another card first dismisses a selection. Keyboard
 // activation keeps the witness selected while testing the camera alone.
-const openReader = () => page.locator('[data-open-export-reader="material"]').press('Enter');
+const openReader = async () => (await openNodeAction(page.locator('.react-flow__node[data-id="material"]'), '[data-open-export-reader="material"]', true)).press('Enter');
 const closeReader = () => page.locator('[data-material-reader-close]').click();
-const openDetails = () => page.locator('[data-node-details="target"]:visible').first().press('Enter');
+const openDetails = async () => (await openNodeAction(page.locator('.react-flow__node[data-id="target"]'), '[data-node-details="target"]', true)).press('Enter');
 const closeDetails = () => page.locator('[data-node-details-close]').click();
 const textBounds = (id = 'target') => page.locator(`.react-flow__node[data-id="${id}"] [data-node-name]`).evaluate(element => {
   const range = document.createRange();
@@ -107,7 +108,7 @@ try {
         includedAttachmentIds: [], ...data },
     });
     window.__store.setState({ nodes: [base('target', 0, 0, 440, { displayName: 'Title', detailLevel: 'summary', response: cite('distant') + cite('witness') }),
-      base('witness', 0, 180, 920, { detailLevel: 'full' }),
+      base('witness', 0, 180, 920, { detailLevel: 'full', generatedBy: ['test/witness'] }),
       base('distant', 5200, 0, 440, { displayName: 'Distant', detailLevel: 'summary', response: cite('target') }),
       base('material', -160, -100, 400, { stepKind: 'markdown', detailLevel: 'full' })], edges: [] });
     window.__store.getState().setSelectedNodeId('witness');

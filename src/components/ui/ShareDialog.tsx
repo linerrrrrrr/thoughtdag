@@ -18,13 +18,13 @@ export default function ShareDialog() {
   if (!open) return null;
 
   return createPortal((
-    <div className="fixed inset-0 z-[80] bg-ink/25 flex items-center justify-center animate-fade-in" data-type-surface="portal" data-share-dialog>
-      <div ref={layerRef} role="dialog" aria-modal="true" aria-label={t('share.exportCanvas')} tabIndex={-1} className="bg-surface rounded-panel shadow-lg border border-line w-[min(480px,calc(92*var(--ui-vw)))] p-5" onClick={(e) => e.stopPropagation()}>
+    <div data-scrim="viewport" data-scrim-light="soft" className="fixed inset-0 z-[80] flex items-center justify-center animate-fade-in" data-type-surface="portal" data-share-dialog>
+      <div ref={layerRef} role="dialog" aria-modal="true" data-dialog-layout="flow" aria-label={t('share.exportCanvas')} tabIndex={-1} className="bg-surface rounded-panel shadow-lg border border-line w-[min(480px,calc(92*var(--ui-vw)))] p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between mb-3">
           <div className="text-title font-semibold text-ink flex items-center gap-2">
             <FileDown size={15} strokeWidth={1.75} className="text-accent" /> {t('share.exportCanvas')}
           </div>
-          <button onClick={close} aria-label={t('common.close')} className="w-7 h-7 rounded-control text-ink-faint hover:bg-wash hover:text-ink flex items-center justify-center transition-colors">
+          <button onClick={close} aria-label={t('common.close')} data-button="quiet" data-icon-only className="-my-0.5">
             <X size={15} strokeWidth={1.75} />
           </button>
         </div>
@@ -34,7 +34,7 @@ export default function ShareDialog() {
           <button
             onClick={() => void exportActiveProjectJson({ sharedReadonly: readonlyMark })}
             data-share-fullfile
-            className="text-control px-3 py-1.5 rounded-control border border-line text-ink-muted hover:bg-wash hover:text-ink transition-colors flex items-center gap-1.5"
+            data-button="secondary"
           >
             <FileDown size={13} strokeWidth={1.75} />
             {t('share.fullFile')}

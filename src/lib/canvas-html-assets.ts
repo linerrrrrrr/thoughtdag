@@ -1,20 +1,37 @@
 import katexCss from 'katex/dist/katex.min.css?raw';
-import inter from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?inline';
-import mono from '@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2?inline';
+import interCss from '@fontsource-variable/inter/index.css?raw';
+import monoCss from '@fontsource-variable/jetbrains-mono/index.css?raw';
 import { renderMarkdownDiagram } from './markdown-diagram';
 import { basenameOf } from './local-target';
 
 export const embeddedImage = /^data:image\/(?:(?:png|jpe?g|gif|webp|avif|bmp|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,[a-z\d+/=\s]+$|svg\+xml(?:;charset=[\w-]+|;utf8)?,)/i;
 
-const mathFonts = import.meta.glob<string>('/node_modules/katex/dist/fonts/*.woff2', {
-  eager: true, query: '?inline', import: 'default',
-});
+// The exporter is loaded on demand. Embed the same ranges and weights as
+// the product, even if fetching the host's CSS assets is no longer possible.
+const fontFiles = import.meta.glob<string>([
+  '/node_modules/@fontsource-variable/inter/files/*-wght-normal.woff2',
+  '/node_modules/@fontsource-variable/jetbrains-mono/files/*-wght-normal.woff2',
+  '/node_modules/katex/dist/fonts/*.woff2',
+], { eager: true, query: '?inline', import: 'default' });
 
-export const canvasFonts = `@font-face{font-family:'Inter Variable';font-weight:100 900;src:url(${inter}) format('woff2')}
-@font-face{font-family:'JetBrains Mono Variable';font-weight:100 800;src:url(${mono}) format('woff2')}`;
+const bundledFamilies = new Set<string>();
+const fontName = (name: string) => name.replace(/["']/g, '').trim().toLowerCase();
+function embedFonts(css: string, folder: string) {
+  for (const match of css.matchAll(/@font-face\s*\{[^}]*?font-family:\s*([^;}]+)/g)) bundledFamilies.add(fontName(match[1]));
+  return css.replace(/src:\s*url\((?:\.\/files|fonts)\/([^)]*\.woff2)\)[^;}]+/g, (_, name: string) => {
+    const url = fontFiles['/node_modules/' + folder + '/' + name];
+    if (!url?.startsWith('data:')) throw new Error('Missing offline font: ' + name);
+    return 'src:url(' + url + ') format("woff2")';
+  });
+}
 
-export const mathStyles = katexCss.replace(/src:url\(fonts\/([^)]*\.woff2)\)[^}]+/g,
-  (_, name: string) => `src:url(${mathFonts['/node_modules/katex/dist/fonts/' + name]}) format('woff2')`);
+export const canvasFonts = embedFonts(interCss, '@fontsource-variable/inter/files')
+  + embedFonts(monoCss, '@fontsource-variable/jetbrains-mono/files');
+export const mathStyles = embedFonts(katexCss, 'katex/dist/fonts');
+
+export function isBundledFace(rule: CSSRule) {
+  return rule instanceof CSSFontFaceRule && bundledFamilies.has(fontName(rule.style.fontFamily));
+}
 
 function dataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {

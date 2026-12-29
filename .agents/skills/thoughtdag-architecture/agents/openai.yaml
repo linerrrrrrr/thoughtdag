@@ -1,0 +1,4 @@
+interface:
+  display_name: "ThoughtDAG 架构优化"
+  short_description: "从历史返工和代码耦合中发现架构问题，自动重构并验证行为等价"
+  default_prompt: "用 $thoughtdag-architecture 找出 ThoughtDAG 中最值得解决的架构问题，完成一次小范围重构并验证行为保持不变。"

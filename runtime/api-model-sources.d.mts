@@ -1,9 +1,17 @@
 export const LOCAL_CHAT_PREFIX: string;
+export const AGENT_API_PREFIX: string;
+export function agentSourceAllowed(runtime: string, provider?: string): boolean;
+export function agentApiSource(provider?: string): string | undefined;
+export function supportsAgentProtocol(runtime: string, protocol?: string): boolean;
+export function chatEffort(value: unknown): string | undefined;
+export function apiReasoning(model: object, baseURL: string): ReturnType<typeof chatReasoning>;
+export function chatReasoning(model: object, trustedFamily?: boolean): { efforts?: string[]; defaultEffort?: string };
 export function isLocalChat(id: string | null | undefined): boolean;
 export function localCodexModelId(id: string | null | undefined, kind: 'api' | 'codex'): string | undefined;
+export function planTool(id: string | null | undefined): 'codex' | 'copilot' | null;
 export function planAccountLabel(id: string | null | undefined): string | undefined;
 export function planModel(id: string | null | undefined): { sourceId: string; modelId: string } | null;
-export function planModelId(id: string | null | undefined, kind: 'api' | 'codex'): string | undefined;
+export function planModelId(id: string | null | undefined, kind: 'api' | 'codex' | 'copilot'): string | undefined;
 export function isApiConnectionId(id: unknown): id is string;
 export function apiConnectionModelId(sourceId: string, modelId: string): string;
 export function parseApiConnectionModelId(id: string | null | undefined): { sourceId: string; modelId: string } | null;

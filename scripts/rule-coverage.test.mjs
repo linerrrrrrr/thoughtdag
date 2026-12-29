@@ -1,8 +1,9 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import {
-  acceptanceTable, collectCoverage, compareMessages, planOwner, renderReport,
+  acceptanceTable, collectCoverage, compareMessages, linkDesignEvidence, planOwner, readDesignAudit, renderReport,
   validateOverlays, validateRows,
 } from './rule-coverage.mjs';
 
@@ -71,6 +72,34 @@ test('the acceptance table keeps multiple commands and rejects silent omissions'
   assert.throws(() => acceptanceTable(header + line.replace('build', 'build --skip')), /Unknown acceptance command/);
 });
 
+test('the five-layer audit rejects empty paths, orphaned sources and invalid levels', () => {
+  const source = readFileSync(new URL('../docs/reference/design-system-audit.md', import.meta.url), 'utf8');
+  const { layers, issues, paths } = readDesignAudit(source);
+  assert.deepEqual(layers.map(r => r.id), [1, 2, 3, 4, 5]);
+  assert.ok(issues.some(r => r.layers.includes(4)));
+  assert.ok(paths.some(r => r.layers.includes(5) && r.checks.includes('test-node-disclosure-ui.mjs')));
+  assert.throws(() => readDesignAudit(source, file => file !== 'src/design-system/controls.css'), /Missing design file/);
+  assert.throws(() => readDesignAudit(source, file => file !== 'scripts/test-node-disclosure-ui.mjs'), /Missing design file/);
+  assert.throws(() => readDesignAudit(source.replace('| 核对层级 |', '| 不登记 |')), /Missing design table/);
+  assert.throws(() => readDesignAudit(source.replace(/\| [1-5]、[1-5]/, '| 1、6')), /Invalid design layers/);
+  assert.throws(() => readDesignAudit(source.replace('scripts/test-node-disclosure-ui.mjs', 'src/index.css')), /Invalid design test/);
+});
+
+test('design evidence links exact scripts both ways and rejects missing, unrelated or untested entries', () => {
+  const scripts = { 'test:label': 'node scripts/test-label.mjs', other: 'node scripts/test-label.mjs --other' };
+  const paths = [{ checks: ['test-label.mjs'] }];
+  const rows = [{ name: 'Editor', cells: { layout: { status: 'partial', checks: ['test:label'] } } }];
+  const docs = [{ check: 'test:label' }];
+  const links = linkDesignEvidence(paths, rows, docs, scripts);
+  assert.deepEqual(links('test-label.mjs'), { paths: [0], cells: [{ name: 'Editor', rule: 'layout', status: 'partial' }] });
+  assert.equal(links('test:label'), links('test-label.mjs'));
+  assert.equal(links('other'), undefined);
+  assert.throws(() => linkDesignEvidence(paths, rows, [], scripts), /acceptance table/);
+  for (const entry of [{ status: 'gap', checks: ['test:label'] }, { status: 'covered', checks: ['other'] }]) {
+    assert.throws(() => linkDesignEvidence(paths, [{ name: 'Editor', cells: { layout: entry } }], docs, scripts), /journey rules/);
+  }
+});
+
 test('offline report contains the current inventory and treats markup as data', () => {
   const data = collectCoverage();
   const assigned = data.journeys.flatMap(row => row.parts);
@@ -80,6 +109,49 @@ test('offline report contains the current inventory and treats markup as data', 
   assert.ok(!html.includes(input.probe));
   const match = html.match(/<script id="source" type="application\/json">([\s\S]*?)<\/script>/);
   assert.deepEqual(JSON.parse(match[1]), input);
+});
+
+test('report filters by layer and drills into real commands without turning registration into a test result', () => {
+  const data = collectCoverage();
+  for (const path of data.audit.paths) {
+    for (const key of path.checks) {
+      const { owner, design } = data.evidence[key];
+      assert.ok(owner && design.cells.length, key);
+      assert.ok(design.paths.includes(data.audit.paths.indexOf(path)), key);
+    }
+  }
+  const { window } = new JSDOM(renderReport(data), {
+    url: 'file:///report.html#design', runScripts: 'dangerously',
+    beforeParse(w) {
+      w.HTMLElement.prototype.scrollTo = () => {};
+      w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    },
+  });
+  try {
+    const find = selector => window.document.querySelector(selector);
+    assert.equal(find('[data-mode=design]').getAttribute('aria-pressed'), 'true');
+    assert.equal(window.document.querySelectorAll('tbody tr').length, 5);
+    assert.match(find('tbody').textContent, /controls\.css/);
+    find('tbody tr:nth-child(4) button').click();
+    assert.match(find('#detail').textContent, /标题/);
+    const key = 'test-file-node-layout-ui.mjs';
+    find('#query').value = key;
+    find('#query').dispatchEvent(new window.Event('input'));
+    assert.equal(window.document.querySelectorAll('tbody tr').length,
+      new Set(data.audit.paths.filter(r => r.checks.includes(key)).flatMap(r => r.layers)).size);
+    find('tbody button').click();
+    assert.match(find('#detail').textContent, /node scripts\/test-file-node-layout-ui\.mjs/);
+    assert.match(find('#detail .related').textContent, /材料节点与提取正文/);
+    find('#clear').click();
+    find('[data-mode=journeys]').click();
+    assert.equal(find('#area').hidden, false);
+    assert.equal(find('#status').hidden, false);
+    assert.equal(window.document.querySelectorAll('tbody tr').length, data.journeys.length);
+    find('button[aria-label^="材料节点与提取正文 · 键盘焦点"]').click();
+    assert.match(find('#detail details').textContent, /文件菜单.*标尺/);
+  } finally {
+    window.close();
+  }
 });
 
 test('totals count journeys once and drill down with the selected area', () => {

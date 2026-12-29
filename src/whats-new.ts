@@ -203,8 +203,8 @@ export const WHATS_NEW: WhatsNewEntry[] = [
       {
         title: { zh: '📖 阅读器停靠', en: '📖 The docked reader' },
         body: {
-          zh: '双击材料，阅读器现在停靠在画布左侧，宽度可拖，画布和右侧节点面板照常操作。在阅读器里提问，回答显示在原文下方的线索带里，画布不会跳走。标题带下拉可以切换材料；在画布上选中一份材料，阅读器跟着切过去；选中带页码的问题，原文滚到那一页。右上角可以展开成以前的全屏形态，再切回来；窗口太窄时自动用全屏。',
-          en: 'Double-click a material and the reader now docks on the canvas\'s left, as wide as you drag it, with the canvas and the node panel live beside it. Ask from the reader and the answer reads in a thread band under the text; the canvas stays put. The title\'s dropdown switches materials; selecting a material on the canvas switches the reader too, and selecting a page-anchored question scrolls the text to that page. The top-right button expands to the former full-screen view and back; a narrow window uses full screen on its own.',
+          zh: '双击材料，阅读器现在停靠在画布左侧，宽度可拖，画布和右侧节点面板照常操作。已有讨论显示在原文下方，画布不会跳走。标题带下拉可以切换材料；在画布上选中一份材料，阅读器跟着切过去；选中带页码的问题，原文滚到那一页。右上角可以展开成以前的全屏形态，再切回来；窗口太窄时自动用全屏。',
+          en: 'Double-click a material and the reader now docks on the canvas\'s left, as wide as you drag it, with the canvas and the node panel live beside it. Existing discussions appear below the text while the canvas stays put. The title\'s dropdown switches materials; selecting a material on the canvas switches the reader too, and selecting a page-anchored question scrolls the text to that page. The top-right button expands to the former full-screen view and back; a narrow window uses full screen on its own.',
         },
       },
       {

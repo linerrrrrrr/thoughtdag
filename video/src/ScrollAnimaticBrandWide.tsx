@@ -47,7 +47,7 @@ const copy = {
       ['💬', '对话一直', '往下走'],
       ['↗', '思路却常常', '在中途岔开'],
       ['✨', '和 AI 的对话，也应该', '像思维导图一样展开'],
-      ['📎', '从原文直接追问', '也把重要的摘到画布'],
+      ['📎', '摘录文字和图片', '点击页码回到原文'],
       ['🌱', '一个问题', '长出不同方向'],
       ['✂️', '走偏的思路可以留下', '但不必进入上下文'],
       ['✨', '让真正有关的内容', '重新汇合'],
@@ -67,9 +67,9 @@ const copy = {
     deeper: ['新的问题', '这个证据可靠吗？', '沿证据继续'],
     detour: ['走偏的思路', '一个有趣，但无关的想法', '仍留在画布'],
     pdf: ['论文.pdf · 第 12 页', '高亮段落', '结果取决于上下文线索。'],
-    image: ['图片素材', '选中区域', '从局部继续提问'],
-    pdfQuestion: ['从原文追问', '这个证据意味着什么？', '论文.pdf · p.12'],
-    imageQuestion: ['摘出的图像', '图中出现两个明显区域', '论文.pdf · p.12'],
+    image: ['图片素材', '选中区域', '保留来源页码'],
+    pdfExcerpt: ['摘出的段落', '结果取决于上下文线索。', '论文.pdf · p.12'],
+    imageExcerpt: ['摘出的图像', '图中出现两个明显区域', '论文.pdf · p.12'],
     merge: ['重新汇合', '下一步真正需要回答什么？', '只带上有关的内容'],
     excluded: '保留，但不进入上下文',
     finaleLine: '让对话，沿着思考展开',
@@ -81,7 +81,7 @@ const copy = {
       ['💬', 'Chats keep', 'scrolling down'],
       ['↗', 'But ideas', 'branch along the way'],
       ['✨', 'Conversations with AI should', 'unfold like a mind map'],
-      ['📎', 'Ask from the source.', 'Clip what matters.'],
+      ['📎', 'Clip text and figures.', 'Keep the source.'],
       ['🌱', 'One question', 'grows in many directions'],
       ['✂️', 'Keep the detour', 'leave it out of context'],
       ['✨', 'Bring the relevant parts', 'back together'],
@@ -101,9 +101,9 @@ const copy = {
     deeper: ['New question', 'Is this evidence reliable?', 'follow the evidence'],
     detour: ['Useful detour', 'An interesting but unrelated thought', 'still on the canvas'],
     pdf: ['paper.pdf · page 12', 'Highlighted passage', 'The result depends on contextual cues.'],
-    image: ['Image material', 'Selected region', 'Ask from a detail'],
-    pdfQuestion: ['Asked from source', 'What does this evidence mean?', 'paper.pdf · p.12'],
-    imageQuestion: ['Clipped figure', 'Two distinct regions emerge', 'paper.pdf · p.12'],
+    image: ['Image material', 'Selected region', 'Keep the source page'],
+    pdfExcerpt: ['Clipped passage', 'The result depends on contextual cues.', 'paper.pdf · p.12'],
+    imageExcerpt: ['Clipped figure', 'Two distinct regions emerge', 'paper.pdf · p.12'],
     merge: ['Refined again', 'What actually needs answering next?', 'only relevant context'],
     excluded: 'kept, but left out of context',
     finaleLine: 'Let conversations follow the shape of thought',
@@ -799,7 +799,7 @@ const StoryWorld: React.FC<{language: Language; showCaptions?: boolean}> = ({
           y={470}
           width={410}
           tone="orange"
-          copy={text.pdfQuestion}
+          copy={text.pdfExcerpt}
         />
         <ThoughtNode
           frame={frame}
@@ -807,7 +807,7 @@ const StoryWorld: React.FC<{language: Language; showCaptions?: boolean}> = ({
           x={2730}
           y={1110}
           width={410}
-          copy={text.imageQuestion}
+          copy={text.imageExcerpt}
         />
         <ThoughtNode
           frame={frame}

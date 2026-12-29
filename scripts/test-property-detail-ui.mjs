@@ -161,7 +161,7 @@ async function conditionCase(route, testCase) {
 }
 
 try {
-  await page.goto(appUrl.href);
+  await page.goto(appUrl.href, { timeout: 60000 });
   await page.waitForFunction(() => window.__ui && window.__store?.persist.hasHydrated());
   await page.evaluate(() => {
     window.__ui.getState().setTutorialOpen(false);

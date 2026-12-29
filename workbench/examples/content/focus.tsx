@@ -32,16 +32,17 @@ function Attachments() {
 }
 function Question() {
   const {data} = useNode();
-  return <div className="conversation-surface"><QuestionSection nodeId={nodeId} question={data.question} attachments={data.attachments}
-    isHuman isEditing={data.isEditing} penActive={false} highlights={[]} /></div>;
+  const { questionHighlights } = useConversationHighlights(data);
+  return <div className="conversation-surface"><QuestionSection nodeId={nodeId} data={data}
+    displayQuestion={data.question} penActive={false} highlights={questionHighlights} /></div>;
 }
 function Response() {
   const {data} = useNode();
   const ref = useRef<HTMLDivElement>(null);
   const highlighter = useTextHighlighter({ scopeKey: nodeId, enabled: true, surfaceRef: ref, nodeId });
-  const {questionHighlights, responseHighlights} = useConversationHighlights(data.highlights);
+  const { responseHighlights } = useConversationHighlights(data);
   return <div className="conversation-surface" ref={ref}><ResponseSection nodeId={nodeId} data={data} hasMultipleVersions
-    highlightedTexts={responseHighlights} questionHighlights={questionHighlights} highlighter={highlighter} /></div>;
+    highlightedTexts={responseHighlights} highlighter={highlighter} /></div>;
 }
 function Panel() {
   const selected = useStore(s => s.selectedNodeId);

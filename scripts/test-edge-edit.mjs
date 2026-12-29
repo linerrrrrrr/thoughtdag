@@ -190,46 +190,42 @@ try {
       }
     }
   });
-  test('two-way context shares upstream turns without creating structural dependencies or stale flags', () => {
+  test('ordinary links cannot be converted to two-way context, singly or in a batch', () => {
     const backward = edge('c', 'a', { isCrossLink: true, contextOrder: 4 });
     const chain = [parent, edge('b', 'c'), backward];
-    const both = change(backward, { relation: 'bidirectional' }, nodes, chain);
-    assert.ok(both.ok && both.semanticChanged);
-    assert.deepEqual(both.edge.data, { isBidirectional: true, contextOrder: 4 });
-    const ordered = { ...both.edge, data: { ...both.edge.data, reverseContextOrder: 7 } };
-    const wires = replace(ordered, chain);
-    assert.equal(change(ordered, { relation: 'continue' }, nodes, wires).error, 'cycle');
-    assert.equal(change(ordered, { label: 'Shared' }, nodes, wires).edge.data.reverseContextOrder, 7);
-    for (const relation of ['association', 'reference', 'continue']) {
-      const converted = change(ordered, { relation }, nodes, [ordered]).edge;
-      assert.equal(readEdgeSettings(converted).relation, relation);
-      assert.equal(converted.data.isBidirectional, undefined);
-      assert.equal(converted.data.reverseContextOrder, undefined);
-      assert.equal(converted.data.contextOrder, 4);
-    }
-    assert.equal(change(edge('a', 'a'), { relation: 'bidirectional' }).error, 'self-loop');
+    const before = structuredClone(chain);
+    for (const item of chain) assert.equal(change(item, { relation: 'bidirectional' }, nodes, chain).error, 'restricted');
+    assert.equal(applyBatchEdgeSettings(nodes, chain, chain.map(e => e.id), { relation: 'bidirectional' }).error, 'restricted');
+    assert.equal(change(backward, { relation: 'continue' }, nodes, chain).error, 'cycle');
+    assert.deepEqual(chain, before);
   });
-  test('opposite connections cannot silently duplicate a shared input', () => {
-    const other = edge('b', 'a', { isCrossLink: true });
-    const both = [parent, other];
-    assert.equal(change(other, { relation: 'bidirectional' }, nodes, both).error, 'duplicate');
-    assert.equal(applyBatchEdgeSettings(nodes, both, both.map(e => e.id), { relation: 'bidirectional' }).error, 'duplicate');
-    const visual = change(other, { relation: 'association' }, nodes, both).edge;
-    const shared = change(parent, { relation: 'bidirectional' }, nodes, [parent, visual]).edge;
-    assert.equal(shared.data.isBidirectional, true);
-    assert.equal(change(visual, { relation: 'reference' }, nodes, [shared, visual]).error, 'duplicate');
+  test('mind maps reject every purpose in both directions with chat or agent nodes', () => {
+    const topic = node('a', { stepKind: 'markdown', mindMap: { color: '#222222' } });
+    for (const executionKind of ['api', 'codex']) {
+      const ns = [topic, node('b', { executionKind })];
+      for (const wire of [edge('a', 'b'), edge('b', 'a')]) {
+        for (const relation of ['continue', 'reference', 'association', 'bidirectional']) {
+          assert.equal(change(wire, { relation }, ns, [wire]).error, 'restricted');
+        }
+      }
+    }
+    const ns = [topic, node('b', { stepKind: 'file' })];
+    const wire = edge('a', 'b', { isAssociation: true });
+    assert.ok(change(wire, { label: 'Related' }, ns, [wire]).ok);
+    for (const relation of ['continue', 'reference', 'bidirectional']) {
+      assert.equal(change(wire, { relation }, ns, [wire]).error, 'restricted');
+    }
   });
   test('mind-map branches always share context both ways, including legacy association snapshots', () => {
-    const ns = [node('a', { stepKind: 'markdown', question: 'Parent topic' }),
-      node('b', { stepKind: 'markdown', question: 'Child topic' }), node('c')];
+    const ns = [node('a', { stepKind: 'markdown', mindMap: { color: '#123456' }, question: 'Parent topic' }),
+      node('b', { stepKind: 'markdown', mindMap: { color: '#123456' }, question: 'Child topic' }), node('c')];
     for (const flags of [{}, { isAssociation: true }, { isBidirectional: true }]) {
       const branch = edge('a', 'b', { mindMap: true, ...flags });
       assert.equal(readEdgeSettings(branch).relation, 'bidirectional');
       for (const endpoint of ['a', 'b']) {
         const wires = [branch, edge(endpoint, 'c')];
         const payload = JSON.stringify(buildContext('c', ns, wires).messages);
-        assert.match(payload, /Parent topic/);
-        assert.match(payload, /Child topic/);
+        assert.doesNotMatch(payload, /Parent topic|Child topic/);
         for (const relation of ['continue', 'reference', 'association']) {
           assert.equal(change(branch, { relation }, ns, wires).error, 'restricted');
         }
@@ -249,7 +245,7 @@ try {
     assert.equal(change(backward, { relation: 'continue' }, nodes, [parent, edge('b', 'c'), backward]).error, 'cycle');
     assert.equal(change(backward, { relation: 'continue' }, nodes, [parent, edge('b', 'c', { isAssociation: true }), backward]).ok, true);
   });
-  test('ordinary material wires allow all purposes, while frame links retain their role', () => {
+  test('ordinary material wires allow one-way context, while frame links retain their role', () => {
     for (const stepKind of ['file', 'markdown', 'link', 'frame']) {
       const specialNodes = [node('a'), node('b', { stepKind }), node('c')];
       const materialEdge = edge('b', 'c');
@@ -258,12 +254,12 @@ try {
       assert.equal(visual.semanticChanged, false);
       for (const relation of ['reference', 'association', 'bidirectional']) {
         const result = change(materialEdge, { relation }, specialNodes);
-        if (stepKind === 'frame') { assert.equal(result.error, 'restricted'); continue; }
+        if (stepKind === 'frame' || relation === 'bidirectional') { assert.equal(result.error, 'restricted'); continue; }
         assert.ok(result.ok && result.semanticChanged);
         assert.equal(readEdgeSettings(result.edge).relation, relation);
         const ctx = buildContext('c', specialNodes, replace(result.edge));
         if (relation === 'association') assert.deepEqual(ctx, buildContext('c', specialNodes, [parent]));
-        else assert.equal(JSON.stringify(ctx.messages).includes('Question a'), relation === 'bidirectional');
+        else assert.doesNotMatch(JSON.stringify(ctx.messages), /Question a/);
         const restored = change(result.edge, { relation: 'continue' }, specialNodes, replace(result.edge));
         assert.ok(restored.ok);
         assert.deepEqual(buildContext('c', specialNodes, replace(restored.edge)), buildContext('c', specialNodes, replace(materialEdge)));

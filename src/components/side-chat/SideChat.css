@@ -1,0 +1,207 @@
+/* The wrapper owns the canvas transform and stacking. Keep the dock outside
+   the reading viewport so it never changes the node's measured dimensions. */
+.side-chat-window, .side-chat-rail {
+  --node-interior-scale: var(--canvas-node-control-scale, var(--canvas-conversation-scale, 1));
+  --side-clearance: var(--side-port-clearance, var(--spacing-related));
+  --side-width: var(--side-custom-width, clamp(320px, 38.2%, 448px));
+}
+.react-flow__node[data-side-chat-open] { z-index: 801 !important; }
+.react-flow__node[data-side-outside] > :is(.side-chat-window, .side-chat-rail) { visibility: hidden; }
+.react-flow__node[data-side-port-space] { --side-port-clearance: 14px; }
+.side-chat-window {
+  container: side-chat / size;
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  pointer-events: auto;
+  user-select: text;
+  box-sizing: border-box;
+  z-index: 2;
+  border-radius: var(--radius-node);
+  border: 1px solid var(--color-divider);
+  background: var(--conversation-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-ink);
+}
+.side-chat-window[data-side-placement="left"] {
+  right: calc(100% + var(--side-clearance));
+  top: var(--side-top, 0px);
+  height: var(--side-height, 100%);
+  overflow: visible clip;
+  width: var(--side-width);
+}
+.side-chat-window[data-side-placement="passage"] {
+  --passage-height: 218px;
+  --anchor-top: 0px;
+  width: clamp(285px, 100% - 38px, 364px);
+  height: var(--passage-height);
+  max-height: calc(var(--side-end) - var(--side-start));
+  top: clamp(var(--side-start), var(--anchor-top) + var(--passage-y), var(--side-end) - var(--passage-height));
+  box-shadow: var(--shadow-lg);
+  /* A passage can straddle the node's bottom resize handle and ports. */
+  z-index: 200;
+}
+.side-chat-window[data-side-placement="passage"][data-answered] { --passage-height: 320px; }
+.side-chat-window[data-side-placement="passage"][data-nested] { --anchor-top: var(--side-top, 0px); z-index: 201; }
+.side-chat-head, .side-chat-rail, .side-chat-actions {
+  font-family: var(--font-sans);
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+  font-weight: 500;
+  color: var(--color-ink-muted);
+  display: flex;
+  align-items: center;
+  user-select: none;
+}
+.side-chat-head {
+  height: calc(var(--side-head-height, 54px) - 1px);
+  flex: none;
+  padding-inline: 10px var(--spacing-related);
+  gap: var(--spacing-inline-action-hit-gap);
+  background: var(--color-reading-meta);
+  box-shadow: inset 0 -1px var(--color-divider);
+  --side-inner-radius: calc((var(--radius-node) - 1px) / var(--node-interior-scale, 1));
+  border-radius: var(--side-inner-radius) var(--side-inner-radius) 0 0;
+}
+.side-chat-window[data-side-placement="passage"] .side-chat-head {
+  height: 36px;
+  margin-block-start: var(--spacing-control-gap);
+  box-shadow: none;
+  background: transparent;
+}
+.side-chat-destinations { display: flex; align-items: center; margin-inline-end: auto; gap: var(--spacing-tight); }
+.side-chat-actions { margin-inline-start: auto; flex: none; gap: var(--spacing-tight); }
+:is(.side-chat-actions,.side-chat-rail,.side-chat-head) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--color-ink-muted);
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  border-radius: var(--radius-control);
+}
+:is(.side-chat-actions,.side-chat-head) button:is(:focus-visible,:hover) { color: var(--color-ink); background: var(--color-wash); }
+.side-chat-window[data-side-placement="left"] .side-chat-head button:is(:hover,:focus-visible) { background: var(--color-card); }
+:is(.side-chat-head,.side-chat-actions,.side-chat-rail) button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+.side-chat-actions button { width: auto; gap: 5px; white-space: nowrap; padding-inline: var(--spacing-tight); }
+.side-chat-actions b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.side-chat-actions svg { flex: none; width: 15px; height: 15px; stroke-width: 1.75; }
+.material-header .side-chat-actions button { min-width: 24px; height: 24px; padding-inline: var(--spacing-control-gap); }
+.material-header .side-chat-actions button > span { display: none; }
+.side-chat-actions button[aria-pressed="true"], .side-chat-actions button[aria-expanded="true"] { color: var(--color-accent-strong); }
+@container (max-width: 520px) {
+  .side-chat-actions button > span { display: none; }
+  .side-chat-actions { gap: var(--spacing-inline-action-hit-gap); }
+}
+@container (max-width: 300px) {
+  .side-chat-actions b { display: none; }
+  .side-chat-actions button { padding-inline: var(--spacing-control-gap); }
+}
+/* Compact the header below 320 including both borders. The dock's minimum
+   height is separate. Shorter owners and popups can share a scroll area. */
+@container side-chat (height < 318px) {
+  .side-chat-head { height: 38px; }
+}
+@container side-chat (max-height: 215px) {
+  .side-chat-body { overflow: auto; overscroll-behavior: contain; }
+  .side-chat-body .branch-log { flex: none; min-height: 40px; overflow: visible; }
+}
+
+/* One visible tile per thread, with the full hit area extending to the left. */
+.side-chat-rail {
+  --rail-offset: 0px;
+  position: absolute;
+  z-index: 3;
+  right: calc(100% + var(--spacing-related));
+  top: calc(var(--side-top, 0px) + var(--rail-offset));
+  width: calc(30px * var(--node-interior-scale, 1));
+  max-height: calc(var(--side-height, 100%) - var(--rail-offset));
+  overflow: visible clip;
+  padding-top: calc(clamp(3px, (var(--side-head-height, 54px) - 28px) / 2, 16px) * var(--node-interior-scale, 1));
+  pointer-events: none;
+  flex-direction: column;
+  gap: var(--spacing-control-gap);
+}
+[data-side-chat-open="dock"] > .side-chat-rail {
+  right: calc(100% + var(--side-width) + var(--side-clearance) + var(--spacing-tight));
+}
+[data-side-chat-open="rail"][data-side-port-space] > .side-chat-rail {
+  --rail-offset: clamp(0px, 74px - var(--side-top, 0px), var(--side-height, 100%) - 80px);
+}
+.side-chat-switches {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 1px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+.side-chat-switches[data-below] { --end-fade: transparent; }
+.side-chat-switches[data-above] { --start-fade: transparent; }
+.side-chat-switches:is([data-below],[data-above]) {
+  mask-image: linear-gradient(to bottom, var(--start-fade,black), black 7px, black calc(100% - 7px), var(--end-fade,black));
+}
+.side-chat-rail button { width: 30px; padding-inline-start: 6px; pointer-events: auto; position: relative; isolation: isolate; color: var(--color-ink); }
+.side-chat-rail button[data-rail-chat]::before {
+  content: '';
+  position: absolute;
+  inset: 2px 0 2px 6px;
+  z-index: -1;
+  border-radius: 44%;
+  background: var(--color-reading-meta);
+}
+.side-chat-rail button[data-flow-fold] { color: var(--color-ink-muted); }
+.side-chat-rail button:is(:hover,:focus-visible,[aria-pressed="true"]) { color: var(--color-accent); }
+body.tdag-connecting .side-chat-rail, .react-flow[data-drawing-marquee] .side-chat-rail { visibility: hidden; }
+.side-chat-window > [data-side-width] {
+  position: absolute;
+  z-index: 4;
+  inset-block: var(--radius-node);
+  left: -6px;
+  width: 11px;
+  touch-action: none;
+  user-select: none;
+}
+[data-side-width]:is(:hover,:focus-visible,[data-active])::before {
+  content: '';
+  position: absolute;
+  left: calc(50% - 1px);
+  top: calc(50% - 20px);
+  width: 2px;
+  height: 40px;
+  border-radius: 1px;
+  background: var(--color-accent);
+}
+[data-side-width]:is(:focus-visible,[data-active])::before { inset-block: 0; height: auto; }
+@media (pointer: coarse) { .side-chat-window > [data-side-width] { left: -8px; width: 15px; } }
+.side-chat-tip, .side-chat-ask {
+  position: fixed;
+  z-index: 1200;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-tight);
+  min-height: var(--spacing-control-size);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-toolbar);
+  color: var(--color-ink);
+  background: var(--color-card);
+  box-shadow: var(--shadow-md);
+  font-size: var(--text-control);
+  padding: var(--spacing-tight) var(--spacing-section-gap);
+}
+.side-chat-tip { bottom: 60px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 2 * var(--spacing-canvas-inset)); }
+.side-chat-tip > svg, .side-chat-tip button { flex: none; }
+.side-chat-tip button { background: var(--color-wash); border-radius: var(--radius-control); padding: var(--spacing-control-gap) var(--spacing-related); }
+.side-chat-ask:hover { background: var(--color-reading-meta); }
+.canvas-palette > [data-canvas-ask] { color: var(--color-accent); }
+.side-chat-picking .conversation-answer ::selection, .side-chat-picking .conversation-answer::selection { background: color-mix(in srgb, var(--color-accent) 25%, transparent); color: inherit; }
+::highlight(side-focus) { background: color-mix(in srgb, var(--color-accent) 13%, transparent); text-decoration: underline var(--color-accent); }
+::highlight(side-passages) { background: var(--color-highlight); color: var(--color-highlight-ink); text-decoration: underline; }

@@ -41,12 +41,15 @@ export async function agentFileContext(nodeId: string | undefined, question: str
   if (!nodeId) return { targets, note: '' };
   const store = canvasId && getCanvasStore(canvasId);
   if (!canvasId || !store) throw new DOMException('Canvas unavailable', 'AbortError');
-  const { nodes } = store.getState();
-  const refs = resolveNodeNumberReferences(question, nodes);
+  const { nodes, edges } = store.getState();
+  const refs = resolveNodeNumberReferences(question, nodes, edges);
   const explicit = new Set(refs.nodes.map(n => n.id));
   const canvasFolder = cwd?.replaceAll('\\', '/').match(/^(.+)\/\.thoughtdag\/work\/?$/)?.[1];
-  const notes = refs.missing.map(n => `There is no canvas node #${n}. Do not guess a canvas file for this number.`);
+  const notes = refs.missing.map(n => nodes.some(node => node.data.nodeNumber === n && node.data.mindMap)
+    ? `Canvas node #${n} cannot be referenced separately. Only a graph root can be referenced.`
+    : `There is no canvas node #${n}. Do not guess a canvas file for this number.`);
   for (const n of nodes) {
+    if (n.data.mindMap) continue;
     const attachments = (n.data.attachments ?? []).filter(isFileMaterial);
     if (explicit.has(n.id) && !attachments.length) notes.push(`Canvas node #${n.data.nodeNumber} has no file attachment. Node text: ${JSON.stringify(n.data.question)}`);
     for (const [index, att] of attachments.entries()) {

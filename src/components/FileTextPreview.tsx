@@ -19,7 +19,7 @@ export function StreamingFileText({ parts, canvas = false, fill = false }: {
     if (block && target) block.scrollTop = target.offsetTop - block.clientHeight / 3;
   }, [parts.leading]);
   return <>
-    <span className="shrink-0 text-meta text-ink-muted">{t('document.editPreview')}</span>
+    <span data-type-surface="material-control" data-node-control={canvas ? 'row' : undefined} className="shrink-0 text-meta text-ink-muted">{t('document.editPreview')}</span>
     <div ref={viewport} className={`${viewportClass} ${fill ? '' : 'max-h-[380px]'}`} data-content-body={canvas || undefined}>
       <pre data-cursor="text" className="whitespace-pre-wrap break-words text-control text-ink font-mono">
         {parts.leading}<mark ref={mark} data-file-preview-original={parts.original} className="bg-material-file-wash text-material-file-ink">{parts.replacement}</mark>{parts.trailing}

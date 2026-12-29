@@ -14,6 +14,7 @@ const firstLine = (text: string | undefined): string => text?.split(/\r?\n/).fin
 export function getNodeNameSource(data: Partial<ThoughtData>, fallback: string, plainText = clean): string {
   const explicit = plainText(data.displayName ?? '');
   if (explicit) return explicit;
+  if (data.stepKind === 'todo') return 'To-Do List';
 
   const version = data.responseIndex ?? 0;
   const topic = plainText(data.summaryTopics?.[version] ?? '');

@@ -1,9 +1,11 @@
+import { clickDocumentAction, clickNodeAction, openDocumentMenu } from './fixtures/node-header-actions.mjs';
 import { serveOfficeFixture, editOfficeFixture } from './fixtures/office-ui-transport.mjs';
 // Isolated browser checks for file identity, internal files and document actions.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { assertControlLayout } from './fixtures/control-layout.mjs';
+import { setInitialCamera } from './fixtures/canvas-camera.mjs';
 import { documentBrowser } from './fixtures/original-file-browser.mjs';
 import { createDocxFixture, inspectDocx } from './fixtures/docx-fixture.mjs';
 
@@ -49,14 +51,79 @@ try {
   await node().locator('[data-office-preview]').waitFor();
   assert.equal(await path().count(), 0);
   assert.equal(await node().locator('[data-file-header="doc"] input, [data-file-header="doc"] textarea').count(), 0);
-  assert.equal(await node().locator('.material-header [data-office-save]').count(), 1);
-  assert.equal(await node().locator('.material-header [data-office-export]').count(), 1);
-  assert.equal(await node().locator('[data-document-open="doc"]').count(), 1);
+  assert.equal(await node().locator('.material-header [data-office-save]').count(), 0);
+  const header = node().locator('.material-header');
+  assert.equal(await header.locator('[data-office-settings-entry], [data-office-export], [data-document-freeze]').count(), 0);
+  assert.equal(await node().locator('[data-node-reader="document"]').count(), 1);
+  assert.equal(await node().locator('[data-attachment-remove], [data-document-open]').count(), 0);
+  assert.equal(await node().locator('[data-node-header-delete]').count(), 1);
   const alignment = await node().locator('[data-file-header="doc"]').evaluate(row => {
     const center = element => { const r = element.getBoundingClientRect(); return r.top + r.height / 2; };
-    return { icon: center(row.querySelector('.file-identity')), text: center(row.querySelector('.min-w-0.flex-1')), remove: center(row.querySelector('[data-attachment-remove]')) };
+    return { icon: center(row.querySelector('.file-identity')), text: center(row.querySelector('.material-file-name')), more: center(row.querySelector('[data-document-more]')) };
   });
-  assert.ok(Math.abs(alignment.icon - alignment.text) < 1 && Math.abs(alignment.remove - alignment.text) < 1, 'icon, text group and remove action share a vertical center');
+  assert.ok(Math.abs(alignment.icon - alignment.text) < 1 && Math.abs(alignment.more - alignment.text) < 1, 'icon, text group and more action share a vertical center');
+  const menu = page.locator('[data-document-actions-menu]');
+  const more = node().getByRole('button', { name: '节点操作' });
+  await more.click();
+  await menu.locator('[data-office-export]').waitFor();
+  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), [
+    '打开阅读器', '概览标尺', '新建侧聊', '冻结文档', '下载文件', '办公文档设置', '从节点移除文件',
+  ]);
+  assert.equal(await menu.locator('[data-office-close], [data-document-original]').count(), 0);
+  await menu.locator('[data-document-open="doc"]').hover();
+  const hint = page.getByRole('tooltip').filter({ hasText: /双击顶栏.*阅读器/ });
+  await hint.waitFor();
+  const [hintBox, menuBox] = await Promise.all([hint.boundingBox(), menu.boundingBox()]);
+  assert.ok(hintBox.x + hintBox.width <= menuBox.x || hintBox.x >= menuBox.x + menuBox.width,
+    'The reader hint leaves the ruler and file commands unobscured');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await menu.locator(':focus').innerText(), '概览标尺');
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  assert.ok(await more.evaluate(button => document.activeElement === button));
+  await page.keyboard.press('Enter');
+  await menu.waitFor();
+  await page.keyboard.press('ArrowDown');
+  assert.ok(await menu.locator('[data-ruler]').evaluate(button => document.activeElement === button));
+  await page.keyboard.press('ArrowRight');
+  const manager = page.locator('[data-structure-manager] .st-dialog');
+  await manager.waitFor();
+  assert.equal(await menu.count(), 0, 'The ruler replaces its menu, including for keyboard activation');
+  await page.keyboard.press('Escape');
+  await manager.waitFor({ state: 'hidden' });
+  assert.ok(await more.evaluate(button => document.activeElement === button), 'Closing the ruler focuses the persistent trigger');
+  assert.equal(await menu.count(), 0, 'Returning focus must not reopen the menu');
+  await setInitialCamera(page, { x: 60, y: 0, zoom: 1 });
+  for (const width of [475, 320, 240, 660]) {
+    await page.evaluate(width => {
+      window.__store.setState(s => ({ nodes: s.nodes.map(n => ({ ...n, width })) }));
+    }, width);
+    await page.waitForFunction(width => document.querySelector('.react-flow__node[data-id="document"]').offsetWidth === width, width);
+    await assertControlLayout(header, 'File commands at width ' + width, {
+      required: ['[data-node-header-menu]'], singleRow: 'button, .material-file-name',
+    });
+    const headerWidth = await header.evaluate(el => el.clientWidth);
+    assert.equal(await header.locator('[data-node-header-delete]').isVisible(), headerWidth > 256, `Delete visibility at ${width} (header ${headerWidth})`);
+    if (width === 240) {
+      await clickDocumentAction(node(), '[data-document-delete-node]');
+      await page.getByRole('alertdialog').waitFor();
+      await page.keyboard.press('Escape');
+      await page.getByRole('alertdialog').waitFor({ state: 'detached' });
+      assert.equal(await node().count(), 1);
+    }
+  }
+  await more.click();
+  await menu.locator('[data-ruler]').click();
+  await manager.waitFor();
+  assert.equal(await menu.count(), 0, 'A physical click opens the ruler before the menu unmounts');
+  await page.keyboard.press('Escape');
+  await manager.waitFor({ state: 'hidden' });
+  assert.ok(await more.evaluate(button => document.activeElement === button));
+  await node().locator('[data-node-header-delete]').click();
+  await page.getByRole('alertdialog').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('alertdialog').waitFor({ state: 'detached' });
+  assert.equal(await node().locator('[data-node-reader="document"]').count(), 1);
   await mkdir('local-tests/file-node-layout', { recursive: true });
   await page.screenshot({ path: 'local-tests/file-node-layout/docx-dark-zh.png' });
   console.log('PASS detached source, aligned file identity and document header actions');
@@ -76,8 +143,21 @@ try {
     required: ['[data-attachment-back]', '[data-office-open]', '[data-office-export]'], singleRow: 'button',
   });
   assert.equal(await details.locator('[data-office-save], .office-document-chrome').count(), 0);
+  assert.equal(await details.locator('header .question-attachment-icon').count(), 1);
+  assert.equal(await details.locator('[data-attachment-back]').getAttribute('aria-label'), '关闭');
   await details.locator('[data-attachment-back]').click();
   await details.waitFor({ state: 'detached' });
+  await page.evaluate(() => window.__ui.getState().setReaderMode('full'));
+  await clickNodeAction(node(), '[data-document-open="doc"]');
+  const heading = page.locator('[data-reader-heading]');
+  await heading.locator('[data-office-export]').waitFor();
+  assert.equal(await page.locator('[data-reader-docked]').count(), 1, 'DOCX opens beside the canvas even after another material was expanded');
+  assert.equal(await heading.locator('[data-reader-expand], [data-reader-dock]').count(), 0);
+  assert.equal(await page.evaluate(() => window.__ui.getState().readerMode), 'full');
+  await page.evaluate(() => window.__ui.getState().setReaderMode('dock'));
+  assert.equal(await heading.locator('[data-document-original]').count(), 0, 'A clean file has just one download action');
+  await heading.locator('[data-material-reader-close]').click();
+  await heading.waitFor({ state: 'detached' });
   console.log('PASS long file names retain the suffix and attachment previews share their controls with the header');
 
   const viewerPath = await page.evaluate(async () => {
@@ -95,12 +175,23 @@ try {
 
   await editOfficeFixture(page, node(), 'FILE CHANGE');
   assert.ok(await node().locator('[data-office-save]').isEnabled());
+  await assertControlLayout(header, 'Editing a document with an unsaved change', {
+    required: ['[data-office-read]', '[data-office-save]', '[data-node-header-menu]'], singleRow: 'button, .material-file-name',
+  });
+  const draftMenu = await openDocumentMenu(node());
+  await draftMenu.locator('[data-office-export-draft]').waitFor();
+  assert.equal(await draftMenu.locator('[data-office-export]').count(), 0);
+  assert.equal(await draftMenu.locator('[data-office-close]').count(), 1);
+  assert.equal(await draftMenu.locator('[data-document-original]').count(), 1);
+  await page.keyboard.press('Escape');
+  await draftMenu.waitFor({ state: 'detached' });
+  assert.ok(await node().locator('[data-office-save]').isEnabled());
   const originalPath = `local-tests/file-node-layout/${attachment.name}`;
   await writeFile(originalPath, source.buffer);
   await page.evaluate(() => { window.showOpenFilePicker = () => { throw new Error('Unexpected external file request'); }; });
   await page.locator('[data-office-save]').click();
   await page.waitForFunction(() => !!window.__store.getState().nodes.find(n => n.id === 'document')?.data.attachments[0].editedDocxRevision);
-  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('[data-office-export]').click()]);
+  const [download] = await Promise.all([page.waitForEvent('download'), clickDocumentAction(node(), '[data-office-export]')]);
   assert.match(download.suggestedFilename(), /\.docx$/i);
   console.log('PASS document status, explicit save and export');
 
@@ -122,6 +213,41 @@ try {
   assert.equal(await page.locator('[data-file-path]').count(), 0);
   assert.equal(await page.locator('.react-flow__node[data-id="image-node"] img[alt="image.svg"]').count(), 1);
   assert.match(await page.locator('[data-file-text-preview="text"]').innerText(), /First line/);
+  const textNode = page.locator('.react-flow__node[data-id="text-node"]');
+  const imageNode = page.locator('.react-flow__node[data-id="image-node"]');
+  assert.equal(await imageNode.locator('[data-attachment-remove]').count(), 0);
+  await imageNode.locator('[data-document-more]').click();
+  await menu.locator('[data-document-original="image"]').waitFor();
+  await page.mouse.click(1280, 800);
+  await menu.waitFor({ state: 'detached' });
+  assert.equal(await imageNode.locator('img[alt="image.svg"]').count(), 1);
+  await clickNodeAction(imageNode, '[data-open-export-reader]');
+  await heading.locator('[data-reader-expand]').click();
+  await heading.locator('[data-reader-dock]').waitFor();
+  await heading.locator('[data-material-reader-close]').click();
+  await heading.waitFor({ state: 'detached' });
+  await clickNodeAction(textNode, '[data-open-export-reader]');
+  await page.locator('[data-reader-docked] [data-document-more]').waitFor();
+  assert.equal(await heading.locator('[data-reader-expand], [data-reader-dock]').count(), 0, 'Text stays docked after expanding an image');
+  assert.equal(await page.evaluate(() => window.__ui.getState().readerMode), 'full');
+  await heading.locator('[data-document-more]').click();
+  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['复制正文', '下载已保存的文件']);
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  assert.ok(await heading.isVisible(), 'Escape closes only the document menu');
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, 'writeText', { value: async text => { window.__copiedBody = text; } });
+  });
+  await heading.locator('[data-document-more]').click();
+  await menu.locator('[data-reader-copy-body]').click();
+  await menu.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => window.__copiedBody), text.content);
+  await heading.locator('[data-document-more]').click();
+  const [textCopy] = await Promise.all([page.waitForEvent('download'), menu.locator('[data-document-original="text"]').click()]);
+  assert.equal(textCopy.suggestedFilename(), 'notes.txt');
+  assert.equal(await readFile(await textCopy.path(), 'utf8'), text.content);
+  await menu.waitFor({ state: 'detached' });
+  await heading.locator('[data-material-reader-close]').click();
   await page.screenshot({ path: 'local-tests/file-node-layout/other-files-dark-zh.png' });
   await page.evaluate(async () => {
     const liveModule = path => import([...performance.getEntriesByType('resource')].reverse()
@@ -131,6 +257,19 @@ try {
   });
   await page.screenshot({ path: 'local-tests/file-node-layout/other-files-light-en.png' });
   assert.equal(await page.locator('[data-file-path]').count(), 0);
+  await page.evaluate(() => window.__ui.getState().setReaderMode('dock'));
+  await clickNodeAction(textNode, '[data-open-export-reader]');
+  await heading.locator('[data-document-more]').waitFor();
+  await textNode.getByRole('button', { name: 'Node actions' }).click();
+  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Open reader', 'Overview ruler', 'New side chat', 'Download saved file', 'Remove file from node']);
+  await menu.locator('[data-attachment-remove]').click();
+  await textNode.locator('.material-upload').waitFor();
+  await heading.waitFor({ state: 'detached' });
+  assert.equal(await textNode.locator('[data-open-export-reader], [data-document-more]').count(), 0);
+  await textNode.locator('.material-header').dblclick();
+  assert.equal(await heading.count(), 0);
+  assert.equal(await page.evaluate(() => window.__store.getState().nodes.length), 2, 'Removing a file keeps the node');
+  console.log('PASS document action menus, download contents, one-layer Escape, deletion cancellation and empty state');
   console.log('PASS image and text previews, missing paths, themes and languages');
 
   const acquired = await page.evaluate(async () => {
@@ -149,9 +288,34 @@ try {
       browser: nodes.find(node => node.id === 'browser-path').data.attachments[0].sourcePath };
   });
   assert.deepEqual(acquired, { desktop: undefined, browser: undefined });
+  console.log('PASS desktop and browser import detached files');
+
+  // Compare the rendered headers together, independent of the CSS tokens.
+  await page.evaluate(file => {
+    const { data, ...card } = file;
+    const chat = { ...data, stepKind: undefined, question: 'Which report?', response: 'Quarterly results.',
+      responses: ['Quarterly results.'], responseIndex: 0, generatedBy: ['test/chat'], attachments: [] };
+    const todo = { ...data, stepKind: 'todo', displayName: 'Review results', attachments: [], todo: { groups: [], turns: [], revision: 0 } };
+    window.__store.setState({ nodes: [file, { ...card, id: 'chat', position: { x: 510, y: 90 }, data: chat },
+      { ...card, id: 'todo', position: { x: 980, y: 90 }, data: todo }], edges: [], selectedNodeId: null, selectedNodeIds: [] });
+  }, makeNode('report', { ...attachment, id: 'report-file' }, 40, 445, 580));
+  await setInitialCamera(page, { x: 0, y: 0, zoom: 1 });
+  await page.locator('[data-todo-node="todo"] [data-node-header-menu]').waitFor();
+  await page.locator('[data-id="report"] [data-office-preview]').waitFor();
+  const headers = await page.evaluate(() => ['chat', 'todo', 'report'].map(id => {
+    const root = document.querySelector(`.react-flow__node[data-id="${id}"]`);
+    const head = root.querySelector('.thought-node-header, .material-header').getBoundingClientRect();
+    const menu = root.querySelector('[data-node-header-menu]').getBoundingClientRect();
+    return { height: head.height, center: menu.y + menu.height / 2 - head.y, width: menu.width, hitHeight: menu.height };
+  }));
+  for (const metric of Object.keys(headers[0])) {
+    const values = headers.map(header => header[metric]);
+    assert.ok(Math.max(...values) - Math.min(...values) <= 1, `Header ${metric} differs for Chat, To-Do List and DOCX: ${values}`);
+  }
+  await page.screenshot({ path: 'local-tests/file-node-layout/headers-light-en.png' });
+  console.log('PASS single-row Chat, To-Do List and document header geometry at the same zoom');
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
-  console.log('PASS desktop and browser import detached files');
 } catch (error) {
   console.error('File node diagnostics', await page.evaluate(() => ({
     nodes: window.__store?.getState().nodes.map(n => ({ id: n.id, attachments: n.data.attachments?.map(a => [a.id, !!a.editedDocxRevision]) })),

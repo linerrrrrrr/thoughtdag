@@ -48,10 +48,14 @@ export async function installRunnableRunnerFixture(page) {
     owned: false, kernelGeneration: 0 }];
   const kernelspecs = [{ name: 'python3', displayName: 'Fixture Python', language: 'python' }];
   let connection;
+  let connectionSequence = 0;
+  let kernelSequence = 0;
   let sequence = 0;
   let failedRecoveries = 0;
   let probeUnavailable = false;
+  let serverOffline = false;
 
+  const connections = () => connection ? [{ id: connection.connectionId, baseUrl: connection.baseUrl }] : [];
   const snapshot = run => Object.fromEntries(Object.entries(run).filter(([key]) => !key.startsWith('_')));
   const finish = (run, patch = {}) => {
     Object.assign(run, { status: 'success', exitCode: 0, output: 'fixture-output\n',
@@ -71,18 +75,45 @@ export async function installRunnableRunnerFixture(page) {
       return route.fulfill({ status: 400, json: { error: 'Invalid fixture request.' } });
     }
     // Never copy even fake credentials into reports or assertion messages.
+    if (body.op === 'connect') {
+      if (!URL.canParse(body.baseUrl)) return route.fulfill({ status: 400, json: { error: 'Invalid fixture server URL.' } });
+      const url = new URL(body.baseUrl);
+      body.baseUrl = url.origin + url.pathname;
+    }
     requests.push({ ...body, ...(body.token !== undefined ? { token: '[redacted]' } : {}) });
+    if (serverOffline && ['kernels', 'kernelAttach', 'connect'].includes(body.op)) {
+      return route.fulfill({ status: 503, json: { reason: 'offline', error: 'The fixture server is offline.' } });
+    }
+    if (['kernels', 'kernelAttach', 'kernelStart', 'kernelRestart', 'disconnect'].includes(body.op)
+      && (!connection || body.connectionId !== connection.connectionId)) {
+      return route.fulfill({ status: 404, json: { reason: 'expired', error: 'The fixture connection expired.' } });
+    }
     switch (body.op) {
       case 'environments':
         return route.fulfill({ json: { local: { pythonPath: body.pythonPath || '/fixture/bin/python', version: '3.11.9', available: true },
-          connections: connection ? [{ id: connection.connectionId, baseUrl: connection.baseUrl }] : [] } });
+          connections: connections() } });
+      case 'connections':
+        return route.fulfill({ json: { connections: connections() } });
       case 'connect':
-        connection = { connectionId: 'fixture-connection', baseUrl: body.baseUrl };
+        connection = { connectionId: `fixture-connection-${++connectionSequence}`, baseUrl: body.baseUrl };
         return route.fulfill({ json: { ...connection, kernelspecs, kernels } });
       case 'kernels':
-        return route.fulfill({ json: { connectionId: body.connectionId, baseUrl: connection?.baseUrl, kernelspecs, kernels } });
+        return route.fulfill({ json: { ...connection, kernelspecs, kernels } });
+      case 'disconnect':
+        connection = undefined;
+        return route.fulfill({ json: { disconnected: true } });
+      case 'kernelAttach': {
+        const kernel = kernels.find(item => item.id === body.kernelId);
+        if (!kernel) return route.fulfill({ status: 404, json: { reason: 'missing', error: 'The fixture kernel is gone.' } });
+        if (kernel.state === 'starting') {
+          kernel.state = 'idle';
+          return route.fulfill({ status: 409, json: { reason: 'not-ready', error: 'Still starting.' } });
+        }
+        if (kernel.state !== 'idle') return route.fulfill({ status: 409, json: { reason: 'busy', error: 'The fixture kernel is busy.' } });
+        return route.fulfill({ json: { kernel } });
+      }
       case 'kernelStart': {
-        const kernel = { id: `fixture-kernel-${kernels.length + 1}`, name: body.kernelName, state: 'idle',
+        const kernel = { id: `created-kernel-${++kernelSequence}`, name: body.kernelName, state: 'starting',
           connections: 1, owned: true, kernelGeneration: 0 };
         kernels.push(kernel);
         return route.fulfill({ json: { kernel } });
@@ -140,10 +171,16 @@ export async function installRunnableRunnerFixture(page) {
   return {
     requests,
     executions: () => requests.filter(request => request.op === 'start'),
+    removeKernel: id => {
+      const index = kernels.findIndex(kernel => kernel.id === id);
+      assert.ok(index >= 0, 'The session being removed externally exists on the fixture server.');
+      kernels.splice(index, 1);
+    },
     enqueue: plan => plans.push(plan),
     latest: () => [...runs.values()].at(-1),
     failNextRecovery: () => { failedRecoveries += 1; },
     setProbeUnavailable: value => { probeUnavailable = value; },
+    setServerOffline: value => { serverOffline = value; },
     addEarlierExternalRun: nodeId => {
       const template = [...runs.values()].at(-1);
       assert.ok(template, 'A host workspace exists before another client submits a fixture run.');

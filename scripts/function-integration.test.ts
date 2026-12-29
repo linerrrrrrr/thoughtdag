@@ -20,7 +20,7 @@ import {
 
 const tokens: ProfileTokens = {
   bodySize: 16, controlSize: 14, metaSize: 12, density: .75,
-  selectedStroke: 2.5, edgeStrokeMinZoom: .32, edgeHitBase: 20,
+  selectedStroke: 2.5, edgeHitBase: 20,
   edgeHitMinimum: 14, edgeOrderMinZoom: .6, summaryMinZoom: .32,
 };
 const profiles = createFunctionProfiles(tokens);
@@ -47,7 +47,7 @@ function builtin(document: CanvasFunctionDocument, token: ProfileTokens, id: str
     * Math.min(z, 1) ** document.settings.bodyExponent;
   if (id === 'summary') return token.controlSize * token.density * z
     * Math.max(z, token.summaryMinZoom) ** (document.settings.summaryExponent - 1);
-  if (id === 'edgeStroke' || id === 'rulerHighlightThickness') return token.selectedStroke * Math.max(z, token.edgeStrokeMinZoom);
+  if (id === 'edgeStroke' || id === 'rulerHighlightThickness') return token.selectedStroke * z;
   if (id === 'edgeHit') return Math.max(token.edgeHitBase * z, token.edgeHitMinimum);
   if (id === 'edgeLabel') return token.controlSize * Math.min(z, 1);
   if (id === 'edgeOrder') return token.metaSize * Math.min(z / token.edgeOrderMinZoom, 1);
@@ -311,6 +311,24 @@ test('an invalid saved override is repairable in the editor and falls back at ru
   const diagnostics: string[] = [];
   near(resolver(loaded, tokens, id => diagnostics.push(id))('body', 1), 16);
   assert.deepEqual(diagnostics, ['body']);
+});
+
+test('default ink scales continuously while hit areas remain usable and custom linear curves round trip', () => {
+  const profile = profiles.edgeStroke;
+  const resolve = resolver(documentOf());
+  const saved = commitFunction(documentOf(), 'edgeStroke', definitionFromText(profile, '3.2 * z'));
+  const restored = readReady(JSON.stringify(saved));
+  assert.deepEqual(restored.overrides.edgeStroke, { kind: 'linear', base: 3.2 });
+  const custom = resolver(restored);
+  const reset = resolver(commitFunction(restored, 'edgeStroke', null));
+  for (let percent = 4; percent <= 200; percent++) {
+    const z = percent / 100;
+    near(value(profile, profile.defaultDefinition, z), 2.5 * z);
+    near(resolve('edgeStroke', z), 2.5 * z);
+    near(reset('rulerHighlightThickness', z), 2.5 * z);
+    near(resolve('edgeHit', z), Math.max(20 * z, 14));
+    near(custom('rulerHighlightThickness', z), 3.2 * z);
+  }
 });
 
 test('edgeStroke and ruler share one resolved function, including fallback after a bad ruler override', () => {

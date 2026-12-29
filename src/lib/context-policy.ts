@@ -35,7 +35,9 @@ export function answerSessions(data: ThoughtData): Set<string> {
 // A text-only resume bypasses the compiled messages. There is no way to
 // prune an existing session or prove it did not receive a profile earlier.
 export function canResumeTextTurn(settings: ContextSettings, data: ThoughtData): boolean {
-  if (settings.explicitContextOnly || settings.memoryEnabled === false || data.excludedAttachmentIds?.length) return false;
+  if (settings.explicitContextOnly || settings.memoryEnabled === false || data.excludedAttachmentIds?.length || data.graphReferenceIds?.length) return false;
+  // A resumed session would skip the selected thinking in the compiled answer.
+  if (data.reasoningForwarded?.[data.responseIndex] === true) return false;
   if (data.recallItems?.some(item => item.excluded)) return false;
   return !(data.recall || data.recallItems?.length) || usesRecall(settings, data.recall);
 }

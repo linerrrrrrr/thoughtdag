@@ -10,7 +10,6 @@ export interface ProfileTokens {
   metaSize: number;
   density: number;
   selectedStroke: number;
-  edgeStrokeMinZoom: number;
   edgeHitBase: number;
   edgeHitMinimum: number;
   edgeOrderMinZoom: number;
@@ -33,7 +32,7 @@ export function createFunctionProfiles(tokens: ProfileTokens): Record<string, Fu
     48, overviewSize * 2, 1e-6);
   const compact = profile('compact', { kind: 'ceiling', cap: overviewSize, threshold: COMPACT_MIN_ZOOM },
     48, overviewSize * 2, 1e-6);
-  const edgeStroke = profile('edgeStroke', { kind: 'floor', base: tokens.selectedStroke, threshold: tokens.edgeStrokeMinZoom }, 16, 6);
+  const edgeStroke = profile('edgeStroke', { kind: 'linear', base: tokens.selectedStroke }, 16, 6);
   const edgeHit = profile('edgeHit', { kind: 'floor', base: tokens.edgeHitBase, threshold: tokens.edgeHitMinimum / tokens.edgeHitBase }, 80, 44);
   edgeHit.baseRange.step = 1;
   const edgeLabel = profile('edgeLabel', { kind: 'ceiling', cap: tokens.controlSize, threshold: 1 }, 48, 20);

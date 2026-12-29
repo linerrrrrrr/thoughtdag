@@ -8,6 +8,7 @@ import { observeCanvasSidebarCamera } from './canvas-sidebar-camera';
 import { browserZoom, canvasZoom, screenZoom, uiRect, uiScale, uiViewport } from './ui-scale';
 import { handleFocusPanelTabKey } from './focus-panel-tabs';
 import { semanticZoomSnapshot } from './semantic-zoom-state';
+import { bindTooltips } from './tooltip';
 
 // No app bundle or store is loaded. Only camera and document reading actions
 // are attached to the original controls in the exported DOM.
@@ -17,6 +18,17 @@ import { semanticZoomSnapshot } from './semantic-zoom-state';
   for (const topic of world.querySelectorAll('[data-mindmap-topic]')) observeTopicTitle(topic);
   const initial = JSON.parse(flow.dataset.exportCamera);
   browserZoom.setState(Number(document.documentElement.style.getPropertyValue('--app-zoom')) || 1);
+  const hint = document.createElement('div');
+  hint.id = 'tdag-offline-hint';
+  hint.className = 'tdag-tooltip';
+  hint.dataset.typeSurface = 'portal';
+  hint.setAttribute('role', 'tooltip');
+  bindTooltips(hint.id, tip => {
+    if (!tip) return hint.remove();
+    hint.textContent = tip.text;
+    document.body.append(hint);
+    tip.place(hint);
+  });
   const clampZoom = value => Math.max(screenZoom(.04), Math.min(screenZoom(2), value));
   const typography = JSON.parse(flow.dataset.exportTypography);
   const variables = canvasFunctionStyles(typography, flow.dataset.exportFunctionContext && JSON.parse(flow.dataset.exportFunctionContext));
@@ -113,12 +125,11 @@ import { semanticZoomSnapshot } from './semantic-zoom-state';
     const previous = semanticZoom;
     // Wheel deltas can land a fraction of a floating-point step below a boundary.
     semanticZoom = semanticZoomSnapshot(Number(logicalZoom.toFixed(10)), previous);
-    const { tier, level } = semanticZoom;
-    if (tier === previous.tier && (tier !== 'map' || level === previous.level)) return;
+    const { tier } = semanticZoom;
+    if (tier === previous.tier) return;
     flow.dataset.zoomTier = tier;
     for (const card of adaptive) {
-      const view = tier === 'map' && level === 3 && card.views.has('preview') ? 'preview' : tier;
-      const next = card.views.get(view);
+      const next = card.views.get(tier);
       if (!next || next === card.shell) continue;
       const focused = card.shell.contains(document.activeElement);
       shellObserver.unobserve(card.shell);
@@ -144,7 +155,8 @@ import { semanticZoomSnapshot } from './semantic-zoom-state';
   let readerMode = flow.dataset.readerMode;
   function readerDock() {
     const details = panelHost.querySelector('[data-focus-panel]');
-    return readerDockGeometry(uiViewport().width, readerMode === 'dock', Number(flow.dataset.readerWidth), details ? uiRect(details).width : 0);
+    const preferDock = readerMode === 'dock' || !panels.get(readingId)?.hasAttribute('data-reader-expandable');
+    return readerDockGeometry(uiViewport().width, preferDock, Number(flow.dataset.readerWidth), details ? uiRect(details).width : 0);
   }
   const scrollPosition = scope => {
     for (const el of scope.querySelectorAll('[data-export-scroll-top],[data-export-scroll-left]')) {
@@ -252,10 +264,17 @@ import { semanticZoomSnapshot } from './semantic-zoom-state';
       const prev = Math.hypot(old[0] - other[0], old[1] - other[1]);
       if (prev > 0) zoomAt(Math.hypot(at[0] - other[0], at[1] - other[1]) / prev, (old[0] + other[0]) / 2, (old[1] + other[1]) / 2);
     }
+    if (!moved) flow.setAttribute('data-export-panning', '');
     moved = true; x += other ? dx / 2 : dx; y += other ? dy / 2 : dy;
     pointers.set(event.pointerId, at); paint();
   });
-  for (const event of ['pointerup','pointercancel','lostpointercapture']) flow.addEventListener(event, e => pointers.delete(e.pointerId));
+  for (const event of ['pointerup','pointercancel','lostpointercapture']) flow.addEventListener(event, e => {
+    if (pointers.delete(e.pointerId) && !pointers.size) flow.removeAttribute('data-export-panning');
+  });
+  window.addEventListener('blur', () => {
+    pointers.clear();
+    flow.removeAttribute('data-export-panning');
+  });
   function closeReader() {
     const panel = opened ?? document.querySelector('[data-material-reader]');
     if (!panel) return false;

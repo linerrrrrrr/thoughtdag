@@ -14,7 +14,7 @@ import { getNodeDisplayName } from '../lib/node-display-name';
 import { pendingOfficeSessions } from '../lib/office-document-session';
 import { isPdfDocumentSaving } from '../lib/pdf-document-cache';
 import { confirmDeletion, toast, useUiStore } from '../lib/ui-store';
-import { screenToUi, uiRect } from '../lib/ui-scale';
+import { uiToScreen } from '../lib/ui-scale';
 import { useCanvasPanelPosition } from '../lib/use-canvas-panel-position';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
@@ -365,7 +365,7 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
     const item = row ?? { path: '', folder: true };
     select(item.path);
     setNewFolder(undefined); setError('');
-    setMenu({ ...item, blank: !row, x: screenToUi(event.clientX), y: screenToUi(event.clientY) });
+    setMenu({ ...item, blank: !row, x: event.clientX, y: event.clientY });
   }
   function keyboard(event: KeyboardEvent<HTMLDivElement>) {
     if (isImeComposing(event) || !rows.length || rename) return;
@@ -376,8 +376,8 @@ export default function CanvasFilesPanel({ canvasId, canvasPosition }: { canvasI
         event.preventDefault(); event.stopPropagation();
         if (!busy) {
           scrollToRow(event.currentTarget, i);
-          const rect = uiRect(event.currentTarget);
-          setMenu({ ...row, x: rect.left + 40, y: rect.top + (i + 1) * rowHeight - event.currentTarget.scrollTop });
+          const rect = event.currentTarget.getBoundingClientRect();
+          setMenu({ ...row, x: rect.left + uiToScreen(40), y: rect.top + uiToScreen((i + 1) * rowHeight - event.currentTarget.scrollTop) });
         }
         return;
       }

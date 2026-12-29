@@ -5,14 +5,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname, delimiter } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { CLI, home, tmp } from './fixture.mjs';
 
-const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'thoughtdag.mjs');
-const tmp = mkdtempSync(join(tmpdir(), 'td-canvas-'));
-const ccRoot = join(tmp, 'claude'); const canvasRoot = join(tmp, 'canvases'); const home = join(tmp, 'home');
+const ccRoot = join(tmp, 'claude'); const canvasRoot = join(tmp, 'canvases');
 mkdirSync(join(ccRoot, 'proj'), { recursive: true }); mkdirSync(canvasRoot, { recursive: true });
 const proj = join(tmp, 'proj'); mkdirSync(proj, { recursive: true });
 const L = (o) => JSON.stringify(o);
@@ -42,6 +39,7 @@ const canvas = {
   edges: [
     { id: 'e1', source: 'n1', target: 'n2', type: 'smoothstep' },
     { id: 'e2', source: 'm1', target: 'n2', type: 'smoothstep', data: { isCrossLink: true } },
+    { id: 'legacy', source: 'n2', target: 'n1', data: { isBidirectional: true } },
     { id: 'related', source: 'n2', target: 'n1', type: 'smoothstep', data: { isAssociation: true } },
   ],
   events: [
@@ -60,7 +58,7 @@ writeFileSync(join(home, 'canvases', 'proj-snn-01.thoughtdag.json'), JSON.string
 writeFileSync(join(home, 'canvases', 'proj-only-record.thoughtdag.json'), JSON.stringify({ version: 1, name: '只有源记录', projectId: 'proj-only-record', exportedAt: '2026-09-02T11:00:00.000Z', record: 'thoughtdag-canvas-record',
   nodes: [node('r1', { question: '自动落盘的画布也能被找到吗', response: '能。\n\n源记录不依赖备份文件夹。', createdAt: '2026-09-02T10:59:00.000Z' })], edges: [], events: [] }));
 
-const env = { ...process.env, THOUGHTDAG_HOME: home, THOUGHTDAG_SESSION_ROOTS: ccRoot, THOUGHTDAG_CANVAS_ROOTS: canvasRoot };
+const env = { ...process.env, THOUGHTDAG_SESSION_ROOTS: ccRoot, THOUGHTDAG_CANVAS_ROOTS: canvasRoot };
 const run = (...a) => execFileSync(process.execPath, [CLI, ...a], { env, cwd: proj, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const events = (file) => run('events', file).trim().split('\n').map((l) => JSON.parse(l));
 
@@ -105,16 +103,17 @@ test('one-way context wires are projected and visual links are omitted', () => {
   const ev = events(canvasFile);
   const edges = ev.filter((e) => e.kind === 'edge.recorded');
   assert.equal(edges.length, 2);
-  assert.ok(!edges.some((e) => e.source.ref === 'related'));
+  assert.ok(!edges.some((e) => ['related', 'legacy'].includes(e.source.ref)));
   assert.ok(edges.every((e) => e.edgeType === 'context'));
   assert.equal(edges.find((e) => e.fromTurnId.endsWith('#n1')).via, 'mainline');
   assert.equal(edges.find((e) => e.fromTurnId.endsWith('#m1')).via, 'reference');
 });
 
-test('a two-way wire records both context inputs under a single physical source', () => {
+test('a mind map branch records both context inputs under a single physical source', () => {
   const file = join(tmp, 'shared.thoughtdag.json');
-  for (const data of [{ isBidirectional: true }, { mindMap: true, isAssociation: true }]) {
-    writeFileSync(file, JSON.stringify({ ...canvas, edges: [{ ...canvas.edges[0], data }] }));
+  const nodes = ['n1', 'n2'].map(id => node(id, { question: id, stepKind: 'markdown', mindMap: { color: '#019283' } }));
+  for (const data of [{ mindMap: true, isBidirectional: true }, { mindMap: true, isAssociation: true }]) {
+    writeFileSync(file, JSON.stringify({ ...canvas, nodes, edges: [{ ...canvas.edges[0], data }], events: [] }));
     const edges = events(file).filter(e => e.kind === 'edge.recorded');
     assert.equal(edges.length, 2);
     assert.equal(edges[0].source.ref, edges[1].source.ref);
@@ -208,5 +207,4 @@ test('an archived node is out of the record: no turn, no wire, no commit, and th
 test('recall reads a canvas turn from the backup', () => {
   const rec = run('recall', 'proj-snn-01', '0');
   assert.ok(rec.includes('surrogate gradient') && rec.includes('它用可导的近似'), rec.slice(0, 200));
-  rmSync(tmp, { recursive: true, force: true });
 });

@@ -3,7 +3,6 @@ import type { StoreState } from '../store/types';
 import { countTokens } from '../utils';
 import { makeNode } from './import-chat';
 import { placeNewNodes } from './layout';
-import { newNodeWidth } from './node-geometry';
 
 type InsertionState = Pick<StoreState, 'nodes' | 'edges' | 'setNodes' | 'pushHistory' | 'logEvent'>;
 
@@ -20,7 +19,6 @@ interface AnsweredNode {
 export function insertAnsweredNode(state: InsertionState, near: { x: number; y: number }, input: AnsweredNode) {
   const { question, answer, assets, displayName, sourceNumber } = input;
   const node = makeNode(question, answer);
-  node.width = newNodeWidth(state.nodes);
   node.data = {
     ...node.data, questions: [question], isCollapsed: false, createdAt: new Date().toISOString(),
     tokenCount: countTokens(question + answer),

@@ -1,5 +1,7 @@
 // The highlighter is an explicit, persistent tool. All data and API calls here are isolated fixtures.
+import { clickNodeAction } from './fixtures/node-header-actions.mjs';
 import assert from 'node:assert/strict';
+import { expectPenCursor } from './fixtures/cursor.mjs';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
@@ -177,6 +179,8 @@ try {
   await toggle(card).click();
   assert.deepEqual(await visibleMarks(answer), ['Alpha evidence matters.'], 'Clicking the pen marks the existing selection immediately');
   assert.equal(await toggle(card).getAttribute('aria-pressed'), 'true');
+  const tip = await expectPenCursor(answer.locator('mark.highlight-mark').first());
+  await expectPenCursor(card.locator('[data-highlight-turn="question"]').first());
   assert.equal(await page.evaluate(() => window.getSelection().isCollapsed), true);
   await toggle(card).click();
   await page.evaluate(() => window.__store.getState().undo());
@@ -346,7 +350,7 @@ try {
   await toggle(card).click();
   check('canvas marks the user question with a mouse and preserves supplementary instruction marks across history disclosure');
 
-  await card.locator('[data-node-details]').click();
+  await clickNodeAction(card, '[data-node-details]');
   await panel.waitFor();
   await page.evaluate(async () => {
     (await window.__importLive('/src/i18n/index.ts')).useI18n.getState().setLang('en');
@@ -367,6 +371,8 @@ try {
   assert.deepEqual(await visibleMarks(answer), await visibleMarks(panelAnswer));
   assert.equal(await toggle(panel).getAttribute('aria-pressed'), 'true');
   const panelQuestion = panel.locator('[data-conversation-user-message]');
+  assert.equal(await expectPenCursor(panelQuestion.first()), tip);
+  assert.equal(await expectPenCursor(panelAnswer.locator('p').first()), tip);
   assert.deepEqual(await visibleMarks(panelQuestion), [sharedText]);
   assert.deepEqual(await visibleMarks(panel.locator('.activity-user-message')), ['请补充', '回归验证']);
   await selectText(panelQuestion, '阅读中的重点');
@@ -384,6 +390,27 @@ try {
   assert.equal(await highlightSection(panel).locator('[data-highlight-list]').isVisible(), true);
   assert.deepEqual(await highlightSection(panel).locator('.node-highlight-modes button').allTextContents(),
     ['Reading only', 'Tag important', 'Highlights only']);
+  const copies = highlightSection(panel).locator('.node-highlight-item').filter({ hasText: sharedText });
+  assert.equal(await copies.count(), 2);
+  await copies.last().hover();
+  for (const surface of [panelAnswer, answer]) {
+    assert.deepEqual(await surface.locator('mark[data-highlight-paired]').allTextContents(), [sharedText]);
+  }
+  for (const surface of [panelQuestion, question]) {
+    assert.equal(await surface.locator('mark[data-highlight-paired]').count(), 0);
+    const ink = await surface.locator('strong mark').evaluate(mark => {
+      const style = getComputedStyle(mark), parent = getComputedStyle(mark.parentElement);
+      return [style.color === parent.color, style.fontWeight === parent.fontWeight, style.paddingInline, style.backgroundImage];
+    });
+    assert.deepEqual(ink.slice(0, 3), [true, true, '0px']);
+    assert.match(ink[3], /linear-gradient/);
+  }
+  await panelQuestion.locator('strong mark').hover();
+  assert.equal(await copies.first().getAttribute('data-highlight-paired'), '');
+  assert.equal(await copies.last().getAttribute('data-highlight-paired'), null);
+  await page.mouse.move(5, 5);
+  assert.equal(await page.locator('[data-highlight-paired]').count(), 0);
+  check('identical question and answer marks pair with their own excerpts and keep the surrounding typography');
   await highlightSection(panel).getByRole('button', { name: 'Branch prompt' }).click();
   assert.equal(await preferences.getByRole('textbox', { name: 'Branch prompt' }).inputValue(), defaultPrompt);
   await clickSettingsBackdrop(page);
@@ -450,6 +477,7 @@ try {
   assert.equal(await count('highlight-material'), 0);
   await materialToggle.click();
   assert.equal(await materialToggle.getAttribute('aria-pressed'), 'true');
+  assert.equal(await expectPenCursor(cell), tip);
   assert.equal(await count('highlight-material'), 1);
   assert.equal((await visibleMarks(material)).join(''), 'Material passage one.');
   await materialToggle.click();
@@ -471,12 +499,15 @@ try {
   assert.equal(await railToggle.getAttribute('aria-pressed'), 'true');
   assert.equal(await count('highlight-rail'), 1);
   const railQuestion = reader.locator('[data-turn-question="highlight-rail"]');
+  assert.equal(await expectPenCursor(railQuestion), tip);
+  assert.equal(await expectPenCursor(rail), tip);
+  assert.notEqual(await cell.evaluate(el => getComputedStyle(el).cursor), tip);
   await selectText(railQuestion, 'reading question');
   assert.deepEqual(await visibleMarks(railQuestion), ['reading question']);
   assert.deepEqual(await visibleMarks(rail), ['Rail answer to mark.']);
   assert.equal(await count('highlight-rail'), 2);
   assert.equal(await count('highlight-material'), 1);
-  assert.equal(await page.locator('[data-reader-askbar]').count(), 0);
+  assert.equal(await page.locator('[data-reader-clip-markdown]').count(), 0);
   assert.equal(await reader.locator('[data-reader-highlight]').count(), 0);
   await page.screenshot({ path: `${output}/material-light-zh.png` });
   await page.keyboard.press('Escape');
@@ -714,7 +745,7 @@ try {
   await saveBranch('third');
   assert.deepEqual(await prompts(), [firstEdit, null, null]);
   await page.mouse.click(435, 130);
-  await firstCard.locator('[data-node-details]').click();
+  await clickNodeAction(firstCard, '[data-node-details]');
   const branchSection = page.locator('.focus-question-section');
   const panelBranch = branchSection.locator('[data-highlight-branch-for="first"]');
   assert.match(await panelBranch.innerText(), /只执行\n斜率分类/);

@@ -49,6 +49,17 @@ function nodeWidth(node: ThoughtNode): number {
 const compareLayoutNodes = (a: ThoughtNode, b: ThoughtNode) =>
   (a.data.createdAt ?? '').localeCompare(b.data.createdAt ?? '') || a.id.localeCompare(b.id);
 
+// Side turns have no spatial footprint. Folded cards and queued reservations
+// still own their ordinary canvas positions, even when hidden.
+export const isDockedSideTurn = (node: ThoughtNode) => !!node.hidden && !!node.data.sideChatMember;
+
+export function spatialGraph(nodes: ThoughtNode[], edges: ThoughtEdge[]) {
+  if (!nodes.some(isDockedSideTurn)) return { nodes, edges };
+  const docked = new Set(nodes.filter(isDockedSideTurn).map(node => node.id));
+  return { nodes: nodes.filter(node => !docked.has(node.id)),
+    edges: edges.filter(edge => !docked.has(edge.source) && !docked.has(edge.target)) };
+}
+
 /**
  * Column-Tree layout with collision resolution.
  *
@@ -100,8 +111,9 @@ export function healLegacyMarkdownEdges(nodes: ThoughtNode[], edges: ThoughtEdge
   return out;
 }
 
-export function autoLayout(allNodes: ThoughtNode[], allEdges: ThoughtEdge[]): ThoughtNode[] {
-  if (allNodes.length === 0) return allNodes;
+export function autoLayout(originals: ThoughtNode[], links: ThoughtEdge[]): ThoughtNode[] {
+  const { nodes: allNodes, edges: allEdges } = spatialGraph(originals, links);
+  if (allNodes.length === 0) return originals;
   // Content nodes (Markdown / files) are user-arranged material: layout never
   // moves them and their edges don't shape the column tree. A node whose
   // only parent is a content node simply roots its own chain.
@@ -505,7 +517,7 @@ export function autoLayout(allNodes: ThoughtNode[], allEdges: ThoughtEdge[]): Th
   // centre rule hands those nodes over on the next pass, #64.) Nodes that
   // layout moves out of a frame are the user's to re-frame, by dragging the
   // frame.
-  return allNodes.map((node) => {
+  return originals.map((node) => {
     const pos = positioned.get(node.id);
     return pos ? { ...node, position: pos } : node;
   });
@@ -526,7 +538,8 @@ export function autoLayout(allNodes: ThoughtNode[], allEdges: ThoughtEdge[]): Th
  * spot is taken it moves right a column at a time. `newIds` are seated in
  * order, so a batch fills the columns one after another.
  */
-export function placeNewNodes(allNodes: ThoughtNode[], allEdges: ThoughtEdge[], newIds: string[], preferredRootPosition?: { x: number; y: number }): ThoughtNode[] {
+export function placeNewNodes(originals: ThoughtNode[], links: ThoughtEdge[], newIds: string[], preferredRootPosition?: { x: number; y: number }): ThoughtNode[] {
+  const { nodes: allNodes, edges: allEdges } = spatialGraph(originals, links);
   const pending = new Set(newIds);
   const placed = new Map<string, { x: number; y: number }>();
   const preferences = new Map<string, { layoutDirection: 'vertical' | 'horizontal'; edgeRouteDefault?: 'auto' | 'curve' | 'orthogonal' }>();
@@ -627,7 +640,7 @@ export function placeNewNodes(allNodes: ThoughtNode[], allEdges: ThoughtEdge[], 
     placed.set(id, at);
   }
 
-  return allNodes.map((n) => {
+  return originals.map((n) => {
     const p = placed.get(n.id);
     return p ? { ...n, position: p, data: { ...n.data, ...preferences.get(n.id) } } : n;
   });

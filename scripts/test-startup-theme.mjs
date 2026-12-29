@@ -83,7 +83,7 @@ try {
   }
 
   async function choose(lighting) {
-    await openSettingsSection(page, 'general');
+    await openSettingsSection(page, 'visual');
     const write = page.waitForResponse(response => {
       const req = response.request();
       if (!req.url().endsWith('/__thoughtdag_storage') || req.method() !== 'POST') return false;

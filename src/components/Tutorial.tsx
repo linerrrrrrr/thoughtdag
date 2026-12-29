@@ -1,5 +1,5 @@
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
-import { useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useUiStore } from '../lib/ui-store';
 import { useT, useI18n, fmt } from '../i18n';
@@ -154,6 +154,9 @@ export default function Tutorial() {
   const t = useT();
   const lang = useI18n((st) => st.lang);
   const [page, setPage] = useState(0);
+  const body = useRef<HTMLDivElement>(null);
+  const pageTitle = useId();
+  useLayoutEffect(() => { if (body.current) body.current.scrollTop = 0; }, [page, open]);
 
   // Slides: 2-3 concepts each, grouped by theme (not a feature list)
   const SLIDES: { label: string; steps: number[] }[] = [
@@ -175,31 +178,32 @@ export default function Tutorial() {
 
   return (
     <div
-      className="fixed inset-0 z-[95] bg-black/25 flex items-center justify-center animate-fade-in p-6"
+      data-scrim="viewport" data-scrim-light="neutral" className="fixed inset-0 z-[95] flex items-center justify-center animate-fade-in p-6"
     >
       <div
-        ref={layerRef} role="dialog" aria-modal="true" aria-label={t('tutorial.title')} tabIndex={-1}
+        ref={layerRef} role="dialog" aria-modal="true" data-dialog-layout="split" aria-label={t('tutorial.title')} tabIndex={-1}
         onKeyDown={(e) => {
           if (e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (e.key === 'ArrowRight') { e.preventDefault(); setPage((p) => Math.min(p + 1, SLIDES.length - 1)); }
           if (e.key === 'ArrowLeft') { e.preventDefault(); setPage((p) => Math.max(p - 1, 0)); }
         }}
-        className="bg-card border border-line rounded-overlay w-[min(980px,calc(94*var(--ui-vw)))] flex flex-col"
+        className="bg-card border border-line rounded-overlay w-[min(980px,100%)] h-[660px]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between px-7 pt-5 pb-1 shrink-0">
-          <div className="flex items-baseline gap-3 min-w-0">
-            <h2 className="text-section font-semibold text-ink tracking-tight shrink-0">{t('tutorial.title')}</h2>
-            <p className="text-control text-ink-faint truncate">{t('tutorial.subtitle')}</p>
+        <div className="flex items-start justify-between gap-related px-surface-inset pt-5 pb-1 shrink-0">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-control-gap min-w-0">
+            <h2 className="text-section font-semibold text-ink">{t('tutorial.title')}</h2>
+            <p className="text-control text-ink-faint">{t('tutorial.subtitle')}</p>
           </div>
-          <button aria-label={t('common.close')} onClick={() => setOpen(false)} className="text-ink-faint hover:text-ink transition-colors mt-1">
+          <button aria-label={t('common.close')} onClick={() => setOpen(false)} data-button="quiet" data-icon-only className="-my-0.5">
             <X size={18} strokeWidth={1.75} />
           </button>
         </div>
 
-        <div className="px-7 pt-3 pb-1 min-h-[380px]">
-          <p className="text-control font-semibold text-accent mb-3 uppercase tracking-wider">{slide.label}</p>
-          <div className={`grid gap-4 ${slide.steps.length === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'}`}>
+        <div ref={body} data-dialog-body tabIndex={0} role="region" data-cursor="neutral" aria-labelledby={pageTitle}
+          className="@container px-surface-inset pt-3 pb-1">
+          <p id={pageTitle} aria-live="polite" className="text-control font-semibold text-accent mb-3 uppercase tracking-wider">{slide.label}</p>
+          <div className={`grid gap-4 ${slide.steps.length === 3 ? 'grid-cols-3 @max-[660px]:grid-cols-1' : 'grid-cols-2 @max-[440px]:grid-cols-1'}`}>
             {slide.steps.map((n) => (
               <div key={n} className="bg-surface border border-line/70 rounded-content p-4 flex flex-col animate-fade-in">
                 <div data-tutorial-diagram data-type-surface="tutorial-diagram" className="w-full aspect-[120/72] bg-card rounded-content border border-line/60 mb-3 overflow-hidden">
@@ -212,32 +216,44 @@ export default function Tutorial() {
               </div>
             ))}
           </div>
+          <div className="mt-4 py-2.5 border-t border-line/60 shrink-0 flex flex-wrap gap-x-4 gap-y-1 text-control text-ink-faint font-mono">
+            <span>{t('shortcut.panKeys')} {t('shortcut.pan')}</span>
+            <span>{t('shortcut.marqueeKeys')} {t('shortcut.marquee')}</span>
+            <span>{'\u2318'}F {t('shortcut.search')}</span>
+            <span>Space {t('shortcut.collapse')}</span>
+            <span>R {t('shortcut.regenerate')}</span>
+            <span>{'\u2191\u2193\u2190\u2192'} {t('shortcut.navigate')}</span>
+            <span>{'\u2318'}Z/{'\u21E7'}{'\u2318'}Z {t('shortcut.undo')}</span>
+            <span>Del {t('shortcut.delete')}</span>
+            <span>Esc {t('shortcut.escape')}</span>
+          </div>
         </div>
 
-        {/* Pager: arrows + dots; the last page closes */}
-        <div className="px-7 py-4 shrink-0 flex items-center justify-between">
+        <div data-tutorial-pager className="px-surface-inset py-4 flex flex-wrap items-center justify-between gap-control-gap">
           <button
             onClick={() => setPage((p) => Math.max(p - 1, 0))}
             aria-label={t('tutorial.previousPage')}
             disabled={page === 0}
-            className="w-8 h-8 rounded-control border border-line text-ink-muted hover:bg-wash transition-colors flex items-center justify-center disabled:opacity-25 when-unavailable"
+            data-button="secondary" data-icon-only className="when-unavailable"
           >
             <ChevronLeft size={16} strokeWidth={1.75} />
           </button>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-control-gap">
             {SLIDES.map((_, i) => (
               <button
                 key={i}
                 onClick={() => setPage(i)}
-                className={`h-2 rounded-full transition-all ${i === page ? 'w-6 bg-accent' : 'w-2 bg-line hover:bg-line-strong'}`}
+                data-button="quiet" data-icon-only
                 aria-label={fmt(t('tutorial.goToPage'), { n: i + 1 })} aria-current={i === page ? 'page' : undefined}
-              />
+              >
+                <span aria-hidden className={`h-2 rounded-full ${i === page ? 'w-6 bg-accent' : 'w-2 bg-line-strong'}`} />
+              </button>
             ))}
           </div>
           {last ? (
             <button
               onClick={() => setOpen(false)}
-              className="text-control bg-action hover:bg-action-strong text-white px-5 py-2 rounded-control transition-colors"
+              data-button="primary"
             >
               {t('tutorial.close')}
             </button>
@@ -245,24 +261,13 @@ export default function Tutorial() {
             <button
               onClick={() => setPage((p) => p + 1)}
               aria-label={t('tutorial.nextPage')}
-              className="w-8 h-8 rounded-control border border-line text-ink-muted hover:bg-wash transition-colors flex items-center justify-center"
+              data-button="secondary" data-icon-only
             >
               <ChevronRight size={16} strokeWidth={1.75} />
             </button>
           )}
         </div>
 
-        <div className="px-7 py-2.5 border-t border-line/60 shrink-0 flex flex-wrap gap-x-4 gap-y-1 text-control text-ink-faint font-mono">
-          <span>{t('shortcut.panKeys')} {t('shortcut.pan')}</span>
-          <span>{t('shortcut.marqueeKeys')} {t('shortcut.marquee')}</span>
-          <span>{'\u2318'}F {t('shortcut.search')}</span>
-          <span>Space {t('shortcut.collapse')}</span>
-          <span>R {t('shortcut.regenerate')}</span>
-          <span>{'\u2191\u2193\u2190\u2192'} {t('shortcut.navigate')}</span>
-          <span>{'\u2318'}Z/{'\u21E7'}{'\u2318'}Z {t('shortcut.undo')}</span>
-          <span>Del {t('shortcut.delete')}</span>
-          <span>Esc {t('shortcut.escape')}</span>
-        </div>
       </div>
     </div>
   );

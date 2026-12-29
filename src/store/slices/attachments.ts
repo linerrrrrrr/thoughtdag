@@ -1,11 +1,18 @@
 import type { StateCreator } from 'zustand';
-import type { Attachment } from '../../types';
+import type { Attachment, ThoughtData } from '../../types';
+import { summariesForVersions } from '../node-content';
 import { inheritedAttachments } from '../../lib/graph';
 import { attachmentFingerprint } from '../../lib/attachments';
-import { toolStepIds } from '../../lib/turn-insight';
+import { savedThinking, toolStepIds } from '../../lib/turn-insight';
 import { toast } from '../../lib/ui-store';
 import { t } from '../../i18n';
 import type { StoreState, AttachmentSlice } from '../types';
+
+function withAttachments(data: ThoughtData, attachments: Attachment[]): ThoughtData {
+  // Generated labels belong to the file. Explicit display overrides belong to the node.
+  const changedFile = data.stepKind === 'file' && data.attachments?.[0]?.id !== attachments[0]?.id;
+  return { ...data, ...(changedFile && summariesForVersions(data, [])), attachments };
+}
 
 export const createAttachmentSlice: StateCreator<StoreState, [], [], AttachmentSlice> = (set, get) => ({
   addAttachment: (nodeId: string, attachment: Attachment) => {
@@ -26,7 +33,7 @@ export const createAttachmentSlice: StateCreator<StoreState, [], [], AttachmentS
     set((state) => ({
       nodes: state.nodes.map((n) =>
         n.id === nodeId
-          ? { ...n, data: { ...n.data, attachments: [...(n.data.attachments || []), attachment] } }
+          ? { ...n, data: withAttachments(n.data, [...(n.data.attachments || []), attachment]) }
           : n
       ),
     }));
@@ -38,7 +45,7 @@ export const createAttachmentSlice: StateCreator<StoreState, [], [], AttachmentS
     set((state) => ({
       nodes: state.nodes.map((n) =>
         n.id === nodeId
-          ? { ...n, data: { ...n.data, attachments: (n.data.attachments || []).filter((a) => a.id !== attachmentId) } }
+          ? { ...n, data: withAttachments(n.data, (n.data.attachments || []).filter((a) => a.id !== attachmentId)) }
           : n
       ),
     }));
@@ -84,6 +91,20 @@ export const createAttachmentSlice: StateCreator<StoreState, [], [], AttachmentS
         const rest = (n.data.excludedAttachmentIds || []).filter((id) => !ids.includes(id));
         return { ...n, data: { ...n.data, excludedAttachmentIds: forward ? rest : [...rest, ...ids] } };
       }),
+    }));
+    get().pushHistory();
+  },
+
+  setReasoningForwarded: (nodeId, forward) => {
+    const data = get().nodes.find(n => n.id === nodeId)?.data;
+    if (!data || data.isLoading || !data.response || !savedThinking(data)) return;
+    const reasoningForwarded = data.responses.map((_, i) =>
+      i === data.responseIndex ? forward : data.reasoningForwarded?.[i] === true);
+    get().pushHistory();
+    set(state => ({
+      nodes: state.nodes.map(n => n.id === nodeId
+        ? { ...n, data: { ...n.data, reasoningForwarded: reasoningForwarded.some(Boolean) ? reasoningForwarded : undefined } }
+        : n),
     }));
     get().pushHistory();
   },

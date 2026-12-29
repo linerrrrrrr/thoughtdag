@@ -29,7 +29,9 @@ await build({
       export { DshSessionCollector } from './lib/adapters/dsh-session';
       export { CodexSessionCollector } from './lib/adapters/codex-session';
       export { turnComposition, thinkingTokens, toolStepIds } from './lib/turn-insight';
-      export { buildContext, buildQuestionContext } from './store/context-builder';
+      export { buildContext, buildQuestionContext, upstreamFingerprint, upstreamParts } from './store/context-builder';
+      export { canResumeTextTurn } from './lib/context-policy';
+      export { graphSnapshotHash } from './lib/context-bundle';
       export { countTokens } from './utils';`,
     resolveDir: join(ROOT, 'src'),
     loader: 'ts',
@@ -91,13 +93,59 @@ check('switched off: no file names, paths or placeholders', off === textOf(bare)
 check('a downstream include cannot restore a disabled tool record',
   textOf(buildContext('child', graph(ccTurn).nodes, graph(ccTurn).edges, [], ids)) === textOf(bare));
 check('switched off: no call or result reaches it', !off.includes('[Execution record') && !off.includes('cjk + latin/4'));
-check('thinking never reaches it', !off.includes('look at the parser'));
+check('a count-only import cannot forward thinking', !off.includes('look at the parser'));
 const onTurn = { ...ccTurn, data: { ...ccTurn.data, excludedAttachmentIds: [] } };
 const on = textOf(buildContext('child', graph(onTurn).nodes, graph(onTurn).edges));
 const explicit = buildContext('child', graph(onTurn).nodes, graph(onTurn).edges, [], ids, [onTurn.id], true);
 check('explicit-only matches a clean graph including token totals and sources', JSON.stringify(explicit) === JSON.stringify(bare));
 check('switched on: the execution record with every result reaches it', on.includes('[Execution record') && on.includes('cjk + latin/4'));
-check('switched on: thinking still never reaches it', !on.includes('look at the parser'));
+check('enabling tools alone does not enable thinking', !on.includes('look at the parser'));
+
+// Follow-up thinking is opt-in, belongs to one answer version and has no tool dependencies.
+const follow = (turn, { reference = false, strict = false } = {}) => {
+  const { nodes, edges } = graph(turn);
+  if (reference) edges[0].data = { isCrossLink: true };
+  return buildContext('child', nodes, edges, [], [], [], strict);
+};
+const withThinking = (fields) => ({ ...ccTurn, data: { ...ccTurn.data,
+  responses: ['Earlier', ccTurn.data.response], responseIndex: 1, reasonings: ['OLD_THINK', 'SAVED_THINK'], ...fields } });
+const unshared = withThinking({});
+const shared = withThinking({ reasoningForwarded: [false, true] });
+const result = follow(shared);
+const message = result.messages.find(item => item.role === 'assistant');
+check('saved thinking is private by default', textOf(follow(unshared)) === off);
+check('only the selected version accompanies its answer, with tools still excluded',
+  message?.content.includes('SAVED_THINK') && message.content.endsWith(ccTurn.data.response)
+  && !/OLD_THINK|Execution record|cjk \+ latin/.test(textOf(result)));
+check('turn provenance and the downstream budget reflect the actual message',
+  message?.canvasSource?.nodeId === shared.id && result.layerTokens.chain > bare.layerTokens.chain
+  && result.layerTokens.chain === result.messages.reduce((n, item) => n + countTokens(item.content), 0));
+check('a disabled version, a live stream and an archived turn cannot share old thinking',
+  [withThinking({ reasoningForwarded: [true, false] }), { ...shared, data: { ...shared.data, isLoading: true, reasoning: 'LIVE_THINK' } },
+    { ...shared, data: { ...shared.data, archived: true } }].every(turn => !textOf(follow(turn)).includes('_THINK')));
+check('strict context, single-turn references and re-answering the same node exclude thinking',
+  textOf(follow(shared, { strict: true })) === off && !textOf(follow(shared, { reference: true })).includes('SAVED_THINK')
+  && !textOf(m.buildQuestionContext(shared, [shared], [], [], false)).includes('SAVED_THINK'));
+check('a count alone cannot enter context even with a stale opt-in', textOf(follow({
+  ...ccTurn, data: { ...ccTurn.data, reasoningForwarded: [true] },
+})) === off);
+const fingerprint = turn => m.upstreamFingerprint('child', graph(turn).nodes, graph(turn).edges);
+const snapshot = turn => m.graphSnapshotHash(graph(turn).nodes, graph(turn).edges);
+check('only forwarded text changes downstream identity', fingerprint(shared) !== fingerprint(unshared)
+  && fingerprint(unshared) === fingerprint(ccTurn) && await snapshot(shared) !== await snapshot(unshared)
+  && await snapshot(unshared) === await snapshot(ccTurn));
+check('the automatic change detector receives no thinking text',
+  !JSON.stringify(m.upstreamParts('child', graph(shared).nodes, graph(shared).edges)).includes('SAVED_THINK'));
+check('native text-only resume cannot skip the opted-in text',
+  !m.canResumeTextTurn({ memoryEnabled: true }, { ...shared.data, excludedAttachmentIds: [] }));
+const summary = withThinking({ reasonings: undefined, reasoningForwarded: [false, true], agentActivities: [[], [
+  { kind: 'reasoning', status: 'completed', text: 'SUMMARY_1', details: { private: 'HIDDEN' } },
+  { kind: 'command', status: 'completed', text: 'HIDDEN_COMMAND' },
+  { kind: 'reasoning', status: 'running', text: 'HIDDEN_LIVE' },
+  { kind: 'reasoning', status: 'completed', text: 'SUMMARY_2' },
+]] });
+check('only readable, completed summaries are included, in order',
+  textOf(follow(summary)).includes('SUMMARY_1\n\nSUMMARY_2') && !textOf(follow(summary)).includes('HIDDEN'));
 
 // A tool step which is available downstream is never an input to a new
 // answer on its own node. Keep user-provided files in both channels.

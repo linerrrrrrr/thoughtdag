@@ -116,32 +116,33 @@ export default function QuestionSection({
 
   const autoGrowTa = (el: HTMLTextAreaElement | null) => {
     if (!el) return;
-    const splitEditor = !!el.closest('[data-question-editing]');
-    if (splitEditor && CSS.supports('field-sizing', 'content')) {
+    const scrollInViewport = !!el.closest('[data-question-editing], [data-awaiting-ask]');
+    if (scrollInViewport && CSS.supports('field-sizing', 'content')) {
       el.style.removeProperty('height');
       return;
     }
     el.style.height = 'auto';
-    el.style.height = `${splitEditor ? el.scrollHeight : Math.min(480, el.scrollHeight)}px`;
+    el.style.height = `${scrollInViewport ? el.scrollHeight : Math.min(480, el.scrollHeight)}px`;
   };
 
   const bubbleButton = <QuestionBubbleButton nodeId={nodeId} editButton={editButtonRef} label={t('question.showBubble')} />;
 
   return (
-    <section ref={sectionRef} className={`focus-question-section ${showEditor ? 'is-editing' : ''}`} aria-label={t('panel.question')} data-conversation-question>
+    <section ref={sectionRef} className={`focus-question-section ${showEditor ? 'is-editing' : ''}`} aria-label={t('panel.question')} data-conversation-question
+      data-awaiting-ask={(showEditor && awaiting === 'ask') || undefined}>
       <MarkdownViewportAnchor root={sectionRef} reading="[data-conversation-user-message]" editor=".focus-message-editor textarea"
         editing={!!showEditor} focusOnEdit={!!isEditing} source={showEditor || draftBubble ? editValue : displayQuestion} />
       <AgentSessionLine data={data} />
       <HandoffLine nodeId={nodeId} data={data} />
       <NodeHighlightMessages nodeId={nodeId} editorRef={branchEditorRef} />
       {showEditor ? (
-        <div ref={editorRef} onBlur={dismiss.onBlur} className="focus-message-editor question-composer"
+        <div ref={editorRef} onBlur={dismiss.onBlur} data-editor-frame="composer" className="focus-message-editor question-composer"
           data-cursor="text" onMouseDown={focusComposerBackground}
           onFocusCapture={() => { if (awaiting && !isEditing) setEditing(nodeId, true, 'panel'); }}>
           <div className="question-composer-viewport">
             <div className="question-composer-content" data-cursor="text">
               <QuestionAttachments nodeId={nodeId} />
-              <textarea
+              <textarea data-editor="embedded"
                 value={editValue}
                 onChange={(e) => setEditValue(e.target.value)}
                 onPaste={(event) => {
@@ -179,7 +180,7 @@ export default function QuestionSection({
         highlights={data.highlights} penActive={penActive} base={data.agentSession?.cwd ?? data.importSource?.cwd} canvas={false} />}
       {!showEditor && !isViewerMode && <button ref={editButtonRef} type="button" onClick={handleDoubleClickQuestion}
         aria-label={t(editValue !== question || executionDraft.pending ? 'edit.resumeDraft' : 'actions.editQuestion')} data-edit-question
-        className="question-presentation-action mt-control-gap ml-auto">
+        className="question-presentation-action ml-auto">
         <Pencil size={16} strokeWidth={1.75} aria-hidden />
       </button>}
     </section>

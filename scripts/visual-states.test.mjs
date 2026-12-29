@@ -20,6 +20,29 @@ test('fixed palettes are rejected even under state variants or in inline styles'
   assert.match(styles('.notice { color: var(--color-red-600); }'), /semantic color/);
 });
 
+test('blocking dialogs declare a scrim scope and keep paint off their interaction boundary', () => {
+  const example = attrs => `<div ${attrs}><div role="dialog" aria-modal="true">Text</div></div>`;
+  for (const scope of ['viewport', 'surface', 'none']) {
+    assert.equal(issues(example(`data-scrim="${scope}"`)), '');
+  }
+  assert.match(issues(example('className="fixed inset-0"')), /data-scrim/);
+  assert.match(issues('<dialog>Details</dialog>'), /data-scrim/);
+  assert.match(issues('<dialog />'), /data-scrim/);
+  assert.match(issues('<div><div aria-modal={true} /></div>'), /data-scrim/);
+  assert.equal(issues('<dialog data-scrim="viewport">Details</dialog>'), '');
+  assert.equal(issues('<button className="hover:bg-ink/85" />'), '');
+  for (const paint of ['bg-ink/30', 'bg-black/25', 'backdrop-blur-sm']) {
+    assert.match(issues(example(`data-scrim="viewport" className="fixed inset-0 ${paint}"`)), /shared scrim/);
+  }
+  assert.match(styles('.modal-overlay { background: rgb(0 0 0 / 40%); }'), /theme role/);
+  const blockers = new Set();
+  assert.deepEqual(sourceErrors('Modal.tsx', example('data-scrim="surface" className="shield"'), blockers), []);
+  const paint = '{ inset: 0; background: color-mix(in srgb, var(--color-ink) 13%, transparent); }';
+  assert.match(sourceErrors('Modal.css', '.shield ' + paint, blockers).join(), /shared scrim/);
+  assert.deepEqual(sourceErrors('Icon.css', '.icon::before ' + paint, blockers), []);
+  assert.match(styles('dialog::backdrop { background-color: var(--color-ink); }'), /shared scrim/);
+});
+
 test('themes may change paint but not geometry or icon weight', () => {
   assert.equal(styles('[data-theme=dark] .node { color: var(--color-ink); }'), '');
   assert.match(styles('[data-theme=dark] .node { border: 3px solid; }'), /geometry/);

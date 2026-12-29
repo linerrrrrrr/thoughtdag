@@ -13,15 +13,13 @@
 .wb-relation-details output { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-control); }
 /* The card embeds a desktop node in a narrow preview column. Its details
    button still needs a visible reading panel within the specimen. */
-[data-example="ThoughtNodeHeader"] .wb-canvas-fixture > [data-focus-panel] { display: flex; }
+:is([data-example="ThoughtNodeHeader"], [data-example="NodeHeaderActions"]) .wb-canvas-fixture > [data-focus-panel] { display: flex; }
 .wb-fixture-node { width: 100%; height: 100%; overflow: visible; border-radius: var(--radius-node); border: 1px solid var(--color-line); background: var(--color-card); color: var(--color-ink); padding: 12px; font-size: var(--text-control); }
 .wb-fixture-node p { margin: .4em 0; color: var(--color-ink-muted); }
 .wb-canvas-controls { display: flex; flex-wrap: wrap; gap: .65rem; align-items: center; margin-block: .5rem; }
 .wb-canvas-controls button, .wb-canvas-trigger { padding: .35rem .65rem; border-radius: var(--radius-control); background: var(--color-card); color: var(--color-ink); border: 1px solid var(--color-line); }
 .wb-canvas-controls input[type=range] { width: min(12rem, 50vw); }
 .wb-canvas-fixture .wb-fixture-panel { padding: 1rem; border: 1px solid var(--color-line); border-radius: var(--radius-panel); background: var(--color-card); }
-.wb-fixture-appearance .settings-field-section > :not([data-appearance-lighting]):not([data-appearance-paper]) { display: none; }
-.wb-fixture-appearance .settings-field-section:not(:has([data-appearance-lighting])) { display: none; }
 .wb-fixture-frame-name > :not([data-frame-settings]), .wb-fixture-frame-name [data-frame-settings] > :not(:has([data-frame-name])) { display: none; }
 .wb-fixture-geometry [data-node-format-panel] > :not([data-selection-section=nodes]),
 .wb-fixture-geometry [data-selection-section=nodes] > :not([data-node-format-geometry]) { display: none; }

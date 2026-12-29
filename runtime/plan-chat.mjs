@@ -1,6 +1,8 @@
 import { EventSourceParserStream } from 'eventsource-parser/stream';
 import { toSdkPrompt } from './api-prompt.mjs';
-import { apiConnectionModelId, parseApiConnectionModelId, planAccountLabel } from './api-model-sources.mjs';
+import { apiConnectionModelId, chatEffort, chatReasoning, parseApiConnectionModelId, planAccountLabel, planTool } from './api-model-sources.mjs';
+import { createCopilotAccounts } from './copilot-accounts.mjs';
+import copilotRuntime from './agents/copilot.cjs';
 import { createPlanAccounts, credentialRoot, planErrorCode, PlanError, resource } from './plan-chat-accounts.mjs';
 
 function failure(code, status) {
@@ -43,7 +45,7 @@ async function consume(body, emit) {
       case 'response.completed': {
         if (!text.trim()) throw new PlanError('incomplete');
         const usage = event.response?.usage;
-        return { text, usage: usage && {
+        return { text, reportedEffort: chatEffort(event.response?.reasoning?.effort), usage: usage && {
           inputTokens: usage.input_tokens, outputTokens: usage.output_tokens, totalTokens: usage.total_tokens,
         } };
       }
@@ -55,7 +57,7 @@ async function consume(body, emit) {
 // A plan is a local-only, account-qualified API source. There is deliberately
 // no process-wide "current account" for a later turn to accidentally change.
 export function mountPlanChat(app, { installation, host, port, request = fetch, onSignOut,
-  accounts = createPlanAccounts({ directory: credentialRoot(installation) }) }) {
+  copilot = createCopilotAccounts({ installation }), accounts = createPlanAccounts({ directory: credentialRoot(installation) }) }) {
   const runs = new Map();
   const local = ['localhost', '127.0.0.1', '::1'].includes(host);
   const devPort = Number(process.env.VITE_PORT) || 5173;
@@ -84,9 +86,10 @@ export function mountPlanChat(app, { installation, host, port, request = fetch, 
 
   async function catalog(req, base) {
     if (!allowed(req)) return base;
-    const profiles = await accounts.list().catch(() => null);
-    if (!profiles) return { ...base, planChat: { accounts: [], error: 'unavailable' } };
-    const groups = await Promise.all(profiles.map(async profile => {
+    const [profiles, github] = await Promise.all([
+      accounts.list().catch(() => null), copilot.catalog().catch(() => null),
+    ]);
+    const groups = await Promise.all((profiles ?? []).map(async profile => {
       if (!profile.connected) return [];
       try {
         const res = await call(profile.id, '/models', { signal: AbortSignal.timeout(10000) });
@@ -96,7 +99,7 @@ export function mountPlanChat(app, { installation, host, port, request = fetch, 
         return available.map(m => {
           const id = apiConnectionModelId(profile.id, m.slug);
           return {
-            id, sourceId: profile.id, modelId: m.slug, name: m.display_name || m.slug,
+            id, sourceId: profile.id, modelId: m.slug, name: m.display_name || m.slug, ...chatReasoning(m, true),
             provider: planAccountLabel(id), vision: !!m.input_modalities?.includes('image'),
           };
         });
@@ -105,9 +108,12 @@ export function mountPlanChat(app, { installation, host, port, request = fetch, 
         return [];
       }
     }));
-    const extra = groups.flat();
+    const extra = [...groups.flat(), ...github?.models ?? []];
     return {
-      ...base, planChat: { accounts: profiles }, models: [...base.models, ...extra],
+      ...base, planChat: {
+        accounts: [...profiles ?? [], ...github?.accounts ?? []],
+        ...(copilot.available && { copilot: true }), ...(!profiles || !github ? { error: 'unavailable' } : {}),
+      }, models: [...base.models, ...extra],
       capabilities: { ...base.capabilities, vision: base.capabilities.vision || extra.some(m => m.vision) },
     };
   }
@@ -115,15 +121,17 @@ export function mountPlanChat(app, { installation, host, port, request = fetch, 
   app.post('/api/plan-chat/:action', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     if (!allowed(req) || !req.is('application/json')) return res.sendStatus(403);
-    const { id, ticket } = req.body ?? {};
+    const { id, ticket, service } = req.body ?? {};
+    const github = id ? planTool(id) === 'copilot' : service === 'copilot' || String(ticket).startsWith('copilot-');
+    const manager = github ? copilot : accounts;
     try {
       switch (req.params.action) {
-        case 'start': return res.json(await accounts.start(id));
-        case 'poll': return res.json(accounts.poll(ticket));
-        case 'cancel': return res.json(accounts.poll(ticket, true));
+        case 'start': return res.json(await manager.start(id));
+        case 'poll': return res.json(manager.poll(ticket));
+        case 'cancel': return res.json(manager.poll(ticket, true));
         case 'sign-out':
           for (const controller of runs.get(id) ?? []) controller.abort(new PlanError('reauthorize'));
-          return res.json(await accounts.signOut(id, accountId => {
+          return res.json(await manager.signOut(id, accountId => {
             for (const controller of runs.get(accountId) ?? []) controller.abort(new PlanError('reauthorize'));
             onSignOut?.(accountId);
           }));
@@ -134,8 +142,7 @@ export function mountPlanChat(app, { installation, host, port, request = fetch, 
     }
   });
 
-  // Both ThoughtDAG endpoints use streaming Responses upstream. Neither
-  // passes through the API-key resolver, tool loop or vision fallback.
+  // Subscription turns never enter the API-key resolver or the general tool loop.
   app.post(['/api/stream', '/api/claude'], async (req, res, next) => {
     const { model, messages, images, explicitContextOnly } = req.body ?? {};
     if (!planAccountLabel(model)) return next();
@@ -143,6 +150,7 @@ export function mountPlanChat(app, { installation, host, port, request = fetch, 
     const route = parseApiConnectionModelId(model);
     if (!route) return res.status(400).json({ planError: 'model' });
     const { sourceId, modelId } = route;
+    const effort = chatEffort(req.body.effort);
     const controller = new AbortController();
     if (!runs.has(sourceId)) runs.set(sourceId, new Set());
     const active = runs.get(sourceId);
@@ -152,19 +160,31 @@ export function mountPlanChat(app, { installation, host, port, request = fetch, 
     const emit = frame => res.write('data: ' + JSON.stringify(frame) + '\n\n');
     try {
       const prompt = toSdkPrompt(messages, images, explicitContextOnly === true);
+      if (planTool(sourceId) === 'copilot') {
+        const frame = data => {
+          if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
+          emit(data);
+        };
+        const { text, usage, reportedEffort } = await copilotRuntime.copilotChat(copilot,
+          { sourceId, modelId, prompt, images, effort, signal: controller.signal, emit: streaming ? frame : undefined });
+        if (!streaming) return res.json({ text, usage, model });
+        frame({ model, usage, effort: reportedEffort, finishReason: 'stop' });
+        return res.end('data: [DONE]\n\n');
+      }
       const response = await call(sourceId, '/responses', {
         method: 'POST', signal: controller.signal,
         body: JSON.stringify({
           model: modelId, instructions: prompt.system, input: responseInput(prompt), stream: true, store: false,
+          ...(effort && { reasoning: { effort } }),
         }),
       });
       if (streaming) {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
         res.flushHeaders();
       }
-      const { text, usage } = await consume(response.body, streaming ? emit : undefined);
+      const { text, usage, reportedEffort } = await consume(response.body, streaming ? emit : undefined);
       if (!streaming) return res.json({ text, usage, model });
-      emit({ model, usage, finishReason: 'stop' });
+      emit({ model, usage, effort: reportedEffort ?? effort, finishReason: 'stop' });
       res.end('data: [DONE]\n\n');
     } catch (error) {
       if (res.destroyed) return;
@@ -177,5 +197,5 @@ export function mountPlanChat(app, { installation, host, port, request = fetch, 
       if (!active.size) runs.delete(sourceId);
     }
   });
-  return { catalog, close: accounts.close, accounts, allowed };
+  return { catalog, close() { accounts.close(); copilot.close(); }, accounts, copilot, allowed };
 }

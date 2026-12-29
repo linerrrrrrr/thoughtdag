@@ -1,11 +1,19 @@
 import type { Attachment } from '../types';
-import { isOfficeDocument, officeMime } from './office-formats';
+import { attachmentOfficeFormat, isOfficeDocument, officeMime } from './office-formats';
 
 export const DOCX_MIME_TYPE = officeMime('docx');
 
 /** Old imports stored DOCX as plain text; new imports retain the original bytes. */
 export function isDocxDocument(att: Pick<Attachment, 'name' | 'type'>): boolean {
   return att.type === DOCX_MIME_TYPE || /\.docx$/i.test(att.name);
+}
+
+/** Only the image, spreadsheet and slide readers offer manual expansion. */
+export function canExpandReader(file?: Pick<Attachment, 'name' | 'type' | 'opaqueFile'>): boolean {
+  if (!file || file.opaqueFile) return false;
+  if (/^image\//i.test(file.type)) return true;
+  const format = attachmentOfficeFormat(file);
+  return format === 'xlsx' || format === 'pptx';
 }
 
 /** Legacy text-only imports cannot be reopened as a native DOCX file. */

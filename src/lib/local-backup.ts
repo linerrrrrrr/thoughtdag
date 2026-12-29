@@ -14,6 +14,8 @@ import { mapPromptResources, savePromptQueues } from './prompt-queue/canvas-data
 import { portableCanvasFiles } from './canvas-file-layout';
 import { savedDocxRulerEdges } from './docx-ruler-data';
 import { normalizeConversationGraph } from './normalize-graph';
+import { readingArchive } from './reading/archive';
+import { portableJson } from './portable-json';
 
 // Automatic local backup via the File System Access API (Chromium): the user
 // grants a FOLDER once; afterwards every canvas change is debounced and the
@@ -67,20 +69,22 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 let dirty = false;
 
 /** What the file should contain and be called — shared by both modes. */
-async function backupPayload(): Promise<{ name: string; json: string } | null> {
-  const { nodes: rawNodes, edges, events, lastNodeNumber, queueEntries, queueResources } = useStore.getState();
+async function backupPayload(): Promise<{ name: string; json: string | Blob } | null> {
+  const graph = useStore.getState();
+  const { nodes: rawNodes, edges, events, lastNodeNumber, queueEntries, queueResources } = graph;
   if (rawNodes.length === 0 && !Object.keys(queueEntries).length) return null;
   const { projects, activeId } = useProjects.getState();
   const activeMeta = projects.find((p) => p.id === activeId);
+  const projectName = activeProjectName();
   const { nodes, fileFolders } = await portableCanvasFiles(activeId, await inlineVaultedContent(rawNodes), activeMeta?.fileFolders);
   const promptQueues = await mapPromptResources(savePromptQueues(queueEntries, queueResources), inlineVaultedAttachment);
-  const base = (activeProjectName().replace(/[\\/:*?"<>|]/g, '_') || 'canvas').slice(0, 48);
+  const base = (projectName.replace(/[\\/:*?"<>|]/g, '_') || 'canvas').slice(0, 48);
   // A stable suffix prevents two canvases with the same name from overwriting
   // one another, including canvases created by older versions.
   const name = activeId ? `${base}-${activeId}` : base;
-  const json = JSON.stringify(normalizeConversationGraph({
+  const payload = normalizeConversationGraph({
     version: EXPORT_FORMAT_VERSION,
-    name: activeProjectName(),
+    name: projectName,
     // the canvas's stable identity — names collide, ids do not; a deep
     // link back to this canvas rides on it
     projectId: activeId,
@@ -90,8 +94,10 @@ async function backupPayload(): Promise<{ name: string; json: string } | null> {
     lastNodeNumber,
     edges: savedDocxRulerEdges(rawNodes, edges),
     events,
+    ...readingArchive(graph),
     ...(promptQueues && { promptQueues }),
-  }));
+  });
+  const json = hostDir ? JSON.stringify(payload) : portableJson(payload);
   return { name, json };
 }
 
@@ -107,7 +113,7 @@ export async function backupActiveProject(): Promise<string | null> {
   const rel = `${out.name}.thoughtdag.json`;
   if (hostDir) {
     const write = hostWrite();
-    if (!write) throw new Error(t('backup.hostUnavailable'));
+    if (!write || typeof out.json !== 'string') throw new Error(t('backup.hostUnavailable'));
     await write(hostDir, rel, out.json);
   } else {
     const file = await handle!.getFileHandle(`${out.name}.thoughtdag.json`, { create: true });
@@ -135,7 +141,8 @@ function schedule(): void {
 function watch(): void {
   window.addEventListener('thoughtdag:canvas-files-changed', schedule);
   useStore.subscribe((state, prev) => {
-    if (editedNodesChanged(state, prev) || state.edges !== prev.edges || state.queueEntries !== prev.queueEntries) schedule();
+    if (editedNodesChanged(state, prev) || state.edges !== prev.edges || state.queueEntries !== prev.queueEntries
+      || state.readingRecords !== prev.readingRecords) schedule();
   });
 }
 

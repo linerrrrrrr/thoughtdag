@@ -2,6 +2,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'reac
 import type { ReactFlowInstance } from '@xyflow/react';
 import { Loader2, X } from 'lucide-react';
 import { useStore } from '../store';
+import { motionDuration } from '../lib/motion';
 import { useT } from '../i18n';
 import { useCanvasEditing } from '../lib/canvas-editing';
 import { canvasLayoutInputKey, planCanvasLayout, type CanvasLayoutOptions } from '../lib/canvas-layout';
@@ -16,7 +17,6 @@ import LayoutChoices from './CanvasLayoutChoices';
 import { canvasToolViewport, useCanvasPanelPosition } from '../lib/use-canvas-panel-position';
 import { beginCanvasLayoutTask, canvasLayoutBounds, canvasLayoutErrorKey, fitCanvasLayout, layoutViewport, readCanvasLayoutOptions, saveCanvasLayoutOptions } from '../lib/canvas-layout-preferences';
 
-const actionClass = 'min-h-8 px-2.5 rounded-control text-control text-ink-muted hover:bg-wash transition-colors flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 when-unavailable';
 type LayoutDraft = CanvasLayoutOptions & { scope: 'all' | 'selection' };
 export interface CanvasLayoutPanelHandle { close: () => void }
 
@@ -65,7 +65,7 @@ export default function CanvasLayoutPanel({ flow: rf, ref }: {
   const close = () => {
     invalidate();
     useCanvasEditing.getState().setLayoutOpen(false);
-    if (previewMovedViewport.current) void rf.setViewport(originalViewport.current, { duration: 150 });
+    if (previewMovedViewport.current) void rf.setViewport(originalViewport.current, { duration: motionDuration(150) });
   };
   useImperativeHandle(ref, () => ({ close }));
   const cancel = () => { useUiStore.getState().setDraft(draftKey, ''); close(); };
@@ -109,8 +109,8 @@ export default function CanvasLayoutPanel({ flow: rf, ref }: {
     previewMovedViewport.current = true;
     const canvas = document.querySelector<HTMLElement>('.react-flow');
     if (canvas && panel.current) {
-      void rf.setViewport(layoutViewport(bounds, canvasToolViewport(canvas, panel.current)), { duration: 250 });
-    } else void rf.fitBounds(bounds, { duration: 250, padding: 0.22 });
+      void rf.setViewport(layoutViewport(bounds, canvasToolViewport(canvas, panel.current)), { duration: motionDuration(250) });
+    } else void rf.fitBounds(bounds, { duration: motionDuration(250), padding: 0.22 });
   };
   const preview = async () => {
     const task = beginCanvasLayoutTask(options, ids);
@@ -163,6 +163,10 @@ export default function CanvasLayoutPanel({ flow: rf, ref }: {
         { value: 'all', label: t('canvasLayout.all') },
         { value: 'selection', label: t('canvasLayout.selection'), disabled: !selectedIds.length },
       ]} />
+      {options.method !== 'manual' && edges.some(edge => edge.data?.mindMap) &&
+        <p className="text-control text-ink-muted" data-layout-mind-map>
+          {t(scope === 'selection' ? 'canvasLayout.mindMapSelection' : 'canvasLayout.mindMap')}
+        </p>}
       <LayoutChoices data-layout-method="" label={t('canvasLayout.method')} value={options.method} onChange={(value) => change('method', value)} choices={[
         { value: 'manual', label: t('canvasLayout.manual') },
         { value: 'chains', label: t('canvasLayout.chains') },
@@ -184,10 +188,10 @@ export default function CanvasLayoutPanel({ flow: rf, ref }: {
     {error && <p className="text-control text-danger" role="alert">{errorMessage}</p>}
     {busy && <p className="flex items-center gap-2 text-control text-ink-muted" role="status"><Loader2 size={14} className="animate-spin" />{t('canvasLayout.busy')}</p>}
     </div>
-    <div className="canvas-layout-footer flex shrink-0 flex-wrap justify-end gap-1 border-t border-line px-2 py-2">
-      <button type="button" className={actionClass} onClick={cancel} data-layout-cancel>{t('canvasLayout.cancel')}</button>
-      <button type="button" disabled={busy} className={actionClass} onClick={preview} data-layout-preview>{t('canvasLayout.preview')}</button>
-      <button type="button" disabled={busy} className="text-control bg-action text-white px-3 min-h-8 rounded-control hover:bg-action-strong transition-colors disabled:opacity-40 when-unavailable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" onClick={() => apply()} data-layout-apply>{t('canvasLayout.apply')}</button>
+    <div className="canvas-layout-footer border-t border-line p-toolbar-inset" data-action-group="tool">
+      <button type="button" data-button="quiet" className="when-unavailable" onClick={cancel} data-layout-cancel>{t('canvasLayout.cancel')}</button>
+      <button type="button" disabled={busy} data-button="quiet" className="when-unavailable" onClick={preview} data-layout-preview>{t('canvasLayout.preview')}</button>
+      <button type="button" disabled={busy} data-button="primary" className="when-unavailable" onClick={() => apply()} data-layout-apply>{t('canvasLayout.apply')}</button>
     </div>
   </div>;
 }

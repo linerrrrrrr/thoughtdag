@@ -1,25 +1,35 @@
-import { cloneElement, memo, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type RefObject } from 'react';
+import { cloneElement, memo, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { Highlighter, Loader2, MessageSquare, MousePointer2, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Copy, CopyCheck, Eraser, Highlighter, List, Loader2, MessageSquare, MousePointer2, Pencil, RefreshCw, Save, Trash2 } from 'lucide-react';
 import { nodeKindIcons } from '../lib/content-icons';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import type { Attachment, PdfAnnotation } from '../types';
 import { documentCopyText } from '../lib/document-copy';
 import { pdfPageWidth } from '../lib/material-content-height';
-import { acquirePdfDocument, beginPdfDocumentSave, cachePdfPage, getCachedPdfPage, isPdfDocumentSaving, pdfDocumentKey, peekPdfDocument, releasePdfDocument, setPdfCacheFrozen, subscribePdfSaves, type PdfDocumentResource } from '../lib/pdf-document-cache';
+import { acquirePdfDocument, beginPdfDocumentSave, cachePdfPage, getCachedPdfPage, isPdfDocumentSaving, pdfDocumentKey, peekPdfDocument, readOriginalPdfBytes, releasePdfDocument, setPdfCacheFrozen, subscribePdfSaves, type PdfDocumentResource } from '../lib/pdf-document-cache';
 import { alignLegacyPdfMarks, readPdfTextSelection, type PageSelection } from '../lib/pdf-text-selection';
 import { fitPdfTextRuns, pdfInkAlignment } from '../lib/pdf-text-layout';
 import { CanvasPdfScheduling, type CanvasPdfScheduler } from '../lib/canvas-pdf-scheduler';
 import { PdfPageRenderQueue, type PdfPageView } from '../lib/pdf-page-render-queue';
+import { followAnchoredMenu } from '../lib/anchored-menu';
+import { containsPdfPoint, hasPdfText, isPdfPointNote, PDF_PEN_COLOR, pdfInkGroups, pdfInkStyle, pdfQuadClip } from '../lib/pdf-mark';
+import PdfLayerPicker from './PdfLayerPicker';
+import PdfHighlightList from './PdfHighlightList';
+import PdfPageTools from './PdfPageTools';
+import { pdfHighlightIndex, pdfPagePins } from '../lib/pdf-highlight-index';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
-import { areaStyle, cropRegion, useRegionSelection, type ClipHandler } from '../lib/use-region-selection';
-import { toast, useUiStore } from '../lib/ui-store';
+import { areaStyle, regionEdges, screenRegion, useRegionSelection, type ClipHandler } from '../lib/use-region-selection';
+import { pdfClipSize, PdfClipTooLarge, renderPdfClip } from '../lib/pdf-region-clip';
+import { confirmDeletion, toast, useUiStore } from '../lib/ui-store';
 import { DocumentSourceError, documentWriteError } from '../lib/document-errors';
 import { encodeBytes, savePdfFileRevision } from '../lib/attachment-vault';
 import { isViewerMode } from '../lib/viewer';
 import { useProjects } from '../store/projects';
 import { useStore } from '../store';
+import { pdfQuotes, useReadingPageScale, useReadingGestures } from '../lib/reading/use-reading';
+import { readQuotes } from '../lib/reading/records';
+import { readingSource } from '../lib/reading/sources';
 import { generateId, isImeComposing } from '../utils';
 import { fmt, useT } from '../i18n';
 import { Markdown } from './Markdown';
@@ -27,32 +37,39 @@ import './PdfDocumentView.css';
 
 type Pdfjs = typeof import('pdfjs-dist');
 type Rect = [number, number, number, number];
-type Mode = 'read' | 'highlight' | 'comment';
+type Mode = 'read' | 'highlight' | 'erase' | 'comment';
+const tools = [
+  { value: 'read', icon: MousePointer2, label: 'pdfDocument.read', hint: 'pdfDocument.read' },
+  { value: 'highlight', icon: Highlighter, label: 'pdfDocument.highlight', hint: 'pdfDocument.highlightHint' },
+  { value: 'erase', icon: Eraser, label: 'pdfDocument.eraser', hint: 'pdfDocument.eraseHint' },
+  { value: 'comment', icon: MessageSquare, label: 'pdfDocument.comment', hint: 'pdfDocument.commentHint' },
+] as const;
 type Anchor = { id: string; question: string; rects: Rect[] };
+type CommentTarget = { id: string; anchor: HTMLButtonElement };
+type ClipAction = 'copy' | 'extract';
+type ClipSelection = { page: number; rect: Rect; pixels: ReturnType<typeof pdfClipSize>; copied?: boolean };
 type PageInteraction = {
   frozen: boolean;
+  readingScale: number;
   pageQueue: PdfPageRenderQueue;
   view: PdfPageView;
   scheduler: CanvasPdfScheduler | null;
   onTextReady: (page: number, layer: HTMLElement) => void;
-  onAnnotate: (page: number, rects: Rect[], text?: string, pointNote?: boolean) => void;
-  clipMode: boolean; onClipped?: ClipHandler;
+  onAnnotate: (page: number, rects: Rect[]) => void;
+  onErase?: (mark: PdfAnnotation) => void;
+  clipMode: boolean;
+  clipSelection: ClipSelection | null;
+  clipBusy: ClipAction | null;
+  onSelectClip: (selection: ClipSelection) => void;
+  onRunClip: (action: ClipAction) => void;
+  onCancelClip?: () => void;
 };
-const YELLOW = '#f4cc48';
-const clamp = (value: number) => Math.max(0, Math.min(1, value));
-const pendingKey = (projectId: string | null, nodeId: string, attachmentId: string) => `pdf-comment-anchor:${projectId ?? 'default'}:${nodeId}:${attachmentId}`;
 const commentKey = (projectId: string | null, nodeId: string, attachmentId: string, annotationId: string) => `pdf-comment:${projectId ?? 'default'}:${nodeId}:${attachmentId}:${annotationId}`;
 
 const annotationRevision = (annotations?: PdfAnnotation[]) => annotations?.length ? JSON.stringify(annotations) : undefined;
 const NO_ANNOTATIONS: PdfAnnotation[] = [];
 const sameComment = (a: PdfAnnotation, b: PdfAnnotation) =>
   a.id === b.id || (!!a.commentGroupId && a.commentGroupId === b.commentGroupId);
-function readPendingComments(raw?: string): PdfAnnotation[] {
-  try {
-    const marks = raw ? JSON.parse(raw) : [];
-    return Array.isArray(marks) ? marks : [marks];
-  } catch { return []; }
-}
 function annotationsByPage(annotations: PdfAnnotation[]) {
   const result = new Map<number, PdfAnnotation[]>();
   for (const mark of annotations) {
@@ -64,13 +81,12 @@ function annotationsByPage(annotations: PdfAnnotation[]) {
 }
 
 /** Render the imported pages and the undoable canvas marks exactly once. */
-export default function PdfDocumentView({ nodeId, attachment, compact = false, readOnly: forcedReadOnly = false, actionsHost, statusHost, toolsHost, anchorsByPage, activeThreadId, onAnchorClick, clipMode = false, onClipped, onEditingChange, savedPages, readerSelection }: {
+export default function PdfDocumentView({ nodeId, attachment, compact = false, readOnly: forcedReadOnly = false, actionsHost, statusHost, anchorsByPage, activeThreadId, onAnchorClick, clipMode = false, onClipped, onCancelClip, onEditingChange, savedPages, readerSelection }: {
   nodeId: string; attachment: Attachment; compact?: boolean; readOnly?: boolean;
-  actionsHost?: HTMLElement | null; statusHost?: HTMLElement | null; toolsHost?: HTMLElement | null;
+  actionsHost?: HTMLElement | null; statusHost?: HTMLElement | null;
   anchorsByPage?: Map<number, Anchor[]>; activeThreadId?: string | null; onAnchorClick?: (id: string) => void;
-  clipMode?: boolean; onClipped?: ClipHandler; onEditingChange?: (editing: boolean) => void;
-  /** The reader's ask box owns focus after a selection. Its cached page
-   * geometry is available only while that exact box is still open. */
+  clipMode?: boolean; onClipped?: ClipHandler; onCancelClip?: () => void; onEditingChange?: (editing: boolean) => void;
+  /** Keep the same page geometry for clipping and select-first highlighting. */
   readerSelection?: { button: RefObject<HTMLButtonElement | null>; pages?: PageSelection[]; dismiss: () => void };
   /** Static HTML export supplies already rendered, passive pages. */
   savedPages?: string;
@@ -81,10 +97,11 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
   const readOnly = forcedReadOnly || isViewerMode || frozen;
   const saving = useSyncExternalStore(subscribePdfSaves, () => isPdfDocumentSaving(projectId, nodeId, attachment.id), () => false);
   const [repairs, setRepairs] = useState(() => new Map<PdfAnnotation, PdfAnnotation>());
-  const annotations = useMemo(() => attachment.pdfAnnotations?.map(mark => repairs.get(mark) ?? mark) ?? NO_ANNOTATIONS,
+  const localMarks = useMemo(() => attachment.pdfAnnotations?.map(mark => repairs.get(mark) ?? mark) ?? NO_ANNOTATIONS,
     [attachment.pdfAnnotations, repairs]);
-  const revision = useMemo(() => annotationRevision(annotations), [annotations]);
-  const needsWrite = revision !== annotationRevision(attachment.pdfSavedAnnotations);
+  const revision = useMemo(() => annotationRevision(localMarks), [localMarks]);
+  const savedRevision = useMemo(() => annotationRevision(attachment.pdfSavedAnnotations), [attachment.pdfSavedAnnotations]);
+  const needsWrite = revision !== savedRevision;
   const cacheKey = pdfDocumentKey(projectId, nodeId, attachment.id);
   const cached = peekPdfDocument(cacheKey, attachment);
   const initialResource = cached?.document && cached.pdfjs ? { doc: cached.document, pdfjs: cached.pdfjs, resource: cached } : null;
@@ -97,11 +114,16 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
   const resourceRef = useRef<PdfDocumentResource | null>(null);
   const previousRetry = useRef(0);
   const [mode, setMode] = useState<Mode>('read');
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [target, setTarget] = useState<CommentTarget | null>(null);
   const [loaded, setLoaded] = useState<{ doc: PDFDocumentProxy; pdfjs: Pdfjs; resource: PdfDocumentResource } | null>(initialResource);
+  // A detached read-only viewer can display a legacy file without a writable node.
+  const pendingImport = !attachment.pdfHighlightsIndexed ? loaded?.resource.imported : undefined;
+  const annotations = useMemo(() => pendingImport ? [...pendingImport, ...localMarks] : localMarks, [pendingImport, localMarks]);
   const [error, setError] = useState<'missing' | 'failed' | null>(null);
   const [retry, setRetry] = useState(0);
-  const [width, setWidth] = useState(() => cached?.widths.get(compact ? 'compact' : 'reader') ?? (compact ? 380 : 680));
+  const [fitWidth, setFitWidth] = useState(() => cached?.widths.get(compact ? 'compact' : 'reader') ?? (compact ? 380 : 680));
+  const [pageZoom, setPageZoom] = useState(() => compact ? cached?.canvasZoom ?? 100 : 100);
+  const width = fitWidth * (pageZoom / 100);
   const [pageWindow, setPageWindow] = useState<{ resource: PdfDocumentResource; pages: Set<number> }>();
   useEffect(() => {
     const viewport = pageViewport.current;
@@ -153,36 +175,35 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
       scrollTarget.removeEventListener('scroll', scrolled);
     };
   }, [loaded, compact, savedPages, pageQueue, view, frozen]);
-  const selectedComment = useRef(false);
-  const anchorDraftKey = pendingKey(projectId, nodeId, attachment.id);
-  const pendingRaw = useUiStore(state => readOnly ? undefined : state.drafts[anchorDraftKey]);
-  const pendingAnnotations = useMemo(() => readOnly ? NO_ANNOTATIONS : readPendingComments(pendingRaw), [pendingRaw, readOnly]);
   const marksByPage = useMemo(() => annotationsByPage(annotations), [annotations]);
+  const { entries, numbers } = useMemo(() => pdfHighlightIndex(annotations), [annotations]);
+  const listId = useId();
+  const [listFile, setListFile] = useState<string | null>(null);
+  const showList = listFile === attachment.id && entries.length > 0 && !clipMode;
   const onTextReady = (page: number, layer: HTMLElement) => {
     const marks = marksByPage.get(page);
     if (!marks) return;
     const updates = alignLegacyPdfMarks(layer, marks);
     if (updates.size) setRepairs(previous => new Map([...previous, ...updates]));
   };
-  const draftsByPage = useMemo(() => annotationsByPage(pendingAnnotations), [pendingAnnotations]);
-  const pending = pendingAnnotations.find(annotation => annotation.id === activeId);
-  const active = annotations.find(annotation => annotation.id === activeId) ?? pending;
-  const quote = active?.commentGroupId
-    ? (pending ? pendingAnnotations : annotations).filter(mark => sameComment(mark, active)).map(mark => mark.text).join('\n\n')
-    : active?.text;
   const effectiveMode = readOnly || clipMode || error || !loaded ? 'read' : mode;
+  const guidedReading = useReadingGestures(pageViewport, nodeId, attachment.id, '.tdag-textlayer',
+    !!loaded && !clipMode && !error && !savedPages && (effectiveMode === 'read' || effectiveMode === 'highlight'), effectiveMode === 'highlight');
+  const readingScale = useReadingPageScale(pageViewport, !!compact && !frozen && guidedReading);
+  const active = target && !clipMode && (readOnly || effectiveMode === 'comment')
+    ? annotations.find(mark => mark.id === target.id) : undefined;
   useEffect(() => {
-    if (frozen) { setMode('read'); setActiveId(null); }
-  }, [frozen]);
+    if (frozen || clipMode) setMode('read');
+  }, [frozen, clipMode]);
   useDismissableLayer({ open: effectiveMode !== 'read', refs: [root], dismissOnOutside: false, onDismiss: () => setMode('read') });
   const editingChanged = useRef(onEditingChange);
   editingChanged.current = onEditingChange;
-  const isEditing = !!active && !!loaded && !error && !readOnly;
+  const isEditing = !!active && !!loaded && !error && !readOnly && !!active.text?.trim();
   useEffect(() => {
     editingChanged.current?.(isEditing);
     return () => editingChanged.current?.(false);
   }, [isEditing]);
-  useEffect(() => { if (activeId && !active) setActiveId(null); }, [activeId, active]);
+  useEffect(() => { if (target && !active) setTarget(null); }, [target, active]);
 
   useEffect(() => {
     let dead = false;
@@ -193,9 +214,21 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
     const { document: doc, pdfjs } = resource;
     setLoaded(current => current?.resource === resource ? current : doc && pdfjs ? { doc, pdfjs, resource } : null);
     setError(null);
-    setWidth(resource.widths.get(compact ? 'compact' : 'reader') ?? (compact ? 380 : 680));
+    setFitWidth(resource.widths.get(compact ? 'compact' : 'reader') ?? (compact ? 380 : 680));
+    setPageZoom(compact ? resource.canvasZoom ?? 100 : 100);
     void resource.promise.then(({ doc, pdfjs }) => {
-      if (!dead) setLoaded(current => current?.doc === doc ? current : { doc, pdfjs, resource });
+      if (dead) return;
+      const imported = resource.imported;
+      if (imported && !isViewerMode && useProjects.getState().activeId === projectId) {
+        const state = useStore.getState();
+        const live = state.nodes.find(node => node.id === nodeId)?.data.attachments?.find(item => item.id === attachment.id);
+        if (live && !live.pdfHighlightsIndexed && peekPdfDocument(cacheKey, live) === resource) {
+          state.setAttachmentData(nodeId, attachment.id, { pdfHighlightsIndexed: true, numPages: doc.numPages,
+            pdfAnnotations: [...imported, ...(live.pdfAnnotations ?? [])],
+            pdfSavedAnnotations: [...imported, ...(live.pdfSavedAnnotations ?? [])] });
+        }
+      }
+      setLoaded(current => current?.doc === doc ? current : { doc, pdfjs, resource });
     }).catch((error: unknown) => {
       if (!dead) setError(error instanceof Error && error.message === 'PDF source missing' ? 'missing' : 'failed');
     });
@@ -234,7 +267,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
       // for this rounding noise would discard an in-progress selection.
       if (previous !== undefined && Math.abs(previous - next) < .1) return;
       resourceRef.current?.widths.set(host, next);
-      setWidth(next);
+      setFitWidth(next);
     });
     observer.observe(element, { box: 'devicePixelContentBoxSize' in ResizeObserverEntry.prototype
       ? 'device-pixel-content-box' : 'content-box' });
@@ -269,6 +302,59 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
     if (projects.switching || projects.activeId !== projectId) return undefined;
     return useStore.getState().nodes.find(node => node.id === nodeId)?.data.attachments?.find(item => item.id === attachment.id);
   };
+  // The reader owns one request across all virtualized pages. Resizing the
+  // column can replace a display bitmap without cancelling the committed area.
+  const clipJob = useRef<AbortController | null>(null);
+  const [clipSelection, setClipSelection] = useState<ClipSelection | null>(null);
+  const [clipBusy, setClipBusy] = useState<ClipAction | null>(null);
+  useLayoutEffect(() => () => {
+    clipJob.current?.abort();
+    clipJob.current = null;
+    setClipSelection(null);
+    setClipBusy(null);
+  }, [clipMode, cacheKey, loaded?.resource, attachment.pdfFileRevision]);
+  const runClip = async (action: ClipAction) => {
+    if (clipJob.current || !clipMode || !clipSelection || !loaded || !onClipped) return;
+    const { page, rect } = clipSelection;
+    const sheet = pageViewport.current?.querySelector<HTMLElement>(`[data-pdf-page][data-page="${page}"]`);
+    if (!sheet) return;
+    const screen = screenRegion(rect, sheet.getBoundingClientRect());
+    const controller = new AbortController();
+    clipJob.current = controller;
+    setClipBusy(action);
+    const current = () => {
+      const live = currentAttachment();
+      return !controller.signal.aborted && !!live && peekPdfDocument(cacheKey, live) === loaded.resource;
+    };
+    try {
+      const rendered = renderPdfClip(loaded.doc, page, rect, controller.signal);
+      if (action === 'copy') {
+        // Begin the clipboard write in the click gesture, before PDF rendering finishes.
+        const image = rendered.then(({ bytes }) => {
+          if (!current()) throw new DOMException('PDF selection expired', 'AbortError');
+          return new Blob([bytes], { type: 'image/png' });
+        });
+        const write = async () => navigator.clipboard.write([new ClipboardItem({ 'image/png': image })]);
+        await Promise.all([image, write()]);
+        if (current()) setClipSelection({ ...clipSelection, copied: true });
+      } else {
+        const { canvas, bytes } = await rendered;
+        if (current()) onClipped(page, rect, canvas, screen, { content: encodeBytes(bytes), size: bytes.length });
+      }
+    } catch (error) {
+      if (current()) {
+        if (clipSelection.copied) setClipSelection({ ...clipSelection, copied: false });
+        toast('error', t(error instanceof PdfClipTooLarge ? 'reader.pdfClipTooLarge'
+          : action === 'copy' ? 'local.copyFailed' : 'reader.clipFailed'));
+      }
+      controller.abort();
+    } finally {
+      if (clipJob.current === controller) {
+        clipJob.current = null;
+        setClipBusy(null);
+      }
+    }
+  };
   const commit = (change: (current: PdfAnnotation[]) => PdfAnnotation[]) => {
     if (readOnly) return;
     const state = useStore.getState();
@@ -281,23 +367,18 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
     });
     state.pushHistory();
   };
-  const addAnnotations = (additions: PdfAnnotation[], action: Exclude<Mode, 'read'>) => {
-    if (readOnly || clipMode || !loaded || error || !additions.length) return;
+  const highlight = (pages: { page: number; rects: Rect[]; text?: string }[]) => {
+    if (readOnly || clipMode || !loaded || error || !pages.length) return;
     const live = currentAttachment();
     if (!live || live.documentFrozen || peekPdfDocument(cacheKey, live) !== loaded.resource) return;
-    if (action === 'highlight') {
-      commit(current => [...current, ...additions]);
-    } else {
-      const ui = useUiStore.getState();
-      ui.setDraft(anchorDraftKey, JSON.stringify([...readPendingComments(ui.drafts[anchorDraftKey]), ...additions]), true);
-      setActiveId(additions[0].id);
-    }
+    // A highlight drawn across a page break remains one comment target.
+    const group = pages.length > 1 ? { commentGroupId: generateId() } : {};
+    const createdAt = new Date().toISOString();
+    const additions = pages.map<PdfAnnotation>(page => ({ ...page, ...group, id: generateId(), kind: 'highlight',
+      textAligned: page.text ? true : undefined, color: PDF_PEN_COLOR, createdAt }));
+    commit(current => [...current, ...additions]);
   };
-  const annotate = (page: number, rects: Rect[], text?: string, pointNote = false) => {
-    if (effectiveMode === 'read' || !rects.length || (pointNote && selectedComment.current)) return;
-    addAnnotations([{ id: generateId(), page, rects, text, kind: pointNote ? 'note' : 'highlight', color: YELLOW, createdAt: new Date().toISOString() }], effectiveMode);
-  };
-  const applySelection = (action: Exclude<Mode, 'read'>, pending?: PageSelection[]) => {
+  const applySelection = (pending?: PageSelection[]) => {
     const selection = window.getSelection();
     const viewport = pageViewport.current;
     if (!viewport) return;
@@ -305,29 +386,33 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
     const live = selection && selection.rangeCount && !selection.isCollapsed;
     const pages = live ? readPdfTextSelection(viewport, selection.getRangeAt(0)) : pending;
     if (!pages?.length) return;
-    selectedComment.current = action === 'comment';
-    const groupId = selectedComment.current && pages.length > 1 ? generateId() : undefined;
-    const createdAt = new Date().toISOString();
-    addAnnotations(pages.map(page => ({ ...page, id: generateId(), kind: 'highlight', textAligned: true, color: YELLOW, createdAt,
-      ...(groupId && { commentGroupId: groupId }) })), action);
+    const node = useStore.getState().nodes.find(n => n.id === nodeId);
+    if (node && currentAttachment() && !readOnly && !clipMode && !error && loaded) {
+      const source = readingSource(nodeId, node.data, attachment);
+      readQuotes(pdfQuotes(source, pages, live ? selection.getRangeAt(0) : undefined), 'pen', 0, compact ? 'node' : 'detail');
+    }
+    highlight(pages);
     if (live) selection.removeAllRanges();
   };
   const chooseMode = (value: Mode) => {
     if (effectiveMode === 'read' && value === 'highlight') {
-      applySelection('highlight', readerSelection?.pages);
+      applySelection(readerSelection?.pages);
       readerSelection?.dismiss();
     }
+    if (value === 'comment' || value === 'erase') readerSelection?.dismiss();
+    setTarget(null);
     setMode(current => current === value ? 'read' : value);
   };
   const selectText = (event: MouseEvent<HTMLDivElement>) => {
     if (effectiveMode === 'read') return;
     event.stopPropagation();
-    if (event.button !== 0 || (event.target instanceof Element && event.target.closest('button, textarea, [data-pdf-region-layer]'))) return;
-    applySelection(effectiveMode);
+    if (event.button !== 0 || (event.target instanceof Element && event.target.closest('button, textarea, [data-pdf-region-layer], [data-pdf-highlight-list]'))) return;
+    if (effectiveMode === 'highlight') applySelection();
   };
   const saveAnnotations = async (edit?: { annotation: PdfAnnotation; comment: string }) => {
     const current = currentAttachment();
     if (readOnly || !loaded || !current || current.documentFrozen || saving) return false;
+    if (edit && !current.pdfAnnotations?.some(mark => sameComment(mark, edit.annotation))) return false;
     const finishSave = beginPdfDocumentSave(loaded.resource, { name: current.name, projectId, nodeId, attachmentId: attachment.id });
     if (!finishSave) return false;
     const previous = current.pdfAnnotations;
@@ -335,9 +420,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
     let next = marks;
     if (edit) {
       const matches = (mark: PdfAnnotation) => sameComment(mark, edit.annotation);
-      const update = (mark: PdfAnnotation) => ({ ...mark, comment: edit.comment });
-      next = marks.some(matches) ? marks.map(mark => matches(mark) ? update(mark) : mark)
-        : [...marks, ...pendingAnnotations.filter(matches).map(update)];
+      next = marks.map(mark => matches(mark) ? { ...mark, comment: edit.comment || undefined } : mark);
     }
     const assertCurrent = () => {
       const live = currentAttachment();
@@ -346,8 +429,10 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
     };
     let failure: ReturnType<typeof documentWriteError> | undefined;
     try {
-      const [{ annotatedPdf }, { saveNodeFile }] = await Promise.all([import('../lib/pdf-annotations'), import('../lib/node-files')]);
-      const blob = await annotatedPdf(loaded.doc, next);
+      const [{ writeAnnotatedPdf }, { saveNodeFile }] = await Promise.all([import('../lib/pdf-annotations'), import('../lib/node-files')]);
+      const saved = current.pdfSavedAnnotations;
+      const source = saved?.some(mark => mark.native) ? { bytes: await readOriginalPdfBytes(current), saved } : undefined;
+      const { blob, marks: written } = await writeAnnotatedPdf(loaded.doc, next, source);
       const content = encodeBytes(new Uint8Array(await blob.arrayBuffer()));
       const pdfFileRevision = await savePdfFileRevision(content);
       assertCurrent();
@@ -355,7 +440,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
         const state = useStore.getState();
         state.pushHistory();
         state.setAttachmentData(nodeId, attachment.id, { pdfFileRevision, pdfFileContent: undefined,
-          pdfAnnotations: next, pdfSavedAnnotations: next, nodeFileRevision, size: blob.size });
+          pdfHighlightsIndexed: true, pdfAnnotations: written, pdfSavedAnnotations: written, nodeFileRevision, size: blob.size });
         state.pushHistory();
       });
       return true;
@@ -367,56 +452,61 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
   };
   const saveComment = async (annotation: PdfAnnotation, comment: string) => {
     if (!await saveAnnotations({ annotation, comment })) return false;
-    clearPending(annotation);
-    setActiveId(current => current === annotation.id ? null : current);
+    setTarget(current => current?.id === annotation.id ? null : current);
     return true;
   };
-  const clearPending = (annotation: PdfAnnotation) => {
-    if (readOnly) return;
-    const ui = useUiStore.getState();
-    const next = readPendingComments(ui.drafts[anchorDraftKey]).filter(mark => !sameComment(mark, annotation));
-    ui.setDraft(anchorDraftKey, next.length ? JSON.stringify(next) : '');
-  };
-  const cancelComment = (annotation: PdfAnnotation) => {
-    clearPending(annotation);
-    setActiveId(null);
-  };
-  const removeAnnotation = (annotation: PdfAnnotation) => {
-    if (readOnly) return;
-    if (!pending) commit(current => current.filter(item => !sameComment(item, annotation)));
-    useUiStore.getState().setDraft(commentKey(projectId, nodeId, attachment.id, annotation.commentGroupId ?? annotation.id), '');
-    cancelComment(annotation);
+  const erase = async (annotation: PdfAnnotation) => {
+    if (readOnly || saving || effectiveMode !== 'erase' || isPdfPointNote(annotation)) return;
+    const key = commentKey(projectId, nodeId, attachment.id, annotation.commentGroupId ?? annotation.id);
+    const draft = useUiStore.getState().drafts[key];
+    if (annotation.comment || draft?.trim()) {
+      const confirmed = await confirmDeletion({
+        title: t('pdfDocument.eraseTitle'), message: t('pdfDocument.eraseMessage'),
+        excerpt: draft?.trim() || annotation.comment,
+      });
+      if (!confirmed) return;
+    }
+    const live = currentAttachment();
+    if (!live || live.documentFrozen || live.pdfAnnotations !== attachment.pdfAnnotations ||
+      isPdfDocumentSaving(projectId, nodeId, attachment.id) || useUiStore.getState().drafts[key] !== draft) return;
+    commit(current => current.filter(item => !sameComment(item, annotation)));
+    useUiStore.getState().setDraft(key, '');
   };
 
-  const activeMark = active?.commentGroupId ?? activeId;
-  const pageLabel = t('pdfDocument.page'), draftLabel = t('pdfDocument.commentDraft'), savedLabel = t('pdfDocument.savedMark');
+  const activeMark = active?.commentGroupId ?? active?.id;
+  const pageLabel = t('pdfDocument.page'), savedLabel = t('pdfDocument.savedMark');
   const placeholders = useMemo(() => {
     if (!loaded || savedPages !== undefined || error) return [];
     return Array.from({ length: loaded.doc.numPages }, (_, index) => {
       const page = index + 1;
       return <PdfOriginalPage key={attachment.id + ':' + page} doc={loaded.doc} pdfjs={loaded.pdfjs} resource={loaded.resource} pageNo={page} width={width} mode={effectiveMode}
-        annotations={marksByPage.get(page) ?? NO_ANNOTATIONS} pending={draftsByPage.get(page) ?? NO_ANNOTATIONS}
-        activeId={activeMark} onAnnotationClick={setActiveId} anchors={anchorsByPage?.get(page)} activeThreadId={activeThreadId} onAnchorClick={onAnchorClick}
-        label={fmt(pageLabel, { page })} draftLabel={draftLabel} savedLabel={savedLabel} />;
+        annotations={marksByPage.get(page) ?? NO_ANNOTATIONS} numbers={numbers} readOnly={readOnly}
+        activeId={activeMark} onAnnotationClick={setTarget} anchors={anchorsByPage?.get(page)} activeThreadId={activeThreadId} onAnchorClick={onAnchorClick}
+        label={fmt(pageLabel, { page })} savedLabel={savedLabel} />;
     });
-  }, [loaded, savedPages, error, attachment.id, width, effectiveMode, marksByPage, draftsByPage, activeMark, anchorsByPage, activeThreadId, onAnchorClick, pageLabel, draftLabel, savedLabel]);
+  }, [loaded, savedPages, error, attachment.id, width, effectiveMode, marksByPage, numbers, readOnly, activeMark, anchorsByPage, activeThreadId, onAnchorClick, pageLabel, savedLabel]);
   // Changing the visible window only changes the pages that gain or lose a surface.
   const pages = placeholders.slice();
   if (loaded && placeholders.length && pageWindow?.resource === loaded.resource) {
-    const interaction: PageInteraction = { frozen, onAnnotate: annotate, onTextReady, clipMode, onClipped, pageQueue, view, scheduler: compact && !frozen ? canvasScheduler : null };
+    const interaction: PageInteraction = { frozen, onErase: saving ? undefined : erase, onAnnotate: (page, rects) => highlight([{ page, rects }]),
+      onTextReady, clipMode, clipSelection, clipBusy, onSelectClip: setClipSelection, onRunClip: runClip, onCancelClip,
+      pageQueue, view, readingScale, scheduler: compact && !frozen ? canvasScheduler : null };
     for (const page of pageWindow.pages) pages[page - 1] = cloneElement(placeholders[page - 1], { interaction });
   }
-  const saveButton = <button type="button" data-type-surface="portal" data-pdf-save disabled={!needsWrite || saving || !loaded}
+  const idle = !needsWrite && !saving;
+  const saveButton = <button type="button" data-type-surface="portal" data-pdf-save data-idle={idle || undefined} disabled={!needsWrite || saving || !loaded}
     onClick={() => void saveAnnotations()} aria-label={t('document.saveNode')}
-    className={actionsHost ? undefined : 'pdf-document-tool text-control text-ink-muted hover:bg-wash'}><Save size={15} strokeWidth={1.75} /></button>;
-  const status = <span data-pdf-save-status data-type-surface="portal" role="status" className="text-meta text-ink-faint">{saving ? t('richDocument.saving')
-    : needsWrite ? t('docx.unsaved') : t('nativeDocument.saved')}</span>;
+    className={actionsHost ? compact ? undefined : 'reader-heading-action' : 'pdf-document-tool text-control text-ink-muted hover:bg-wash'}><Save size={15} strokeWidth={1.75} /></button>;
+  const statusText = t(saving ? 'richDocument.saving' : needsWrite ? 'docx.unsaved' : 'nativeDocument.saved');
+  const status = <span data-pdf-save-status data-type-surface="portal" role="status" className="text-meta text-ink-faint"
+    data-idle={idle || undefined} data-warning={needsWrite && !saving || undefined}
+    data-tooltip={statusText} data-tooltip-overflow>{statusText}</span>;
   const fallbackNotice = error && <div className={`pdf-fallback-notice flex items-center gap-2 flex-wrap text-control text-ink-muted ${compact ? 'p-3' : ''}`}>
-    <p className="flex-1 min-w-0">{t('pdfDocument.textFallback')}</p>
+    <p className="flex-1 min-w-0" data-tooltip={t('pdfDocument.textFallback')} data-tooltip-overflow>{t('pdfDocument.textFallback')}</p>
     {!isViewerMode && <button type="button" onClick={() => setRetry(value => value + 1)} className="pdf-document-tool text-control text-accent"><RefreshCw size={14} />{t('pdfDocument.retry')}</button>}
   </div>;
-  const toolbar = !readOnly && (loaded || savedPages !== undefined) && !error && <div data-type-surface="portal" className="pdf-document-toolbar" role="group" aria-label={t('pdfDocument.read')}>
-    {([{ value: 'read', icon: MousePointer2, label: 'pdfDocument.read' }, { value: 'highlight', icon: Highlighter, label: 'pdfDocument.highlight' }, { value: 'comment', icon: MessageSquare, label: 'pdfDocument.comment' }] as const).map(({ value, icon: Icon, label }) => (
+  const toolbar = !readOnly && (loaded || savedPages !== undefined) && !error && <div data-type-surface="portal" className="pdf-document-toolbar" role="group" aria-label={t('pdfDocument.tools')}>
+    {tools.map(({ value, icon: Icon, label, hint }) => (
       <button key={value} type="button" disabled={clipMode} aria-pressed={effectiveMode === value} data-pdf-mode={value}
         ref={value === 'highlight' ? readerSelection?.button : undefined}
         onMouseDown={event => {
@@ -424,24 +514,36 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
             && window.getSelection()?.isCollapsed === false) event.preventDefault();
         }}
         onClick={() => chooseMode(value)}
-        aria-label={toolsHost ? t(label) : undefined}
+        aria-label={t(label)} data-tooltip={t(hint)}
         className={`pdf-document-tool text-control ${effectiveMode === value ? 'bg-accent/10 text-accent' : 'text-ink-muted hover:bg-wash'}`}>
-        <Icon size={15} strokeWidth={1.75} />{!toolsHost && t(label)}
+        <Icon size={16} strokeWidth={1.75} />
       </button>
     ))}
-    {actionsHost ? createPortal(saveButton, actionsHost) : <div className="ml-auto flex items-center gap-2">{!statusHost && status}{saveButton}</div>}
-    {statusHost && createPortal(status, statusHost)}
+    {!!entries.length && <button type="button" className="pdf-document-tool text-control text-ink-muted" data-pdf-highlight-toggle
+      data-export-omit disabled={clipMode} aria-expanded={showList} aria-controls={showList ? listId : undefined}
+      aria-label={t('highlight.title') + ' ' + entries.length} data-tooltip={t('highlight.title')} data-tooltip-icon-only
+      onClick={event => { event.stopPropagation(); setListFile(showList ? null : attachment.id); }}>
+      <List size={15} strokeWidth={1.75} aria-hidden /><span data-button-label>{t('highlight.title')}</span>
+      <span className="node-highlight-number">{entries.length}</span><ChevronDown size={13} aria-hidden />
+    </button>}
   </div>;
+  const enlarged = loaded && !error && pageZoom > 100;
   return <div ref={root} className={`pdf-document-view nodrag nopan nowheel ${compact ? 'pdf-document-compact' : ''}`}
-    data-pdf-document={attachment.id} onDoubleClick={event => event.stopPropagation()} onPointerDownCapture={() => { selectedComment.current = false; pageQueue.prefer(view); }} onMouseUp={selectText}>
-    <div className="pdf-document-controls">
-      {toolsHost ? createPortal(toolbar, toolsHost) : toolbar}
-      {!isViewerMode && effectiveMode !== 'read' && <p className="pdf-document-mode-hint text-control text-ink-faint">{t(effectiveMode === 'highlight' ? 'pdfDocument.highlightHint' : 'pdfDocument.commentHint')}</p>}
-      {active && loaded && !error && <PdfComment key={active.commentGroupId ?? active.id} annotation={active} quote={quote} nodeId={nodeId} attachmentId={attachment.id} isNew={!!pending} saving={saving} compact={compact} readOnly={readOnly}
-        onClose={() => setActiveId(null)} onCancel={() => cancelComment(active)} onSave={comment => saveComment(active, comment)} onDelete={() => removeAnnotation(active)} />}
+    data-pdf-enlarged={enlarged || undefined} style={!compact && enlarged ? { minWidth: width + 32 } : undefined}
+    data-pdf-document={attachment.id} onDoubleClick={event => event.stopPropagation()} onPointerDownCapture={() => pageQueue.prefer(view)} onMouseUp={selectText}>
+    <div data-type-surface="material-control" data-node-control className="pdf-document-controls">
+      {toolbar}
+      {toolbar && showList && <PdfHighlightList id={listId} nodeId={nodeId} attachmentId={attachment.id}
+        entries={entries} onFold={() => setListFile(null)} />}
+      {toolbar && (actionsHost ? createPortal(saveButton, actionsHost) : <div className="flex items-center gap-2">{!statusHost && status}{saveButton}</div>)}
+      {toolbar && statusHost && createPortal(status, statusHost)}
       {compact && fallbackNotice}
     </div>
-    <div ref={pageViewport} className="pdf-page-viewport" data-type-surface="native-document" data-content-body={compact || undefined}>
+    {active && target && loaded && !error && <PdfComment key={active.id} annotation={active} anchor={target.anchor}
+      nodeId={nodeId} attachmentId={attachment.id} saving={saving} compact={compact} readOnly={readOnly || !active.text?.trim() || isPdfPointNote(active)}
+      onClose={() => setTarget(null)} onSave={comment => saveComment(active, comment)} />}
+    <div ref={pageViewport} className="pdf-page-viewport" data-type-surface="native-document" data-content-body={compact || undefined}
+      data-pdf-reading={effectiveMode === 'read' && !clipMode || undefined}>
       {savedPages !== undefined ? <div className="pdf-document-pages" dangerouslySetInnerHTML={{ __html: savedPages }} />
       : error ? <div className="pdf-document-fallback" data-pdf-fallback>
         {!compact && fallbackNotice}
@@ -455,87 +557,174 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
           </article>)}
         </section>}
       </div> : !loaded ? <div className="pdf-document-status text-control text-ink-muted"><Loader2 size={16} className="animate-spin" />{t('pdfDocument.loading')}</div>
-        : <div className="pdf-document-pages">{pages}</div>}
+        : <div className="pdf-document-pages" data-pdf-zoom={pageZoom} style={compact && enlarged ? { minWidth: width + 32 } : undefined}>{pages}</div>}
     </div>
+    {loaded && !error && !clipMode && savedPages === undefined && <div className="pdf-navigation" data-type-surface="material-control" data-node-control data-export-omit>
+      <PdfPageTools key={cacheKey} view={view} total={loaded.doc.numPages} zoom={pageZoom} onZoom={value => {
+        if (compact) loaded.resource.canvasZoom = value;
+        setPageZoom(value);
+      }} />
+    </div>}
   </div>;
 }
 
-function PdfComment({ annotation, quote, nodeId, attachmentId, isNew, saving, compact, readOnly, onClose, onCancel, onSave, onDelete }: {
-  annotation: PdfAnnotation; quote?: string; nodeId: string; attachmentId: string; isNew: boolean; saving: boolean; compact: boolean; readOnly: boolean;
-  onClose: () => void; onCancel: () => void; onSave: (value: string) => Promise<boolean>; onDelete: () => void;
+function PdfComment({ annotation, anchor, nodeId, attachmentId, saving, compact, readOnly, onClose, onSave }: {
+  annotation: PdfAnnotation; anchor: HTMLButtonElement; nodeId: string; attachmentId: string; saving: boolean; compact: boolean; readOnly: boolean;
+  onClose: () => void; onSave: (value: string) => Promise<boolean>;
 }) {
   const t = useT();
   const projectId = useProjects(state => state.activeId);
   const key = commentKey(projectId, nodeId, attachmentId, annotation.commentGroupId ?? annotation.id);
-  const draft = useUiStore(state => (readOnly ? undefined : state.drafts[key]) ?? annotation.comment ?? '');
+  const stored = useUiStore(state => readOnly ? undefined : state.drafts[key]);
+  const draft = stored ?? annotation.comment ?? '';
+  const [editing, setEditing] = useState(!readOnly && (!annotation.comment || stored !== undefined));
   const boundary = useRef<HTMLDivElement>(null);
-  const cancel = () => { if (!saving) { useUiStore.getState().setDraft(key, ''); onCancel(); } };
-  const save = async () => {
-    if (readOnly || saving || (isNew && !draft.trim())) return;
-    if (await onSave(draft) && useUiStore.getState().drafts[key] === draft) useUiStore.getState().setDraft(key, '');
+  const closeHidden = useEffectEvent(onClose);
+  useLayoutEffect(() => {
+    const popover = boundary.current;
+    if (!popover) return;
+    const column = anchor.closest(compact ? '.pdf-page-viewport' : '[data-reader-body]');
+    const stop = followAnchoredMenu(anchor, popover, (rect, width, scale) => {
+      const bounds = column?.getBoundingClientRect();
+      const inset = 8 * scale;
+      if (!bounds || bounds.width < width + 2 * inset) return rect.left;
+      return Math.max(bounds.left + inset, Math.min(rect.left, bounds.right - width - inset));
+    });
+    const observer = new IntersectionObserver(entries => {
+      if (!entries[0].isIntersecting) closeHidden();
+    });
+    observer.observe(anchor);
+    return () => { observer.disconnect(); stop(); };
+  }, [anchor, compact]);
+  const cancel = () => {
+    if (editing && !saving) useUiStore.getState().setDraft(key, '');
+    onClose();
   };
-  const dismiss = useInlineEditDismiss({ active: true, ref: boundary, onOutside: onClose, onCancel: readOnly ? onClose : cancel, independentOutside: compact });
-  return <div ref={boundary} onBlur={dismiss.onBlur} className="pdf-document-comment" data-pdf-comment-editor={annotation.id}
+  const save = async (value: string) => {
+    if (readOnly || saving) return;
+    if (await onSave(value) && useUiStore.getState().drafts[key] === stored) useUiStore.getState().setDraft(key, '');
+  };
+  const canSave = editing && !saving && !!draft.trim() && draft !== annotation.comment;
+  const dismiss = useInlineEditDismiss({ active: true, ref: boundary, onOutside: onClose, onCancel: cancel,
+    independentOutside: compact, restoreFocusRef: { current: anchor } });
+  useLayoutEffect(() => {
+    if (!editing && !readOnly && anchor.matches(':focus-visible')) {
+      boundary.current?.querySelector<HTMLButtonElement>('[data-pdf-edit-comment]')?.focus({ preventScroll: true });
+    }
+  }, [anchor, editing, readOnly]);
+  return createPortal(<div ref={boundary} onBlur={dismiss.onBlur} role="dialog" aria-label={t('pdfDocument.comment')}
+    data-editor-frame={editing ? 'composer' : undefined}
+    className="pdf-document-comment nodrag nopan nowheel" data-type-surface="portal" data-cursor="neutral"
+    data-action-scope data-pdf-comment-editor={editing ? annotation.id : undefined} data-pdf-comment-preview={editing ? undefined : annotation.id}
+    onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}
     onMouseUp={event => event.stopPropagation()} onKeyDown={event => {
-      if (!isImeComposing(event) && (event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); save(); }
+      if (!isImeComposing(event) && (event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+        event.preventDefault(); event.stopPropagation();
+        if (canSave) void save(draft);
+      }
     }}>
-    <div className="flex items-center gap-2 text-control text-ink-muted"><MessageSquare size={15} />{fmt(t('pdfDocument.page'), { page: annotation.page })}{isNew && <span className="text-ink-faint">{t('pdfDocument.commentDraft')}</span>}</div>
-    {quote && <blockquote className="pdf-document-quote text-control text-ink-muted">{quote}</blockquote>}
-    {readOnly ? <p className="text-body whitespace-pre-wrap text-ink">{annotation.comment || annotation.text || t('pdfDocument.savedMark')}</p>
-      : <textarea value={draft} readOnly={saving} onChange={event => useUiStore.getState().setDraft(key, event.target.value, true)} autoFocus rows={3} aria-label={t('pdfDocument.commentBody')}
-        data-editor="body" className="min-h-[80px]" />}
-    <div className="editor-actions">
-      {!readOnly && <button type="button" disabled={saving} onClick={onDelete} className="mr-auto pdf-document-tool text-control text-ink-muted hover:text-danger" data-pdf-delete-annotation><Trash2 size={14} />{t('pdfDocument.delete')}</button>}
-      <button type="button" disabled={saving} onClick={readOnly ? onClose : cancel} data-editor-action="cancel">{t(readOnly ? 'panel.close' : 'common.cancel')}</button>
-      {!readOnly && <button type="button" onClick={save} disabled={saving || (isNew && !draft.trim())} data-editor-action="save">{t('common.save')}</button>}
-    </div>
-  </div>;
+    {editing ? <textarea value={draft} readOnly={saving} onChange={event => useUiStore.getState().setDraft(key, event.target.value, true)}
+      autoFocus rows={1} aria-label={t('pdfDocument.commentBody')} placeholder={t('pdfDocument.addComment')}
+      data-editor="embedded" className="text-body" />
+      : <p className="text-body text-ink whitespace-pre-wrap" data-cursor="text">{annotation.comment}</p>}
+    {!readOnly && <div className="pdf-comment-actions" data-reveal-action={!editing || undefined}>
+      {editing ? <button type="button" onClick={() => void save(draft)} disabled={!canSave} data-button="quiet" data-icon-only
+        aria-label={t('common.save')} data-tooltip={t('common.save')}><Check size={17} /></button> : <>
+        <button type="button" disabled={saving} onClick={() => setEditing(true)} aria-label={t('pdfDocument.editComment')}
+          data-tooltip={t('pdfDocument.editComment')} data-button="quiet" data-icon-only data-pdf-edit-comment><Pencil size={15} /></button>
+        <button type="button" disabled={saving} onClick={() => void save('')} aria-label={t('pdfDocument.deleteComment')}
+          data-tooltip={t('pdfDocument.deleteComment')} data-button="quiet" data-icon-only data-pdf-delete-comment><Trash2 size={15} /></button>
+      </>}
+    </div>}
+  </div>, document.body);
 }
 
-const PdfOriginalPage = memo(function PdfOriginalPage({ doc, pdfjs, resource, pageNo, width, mode, annotations, pending, activeId, onAnnotationClick, anchors, activeThreadId, onAnchorClick, interaction, label, draftLabel, savedLabel }: {
+const PdfOriginalPage = memo(function PdfOriginalPage({ doc, pdfjs, resource, pageNo, width, mode, annotations, numbers, readOnly, activeId, onAnnotationClick, anchors, activeThreadId, onAnchorClick, interaction, label, savedLabel }: {
   doc: PDFDocumentProxy; pdfjs: Pdfjs; resource: PdfDocumentResource; pageNo: number; width: number; mode: Mode;
-  label: string; draftLabel: string; savedLabel: string;
-  annotations: PdfAnnotation[]; pending: PdfAnnotation[]; activeId: string | null;
-  onAnnotationClick: (id: string) => void; interaction?: PageInteraction;
+  label: string; savedLabel: string;
+  annotations: PdfAnnotation[]; numbers: ReadonlyMap<string, number>; readOnly: boolean; activeId?: string;
+  onAnnotationClick: (target: CommentTarget) => void; interaction?: PageInteraction;
   anchors?: Anchor[]; activeThreadId?: string | null; onAnchorClick?: (id: string) => void;
 }) {
   const holder = useRef<HTMLDivElement>(null);
   const [ratio, setRatio] = useState(() => resource.pageRatios.get(pageNo));
   const height = width * (ratio ?? resource.pageRatios.get(1) ?? 1.4142);
-  const allAnnotations = [...annotations, ...pending];
-  // Let the browser start and end a selection on the actual text. Only a
-  // completed click can open a text mark. The topmost rectangle wins.
-  const openTextMark = (event: MouseEvent<HTMLDivElement>) => {
-    if (mode !== 'read' || !allAnnotations.length || window.getSelection()?.isCollapsed === false
-      || !(event.target instanceof Element && event.target.closest('.tdag-textlayer'))) return;
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const x = (event.clientX - bounds.left) / bounds.width;
-    const y = (event.clientY - bounds.top) / bounds.height;
-    for (let i = allAnnotations.length - 1; i >= 0; i--) {
-      const mark = allAnnotations[i];
-      if (mark.text && mark.rects.some(([left, top, w, h]) => x >= left && x <= left + w && y >= top && y <= top + h)) {
-        event.stopPropagation();
-        onAnnotationClick(mark.id);
-        return;
-      }
-    }
+  const press = useRef<{ x: number; y: number } | null>(null);
+  const footprints = useMemo(() => pdfInkGroups(annotations), [annotations]);
+  // Keep lightweight anchors on sparse pages. Dense pages mount with the page surface.
+  const groups = interaction || footprints.length <= 64 ? footprints : [];
+  const pins = useMemo(() => pdfPagePins(annotations, numbers, height), [annotations, numbers, height]);
+  const [choice, setChoice] = useState<{ entries: PdfAnnotation[]; anchor: HTMLButtonElement; mode: Mode; source: PdfAnnotation[] } | null>(null);
+  if (choice && (choice.mode !== mode || choice.source !== annotations)) setChoice(null);
+  const choose = (mark: PdfAnnotation, anchor: HTMLButtonElement) => {
+    setChoice(null);
+    if (mode === 'erase' && !readOnly) interaction?.onErase?.(mark);
+    else onAnnotationClick({ id: mark.id, anchor });
   };
-  return <div className="pdf-document-page-wrap">
-    <div className="pdf-document-page-label text-meta text-ink-faint">{label}</div>
-    <div ref={holder} data-pdf-page data-page={pageNo} data-cursor="neutral" data-pdf-sized={ratio !== undefined || undefined} className="pdf-document-page" style={{ width, height }} onClick={openTextMark}>
+  const selectLayer = (entries: PdfAnnotation[], anchor: HTMLButtonElement) => {
+    if (entries.length === 1) choose(entries[0], anchor);
+    else if (entries.length > 1) setChoice({ entries, anchor, mode, source: annotations });
+  };
+  const openMark = (event: MouseEvent<HTMLButtonElement>, group: PdfAnnotation[]) => {
+    event.stopPropagation();
+    if (event.detail && (!press.current || Math.hypot(event.clientX - press.current.x, event.clientY - press.current.y) > 4)) return;
+    press.current = null;
+    const rect = holder.current?.getBoundingClientRect();
+    const atPoint = (mark: PdfAnnotation) => !!rect && containsPdfPoint(mark,
+      (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+    const entries = event.detail && rect ? annotations.filter(atPoint) : group;
+    selectLayer((entries.length ? entries : group).filter(mark => readOnly ? !!mark.comment :
+      mode === 'erase' ? !isPdfPointNote(mark) : hasPdfText(mark)), event.currentTarget);
+  };
+  return <div className="pdf-document-page-wrap" role="group" aria-label={label}>
+    <div ref={holder} data-pdf-page data-page={pageNo} data-cursor="neutral" data-pdf-sized={ratio !== undefined || undefined} className="pdf-document-page" style={{ width, height }}>
       {interaction ? <PdfPageSurface holder={holder} doc={doc} pdfjs={pdfjs} resource={resource} pageNo={pageNo}
         width={width} mode={mode} onRatio={setRatio} {...interaction} />
         : <img className="pdf-document-canvas" data-export-missing-pdf-page alt="" />}
-      {allAnnotations.map(annotation => <div key={annotation.id}>
-        {annotation.rects.map((rect, index) => <button key={index} type="button" data-pdf-annotation={annotation.id}
-          aria-label={annotation.comment || annotation.text || (pending.some(item => item.id === annotation.id) ? draftLabel : savedLabel)}
-          tabIndex={index === 0 ? 0 : -1} onClick={event => { event.stopPropagation(); onAnnotationClick(annotation.id); }}
-          className={`pdf-document-mark ${activeId === (annotation.commentGroupId ?? annotation.id) ? 'pdf-document-mark-active' : ''} ${pending.some(item => item.id === annotation.id) ? 'pdf-document-mark-draft' : ''}`}
-          style={{ ...areaStyle(rect), backgroundColor: annotation.color || YELLOW, pointerEvents: mode === 'read' && !annotation.text ? 'auto' : 'none' }} />)}
-        {annotation.rects[0] && <button type="button" className="pdf-document-comment-pin" data-pdf-comment-pin={annotation.id}
-          style={{ top: `${annotation.rects[0][1] * 100}%` }} aria-label={annotation.comment || savedLabel}
-          onClick={event => { event.stopPropagation(); onAnnotationClick(annotation.id); }}><MessageSquare size={13} /></button>}
-      </div>)}
+      {choice && choice.mode === mode && choice.source === annotations && <PdfLayerPicker
+        anchor={choice.anchor} entries={choice.entries} action={readOnly ? 'jump' : mode === 'erase' ? 'erase' : 'comment'}
+        onPick={mark => choose(mark, choice.anchor)} onClose={() => setChoice(null)} />}
+      {groups.length > 0 && <div className="pdf-document-ink">
+      {groups.map(group => {
+        const annotation = group[0];
+        const textMark = group.some(hasPdfText);
+        const erasable = mode === 'erase' && !!interaction?.onErase && !isPdfPointNote(annotation);
+        const available = readOnly ? group.some(mark => !!mark.comment) && !textMark : erasable || (mode === 'comment' && textMark);
+        const selected = activeId && group.some(mark => activeId === (mark.commentGroupId ?? mark.id));
+        const ink = pdfInkStyle(group);
+        return <div key={annotation.id} data-pdf-highlight-ink={numbers.get(annotation.id)}>
+          {annotation.rects.map((rect, index) => <button key={index} type="button" data-pdf-annotation={annotation.id}
+            aria-label={annotation.comment || annotation.text || savedLabel} data-tooltip="" data-pdf-erasable={erasable || undefined}
+            data-pdf-layer-count={group.length}
+            disabled={!available} tabIndex={available && index === 0 ? 0 : -1}
+            onPointerDown={event => { press.current = { x: event.clientX, y: event.clientY }; }}
+            onPointerMove={event => {
+              if (press.current && Math.hypot(event.clientX - press.current.x, event.clientY - press.current.y) > 4) press.current = null;
+            }}
+            onClick={event => { if (available) openMark(event, group); }}
+            className={`pdf-document-mark ${selected ? 'pdf-document-mark-active' : ''}`}
+            style={{ ...areaStyle(rect), ...ink, clipPath: pdfQuadClip(annotation, index), pointerEvents: available ? 'auto' : 'none' }} />)}
+        </div>;
+      })}
+      </div>}
+      {groups.length > 0 && !interaction?.clipMode && pins.map(({ number, top, left }) =>
+        <span key={number} data-pdf-highlight-pin={number} aria-hidden="true"
+          style={{ top, left }}>{String(number).padStart(2, '0')}</span>)}
+      {groups.map(group => {
+        const comments = group.filter(mark => !!mark.comment);
+        const annotation = comments[0];
+        const first = annotation?.rects[0];
+        if (!first) return null;
+        const position = { top: first[1] * 100 + '%' };
+        return readOnly || (!group.some(hasPdfText) && mode === 'comment')
+          ? <button key={annotation.id} type="button" className="pdf-document-comment-pin" data-pdf-comment-pin={annotation.id}
+              style={position} aria-label={annotation.comment}
+              onClick={event => { event.stopPropagation(); selectLayer(comments, event.currentTarget); }}>
+              <MessageSquare size={13} />
+            </button>
+          : <span key={annotation.id} className="pdf-document-comment-pin" data-pdf-comment-pin={annotation.id} aria-hidden="true"
+              style={position}><MessageSquare size={13} /></span>;
+      })}
       {anchors?.map(anchor => <div key={anchor.id}>{anchor.rects.map((rect, index) => <div key={index} className="pdf-document-thread-mark" style={{ ...areaStyle(rect), opacity: activeThreadId === anchor.id ? .25 : .12 }} />)}
         <button type="button" className="pdf-document-thread-pin" data-anchor-bubble={anchor.id} style={{ top: `${(anchor.rects[0]?.[1] ?? 0) * 100}%` }}
           aria-label={anchor.question} onClick={event => { event.stopPropagation(); onAnchorClick?.(anchor.id); }}><nodeKindIcons.qa size={13} /></button></div>)}
@@ -555,7 +744,7 @@ function displayPdfTextLayer(target: HTMLDivElement, source: HTMLElement) {
   fitPdfTextRuns(target);
 }
 
-function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onRatio, onAnnotate, onTextReady, clipMode, onClipped, scheduler, pageQueue, view, frozen }: {
+function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onRatio, onAnnotate, onTextReady, clipMode, clipSelection, clipBusy, onSelectClip, onRunClip, onCancelClip, scheduler, pageQueue, view, frozen, readingScale }: {
   holder: RefObject<HTMLDivElement | null>; doc: PDFDocumentProxy; pdfjs: Pdfjs; resource: PdfDocumentResource;
   pageNo: number; width: number; mode: Mode; onRatio: (ratio: number) => void;
 } & PageInteraction) {
@@ -564,6 +753,8 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
   const privateCanvas = useRef<HTMLCanvasElement>(null);
   const textLayer = useRef<HTMLDivElement>(null);
   const displayed = useRef<{ resource: PdfDocumentResource; width: number; factor: number } | null>(null);
+  // Keep the physical size with the visible page even after cache eviction.
+  const [pageSize, setPageSize] = useState<{ width: number; height: number }>();
   const [hasText, setHasText] = useState<boolean | null>(null);
   const [renderError, setRenderError] = useState(false);
   const publishText = useEffectEvent((target: HTMLDivElement, source: HTMLElement) => {
@@ -585,12 +776,16 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
     const { signal } = controller;
     let render: RenderTask | undefined;
     let layer: InstanceType<Pdfjs['TextLayer']> | undefined;
-    const factor = Math.min(window.devicePixelRatio || 1, 1.75);
+    const base = Math.min(window.devicePixelRatio || 1, 1.75);
+    const ratio = resource.pageRatios.get(pageNo) ?? resource.pageRatios.get(1) ?? 1.4142;
+    const factor = Math.max(base, Math.min(readingScale, 1440 / width, 2048 / (width * ratio)));
     const output = bitmapHost.current, target = textLayer.current, sheet = holder.current;
     if (!output || !target || !sheet) return;
     // A scheduling change leaves a finished page and its native selection intact.
-    if (displayed.current?.resource === resource && displayed.current.width === width && displayed.current.factor === factor) return;
-    displayed.current = null;
+    const previous = displayed.current;
+    const repaint = previous?.resource === resource && previous.width === width;
+    if (repaint && (previous.factor === factor || (!frozen && previous.factor > factor))) return;
+    if (!repaint) displayed.current = null;
     const displayBitmap = (bitmap: HTMLCanvasElement) => {
       if (bitmap.parentElement === output) return;
       let visible = bitmap;
@@ -613,6 +808,11 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
         let snapshot = getCachedPdfPage(resource, pageNo, width, factor);
         if (snapshot) {
           displayBitmap(snapshot.canvas);
+          if (repaint) {
+            displayed.current = { resource, width, factor };
+            return;
+          }
+          if (view.reader) setPageSize(snapshot.pageSize);
           onRatio(snapshot.ratio);
           if (scheduler?.busy || !snapshot.text) target.replaceChildren();
           if (scheduler?.busy) await scheduler.wait(signal);
@@ -646,9 +846,18 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
           await render.promise;
           if (signal.aborted) return;
           displayBitmap(bitmap);
+          if (repaint) {
+            // Only pixels changed. Keep the live text nodes and any selection.
+            const prior = resource.pages.get(pageNo);
+            cachePdfPage(resource, pageNo, { width, pixelRatio: factor, ratio, canvas: bitmap,
+              pageSize: { width: natural.width, height: natural.height }, text: prior?.width === width ? prior.text : undefined });
+            displayed.current = { resource, width, factor };
+            return;
+          }
           target.replaceChildren();
           // A page may leave the viewport again before its text gets a turn.
-          snapshot = { width, pixelRatio: factor, ratio, canvas: bitmap };
+          snapshot = { width, pixelRatio: factor, ratio, canvas: bitmap, pageSize: { width: natural.width, height: natural.height } };
+          if (view.reader) setPageSize(snapshot.pageSize);
           cachePdfPage(resource, pageNo, snapshot);
           release();
           release = undefined;
@@ -712,35 +921,70 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
         setHasText(hasPageText); setRenderError(false);
         snapshot.text = { layer: stagedText, hasText: hasPageText };
       } catch {
-        if (!signal.aborted) setRenderError(true);
+        if (!signal.aborted && !repaint) setRenderError(true);
       } finally { release?.(); page?.cleanup(); }
     })();
     return () => { controller.abort(); render?.cancel(); layer?.cancel(); };
-  }, [width, doc, pdfjs, resource, pageNo, onRatio, scheduler, pageQueue, view, holder, frozen]);
-  const regionMode = isViewerMode ? false : clipMode ? 'clip' : hasText === false && mode !== 'read' && mode;
-  const { band, regionProps } = useRegionSelection(holder, regionMode, (rect, screen, start) => {
-    const small = rect[2] < .01 || rect[3] < .005;
+  }, [width, doc, pdfjs, resource, pageNo, onRatio, scheduler, pageQueue, view, holder, frozen, readingScale]);
+  const regionMode = !isViewerMode && (clipMode ? 'clip' : hasText === false && mode === 'highlight' && 'highlight');
+  const editable = clipMode && clipSelection?.page === pageNo ? clipSelection.rect : undefined;
+  const clipTools = useRef<HTMLDivElement>(null);
+  const revealTools = useRef(false);
+  const { band, activeHandle, regionProps } = useRegionSelection(holder, !clipBusy && regionMode, rect => {
+    if (rect[2] + Number.EPSILON < .01 || rect[3] + Number.EPSILON < .005) return;
     if (clipMode) {
-      const source = bitmapHost.current?.firstElementChild;
-      if (small || !(source instanceof HTMLCanvasElement) || !source.width || !source.height) return;
-      onClipped?.(pageNo, rect, cropRegion(source, rect), screen);
-    } else if (mode === 'comment') {
-      onAnnotate(pageNo, small ? [[Math.min(.97, start.x), Math.min(.98, start.y), .025, .018]] : [rect], undefined, small);
-    } else if (!small) onAnnotate(pageNo, [rect]);
-  });
+      if (!pageSize) return;
+      revealTools.current = true;
+      onSelectClip({ page: pageNo, rect, pixels: pdfClipSize(pageSize, rect) });
+    } else onAnnotate(pageNo, [rect]);
+  }, editable);
+  useLayoutEffect(() => {
+    // Only reveal after a gesture. Remounting a virtualized page must not steal scroll.
+    const bar = clipTools.current;
+    if (!revealTools.current || !bar) return;
+    revealTools.current = false;
+    bar.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  }, [editable, band]);
+  const selection = band ?? editable;
+  const adjustable = editable && !clipBusy && (!band || !!activeHandle);
+  const pixels = clipMode && pageSize && band && pdfClipSize(pageSize, band);
+  const clipPosition = selection ? {
+    top: `calc(${(selection[1] + selection[3]) * 100}% + var(--spacing-section-gap))`,
+    maxWidth: `min(100%, max(15rem, ${(selection[0] + selection[2]) * 100}%))`,
+    transform: `translateX(max(0px, ${(selection[0] + selection[2]) * width}px - 100%))`,
+  } : undefined;
   return <>
       <span ref={bitmapHost} />
       <div ref={textLayer} data-type-surface="native-document" data-cursor="neutral" className="tdag-textlayer"
-      onClick={event => {
-        if (mode !== 'comment' || clipMode || hasText === false || (event.target instanceof Element && event.target.closest('button'))) return;
-        const selection = window.getSelection();
-        if (selection && !selection.isCollapsed) return;
-        const bounds = event.currentTarget.getBoundingClientRect();
-        onAnnotate(pageNo, [[Math.min(.97, clamp((event.clientX - bounds.left) / bounds.width)), Math.min(.98, clamp((event.clientY - bounds.top) / bounds.height)), .025, .018]], undefined, true);
-      }} />
+        data-highlighter-active={mode === 'highlight' || undefined} />
       {renderError && <p className="pdf-document-render-error text-control">{t('pdfDocument.failed')}</p>}
-      {regionMode && <div data-pdf-region-layer data-clip-overlay={clipMode ? pageNo : undefined} className="pdf-document-region-layer" {...regionProps}>
-        {band && <div className="pdf-document-region-band" style={areaStyle(band)} />}
+      {regionMode && <div data-pdf-region-layer data-highlighter-active={regionMode === 'highlight' || undefined}
+        data-clip-overlay={clipMode ? pageNo : undefined} data-region-drag={activeHandle} aria-busy={!!clipBusy || undefined} className="pdf-document-region-layer" {...regionProps}>
+        {selection && <div className="pdf-document-region-band" style={areaStyle(selection)}
+          data-region-handle={adjustable ? 'move' : undefined}>
+          {adjustable && regionEdges.map(edge =>
+            <span key={edge} className="pdf-clip-grip" data-region-handle={edge} />)}
+        </div>}
+        {pixels && <span className="pdf-document-clip-size text-meta" style={clipPosition}>{pixels.width} × {pixels.height} px</span>}
+      </div>}
+      {editable && !band && clipSelection && onCancelClip && <div ref={clipTools} style={clipPosition}
+        className="pdf-clip-toolbar" data-type-surface="portal" data-export-omit="edit" role="group" aria-label={t('reader.clip')}>
+        <span className="text-control text-ink-muted" data-pdf-clip-pixels>{clipSelection.pixels.width} × {clipSelection.pixels.height} px</span>
+        <div className="pdf-clip-actions" data-action-group="tool">
+          <button type="button" data-pdf-clip-cancel onClick={onCancelClip}
+            data-button="quiet">{t('common.cancel')}</button>
+          <button type="button" data-pdf-clip-copy disabled={!!clipBusy}
+            data-button="secondary" onClick={() => onRunClip('copy')}>
+            {clipBusy === 'copy' ? <Loader2 size={15} className="animate-spin" />
+              : clipSelection.copied ? <CopyCheck size={15} className="text-accent" aria-label={t('toast.copied')} /> : <Copy size={15} />}
+            {t('actions.copy')}
+          </button>
+          <button type="button" data-pdf-clip-confirm disabled={!!clipBusy}
+            data-button="primary" onClick={() => onRunClip('extract')}>
+            {clipBusy === 'extract' ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
+            {t('reader.pdfClipConfirm')}
+          </button>
+        </div>
       </div>}
   </>;
 }

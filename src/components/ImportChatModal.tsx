@@ -1,6 +1,6 @@
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useRef, useState } from 'react';
-import { MessageSquare, X } from 'lucide-react';
+import { Loader2, MessageSquare, X } from 'lucide-react';
 import type { ImportableConversation } from '../lib/import-chat';
 import { importChatConversations } from '../lib/export';
 import { useT, fmt } from '../i18n';
@@ -43,10 +43,10 @@ export default function ImportChatModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-ink/30 flex items-center justify-center p-6">
+    <div data-scrim="viewport" className="fixed inset-0 z-50 flex items-center justify-center p-6">
       <div
-        ref={layerRef} role="dialog" aria-modal="true" aria-label={t('import.title')} tabIndex={-1} data-import-chat-dialog
-        className="bg-card border border-line rounded-panel shadow-lg w-full max-w-lg max-h-[calc(80*var(--ui-vh))] flex flex-col"
+        ref={layerRef} role="dialog" aria-modal="true" aria-label={t('import.title')} tabIndex={-1} data-import-chat-dialog data-dialog-layout="split"
+        className="bg-card border border-line rounded-panel shadow-lg w-full max-w-lg max-h-[min(100%,calc(80*var(--ui-dvh)))]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-6 py-4 border-b border-line flex items-start justify-between gap-4">
@@ -54,7 +54,7 @@ export default function ImportChatModal({
             <h2 className="text-section font-semibold text-ink">{t('import.title')}</h2>
             <p className="text-control text-ink-muted mt-1">{t('import.subtitle')}</p>
           </div>
-          <button disabled={busy} onClick={onClose} aria-label={fmt(t('common.closeNamed'), { name: t('import.title') })} className="text-ink-faint hover:text-ink transition-colors shrink-0 mt-0.5">
+          <button disabled={busy} onClick={onClose} aria-label={fmt(t('common.closeNamed'), { name: t('import.title') })} data-button="quiet" data-icon-only>
             <X size={16} strokeWidth={1.75} />
           </button>
         </div>
@@ -72,10 +72,11 @@ export default function ImportChatModal({
           </label>
         </div>
 
-        <ul className="flex-1 overflow-y-auto py-1">
+        <ul data-dialog-body className="py-1">
           {conversations.map((c, i) => (
             <li key={i}>
-              <label data-cursor="action" className="flex items-center gap-3 px-6 py-2 hover:bg-wash transition-colors select-none">
+              <label data-cursor="action" data-tooltip={c.title} data-tooltip-overflow
+                className="flex items-center gap-3 px-6 py-2 hover:bg-wash transition-colors select-none">
                 <input
                   type="checkbox"
                   checked={checked.has(i)}
@@ -90,16 +91,17 @@ export default function ImportChatModal({
           ))}
         </ul>
 
-        <div className="px-6 py-4 border-t border-line flex justify-end gap-2">
-          <button disabled={busy} onClick={onClose} className="text-control text-ink-muted hover:text-ink px-4 py-2 rounded-control hover:bg-wash transition-colors">
+        <div data-action-group="dialog" className="px-6 py-4 border-t border-line">
+          <button disabled={busy} onClick={onClose} data-button="quiet">
             {t('common.cancel')}
           </button>
           <button
             onClick={() => void doImport()}
-            disabled={checked.size === 0 || busy}
-            className="text-control bg-action hover:bg-action-strong text-white px-5 py-2 rounded-control transition-colors disabled:opacity-30"
+            aria-busy={busy || undefined} disabled={checked.size === 0 || busy}
+            data-button="primary"
           >
-            {busy ? '…' : fmt(t('import.confirm'), { n: checked.size })}
+            <span data-button-label>{fmt(t('import.confirm'), { n: checked.size })}</span>
+            {busy && <Loader2 size={16} aria-hidden data-button-progress className="motion-safe:animate-spin" />}
           </button>
         </div>
       </div>

@@ -29,6 +29,7 @@ const selectors: [string,string][] = [
   ['[data-inspector-product]', 'App'],
   ['[data-draft-model-source]', 'source-row'],
   ['[data-node-execution-option]', 'source-picker'],
+  ['[data-node-header-menu],[data-node-header-delete]', 'NodeHeaderActions'],
   [canvasPane, 'Canvas'],
   ['.canvas-library-nav', 'CanvasLibraryNavigation'],
   ['.canvas-pannable-minimap', 'CanvasMiniMap'],
@@ -41,7 +42,7 @@ const selectors: [string,string][] = [
   ['.pdf-document-page-wrap','PdfOriginalPage'],
   ['.markdown-body[data-highlight-turn="question"]', 'Markdown'],
   ['.markdown-body[data-highlight-turn="response"]', 'AnswerMarkdown'],
-  ['[data-reader-askbar]', 'ReaderSelectionActions'],
+  ['[data-reader-clip-markdown]', 'ReaderSelectionActions'],
   ['[data-reader-rail]', 'ReaderThreadRail'],
   ['[data-clip-overlay]', 'MaterialClipRegion'],
   ['[data-file-menu]', 'ConversationLinkMenu'],
@@ -57,7 +58,7 @@ const registeredSelector = selectors.map(([selector]) => selector).join(',');
 const structural = '.node-header-main,.node-header-identity,.node-header-actions,.node-header-author,.node-header-status,[data-draft-model-catalog] > h3,.draft-source-heading,.draft-source-title,.draft-source-divider';
 const decoration = '[data-workbench-outline],[data-workbench-pick-surface],[data-workbench-area-surface],style,script,link,defs,title';
 const settingsPages: Record<string,string> = {
-  general:'WorkspaceGeneralPage', nodes:'WorkspaceNodesPage', edges:'WorkspaceEdgesPage', providers:'WorkspaceProvidersPage',
+  general:'WorkspaceGeneralPage', visual:'VisualPreferences', nodes:'WorkspaceNodesPage', edges:'WorkspaceEdgesPage', providers:'WorkspaceProvidersPage',
   office:'OfficeSettings', code:'CodeSettings',
   agents:'WorkspaceAgentsPage', judge:'WorkspaceJudgePage', tools:'WorkspaceToolsPage',
 };

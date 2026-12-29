@@ -1,5 +1,6 @@
 {
-  "scope": "设置页正文中的纵向间距。按内容关系登记，单位为界面缩放前的 CSS 像素。",
+  "scope": "设置页正文中相邻可见边缘之间的纵向留白。按内容关系登记，单位为界面缩放前的 CSS 像素。",
+  "measurement": { "boundary": "painted", "tolerancePx": 2 },
   "principles": {
     "proximity": {
       "source": "ant-proximity",
@@ -11,7 +12,7 @@
       "source": "carbon-spacing",
       "section": "Creating relationships",
       "guidance": "相同的间距传达同级关系，留白可以表达不同组之间的边界。",
-      "adaptation": "设置页复用四档间距，同级行保持相同的留白。"
+      "adaptation": "按可见边缘区分控件、文字与开关。同类设置复用同一档，连续滑杆的标题靠近自己的轨道。"
     },
     "forms": {
       "source": "carbon-forms",
@@ -23,7 +24,7 @@
   "roles": {
     "hint": {
       "px": 4,
-      "use": "一项设置的名称与附属说明",
+      "use": "紧凑组件内的附属说明，例如数值框下的错误提示",
       "principles": [
         "proximity",
         "hierarchy"
@@ -31,7 +32,7 @@
     },
     "heading": {
       "px": 8,
-      "use": "分区标题与首项，或上下排列的标签与控件",
+      "use": "紧凑控件组内的标题与内容，例如参数名到连续滑杆轨道",
       "principles": [
         "proximity",
         "forms"
@@ -39,9 +40,77 @@
     },
     "row": {
       "px": 16,
-      "use": "同一分区内的相邻设置项",
+      "use": "同组相邻控件外缘之间的基础间距，文字和开关按各自角色量取",
       "principles": [
         "forms",
+        "hierarchy"
+      ]
+    },
+    "field-hint": {
+      "px": 8,
+      "use": "输入框或正文编辑区下沿到说明",
+      "principles": ["proximity", "forms"]
+    },
+    "text-hint": {
+      "px": 12,
+      "use": "上下排列的设置名称与说明",
+      "principles": ["proximity", "forms"]
+    },
+    "switch-hint": {
+      "px": 13,
+      "use": "开关名称与自己的说明",
+      "principles": ["proximity", "forms"]
+    },
+    "field-heading": {
+      "px": 12,
+      "use": "分区标题或上方标签到有边框的控件",
+      "principles": ["proximity", "hierarchy"]
+    },
+    "text-heading": {
+      "px": 16,
+      "use": "分区标题到首行文字或窄屏首个标签",
+      "principles": ["proximity", "hierarchy"]
+    },
+    "switch-heading": {
+      "px": 21,
+      "use": "分区标题到第一个开关名称",
+      "principles": ["proximity", "hierarchy"]
+    },
+    "mixed-row": {
+      "px": 20,
+      "use": "同组相邻设置项，一侧是文字，另一侧是控件",
+      "principles": ["proximity", "hierarchy"]
+    },
+    "text-row": {
+      "px": 24,
+      "use": "同组相邻设置项，两侧都是文字",
+      "principles": ["proximity", "hierarchy"]
+    },
+    "switch-control": {
+      "px": 22,
+      "use": "无说明的开关轨道与相邻成组控件之间",
+      "principles": ["proximity", "hierarchy"]
+    },
+    "status-row": {
+      "px": 28,
+      "use": "窄屏两组上下排列的名称与状态之间",
+      "principles": ["hierarchy", "forms"]
+    },
+    "switch-row": {
+      "px": 29,
+      "use": "同组连续开关之间的可见空白",
+      "principles": ["proximity", "hierarchy"]
+    },
+    "section-heading": {
+      "px": 24,
+      "use": "分隔线下沿到下一分区标题",
+      "principles": ["proximity", "hierarchy"]
+    },
+    "slider-row": {
+      "px": 24,
+      "use": "连续的独立滑杆项之间，从上一项轨道或可见错误末行到下一项标题",
+      "principles": [
+        "proximity",
         "hierarchy"
       ]
     },
@@ -56,19 +125,53 @@
     }
   },
   "pages": {
-    "office": "办公文档 · 运行模式与编辑中的文件",
+    "office": "办公文档 · 编辑方式、编辑中的文件和文档服务管理",
     "code": "代码运行 · 新建脚本与单元格的默认解释器",
-    "general": "界面与操作 · 外观设置、画布操作",
-    "nodes": "节点显示 · 详细程度、固定输入区、画布字号与尺寸",
-    "edges": "连线走向 · 默认线型、示例布局、形状与避障",
+    "general": "界面与操作 · 语言、整体缩放、画布操作与项目说明",
+    "visual": "视觉方案 · 主题与背景、节点效果及各组预览",
+    "demoCanvas": "概览画布 · 示例清单和本机画布库",
+    "nodes": "节点显示 · 详细程度、固定输入区、概览标尺、画布字号与尺寸",
+    "edges": "连线走向 · 默认线型、连线预览、形状与避障",
     "highlights": "高亮分支 · 提示词、传递说明和保存操作",
-    "providers": "回答模型 · 默认模型、连接与添加表单",
-    "sideChat": "小窗聊天 · 聊天模型、追问轮数与回答要求",
+    "accounts": "订阅账号 · 应用内登录、本机工具连接与账号详情",
+    "apis": "API 连接 · 服务选择、接入设置与启用模型",
+    "providers": "回答模型 · 新对话模式、Chat 与 Agent 默认模型",
     "agents": "Agent 执行 · 工作目录、画布规则、Agent 权限、默认思考强度",
     "judge": "辅助判断 · 启用状态与配置",
     "tools": "搜索、识图与记忆 · 能力设置、记忆"
   },
   "bindings": [
+    {"file": "src/components/ui/OverviewCanvasSettings.css", "selector": ".overview-group", "property": "row-gap", "role": "field-heading", "pages": ["demoCanvas"]},
+    {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-permission-choices", "property": "row-gap", "role": "hint", "pages": ["agents"]},
+    {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-permission-choices .agent-permission-option", "property": "padding-block", "role": "heading", "pages": ["agents"]},
+    {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-links > h4", "property": "padding-block-start", "role": "heading", "pages": ["agents"]},
+    {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-link-row", "property": "row-gap", "role": "hint", "pages": ["agents"]},
+    {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-link-row .agent-provider", "property": "row-gap", "role": "hint", "pages": ["agents"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-stack", "property": "row-gap", "role": "section", "pages": ["accounts", "apis", "providers", "agents"], "half": true},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-section", "property": "row-gap", "role": "heading", "pages": ["accounts", "apis", "providers", "agents"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": "[data-default-model-settings].connection-stack", "property": "row-gap", "role": "section-heading", "pages": ["providers"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": "[data-default-model-settings] .connection-section", "property": "row-gap", "role": "field-heading", "pages": ["providers"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-section:has(> .connection-empty)", "property": "row-gap", "role": "field-heading", "pages": ["accounts", "apis"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-list", "property": "row-gap", "role": "row", "pages": ["accounts", "apis"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-identity", "property": "row-gap", "role": "hint", "pages": ["accounts", "apis"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-heading", "property": "row-gap", "role": "hint", "pages": ["accounts", "apis", "providers", "agents"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-actions", "property": "row-gap", "role": "hint", "pages": ["accounts", "apis", "providers", "agents"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-name", "property": "row-gap", "role": "hint", "pages": ["accounts", "apis", "providers", "agents"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-summary", "property": "row-gap", "role": "hint", "pages": ["accounts", "apis"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-value", "property": "row-gap", "role": "hint", "pages": ["accounts", "apis", "providers", "agents"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-usage", "property": "row-gap", "role": "hint", "pages": ["accounts", "apis"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-mode", "property": "padding-block-end", "role": "section", "pages": ["providers"], "half": true},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-line", "property": "padding-block", "role": "heading", "pages": ["accounts", "apis", "providers", "agents"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-usage", "property": "padding-block", "role": "heading", "pages": ["accounts", "apis"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-sensitive", "property": "padding-block", "role": "heading", "pages": ["accounts", "apis"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-line", "property": "row-gap", "role": "heading", "pages": ["accounts", "apis", "providers", "agents"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-available", "property": "padding-block", "role": "hint", "pages": ["accounts", "apis"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-menu-actions", "property": "margin-block-start", "role": "hint", "pages": ["accounts", "apis", "providers", "agents"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-check .connection-sheet", "property": "padding-block", "role": "heading", "pages": ["apis", "providers", "agents"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-check", "property": "row-gap", "role": "row", "pages": ["apis", "providers", "agents"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-test-models", "property": "margin-block-start", "role": "heading", "pages": ["apis", "providers", "agents"]},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".connection-section + .connection-catalog", "property": "padding-block-start", "role": "section", "pages": ["apis"], "half": true},
+    {"file": "src/components/ui/ConnectionSettings.css", "selector": ".api-services", "property": "row-gap", "role": "heading", "pages": ["apis"]},
     {"file": "src/components/ConnectionLayoutControls.css", "selector": ".connection-layout-compact", "property": "gap", "role": "hint", "pages": ["nodes"]},
     {"file": "src/components/FunctionCurveEditor.css", "selector": ".function-curve-editor__heading", "property": "margin-block-end", "role": "heading", "pages": ["nodes"]},
     {"file": "src/components/FunctionCurveEditor.css", "selector": ".function-curve-editor__zoom", "property": "gap", "role": "hint", "pages": ["nodes"]},
@@ -81,35 +184,64 @@
     {"file": "src/components/PropertyOverviewMap.css", "selector": ".property-overview-map__reading-text", "property": "margin-block-start", "role": "heading", "pages": ["nodes"]},
     {"file": "src/components/PropertyOverviewMap.css", "selector": ".property-overview-map__inset-band", "property": "margin-block-start", "role": "hint", "pages": ["nodes"]},
     {"file": "src/components/PropertyOverviewMap.css", "selector": ".property-overview-map__variants", "property": "margin-block-start", "role": "row", "pages": ["nodes"]},
-    {"file": "src/components/PropertyOverviewMap.css", "selector": ".property-overview-map__summary h4", "property": "margin-block-start", "role": "heading", "pages": ["nodes"]},
-    {"file": "src/components/PropertyOverviewMap.css", "selector": ".property-overview-map__summary p", "property": "margin-block-start", "role": "hint", "pages": ["nodes"]},
+    {"file": "src/components/PropertyOverviewMap.css", "selector": ".property-overview-map__summary h4", "property": "padding-block", "role": "heading", "pages": ["nodes"]},
+    {"file": "src/components/PropertyOverviewMap.css", "selector": ".property-overview-map__summary p", "property": "padding-block", "role": "heading", "pages": ["nodes"]},
     {"file": "src/components/PropertyOverviewMap.css", "selector": ".property-overview-map__mini-heading", "property": "padding-block-end", "role": "heading", "pages": ["nodes"]},
     {"file": "src/components/PropertyOverviewMap.css", "selector": ".property-overview-map__mini-row", "property": "margin-block-start", "role": "row", "pages": ["nodes"]},
     {"file": "src/components/PropertyOverviewMap.css", "selector": ".property-overview-map__mini-spacing", "property": "margin-block-start", "role": "row", "pages": ["nodes"]},
     {"file": "src/components/PropertyOverviewMap.css", "selector": ".property-overview-map__mini-spacing", "property": "padding-block-start", "role": "heading", "pages": ["nodes"]},
     {"file": "src/components/PropertyOverviewMap.css", "selector": ".property-overview-map__rhythm", "property": "margin-block-start", "role": "row", "pages": ["nodes"]},
-    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-row", "property": "row-gap", "role": "heading", "pages": ["office", "general", "providers", "sideChat", "agents", "judge", "tools"]},
-    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-caption", "property": "margin-block-end", "role": "heading", "pages": ["providers", "sideChat"]},
-    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-page .canvas-layout-field legend", "property": "margin-bottom", "role": "heading", "pages": ["edges", "nodes"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-row", "property": "row-gap", "role": "heading", "pages": ["general", "visual", "providers", "agents", "judge", "tools"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-caption", "property": "margin-block-end", "role": "heading", "pages": ["providers"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-page .canvas-layout-field legend", "property": "margin-bottom", "role": "field-heading", "pages": ["edges", "nodes"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-page .office-settings-title + .settings-field-hint", "property": "margin-block-start", "role": "field-hint", "pages": ["office"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": "[data-agent-notifications] .settings-field-row:has(button) + .settings-field-hint", "property": "margin-block-start", "role": "field-hint", "pages": ["agents"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": "[data-agent-notifications] .settings-field-row:not(:has(button)) + .settings-field-hint", "property": "margin-block-start", "role": "text-hint", "pages": ["agents"]},
+    {"file": "src/components/PropertyOverviewMap.css", "selector": ".property-overview-map__heading", "property": "row-gap", "role": "text-heading", "pages": ["nodes"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-page .canvas-routing-value > label[for]", "property": "margin-block-end", "role": "heading", "pages": ["edges"]},
     {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-connection", "property": "row-gap", "role": "row", "pages": ["agents"]},
     {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-connection-fields", "property": "row-gap", "role": "section", "pages": ["agents"], "half": true},
-    {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-effort-note", "property": "margin-block-start", "role": "heading", "pages": ["agents"]},
-    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-hint", "property": "margin-block-start", "role": "hint", "pages": ["office", "code", "edges", "highlights", "providers", "sideChat", "agents", "tools", "judge"]},
-    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-page .canvas-routing-toggle label + p", "property": "margin-block-start", "role": "hint", "pages": ["general", "edges"]},
-    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > * + *", "property": "margin-block-start", "role": "row", "pages": ["office", "code", "general", "nodes", "highlights", "providers", "sideChat", "agents", "judge", "tools"]},
-    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > :is(h4, .settings-api-heading) + *", "property": "margin-block-start", "role": "heading", "pages": ["office", "code", "general", "nodes", "highlights", "providers", "agents"]},
-    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section + .settings-field-section", "property": "margin-block-start", "role": "section", "pages": ["office", "general", "nodes", "tools"], "half": true},
-    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section + .settings-field-section", "property": "padding-block-start", "role": "section", "pages": ["office", "general", "nodes", "tools"], "half": true},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-hint", "property": "margin-block-start", "role": "hint", "pages": ["office", "code", "edges", "highlights", "providers", "agents", "tools", "judge"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-page [data-editor] + .settings-field-hint", "property": "margin-block-start", "role": "field-hint", "pages": ["code", "highlights"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-page .settings-field-title + .settings-field-hint", "property": "margin-block-start", "role": "text-hint", "pages": ["office", "tools", "judge"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-page .canvas-routing-toggle label + p", "property": "margin-block-start", "role": "switch-hint", "pages": ["tools", "judge"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > * + *", "property": "margin-block-start", "role": "row", "pages": ["office", "code", "general", "visual", "nodes", "highlights", "providers", "agents", "judge", "tools"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > p + *", "property": "margin-block-start", "role": "mixed-row", "pages": ["office", "code", "visual", "highlights"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > * + p", "property": "margin-block-start", "role": "mixed-row", "pages": ["office", "code", "visual", "highlights"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > :has(> .settings-field-hint:last-child) + .editor-actions", "property": "margin-block-start", "role": "mixed-row", "pages": ["code", "highlights"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > .canvas-routing-toggle + :has(> [data-picker-memory])", "property": "margin-block-start", "role": "mixed-row", "pages": ["tools"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > [data-connection-layout-settings]", "property": "margin-block-start", "role": "switch-control", "pages": ["nodes"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > [data-connection-layout-settings] + *", "property": "margin-block-start", "role": "switch-control", "pages": ["nodes"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": "[data-picker-caps] + .settings-field-section", "property": "padding-block-start", "role": "section-heading", "pages": ["tools"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": "[data-picker-caps]:has(> :last-child .settings-field-status) + .settings-field-section", "property": "margin-block-start", "role": "section-heading", "pages": ["tools"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": "[data-picker-caps] > .settings-field-row:has(.settings-field-status) + .settings-field-row:has(.settings-field-status)", "property": "margin-block-start", "role": "status-row", "pages": ["tools"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": "[data-picker-caps] .settings-field-row:has(.settings-field-status)", "property": "row-gap", "role": "text-heading", "pages": ["tools"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > .settings-field-row:has(.settings-field-hint) + .settings-field-row:has(.settings-field-hint)", "property": "margin-block-start", "role": "text-row", "pages": ["judge", "tools"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > .canvas-routing-toggle + .canvas-routing-toggle", "property": "margin-block-start", "role": "switch-row", "pages": ["general", "tools"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > .settings-api-heading + *", "property": "margin-block-start", "role": "heading", "pages": ["general", "apis"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > h4 + *", "property": "margin-block-start", "role": "field-heading", "pages": ["office", "code", "general", "visual", "highlights"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > h4 + p", "property": "margin-block-start", "role": "text-heading", "pages": ["highlights"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > h4 + .canvas-routing-toggle", "property": "margin-block-start", "role": "switch-heading", "pages": ["general"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section + .settings-field-section:has(> h4:first-child)", "property": "padding-block-start", "role": "section-heading", "pages": ["office", "general", "visual"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-page .settings-field-row", "property": "row-gap", "role": "field-heading", "pages": ["general", "visual", "nodes", "agents", "judge", "tools"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > * + :where(.settings-field-row, :has(> .settings-field-row > .settings-field-title))", "property": "margin-block-start", "role": "mixed-row", "pages": ["general", "visual", "nodes", "agents", "judge", "tools"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > h4 + :has(> .settings-field-row)", "property": "margin-block-start", "role": "text-heading", "pages": ["visual"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > h4 + .settings-field-row", "property": "margin-block-start", "role": "text-heading", "pages": ["general"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section + .settings-field-section", "property": "margin-block-start", "role": "section", "pages": ["office", "general", "visual", "nodes", "tools"], "half": true},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section + .settings-field-section", "property": "padding-block-start", "role": "section", "pages": ["office", "general", "visual", "nodes", "tools"], "half": true},
     {"file": "src/components/ui/SettingsFields.css", "selector": ".workspace-settings .settings-section-divider", "property": "margin-block-start", "role": "section", "pages": ["nodes", "edges", "providers", "agents", "judge"], "half": true},
     {"file": "src/components/ui/SettingsFields.css", "selector": ".workspace-settings .settings-section-divider", "property": "padding-block-start", "role": "section", "pages": ["nodes", "edges", "providers", "agents", "judge"], "half": true},
     {"file": "src/components/ui/WorkspaceSettings.css", "selector": ".settings-route-controls", "property": "row-gap", "role": "row", "pages": ["edges"]},
-    {"file": "src/components/ui/WorkspaceSettings.css", "selector": ".routing-intro", "property": "row-gap", "role": "heading", "pages": ["edges"]},
-    {"file": "src/components/ui/WorkspaceSettings.css", "selector": ".settings-page .canvas-routing-preview", "property": "row-gap", "role": "heading", "pages": ["edges"]},
+    {"file": "src/components/ui/WorkspaceSettings.css", "selector": ".routing-parameters", "property": "row-gap", "role": "slider-row", "pages": ["edges"]},
+    {"file": "src/components/ui/WorkspaceSettings.css", "selector": ".routing-intro", "property": "row-gap", "role": "field-heading", "pages": ["edges"]},
+    {"file": "src/components/ui/WorkspaceSettings.css", "selector": ".routing-intro", "property": "margin-block-end", "role": "hint", "pages": ["edges"]},
+    {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-copy:has(> :first-child > svg)", "property": "row-gap", "role": "field-hint", "pages": ["agents"]},
+    {"file": "src/components/ui/SettingsFields.css", "selector": ".settings-field-section > :has(> .settings-field-hint:last-child) + .office-modes", "property": "margin-block-start", "role": "mixed-row", "pages": ["office"]},
     {"file": "src/components/ui/WorkspaceSettings.css", "selector": ".settings-page-intro", "property": "margin-bottom", "role": "row", "pages": ["judge"]},
     {"file": "src/components/ui/SettingsFields.css", "selector": "[data-node-preferences] [data-connection-layout-settings]", "property": "row-gap", "role": "row", "pages": ["nodes"]},
-    {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-copy", "property": "row-gap", "role": "hint", "pages": ["agents"]},
-    {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-connection-overview", "property": "margin-top", "role": "heading", "pages": ["agents"]},
-    {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-connection-overview", "property": "padding-block", "role": "heading", "pages": ["agents"]},
+    {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-permission-option .agent-copy", "property": "row-gap", "role": "hint", "pages": ["agents"]},
+    {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-copy", "property": "row-gap", "role": "text-hint", "pages": ["agents"]},
+    {"file": "src/components/ui/AgentConnectionSection.css", "selector": "[data-agent-permission-summary]:has(> svg)", "property": "column-gap", "role": "hint", "pages": ["agents"]},
     {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-group-heading", "property": "padding-block", "role": "heading", "pages": ["agents"]},
     {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-directory", "property": "padding-block", "role": "heading", "pages": ["agents"]},
     {"file": "src/components/ui/AgentConnectionSection.css", "selector": ".agent-permission-trigger", "property": "padding-block", "role": "heading", "pages": ["agents"]},

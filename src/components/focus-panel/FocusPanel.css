@@ -3,7 +3,7 @@
   height: auto;
   max-height: 100%;
   background: var(--conversation-surface, var(--color-card));
-  border-inline-start: 1px solid var(--conversation-line, var(--color-line));
+  border-inline-start: 1px solid var(--panel-edge);
   color: var(--color-ink);
 }
 
@@ -12,12 +12,23 @@
   padding: var(--spacing-section-gap) var(--spacing-surface-inset);
 }
 
+.focus-panel-header,
+.focus-panel-tabs {
+  --color-ink-faint: var(--color-ink-muted);
+  background: var(--color-reading-head);
+}
+
+.focus-panel-header :is([data-node-details-close], [data-attachment-back], [aria-controls='node-details-more-menu']):enabled:hover,
+.focus-panel-tabs button:hover {
+  background-color: var(--panel-hover);
+}
+
 .focus-panel-tabs {
   display: flex;
   flex: none;
   gap: var(--spacing-control-gap);
   padding: var(--spacing-related) var(--spacing-surface-inset);
-  border-bottom: 1px solid var(--conversation-line, var(--color-line));
+  border-bottom: 1px solid transparent;
 }
 
 .focus-panel-tabs button {
@@ -30,10 +41,9 @@
   color: var(--color-ink-muted);
 }
 
-.focus-panel-tabs button:hover { background: var(--color-wash); }
-.focus-panel-tabs [aria-selected="true"] {
-  background: color-mix(in srgb, var(--color-accent) 9%, transparent);
-  color: var(--color-accent);
+.focus-panel-tabs button[aria-selected="true"] {
+  background: var(--color-card);
+  color: var(--color-accent-strong);
 }
 
 .focus-panel-pages {
@@ -73,47 +83,33 @@
   background: transparent;
 }
 
-.focus-panel-prelude > [data-node-metadata] {
-  margin: 0 auto var(--spacing-section-gap);
-  padding-inline: var(--spacing-surface-inset);
-  border: 0;
-}
-
-.focus-panel-prelude > [data-node-metadata] > [data-node-metadata-toggle] {
-  min-height: 30px;
-  padding-inline: 0;
-  font-size: var(--text-control);
-  line-height: var(--text-control--line-height);
-  color: var(--conversation-muted, var(--color-ink-muted));
-}
-
-.focus-panel-prelude > [data-node-metadata]:has(+ [data-node-highlights]) { margin-bottom: 0; }
-.focus-panel-prelude > [data-node-highlights] {
-  margin: 0 auto var(--spacing-section-gap);
-  border-top: 1px solid var(--conversation-line);
-}
-
 .focus-panel-content {
+  background: var(--conversation-surface, var(--color-card));
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
-  padding: var(--spacing-section-gap) 0;
   overflow: clip;
 }
 
-.focus-panel-prelude {
-  flex: 0 0 auto;
+/* Keep the outer rules stationary when the disclosures scroll. */
+.focus-panel-prelude-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: none;
   min-height: 0;
   max-height: 30%;
-  display: flow-root;
 }
+
+/* Keep the normal editor scroll budget while name and summary are open. */
+.focus-panel-prelude-frame:has(.node-highlight-list):not(:has([data-node-metadata-editor])) { max-height: 61%; }
+.focus-panel-prelude:not(:empty) { background: var(--color-reading-meta); }
 
 .focus-panel-prelude,
 .focus-panel-inspect {
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
   scrollbar-width: thin;
 }
 
@@ -140,26 +136,65 @@
   margin-bottom: var(--spacing-related);
 }
 
+[data-handoff-line] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) fit-content(50%);
+  gap: var(--spacing-control-gap) var(--spacing-related);
+}
+
+.handoff-row {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+}
+
+.handoff-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--spacing-related);
+  overflow-wrap: anywhere;
+  color: var(--color-ink);
+}
+
+.handoff-toggle {
+  min-inline-size: calc(4em + 2 * var(--spacing-related));
+  min-height: var(--spacing-control-size);
+  padding-inline: var(--spacing-related);
+  border-radius: var(--radius-control);
+  font-weight: 500;
+  color: var(--color-warm-ink);
+  background: color-mix(in srgb, var(--color-warm) 18%, var(--color-card));
+  transition: background-color 120ms, color 120ms;
+}
+
+.handoff-toggle:lang(en) { min-inline-size: 8.5em; }
+.handoff-toggle:is([aria-pressed="true"], [aria-pressed="mixed"]) {
+  color: var(--color-info);
+  background: color-mix(in srgb, var(--color-info) 8%, var(--color-info-wash));
+}
+.handoff-toggle:not(:disabled, [aria-disabled="true"]):hover {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.handoff-toggle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.handoff-toggle:is(:disabled, [aria-disabled="true"]) {
+  padding-inline: calc(var(--spacing-related) - 1px);
+  border: 1px dashed var(--color-line-strong);
+  color: var(--color-ink-muted);
+  background: color-mix(in srgb, var(--color-ink-muted) 18%, var(--color-card));
+}
+
 /* In short panes the session details can scroll out of the editor's way. */
 .focus-panel-conversation [data-question-editing]:has([data-agent-session-line], [data-handoff-line]) {
   min-height: 0;
   overflow-y: auto;
 }
 
-.focus-panel-content--split .focus-question-section,
-.focus-panel-content--split .focus-response-section {
-  margin-bottom: 0;
-}
-
 .focus-question-section,
 .focus-response-section {
   width: 100%;
   margin-inline: auto;
-  padding-inline: var(--spacing-surface-inset);
-}
-
-.focus-question-section {
-  margin-bottom: var(--spacing-surface-inset);
 }
 
 .focus-panel-content--split [data-question-editing] .focus-question-section {
@@ -169,15 +204,30 @@
   min-height: 0;
 }
 
-.focus-panel-content--split [data-question-editing] .question-composer-input {
-  field-sizing: content;
-}
-
-.focus-user-turn {
+/* Keep the first question at the foot of the panel. Context stays above it. */
+.focus-panel-conversation--unsplit > [data-awaiting-ask] {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
+  height: 100%;
+}
+
+.focus-panel-conversation--unsplit > [data-awaiting-ask] > .question-composer {
+  margin-block-start: auto;
+  /* Let the conversation scroll if even one line and the toolbar cannot fit. */
+  min-height: calc(1lh + var(--spacing-related) + var(--spacing-control-size) + 2 * (var(--spacing-section-gap) + 1px));
+}
+
+.focus-panel-conversation--unsplit > [data-awaiting-ask] .question-composer-viewport {
+  min-height: 1lh;
+  max-height: 480px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.focus-panel-content--split [data-question-editing] .question-composer-input,
+.focus-panel-conversation--unsplit > [data-awaiting-ask] .question-composer-input {
+  field-sizing: content;
 }
 
 .focus-user-message,
@@ -185,74 +235,61 @@
   max-width: 90%;
 }
 
-.focus-user-message {
-  width: fit-content;
-  padding: var(--spacing-section-gap) var(--spacing-surface-inset);
-  border-radius: var(--radius-content) var(--radius-content) var(--radius-tag) var(--radius-content);
-  background: var(--conversation-user-bg, var(--color-wash));
-  color: var(--conversation-user-ink, var(--color-ink));
-  font-size: var(--text-body);
-  font-weight: 400;
-  line-height: var(--text-body--line-height);
-  overflow-wrap: anywhere;
-}
-
-.focus-user-message.markdown-body > :first-child,
-.focus-assistant-message.markdown-body > :first-child {
-  margin-top: 0;
-}
-
-.focus-user-message.markdown-body > :last-child,
-.focus-assistant-message.markdown-body > :last-child {
-  margin-bottom: 0;
-}
-
-.focus-response-section {
-  margin-bottom: var(--spacing-surface-inset);
-}
-
-.focus-assistant-message {
-  padding: 0;
-  background: transparent;
-  font-size: var(--text-body);
-  line-height: var(--text-body--line-height);
-  overflow-wrap: anywhere;
-}
-
-.focus-response-actions {
-  margin-top: var(--spacing-section-gap);
-  color: var(--conversation-muted, var(--color-ink-muted));
-}
-
 .focus-model-source {
   max-width: 220px;
 }
 
 .focus-panel-inspect {
-  padding: var(--spacing-section-gap) var(--spacing-surface-inset);
+  scrollbar-gutter: stable;
+  background: var(--color-panel-page);
+  padding-block: var(--spacing-section-gap);
 }
 
-.focus-panel-info {
-  padding: var(--spacing-related) 0;
-  border-bottom: 1px solid var(--conversation-line, var(--color-line));
+.focus-panel-info,
+.focus-material-heading,
+.focus-material-body {
+  padding: var(--spacing-related) var(--spacing-surface-inset);
 }
 
-.focus-panel-inspect .panel-card {
-  padding: var(--spacing-related) 0;
-  border-bottom-color: var(--conversation-line, var(--color-line));
+.focus-material-heading {
+  min-height: max(var(--spacing-control-size), 1lh + 2 * var(--spacing-related));
+  background: var(--color-panel-head);
 }
 
-.focus-panel-inspect > :is([data-recall-section], [data-related-section]) { padding-inline: 0; }
+/* Keep a full line for the row while centering each label's visible text. */
+.focus-material-heading > span { text-box: trim-both cap alphabetic; }
 
-.focus-panel-inspect .panel-card > details > summary,
-.focus-panel-inspect .panel-card > button {
-  min-height: var(--spacing-control-size);
-  margin-bottom: 0;
+/* Reserve the action column beside the excerpt only. Its source line can
+   use the full card width without splitting the primary button. */
+.focus-material-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--spacing-related);
 }
 
-.focus-panel-inspect .panel-card > button + div {
-  margin-top: var(--spacing-related);
+.focus-material-entry > button:first-child {
+  display: grid;
+  grid-area: 1 / 1 / 3 / 3;
+  grid-template-columns: subgrid;
+  grid-template-rows: subgrid;
 }
+
+.focus-material-entry > button:first-child > :first-child {
+  padding-block: var(--spacing-control-gap);
+  text-wrap: balance;
+}
+.focus-material-entry [data-recall-source] { grid-column: 1 / -1; }
+.focus-material-entry > button:last-child { grid-area: 1 / 2; align-self: center; }
+
+/* Keep mixed-script spacing on display text, away from inputs and source IDs. */
+.focus-panel-inspect :is([data-recall-lead], [data-related-hint], .focus-material-entry > button:first-child > :first-child):lang(zh) {
+  text-autospace: normal;
+  letter-spacing: 0.035em;
+  word-spacing: 0.06em;
+}
+
+.focus-panel-info { border-bottom: 1px solid var(--color-divider); }
+.focus-panel-inspect .panel-card { border-bottom-color: var(--color-divider); }
 
 .agent-instruction {
   position: fixed;
@@ -269,9 +306,6 @@
 }
 
 .agent-instruction-title { margin-bottom: 10px; font-size: var(--text-title); line-height: var(--text-title--line-height); font-weight: 600; }
-.agent-instruction-send { display: inline-flex; align-items: center; gap: var(--spacing-control-gap); min-height: var(--spacing-control-size); padding: var(--spacing-control-gap) var(--spacing-section-gap); border-radius: var(--radius-control); font-size: var(--text-control); line-height: var(--text-control--line-height); background: var(--color-action); color: white; }
-.agent-instruction-send:hover { background: var(--color-action-strong); }
-.agent-instruction-send:disabled { opacity: .4; }
 
 @container (max-width: 420px) {
   .focus-panel-header-actions [data-model-picker-trigger] { max-width: 88px; }

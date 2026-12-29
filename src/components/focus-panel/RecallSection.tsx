@@ -1,26 +1,23 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ChevronDown, ChevronRight, History, Loader2, X, RotateCcw } from 'lucide-react';
 import { useStore } from '../../store';
 import { recallTokens, recallMore, recallHeld } from '../../lib/recall';
 import { JUDGE_LABELS, type JudgeProviderId } from '../../lib/judge';
 import { useT, fmt } from '../../i18n';
+import RecallSourceMeta from '../ui/RecallSourceMeta';
 import type { RecallItem, RecallMeta } from '../../types';
 
-// What recall brought into this node, as the person reads it: one line
-// saying what came in, then a card per item (the dossier first), each
-// removable; the verbatim text one click away. The numbers behind the
-// choice — candidates, probabilities, budget, the judge — sit folded under
-// "how it was chosen". What you see included is what the model read.
+// The selection remains editable after sending. Changes apply on the next ask.
 
 const cardLine = (i: RecallItem): string => {
   if (i.card) return i.card;
   const firstLine = i.text.replace(/^\*\*Q\*\*\s*/i, '').split('\n').map((l) => l.replace(/^[#*>\s-]+/, '').trim()).find((l) => l.length > 0) ?? '';
   return firstLine.slice(0, 120);
 };
-const day = (at?: string) => (at ? at.slice(5, 10) : '');
 
 export default function RecallSection({ nodeId, items, meta, recallOn, progress }: { nodeId: string; items: RecallItem[] | undefined; meta?: RecallMeta; recallOn: boolean; progress?: { done: number; total: number } | null }) {
   const t = useT();
+  const contentId = useId();
   const [open, setOpen] = useState(true);
   const [how, setHow] = useState(false);
   const [unfolded, setUnfolded] = useState<string | null>(null);
@@ -46,53 +43,51 @@ export default function RecallSection({ nodeId, items, meta, recallOn, progress 
     useStore.getState().pushHistory();
   };
   const total = recallTokens(items);
-  const included = (items ?? []).filter((i) => !i.excluded);
-  const dossiers = included.filter((i) => i.dossier);
-  const turns = included.filter((i) => !i.dossier);
-  const leadParts = [...dossiers.map((d) => fmt(t('panel.recallLeadDossier'), { name: d.dossier!.name })), ...(turns.length ? [fmt(t('panel.recallLeadTurns'), { n: turns.length })] : [])];
+  const included = items?.filter((i) => !i.excluded).length ?? 0;
   const excerpts = (items ?? []).some((i) => !i.dossier);
   return (
-    <section className="px-4 py-3 border-b border-line" data-recall-section>
-      <button onClick={() => setOpen((v) => !v)} className="w-full flex items-center gap-2 text-left">
-        {open ? <ChevronDown size={14} strokeWidth={1.75} className="text-ink-faint" /> : <ChevronRight size={14} strokeWidth={1.75} className="text-ink-faint" />}
+    <section className="panel-card" data-recall-section>
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls={open ? contentId : undefined}
+        data-disclosure="panel" className="focus-material-heading gap-2">
+        <ChevronRight data-disclosure-indicator size={14} strokeWidth={1.75} className="text-ink-faint" aria-hidden />
         <History size={14} strokeWidth={1.75} className="text-accent" />
-        <span className="text-control font-medium text-ink flex-1">{t('panel.recall')}</span>
-        {!!items?.length && <span className="text-meta text-ink-faint font-mono" data-recall-total>{total} tokens</span>}
+        <span data-disclosure-label className="font-medium text-ink flex-1">{t('panel.recall')}</span>
+        {!!items?.length && <span className="text-metadata-value text-ink-faint tabular-nums whitespace-nowrap" data-disclosure-meta data-recall-total>{total} tokens</span>}
       </button>
       {open && (
-        <div className="mt-2 space-y-1.5">
+        <div id={contentId} className="focus-material-body space-y-2">
           {!items && <p className="text-control text-ink-faint italic" data-recall-progress={progress ? `${progress.done}/${progress.total}` : undefined}>{progress ? fmt(t('panel.recallJudging'), { done: progress.done, total: progress.total }) : t('panel.recallEmpty')}</p>}
           {items && items.length === 0 && <p className="text-control text-ink-faint italic">{t('panel.recallNone')}</p>}
-          {items && items.length > 0 && <p className="text-control text-ink-muted" data-recall-lead>{leadParts.length ? fmt(t('panel.recallLead'), { what: leadParts.join(t('panel.recallLeadJoin')) }) : t('panel.recallAllOff')}</p>}
+          {items && items.length > 0 && <p className="text-control text-ink-muted" data-recall-lead aria-live="polite">
+            {included ? fmt(t(included < items.length ? 'panel.recallAdjusted' : 'panel.recallLead'), { n: included }) : t('panel.recallAllOff')}
+          </p>}
           {(items ?? []).map((i) => (
-            <div key={i.id} className={`rounded-content border px-2.5 py-1.5 ${i.dossier ? 'border-accent/40 bg-accent/10' : 'border-line/70'} ${i.excluded ? 'opacity-50' : ''}`} data-recall-item={i.excluded ? 'excluded' : 'included'} data-recall-item-kind={i.dossier ? 'dossier' : i.kind}>
-              <div className="flex items-start gap-2">
-                <button onClick={() => setUnfolded(unfolded === i.id ? null : i.id)} className="flex-1 min-w-0 text-left">
-                  <div className={`text-control text-ink leading-relaxed ${i.excluded ? 'line-through' : ''}`}>{i.dossier ? fmt(t('dossier.title'), { name: i.dossier.name }) : cardLine(i)}</div>
-                  <div className="text-meta text-ink-faint mt-0.5 flex items-center gap-1.5 flex-wrap">
-                    {i.dossier
-                      ? <span>{t('dossier.updated')} {i.dossier.updatedAt.slice(0, 10)}</span>
-                      : <span className="font-mono border border-line rounded-tag px-1 py-px" data-tooltip={i.file}>{i.runner} · {day(i.at)}</span>}
-                    <span className="font-mono">{i.card ? i.cardTokens ?? 0 : i.tokens} tokens</span>
+            <div key={i.id} className={`rounded-content border px-3 pt-1 pb-3 ${i.dossier ? 'border-accent/40 bg-accent/10' : 'border-line/70 bg-card'}`} data-recall-item={i.excluded ? 'excluded' : 'included'} data-recall-item-kind={i.dossier ? 'dossier' : i.kind}>
+              <div className="focus-material-entry">
+                <button onClick={() => setUnfolded(unfolded === i.id ? null : i.id)} aria-expanded={unfolded === i.id} className="flex-1 min-w-0 text-left">
+                  <div className={`text-control break-words ${i.excluded ? 'text-ink-faint line-through' : 'text-ink'}`}>{i.dossier ? fmt(t('dossier.title'), { name: i.dossier.name }) : cardLine(i)}</div>
+                  <RecallSourceMeta runner={i.runner} at={i.dossier?.updatedAt ?? i.at} origin={i.file} updated={!!i.dossier}>
+                    <span className="text-metadata-value tabular-nums whitespace-nowrap">{i.card ? i.cardTokens ?? 0 : i.tokens} tokens</span>
                     {i.relevance !== undefined && <span className="sr-only" data-recall-relevance>{i.relevance.toFixed(2)}</span>}
-                  </div>
+                  </RecallSourceMeta>
                 </button>
                 <button
                   onClick={() => toggle(i.id)}
                   className="shrink-0 text-ink-faint hover:text-ink w-6 h-6 rounded-control flex items-center justify-center hover:bg-wash transition-colors"
                   aria-label={i.excluded ? t('panel.recallInclude') : t('panel.recallExclude')}
+                  data-tooltip={i.excluded ? t('panel.recallInclude') : t('panel.recallExclude')}
                   data-recall-item-toggle
                 >
                   {i.excluded ? <RotateCcw size={12} strokeWidth={1.75} /> : <X size={12} strokeWidth={1.75} />}
                 </button>
               </div>
               {unfolded === i.id && (
-                <div className="mt-1.5 text-body text-ink-muted whitespace-pre-wrap break-words max-h-[260px] overflow-y-auto border-l-2 border-line pl-2 nowheel" data-recall-item-text>{i.card && !i.dossier && <div className="mb-1.5 text-ink"><span className="text-ink-faint">{t('panel.recallCardLabel')} </span>{i.card}</div>}{i.text}</div>
+                <div className="mt-3 text-body text-ink-muted whitespace-pre-wrap break-words max-h-[260px] overflow-y-auto border-l-2 border-line pl-2 nowheel" data-recall-item-text>{i.card && !i.dossier && <div className="mb-2 text-ink"><span className="text-ink-faint">{t('panel.recallCardLabel')} </span>{i.card}</div>}{i.text}</div>
               )}
             </div>
           ))}
           {items && items.length > 0 && (
-            <div className="flex items-center gap-3 pt-0.5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <button onClick={() => setHow((v) => !v)} className="text-control text-ink-faint hover:text-ink flex items-center gap-1" data-recall-how>
                 {how ? <ChevronDown size={11} /> : <ChevronRight size={11} />} {t('panel.recallHow')}
               </button>

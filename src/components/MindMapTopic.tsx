@@ -1,38 +1,71 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { warmTopicEditor } from '../lib/office-embedded';
+import { prepareTopicFlow } from '../lib/mind-map-reflow';
+import { markdownLabel } from '../lib/ruler-chapters';
 import { observeTopicTitle, topicAppearance } from '../lib/mind-map-geometry';
+import { researchLabel } from '../lib/research/label';
 import type { NodeProps } from '@xyflow/react';
-import { Minus, Plus } from 'lucide-react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { ThoughtNode } from '../types';
 import { useStore } from '../store';
-import { useI18n } from '../i18n';
+import { useI18n, useT } from '../i18n';
 import { isImeComposing } from '../utils';
 import { isViewerMode } from '../lib/viewer';
 import { useCanvasEditing } from '../lib/canvas-editing';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { CanvasConnectionLayout } from '../lib/edge-routing-context';
-import { addTopic, arrangeTopics, detachTopic, foldTopic, renameTopic, tintTopic, useTopicEdit } from '../lib/mind-map';
-import { mindMapIndex, mindMapRootId } from '../lib/mind-map-layout';
+import { addTopic, detachTopic, fitTopicWidth, foldTopic, foldTopicBody, renameTopic, tintTopic, useTopicEdit } from '../lib/mind-map';
+import { useTopicBodyEdit } from '../lib/mind-map-editing';
+import { useCanvasGeometry } from '../lib/canvas-geometry-session';
+import { pasteTopicBody, startTopicBody } from '../lib/mind-map-body';
+import { mindMapIndex } from '../lib/mind-map-layout';
 import NodeConnectionHandles from './NodeConnectionHandles';
 import MindMapToolbar from './MindMapToolbar';
+import NodeResizeControls from './NodeResizeControls';
+import { TopicBody, TopicBodyEditor } from './TopicBody';
 import './MindMapTopic.css';
 
-export default function MindMapTopic({ id, data, selected, dragging, draggable }: NodeProps<ThoughtNode>) {
+export default function MindMapTopic({ id, data, width, selected, dragging, draggable }: NodeProps<ThoughtNode>) {
   const zh = useI18n(s => s.lang === 'zh');
   const topic = data.mindMap!;
+  const t = useT();
   const input = useRef<HTMLInputElement>(null);
+  const resizeControls = useRef<HTMLDivElement>(null);
   const editable = !isViewerMode && draggable !== false;
   const active = useStore(s => s.selectedNodeId === id && s.selectedNodeIds.length === 1);
   const editing = useTopicEdit(s => s.id === id) && editable;
+  const session = useTopicBodyEdit(s => s.session?.id === id ? s.session : null);
+  const reading = useTopicBodyEdit(s => s.session?.id !== id || s.publishing || s.status === 'unavailable');
+  useEffect(() => {
+    if (!editable || !active || session || editing || dragging) return;
+    const warm = () => {
+      if (useCanvasGeometry.getState().session) {
+        timer = setTimeout(warm, 180);
+        return;
+      }
+      warmTopicEditor(zh ? 'zh-CN' : 'en');
+      if (topic.bodyDocument && !topic.bodyFolded && topic.bodyDocument.docx.length <= 4 * 1024 * 1024) {
+        void prepareTopicFlow(topic.bodyDocument).catch(() => {});
+      }
+    };
+    let timer = setTimeout(warm, 140);
+    return () => clearTimeout(timer);
+  }, [editable, active, session, editing, dragging, zh, topic.bodyDocument, topic.bodyFolded]);
+  useLayoutEffect(() => {
+    if (session && !active) void session.finish();
+  }, [session, active]);
+  const startBody = () => startTopicBody(id, topic);
+  const bodyLabel = t(topic.body || topic.bodyDocument ? 'map.editBody' : 'map.addBody');
+  const excerpt = useMemo(() => {
+    if (!topic.bodyFolded || !topic.body) return;
+    const preview = markdownLabel(topic.body.slice(0, 220));
+    return preview.length > 100 ? preview.slice(0, 100) + '…' : preview;
+  }, [topic.bodyFolded, topic.body]);
   const parent = useStore(s => mindMapIndex(s.edges).parent.get(id));
-  const count = useStore(s => mindMapIndex(s.edges).children.get(id)?.length ?? 0);
-  const layout = useStore(s => {
-    if (!active) return;
-    const root = mindMapRootId(s.edges, id);
-    return s.nodes.find(n => n.id === root)?.data.mindMap?.layout;
-  });
+  const hasChildren = useStore(s => active && mindMapIndex(s.edges).children.has(id));
   const preview = useCanvasEditing(s => !!s.layoutPreview);
   const cancel = () => {
-    if (useTopicEdit.getState().id === id) useTopicEdit.setState({ id: null });
+    if (useTopicEdit.getState().id === id) useTopicEdit.setState({ id: null, placed: undefined });
   };
   const save = () => {
     if (input.current) renameTopic(id, input.current.value);
@@ -46,18 +79,27 @@ export default function MindMapTopic({ id, data, selected, dragging, draggable }
     }
   }, [editing]);
   const start = () => { if (editable) useTopicEdit.setState({ id }); };
-  const foldLabel = topic.folded ? (zh ? '展开分支' : 'Expand branch') : (zh ? '折叠分支' : 'Collapse branch');
-  const showTools = editable && !editing && selected && active && !dragging && !preview;
+  const showTools = editable && !editing && !session && selected && active && !dragging && !preview;
   return <>
   <div ref={observeTopicTitle} data-cursor={editable ? 'draggable' : 'neutral'} data-mindmap-topic data-node-id={id} data-type-surface="canvas-geometry"
-    data-root-topic={!parent || undefined} data-side={topic.side} data-topic-selected={selected || undefined}
+    data-root-topic={!parent || undefined} data-topic-selected={selected || undefined}
+    data-body-open={!reading || !!topic.body && (!topic.bodyFolded || isViewerMode) || undefined}
     className="mind-map-topic drag-handle" {...topicAppearance(topic)}
+    onDrop={event => {
+      if (!editable || editing || session || !event.dataTransfer.files.length) return;
+      if (pasteTopicBody(id, topic, event.dataTransfer)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }}
     onDoubleClick={event => {
-      if (!(event.target as Element).closest('button, input, .react-flow__handle')) start();
+      if (!session && !(event.target as Element).closest('button, input, .react-flow__handle, [data-topic-body]')) start();
     }}>
-    <CanvasConnectionLayout.Provider value={undefined}><NodeConnectionHandles id={id} centered /></CanvasConnectionLayout.Provider>
+    <CanvasConnectionLayout.Provider value={undefined}><NodeConnectionHandles id={id} centered receiveOnly /></CanvasConnectionLayout.Provider>
+    {editable && active && selected && !editing && <NodeResizeControls id={id} selected={selected} editorBoundary={session ? resizeControls : undefined}
+      onFitWidth={() => fitTopicWidth([id])} />}
     <div className="mind-map-topic-label" data-type-surface="topic-title">
-      {editing && <input ref={input} className="nodrag nopan" data-topic-input data-export-omit="edit" defaultValue={data.question}
+      {editing && <input data-editor="prose" data-editor-border="none" ref={input} className="nodrag nopan" data-topic-input data-export-omit="edit" defaultValue={data.question}
         aria-label={zh ? '主题文字' : 'Topic text'} onBlur={edit.onBlur} onKeyDown={e => {
           if (isImeComposing(e)) return;
           if (e.key === 'Enter' || e.key === 'Tab') {
@@ -67,23 +109,28 @@ export default function MindMapTopic({ id, data, selected, dragging, draggable }
             if (e.key === 'Tab') addTopic(id, e.shiftKey && !!parent);
           }
         }} />}
-      <span>{data.question}</span>
+      <span>{data.question}{(topic.research || topic.researchMark) && <span data-research-topic={topic.research?.verdict}
+        data-topic-priority={topic.researchMark}
+        className={`block text-meta font-normal ${topic.researchMark ? 'text-accent' : 'text-ink-muted'}`}>
+        {researchLabel(topic.research, topic.researchMark)}
+      </span>}</span>
+      {topic.body && editable && !editing && reading && <button type="button" className="topic-toggle-body nodrag nopan"
+        data-topic-toggle-body data-export-omit="edit" aria-expanded={!topic.bodyFolded}
+        aria-label={t(topic.bodyFolded ? 'map.expandBody' : 'map.collapseBody')}
+        data-tooltip={excerpt ? t('map.expandBody') + '\n' + excerpt : t(topic.bodyFolded ? 'map.expandBody' : 'map.collapseBody')}
+        onClick={() => foldTopicBody(id, !topic.bodyFolded)}>
+        {topic.bodyFolded ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+      </button>}
     </div>
-    {editable && !editing && count > 0 && <button type="button" data-topic-collapse data-export-omit="edit"
-      data-type-surface="topic-action" data-tooltip={foldLabel} aria-label={foldLabel} aria-expanded={!topic.folded}
-      className="nodrag nopan" onClick={e => { e.stopPropagation(); foldTopic(id); }}>
-      {topic.folded ? count : <Minus size={14} />}
-    </button>}
-    {showTools &&
-      <button type="button" data-topic-add data-export-omit="edit" data-type-surface="topic-action" className="nodrag nopan"
-        aria-label={zh ? '添加子主题' : 'Add child topic'} data-tooltip={zh ? '添加子主题 · Tab' : 'Add child · Tab'}
-        onClick={e => { e.stopPropagation(); addTopic(id); }}><Plus size={15}/></button>
-    }
+    {session && <TopicBodyEditor session={session} resizeControls={resizeControls} />}
+    {reading && topic.body && (!topic.bodyFolded || isViewerMode || session) && <TopicBody body={topic.body}
+      width={width} canvasHeight={topic.canvasHeight} figures={topic.figures} bodyDocument={topic.bodyDocument}
+      onEdit={editable ? startBody : undefined} />}
   </div>
-    {showTools && <MindMapToolbar onAddChild={() => addTopic(id)} onAddSibling={parent ? () => addTopic(id, true) : undefined}
-        onRename={start} onToggleFold={count ? () => foldTopic(id) : undefined}
+    {showTools && <MindMapToolbar id={id} parent={parent}
+        onBody={startBody} bodyLabel={bodyLabel}
+        onToggleFold={hasChildren ? () => foldTopic(id) : undefined}
         folded={!!topic.folded} onColor={color => tintTopic(id, color)} color={topic.color}
-        layout={layout ?? 'right'} onLayout={mode => arrangeTopics(id, mode)}
         onDetach={parent ? () => detachTopic(id) : undefined} />
     }
   </>;

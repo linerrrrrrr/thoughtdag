@@ -3,6 +3,13 @@
   flex-direction: column;
   overflow: hidden;
 }
+.canvas-tool-panel.canvas-model-menu {
+  width: min(25.75rem, calc(100 * var(--ui-vw) - 32px));
+}
+.canvas-model-modes { padding: var(--spacing-control-gap); }
+.canvas-model-mode { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
+.canvas-model-mode + .canvas-model-mode { margin-top: var(--spacing-control-gap); }
+.canvas-model-mode .draft-source-option-name { white-space: normal; }
 .canvas-model-menu-header {
   display: flex;
   flex: none;

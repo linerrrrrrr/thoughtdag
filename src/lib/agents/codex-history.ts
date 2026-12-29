@@ -72,7 +72,8 @@ export async function compileCodexHistory(messages: ContextMessage[], nodes: Tho
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const eligible = new Map<string, CodexNativeHistory>();
   for (const node of nodes) {
-    if (node.id === currentNodeId) continue;
+    // Native turns can contain graph data scoped to a previous question.
+    if (node.id === currentNodeId || node.data.graphReferenceIds?.length) continue;
     const record = nativeRecord(node);
     if (!record) continue;
     if (record.toolAttachmentsFingerprint !== await toolAttachmentsFingerprint(node)) continue;

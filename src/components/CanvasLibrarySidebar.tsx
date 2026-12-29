@@ -121,7 +121,8 @@ export default function CanvasLibrarySidebar(props: Props) {
                 <Ellipsis size={14} />
               </button>
             </div>
-            {open && <div className="canvas-library-folder-children" data-library-sidebar-group={folder.id}>{children.length ? canvasRows(children)
+            {open && <div className="canvas-library-folder-children" data-library-sidebar-group={folder.id}
+              ref={element => magnetic.registerList(folder.id, element)}>{children.length ? canvasRows(children)
               : <p className="text-meta text-ink-muted canvas-library-empty-children">{t('library.emptyFolder')}</p>}</div>}
           </div>;
         })}
@@ -138,7 +139,8 @@ export default function CanvasLibrarySidebar(props: Props) {
             <span className="canvas-library-nav-count text-meta font-normal">{membersFor('').length}</span>
           </button>
         </div>
-        {expanded.has('') && <div className="canvas-library-folder-children" data-library-sidebar-group="">{canvasRows(membersFor(''))}</div>}
+        {expanded.has('') && <div className="canvas-library-folder-children" data-library-sidebar-group=""
+          ref={element => magnetic.registerList('', element)}>{canvasRows(membersFor(''))}</div>}
       </section>
       {props.onArchived && <section className="canvas-library-nav-footer">
         <button type="button" className={`canvas-library-nav-row${props.archivedActive ? ' is-selected' : ''}`}

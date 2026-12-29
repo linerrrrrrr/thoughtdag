@@ -1,6 +1,7 @@
 // Real canvas typography from Node settings, including nested overview zoom.
 // Run against a local Vite dev server with APP_URL and optional CHROME_PATH.
 import assert from 'node:assert/strict';
+import { expectCursor } from './fixtures/cursor.mjs';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { documentBrowser } from './fixtures/original-file-browser.mjs';
@@ -312,7 +313,7 @@ async function checkCompactInteriors() {
 async function checkEdgeDiagram() {
   await selectRule('edgeOrder');
   for (const [id, threshold, base, floor] of [
-    ['edgeStroke', .32, 2.5, true], ['edgeHit', .7, 20, true],
+    ['edgeStroke', 0, 2.5, true], ['edgeHit', .7, 20, true],
     ['edgeLabel', 1, 14, false], ['edgeOrder', .6, 12, false],
   ]) {
     await selectRule(id);
@@ -402,9 +403,9 @@ async function checkRuleBindings() {
           close(value('contentX') - value('insetX'), zoom, 'Left border separates horizontal measurements');
           close(value('width') / value('height'), c.width / c.height, 'Fixed shell aspect ratio');
           close(value('portHit') / value('port'), tokens.length.portHit / tokens.length.port, 'Port hit ratio');
-          close(value('rulerThickness'), zoom, 'Chapter and section strokes scale with the canvas');
-          close(value('rulerTrack'), 2 * zoom, 'Ruler track scales with the canvas');
-          close(value('rulerHighlightThickness'), value('edgeStroke'), 'Highlight strokes match selected edges at every zoom');
+          close(value('rulerThickness'), .72 * zoom, 'Numbered section strokes scale with the canvas');
+          close(value('rulerTrack'), 6 * zoom, 'Each dual track scales with the canvas');
+          close(value('rulerHighlightThickness'), 1.04 * .6 * value('edgeStroke'), 'Numbered highlights follow the selected edge curve');
           close(value('innerRadius'), Math.max(0, Math.min(120 * .06, tokens.length.nodeRadius) - 1) * zoom, 'Concentric radius');
         }
       }
@@ -452,8 +453,8 @@ async function checkRuleBindings() {
   await checkPreviewResets();
   await checkCompactInteriors();
   for (const [id, dimension, value] of [
-    ['rulerGap', 'width', 18], ['rulerTick', 'width', 20], ['rulerThickness', 'height', 1],
-    ['rulerHighlightThickness', 'height', 2.5], ['rulerTrack', 'width', 2],
+    ['rulerGap', 'width', 10 + 17 * 8 / 12 + 1 + 5.4 / 2], ['rulerTick', 'width', 5.4], ['rulerThickness', 'height', .72],
+    ['rulerHighlightThickness', 'height', 1.56], ['rulerTrack', 'width', 6],
   ]) {
     await selectRule(id);
     await previewZoom.fill('100');
@@ -464,14 +465,14 @@ async function checkRuleBindings() {
   await previewZoom.fill('16');
   await page.waitForFunction(() => {
     const readout = document.querySelector('[data-property-value]');
-    return readout && Math.abs(parseFloat(readout.textContent) - .32) < .01;
+    return readout && Math.abs(parseFloat(readout.textContent) - .96) < .01;
   });
   const axis = ruleSample('rulerTrack');
-  await expectSampleDimension(axis, 'width', .32, 'The preview track shrinks below the highlight floor');
-  for (const [kind, height] of [['chapter', .16], ['section', .16], ['highlight', .8]]) {
-    const tick = axis.locator(`[data-ruler-kind="${kind}"]`);
-    await expectSampleDimension(tick, 'height', height, kind + ' preview thickness at 16%');
-    await expectSampleDimension(tick, 'width', 3.2, kind + ' preview length at 16%');
+  await expectSampleDimension(axis, 'width', .96, 'The preview track scales with the canvas');
+  for (const [kind, height, width] of [['chapter', 1.33, 3.6], ['section', 1.56, 2.592], ['highlight', 4.8, 5.16]]) {
+    const tick = axis.locator('..').locator(`[data-ruler-kind="${kind}"]`);
+    await expectSampleDimension(tick, 'height', height * .16, kind + ' preview thickness at 16%');
+    await expectSampleDimension(tick, 'width', width * .16, kind + ' preview length at 16%');
   }
   await previewZoom.fill('100');
   await selectRule('summaryTitle');
@@ -642,6 +643,8 @@ async function editFormula(id, formula) {
 
 async function dragPoint(id, dx, dy, cancel) {
   const control = point(id);
+  const role = { base: 'resize-height', threshold: 'resize-width', 'point-1': 'draggable' }[id];
+  await expectCursor(control, role);
   await control.scrollIntoViewIfNeeded();
   const box = await control.boundingBox();
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
@@ -651,6 +654,7 @@ async function dragPoint(id, dx, dy, cancel) {
   }, { once: true }));
   await page.mouse.down();
   assert.equal(await control.getAttribute('data-active'), 'true', 'The dragged handle owns a gesture');
+  await expectCursor(control, role === 'draggable' ? 'dragging' : role);
   await page.mouse.move(x + dx, y + dy, { steps: 5 });
   if (cancel === 'Escape') await page.keyboard.press('Escape');
   else if (cancel) await control.evaluate((el, event) => {
@@ -661,6 +665,7 @@ async function dragPoint(id, dx, dy, cancel) {
   }, cancel);
   if (cancel === 'lostpointercapture') await page.mouse.move(x + dx + 1, y + dy);
   await page.mouse.up();
+  await expectCursor(control, role);
 }
 
 async function reload() {
@@ -687,6 +692,7 @@ try {
       width: 520, height: 335, position: { x: i < 2 ? 0 : 535, y: i % 2 * 355 },
       data: { ...data, nodeNumber: i + 1, detailLevel,
         generatedAts: ['2026-05-01T00:00:00Z'], reasonings: ['Reviewing the question.'],
+        insertedAnswers: id === 'reading' ? [{ origin: 'material' }] : undefined,
         agentActivities: id === 'activity' ? [[{ id: 'step', kind: 'reasoning', status: 'completed',
           text: 'Reviewing the question.', startedAt: 1000, endedAt: 3000 }]] : undefined } }));
     nodes.push({ ...nodes[3], id: 'compact-file', position: { x: 15, y: 730 }, data: { ...nodes[3].data,
@@ -717,6 +723,14 @@ try {
   await checkOverviewAndFixedInput();
   await checkRuleBindings();
   await editFormula('edgeStroke', '3 * max(z,.5)');
+  const stage = settingsPanel.locator('[data-property-preview="edgeStroke"]');
+  await stage.hover({ position: { x: 12, y: 12 } });
+  await expectCursor(stage, 'draggable');
+  await page.mouse.down();
+  await expectCursor(stage, 'dragging');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expectCursor(stage, 'draggable');
   await functionZoom.fill('0.5');
   const sourceMeasurement = settingsPanel.locator('[data-property-measurement="edgeStroke"] dd');
   near(parseFloat(await sourceMeasurement.first().innerText()), 3, 'The 100% reference uses the pending source formula even at a different preview zoom');
@@ -760,6 +774,7 @@ try {
   assert.equal(await storedSettings(), initialSettings);
   await text.fill('');
   assert.equal(await text.getAttribute('aria-invalid'), 'true');
+  await expectCursor(point('point-1'), 'neutral');
   near(await ruleValue(), lastValid, 'Invalid input preserves the last valid curve');
   await page.screenshot({ path: output + '/function-error.png' });
   for (const key of ['Enter', 'Escape']) {
@@ -790,14 +805,15 @@ try {
   assert.match(await derivedDetail.locator('[data-property-source-expression]').innerText(), /3\s*\*\s*max\s*\(\s*z\s*,\s*0?\.5\s*\)/,
     'The derived explanation displays the applied source expression');
   await previewZoom.fill('25');
-  near(await ruleValue(), 1.5, 'Highlight thickness uses the current source floor, including overrides');
+  const derivedFloor = 3 * .5 * 1.04 * .6;
+  near(await ruleValue(), derivedFloor, 'Highlight thickness uses the current source floor, including overrides');
   let derivedHeight;
   const derivedDeadline = Date.now() + 2000;
   do {
     await settle();
     derivedHeight = (await unscaledSampleBox(ruleSample('rulerHighlightThickness'))).height;
-  } while (Math.abs(derivedHeight - 1.5) >= .15 && Date.now() < derivedDeadline);
-  near(derivedHeight, 1.5, 'The real highlight specimen matches the current source expression');
+  } while (Math.abs(derivedHeight - derivedFloor) >= .15 && Date.now() < derivedDeadline);
+  near(derivedHeight, derivedFloor, 'The real highlight specimen matches the current source expression');
   await assertPropertyDetail(page, routes.find(route => route.id === 'rulerHighlightThickness'), { expanded: true });
   assert.equal(await storedSettings(), appliedEdgeSettings, 'Inspecting a derived property does not write a configuration');
   await editFormula('edgeHit', '14');
@@ -937,9 +953,11 @@ try {
   for (const zoom of [.5, 1, 2]) {
     await setZoom(zoom);
     for (const [node, selector] of [['markdown', '.markdown-body'], ['link', '.material-link-title'],
-      ['file', '.material-node-name'], ['python', '[data-runnable-source-view]'], ['python', '.runnable-stdout']]) {
+      ['python', '[data-runnable-source-view]'], ['python', '.runnable-stdout']]) {
       near(await screenFont(card(node).locator(selector)), 16 * Math.min(1, zoom), node + ' reading role at ' + zoom);
     }
+    near(await screenFont(card('file').locator('.material-node-name')),
+      14 * Math.min(1, zoom), 'File node header title at ' + zoom);
     near(await screenFont(card('file').locator('.material-node-name + .material-file-name')),
       14 * Math.min(1, zoom), 'Secondary filename next to the node title at ' + zoom);
     near(await screenFont(originalText), 20 * zoom, 'Authored document size at ' + zoom);
@@ -955,7 +973,7 @@ try {
   for (const zoom of [.5, 1, 2]) {
     await setZoom(zoom);
     near(await screenFont(card('file').locator('.material-file-name')),
-      16 * Math.min(1, zoom), 'Primary filename at ' + zoom);
+      14 * Math.min(1, zoom), 'Primary filename at ' + zoom);
   }
   await page.setViewportSize({ width: 420, height: 900 });
   await page.evaluate(async () => {

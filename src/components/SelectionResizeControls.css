@@ -7,7 +7,7 @@
 }
 .selection-region, .selection-resizer { position: absolute; z-index: var(--selection-above-graph); pointer-events: none; }
 .selection-resizer { z-index: calc(var(--selection-above-graph) + 1); }
-.react-flow[data-drawing-marquee] :is(.selection-region, .selection-region-grips, .selection-resizer, [data-selection-target-control]) { visibility: hidden; }
+[data-drawing-marquee] :is(.selection-region, .selection-region-grips, .selection-resizer, [data-selection-target-control]) { visibility: hidden; }
 .react-flow__edge[data-selection-preview] .react-flow__edge-path { stroke: var(--color-accent) !important; opacity: 1 !important; stroke-width: var(--canvas-selection-preview-stroke, 2px) !important; }
 [data-selection-region-surface] { box-shadow: inset 0 0 0 var(--selection-pixel) var(--color-accent); background: var(--xy-selection-background-color, var(--xy-selection-background-color-default)); }
 .selection-region[data-selection-region-mode="editing"] { z-index: var(--selection-below-graph); }
@@ -25,9 +25,11 @@
 .react-flow[data-selection-additive] .selection-resizer[data-single-selection-move] > .selection-move-surface,
 .react-flow[data-selection-additive] .selection-region-grips > [data-resize-edge]:not([data-resize-active]) { pointer-events: none; }
 .selection-region-hit:focus-visible { outline: calc(2 * var(--selection-pixel)) solid var(--color-accent); }
-.react-flow:has([data-selection-region-surface], .react-flow__selection) .react-flow__nodesselection-rect { visibility: hidden; }
+[data-drawing-marquee] .react-flow__nodesselection-rect,
+.react-flow:is([data-selection-overlay], [data-group-controls]) .react-flow__nodesselection-rect { visibility: hidden; }
 /* Live hits during a marquee are a preview. Only the committed editing target owns grips. */
-.react-flow:has([data-selection-resizer], .react-flow__selection) .react-flow__node.selected .react-flow__resize-control { display: none; }
+[data-drawing-marquee] .react-flow__node.selected .react-flow__resize-control,
+.react-flow:is([data-selection-overlay='marquee'], [data-group-controls]) .react-flow__node.selected .react-flow__resize-control { display: none; }
 .selection-move-surface { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; pointer-events: auto; touch-action: none; background: transparent; }
 .selection-move-surface:focus-visible { outline: calc(2 * var(--selection-pixel)) solid var(--color-accent); outline-offset: calc(2 * var(--selection-pixel)); }
 [data-selection-region-surface]:is([data-zero-width], [data-zero-height])::before {
@@ -41,15 +43,6 @@
 .selection-region-resize { left: 0; top: 0; }
 .selection-region-resize .resize-grip-both { transform: rotate(180deg) translate(calc(-6px / var(--resize-scale)), calc(-6px / var(--resize-scale))); }
 
-
-/* A nonzero reduced-motion duration would interpolate SVG d and CSS translate
-   one frame behind the pointer, even on elements with no authored transition. */
-@media (prefers-reduced-motion: reduce) {
-  [data-group-move-controls] :is(.selection-region, .selection-region-grips, .selection-resizer,
-    .react-flow__node, [data-graph-edge], [data-graph-edge] path, .react-flow__edgelabel-renderer > div) {
-    transition-duration: 0s !important;
-  }
-}
 .selection-region-grips[data-point] > [data-selection-region-edge='bottom-right'] {
   width: calc(var(--resize-hit-size) / var(--resize-scale)); height: calc(var(--resize-hit-size) / var(--resize-scale));
   left: 0; top: 0; right: auto; bottom: auto; transform: translate(-50%, -50%);

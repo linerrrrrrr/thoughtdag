@@ -13,13 +13,13 @@ export function RulePropertyFields({ rule, onSelect }: { rule: DesignRule; onSel
   const selected = rule.typeMetric;
   if (selected) return <div className="rule-settings-fields">
     <label className="rule-settings-dimension"><span className="settings-field-title">{t('canvasType.typeRole')}</span>
-      <select value={rule.id} data-rule-role onChange={event => onSelect(event.currentTarget.value)}>
+      <select data-editor="field" value={rule.id} data-rule-role onChange={event => onSelect(event.currentTarget.value)}>
         {members.map(item => item.typeMetric?.metric === selected.metric && <option key={item.id} value={item.id}
           data-role={item.typeMetric.role}>{typeRoles[item.typeMetric.role][lang === 'zh' ? 0 : 1]}</option>)}
       </select>
     </label>
     <label className="rule-settings-dimension"><span className="settings-field-title">{t('canvasType.measure')}</span>
-      <select value={rule.id} data-rule-metric onChange={event => onSelect(event.currentTarget.value)}>
+      <select data-editor="field" value={rule.id} data-rule-metric onChange={event => onSelect(event.currentTarget.value)}>
         {members.map(item => item.typeMetric?.role === selected.role && <option key={item.id} value={item.id}>
           {t(`canvasType.metric.${item.typeMetric.metric}`)}</option>)}
       </select>
@@ -30,7 +30,7 @@ export function RulePropertyFields({ rule, onSelect }: { rule: DesignRule; onSel
     ? <CanvasLayoutChoices data-rule-choices="" label={t('canvasType.property')} value={rule.id}
       choices={members.map(item => ({ value: item.id, label: item.label[lang] }))} onChange={onSelect} />
     : <label className="rule-settings-choice"><span className="settings-field-title">{t('canvasType.property')}</span>
-      <select value={rule.id} data-rule-property onChange={event => onSelect(event.currentTarget.value)}>
+      <select data-editor="field" value={rule.id} data-rule-property onChange={event => onSelect(event.currentTarget.value)}>
         {members.map(item => <option key={item.id} value={item.id}>{item.label[lang]}</option>)}
       </select>
     </label>}</div>;
@@ -51,7 +51,7 @@ export function PropertySampleFields({ rule, view, context, onChange }: {
       const field = view[dimension];
       return <label key={dimension} className="rule-settings-dimension">
         <span className="settings-field-title">{t(`canvasType.example.${dimension}`)}</span>
-        <span className="rule-number-input"><input type="text" inputMode="decimal" value={field.text}
+        <span className="rule-number-input" data-editor-frame="field"><input data-editor="embedded" type="text" inputMode="decimal" value={field.text}
           data-rule-input={dimension} aria-invalid={field.invalid}
           onChange={event => onChange({ [dimension]: editNumericDraft(field, event.currentTarget.value, true) })} />
           <span>{t('canvasType.canvasPx')}</span></span>
@@ -60,7 +60,7 @@ export function PropertySampleFields({ rule, view, context, onChange }: {
     })}
     {axis && <>
       <label className="rule-settings-dimension"><span className="settings-field-title">{t('canvasType.placement')}</span>
-        <select value={pair.placement} data-rule-placement onChange={event => onChange({ pair: {
+        <select data-editor="field" value={pair.placement} data-rule-placement onChange={event => onChange({ pair: {
           ...pair, placement: event.currentTarget.value as NodePairInputs['placement'],
         } })}>
           <option value="auto">{t('canvasType.autoPlacement')}</option>
@@ -69,14 +69,14 @@ export function PropertySampleFields({ rule, view, context, onChange }: {
       </label>
       {pair.placement === 'auto' ? <>
         <label className="rule-settings-dimension"><span className="settings-field-title">{t('canvasLayout.direction')}</span>
-          <select value={pair.direction} data-rule-direction onChange={event => onChange({ pair: {
+          <select data-editor="field" value={pair.direction} data-rule-direction onChange={event => onChange({ pair: {
             ...pair, direction: event.currentTarget.value as NodePairInputs['direction'],
           } })}>
             {(['vertical', 'horizontal'] as const).map(key => <option key={key} value={key}>{t(`canvasLayout.${key}`)}</option>)}
           </select>
         </label>
         <label className="rule-settings-dimension"><span className="settings-field-title">{t('canvasLayout.density')}</span>
-          <select value={pair.density} data-rule-layout-density onChange={event => onChange({ pair: {
+          <select data-editor="field" value={pair.density} data-rule-layout-density onChange={event => onChange({ pair: {
             ...pair, density: event.currentTarget.value as NodePairInputs['density'],
           } })}>
             {(['compact', 'standard', 'relaxed'] as const).map(key => <option key={key} value={key}>{t(`canvasLayout.${key}`)}</option>)}
@@ -84,7 +84,7 @@ export function PropertySampleFields({ rule, view, context, onChange }: {
         </label>
       </> : geometry && <label className="rule-settings-dimension">
         <span className="settings-field-title">{t(axis === 'x' ? 'canvasType.startX' : 'canvasType.startY')}</span>
-        <span className="rule-number-input"><input type="text" inputMode="decimal"
+        <span className="rule-number-input" data-editor-frame="field"><input data-editor="embedded" type="text" inputMode="decimal"
           value={coordinates[coordinate]?.text ?? geometry.nextStart} data-rule-coordinate={axis}
           aria-invalid={coordinates[coordinate]?.invalid ?? false}
           onChange={event => {

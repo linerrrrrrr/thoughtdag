@@ -1,4 +1,5 @@
 // Cross-surface Markdown node edits, draft boundaries, responsive actions and read-only exports.
+import { clickNodeAction } from './fixtures/node-header-actions.mjs';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
@@ -62,8 +63,8 @@ try {
   const card = node('note-test');
   const canvasSurface = card.locator('[data-markdown-edit-surface]');
   const canvasInput = card.locator('[data-markdown-editor] textarea');
-  const sizedMarkdown = question => ({ ...fixture('note-test', 'markdown', question),
-    width: 500, height: 320, style: { width: 500, height: 320 } });
+  const sizedMarkdown = (question, width = 500, height = 320) => ({ ...fixture('note-test', 'markdown', question),
+    width, height, style: { width, height } });
   const blankPoint = () => canvasSurface.evaluate(surface => {
     const body = surface.querySelector('.material-content');
     const rect = body.getBoundingClientRect();
@@ -74,7 +75,7 @@ try {
     const frame = surface.getBoundingClientRect();
     return { x: x - frame.left, y: y - frame.top };
   });
-  await install([sizedMarkdown('')]);
+  await install([sizedMarkdown('', 280, 200)]);
   await canvasInput.press('Escape');
   // Initial selection can finish a camera animation after the empty editor
   // closes. Wait for stable node geometry before using a screen coordinate.
@@ -85,12 +86,41 @@ try {
   await canvasSurface.dblclick({ position: blank });
   assert.equal(await canvasInput.inputValue(), '');
   assert.equal(await canvasInput.evaluate(el => el === document.activeElement), true);
+  const canvasFooter = card.locator('[data-markdown-editor] .editor-actions');
+  const draftStatus = canvasFooter.getByRole('status');
+  assert.equal(await draftStatus.textContent(), '');
+  const cleanHeight = (await canvasFooter.boundingBox()).height;
+  await canvasInput.fill('Empty note draft');
+  assert.equal(await draftStatus.innerText(), '未保存');
+  assert.equal((await canvasFooter.boundingBox()).height, cleanHeight, 'A draft keeps the narrow footer on one row');
+  await draftStatus.getByText('未保存').hover();
+  const hint = page.getByRole('tooltip');
+  await hint.waitFor();
+  assert.match(await hint.innerText(), /保留草稿.*Esc.*放弃/);
+  await canvasInput.fill('');
+  assert.equal(await draftStatus.textContent(), '', 'Returning to the original text clears the indicator');
   await canvasInput.fill('Empty note draft');
   await outside();
   await canvasSurface.press('Enter');
   assert.equal(await canvasInput.inputValue(), 'Empty note draft');
-  await canvasInput.press('Escape');
+  assert.equal(await draftStatus.innerText(), '未保存');
+  const language = lang => page.evaluate(async lang => (await import('/src/i18n/index.ts')).useI18n.getState().setLang(lang), lang);
+  await language('en');
+  await install([sizedMarkdown('', 160, 120)]);
+  const cancel = canvasFooter.getByRole('button', { name: 'Cancel' });
+  const saveAction = canvasFooter.getByRole('button', { name: 'Save' });
+  assert.equal(await draftStatus.textContent(), 'Unsaved');
+  assert.equal((await cancel.boundingBox()).y, (await saveAction.boundingBox()).y);
+  assert.ok(await canvasInput.evaluate(el => el.clientHeight >= parseFloat(getComputedStyle(el).lineHeight)));
+  await canvasInput.press('Tab');
+  assert.equal(await cancel.evaluate(el => el === document.activeElement), true);
+  await hint.waitFor();
+  assert.match(await hint.innerText(), /Esc/);
+  await page.keyboard.press('Escape');
+  await language('zh');
+  assert.equal(await canvasSurface.getAttribute('aria-label'), '编辑 Markdown 节点');
   check('a blank, resized canvas Markdown node opens from empty paper and resumes a draft from the keyboard');
+  check('the draft indicator leaves room for both actions and a line of text at 160 × 120');
 
   const markdownEditor = node('note-test').locator('[data-markdown-editor]');
   await page.evaluate(() => { window.__testRerunCount = 0; window.__store.setState({ rerunNode: async () => { window.__testRerunCount++; } }); });
@@ -115,12 +145,14 @@ try {
   await page.keyboard.insertText(' Appended');
   assert.equal(await canvasInput.inputValue(), source + ' Appended');
   await canvasInput.press('Escape');
-  await card.locator('.material-header .material-label').dblclick();
-  assert.equal(await canvasInput.inputValue(), source);
-  await canvasInput.press('Escape');
   assert.equal(await card.locator('[data-markdown-edit]').count(), 0);
   await page.evaluate(() => window.__ui.getState().setReaderMode('dock'));
-  await card.locator('[data-open-export-reader]').click();
+  await card.locator('.material-header .material-label').dblclick();
+  await page.locator('[data-reader-docked]').waitFor();
+  assert.equal(await canvasInput.count(), 0, 'The header opens the reader while double-clicking the body edits in place');
+  await page.locator('[data-material-reader-close]').click();
+  await page.locator('[data-material-reader]').waitFor({ state: 'detached' });
+  await clickNodeAction(card, '[data-open-export-reader]');
   assert.equal(await canvasInput.count(), 0);
   const reader = page.locator('[data-material-reader]');
   const markdownSurface = reader.locator('[data-reader-body][data-markdown-edit-surface]');
@@ -140,11 +172,8 @@ try {
   await page.mouse.down();
   await page.mouse.move(line.right, line.y, { steps: 8 });
   await page.mouse.up();
-  assert.ok((await page.locator('[data-reader-askbar]').innerText()).includes('Saved paragraph.'));
-  const selectionComposer = page.locator('[data-reader-askbar] .reader-question-composer');
-  await selectionComposer.locator('textarea').blur();
-  await selectionComposer.click({ position: { x: 4, y: 10 } });
-  assert.equal(await selectionComposer.locator('textarea:focus').count(), 1);
+  await page.locator('[data-reader-clip-markdown]').waitFor();
+  assert.match(await page.evaluate(() => window.getSelection().toString()), /Saved paragraph\./);
   assert.equal(await markdownInput.count(), 0);
   await page.keyboard.press('Escape');
   const readerBox = await markdownSurface.boundingBox();
@@ -174,6 +203,7 @@ try {
   await page.evaluate(() => window.__rf.setViewport({ x: 120, y: 120, zoom: 1 }, {duration: 0}));
   await canvasSurface.dblclick();
   assert.equal(await markdownEditor.locator('textarea').inputValue(), '');
+  assert.equal(await draftStatus.innerText(), '未保存', 'An empty draft still differs from a saved note');
   await markdownEditor.locator('textarea').fill('Draft from the canvas');
   await outside();
   await page.evaluate(() => window.__ui.getState().setReaderNodeId('note-test'));
@@ -210,7 +240,7 @@ try {
     await markdownSurface.click();
     await markdownInput.fill('UNSAVED-DRAFT-ONLY\n' + 'Long editable paragraph.\n'.repeat(120));
     await markdownInput.evaluate(textarea => { textarea.scrollTop = textarea.scrollHeight; });
-    assert.equal(await reader.locator('[data-reader-question-bar]').count(), 0);
+    assert.equal(await reader.locator('[data-reader-follow-up-bar]').count(), 0);
     const box = await save.boundingBox();
     assert.ok(box && box.x >= 0 && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height);
     await markdownInput.press('Tab');

@@ -1,5 +1,5 @@
 .canvas-toolbar.mindmap-toolbar {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   width: max-content;
   overflow-x: auto;
   scrollbar-width: thin;
@@ -14,6 +14,13 @@
   height: calc(var(--spacing-control-size) + 4px);
 }
 .mindmap-toolbar .canvas-toolbar-button > .lucide { stroke-width: 1.7; }
+.mindmap-toolbar .topic-body-action {
+  width: auto;
+  gap: var(--spacing-control-gap);
+  padding-inline: 8px;
+  white-space: nowrap;
+  font-size: var(--text-control);
+}
 .mindmap-toolbar-divider {
   width: 1px;
   height: 20px;

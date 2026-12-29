@@ -4,7 +4,20 @@
 // persists connection identifiers only, never server credentials.
 const { randomUUID } = require('node:crypto');
 
-function failure(status, message) { return Object.assign(new Error(message), { status }); }
+function failure(status, message, reason) { return Object.assign(new Error(message), { status, reason }); }
+
+function serverError(connection, error) {
+  if (error.reason) return error;
+  const status = error.response?.status;
+  const auth = status === 401 || status === 403;
+  return failure(auth ? status : 502, connection.redact(error.message || 'Cannot reach the notebook server.'), auth ? 'auth' : 'offline');
+}
+
+function checkState(state) {
+  if (state === 'dead') throw failure(404, 'The selected kernel has stopped.', 'missing');
+  if (state === 'busy') throw failure(409, 'The selected kernel is busy. Wait until it is idle.', 'busy');
+  if (state !== 'idle') throw failure(409, 'The selected kernel is not ready. Try again shortly.', 'not-ready');
+}
 
 function serverAddress(baseUrl, suppliedToken) {
   if (typeof baseUrl !== 'string' || baseUrl.length > 8192) throw failure(400, 'Enter a server URL.');
@@ -37,33 +50,45 @@ function createJupyterRuntime({ services: suppliedServices, requestTimeoutMs = 1
   const services = () => suppliedServices || require('@jupyterlab/services');
   const get = id => {
     const connection = connections.get(id);
-    if (!connection) throw failure(404, 'This server connection has expired. Connect to the server again.');
+    if (!connection) throw failure(404, 'This server connection has expired. Connect to the server again.', 'expired');
     return connection;
   };
   const publicKernel = (connection, model) => {
     const entry = connection.kernels.get(model.id);
-    return { id: model.id, name: model.name, state: entry?.kernel.status || model.execution_state || 'unknown',
+    return { id: model.id, name: model.name, state: model.execution_state || 'unknown',
+      ...(connection.paths.has(model.id) && { path: connection.paths.get(model.id) }),
       connections: model.connections, owned: connection.owned.has(model.id), kernelGeneration: entry?.generation || 1 };
   };
   async function list(connectionId) {
     const connection = get(connectionId);
     const api = services();
     try {
-      const [specs, models] = await Promise.all([
-        api.KernelSpecAPI.getSpecs(connection.settings), api.KernelAPI.listRunning(connection.settings),
+      // Listing kernels must work with a token lacking session or spec access.
+      const optional = read => bounded(Promise.resolve().then(read), Math.min(requestTimeoutMs, 1500),
+        'Optional notebook metadata unavailable.').catch(() => undefined);
+      const models = await api.KernelAPI.listRunning(connection.settings);
+      const [specs, sessions] = await Promise.all([
+        optional(() => api.KernelSpecAPI.getSpecs(connection.settings)),
+        models.length ? optional(() => api.SessionAPI.listRunning(connection.settings)) : [],
       ]);
+      get(connectionId);
+      connection.paths.clear();
+      for (const session of sessions || []) {
+        const path = session.path || session.name;
+        if (session.kernel?.id && typeof path === 'string' && path) connection.paths.set(session.kernel.id, connection.redact(path));
+      }
       return { connectionId, baseUrl: connection.baseUrl,
-        kernelspecs: Object.values(specs.kernelspecs || {}).filter(Boolean).map(spec => ({
+        kernelspecs: Object.values(specs?.kernelspecs || {}).filter(Boolean).map(spec => ({
           name: spec.name, displayName: spec.display_name, language: spec.language,
         })), kernels: models.map(model => publicKernel(connection, model)) };
-    } catch (error) { throw failure(502, connection.redact(error.message || 'Cannot read server kernels.')); }
+    } catch (error) { throw serverError(connection, error); }
   }
   async function connect({ baseUrl, token }) {
     if (closed) throw failure(503, 'The execution host is closing.');
     const address = serverAddress(baseUrl, token);
     const existing = [...connections.values()].find(connection => connection.baseUrl === address.baseUrl && connection.settings.token === address.token);
     if (existing) return list(existing.id);
-    if (connections.size >= maxConnections) throw failure(429, 'Too many server connections. Restart the local host to clear unused connections.');
+    if (connections.size >= maxConnections) throw failure(429, 'Too many server connections. Disconnect an unused server first.');
     const api = services();
     const id = randomUUID();
     const redact = value => {
@@ -94,12 +119,15 @@ function createJupyterRuntime({ services: suppliedServices, requestTimeoutMs = 1
           { status: response.status, statusText: response.statusText, headers: { 'content-type': 'application/json' } });
       },
     });
-    connections.set(id, { id, baseUrl: address.baseUrl, settings, redact, kernels: new Map(), owned: new Set() });
+    connections.set(id, { id, baseUrl: address.baseUrl, settings, redact, kernels: new Map(), owned: new Set(), paths: new Map(), mutations: 0 });
     try { return await list(id); }
     catch (error) { connections.delete(id); throw error; }
   }
   function remember(connection, kernel) {
-    const entry = { kernel, generation: 1, restarting: false };
+    const entry = { kernel, generation: connection.kernels.get(kernel.id)?.generation || 1, restarting: false };
+    // A manually started kernel may reject its initial info before the caller
+    // requests an attach. The caller still sees the actual handshake result.
+    void kernel.info.then(() => { entry.initialized = true; }, () => {});
     connection.kernels.set(kernel.id, entry);
     kernel.statusChanged.connect((_, state) => {
       if ((state === 'restarting' || state === 'autorestarting') && !entry.restarting) {
@@ -109,46 +137,120 @@ function createJupyterRuntime({ services: suppliedServices, requestTimeoutMs = 1
     });
     return entry;
   }
-  async function attach(connectionId, kernelId) {
-    const connection = get(connectionId);
-    if (typeof kernelId !== 'string' || !kernelId || kernelId.length > 512) throw failure(400, 'Select an existing kernel.');
-    let entry = connection.kernels.get(kernelId);
-    if (!entry || entry.kernel.isDisposed) {
-      const api = services();
-      const model = await api.KernelAPI.getKernelModel(kernelId, connection.settings);
-      if (!model) throw failure(404, 'The selected kernel is no longer available.');
-      entry = remember(connection, new api.KernelConnection({ model, serverSettings: connection.settings, handleComms: false }));
+  async function verifyPython(connection, entry, fresh) {
+    const { kernel } = entry;
+    // The client sends kernel_info on the first socket open. Its info promise
+    // caches that reply forever, so subsequent attaches need a fresh probe.
+    const probe = async () => {
+      if (fresh || !entry.initialized) return kernel.info;
+      if (kernel.connectionStatus === 'disconnected') await kernel.reconnect();
+      return (await kernel.requestKernelInfo())?.content;
+    };
+    if (!entry.checking) {
+      let disposed;
+      const stopped = new Promise(resolve => { disposed = () => resolve(undefined); });
+      kernel.disposed.connect(disposed);
+      entry.checking = bounded(Promise.race([probe(), stopped]), requestTimeoutMs, 'The selected kernel did not respond.')
+        .finally(() => { kernel.disposed.disconnect(disposed); entry.checking = undefined; });
     }
-    return { connection, entry };
+    let info;
+    try { info = await entry.checking; }
+    catch {
+      get(connection.id);
+      const connected = kernel.connectionStatus === 'connected';
+      // Drop unanswered probes and stop background socket retries. Never
+      // abandon a submitted request or an explicit restart to clean a probe.
+      if (!entry.executing && !entry.restarting) kernel.dispose();
+      if (!connected) throw failure(502, 'Cannot connect to the selected kernel.', 'offline');
+      throw failure(504, 'The selected kernel did not respond.', 'not-ready');
+    }
+    get(connection.id);
+    if (kernel.connectionStatus !== 'connected') throw failure(502, 'The selected kernel is disconnected.', 'offline');
+    checkState(kernel.status);
+    if (info?.status !== 'ok' || !info.language_info?.name) throw failure(409, 'The kernel did not report its language.', 'not-ready');
+    if (String(info.language_info.name).toLowerCase() !== 'python') throw failure(409, 'Select a Python kernel.', 'language');
+    entry.verified = true;
+  }
+  async function attach(connectionId, kernelId, verify = false) {
+    const connection = get(connectionId);
+    if (typeof kernelId !== 'string' || !kernelId || kernelId.length > 512 || kernelId === '.' || kernelId === '..') {
+      throw failure(400, 'Select an existing kernel.', 'missing');
+    }
+    let entry = connection.kernels.get(kernelId);
+    let model;
+    let fresh = false;
+    if (verify || !entry || entry.kernel.isDisposed) {
+      const api = services();
+      try { model = await api.KernelAPI.getKernelModel(kernelId, connection.settings); }
+      catch (error) { throw serverError(connection, error); }
+      get(connectionId);
+      if (model?.id !== kernelId) throw failure(404, 'The selected kernel is no longer available.', 'missing');
+      entry = connection.kernels.get(kernelId);
+      // A newly created kernel may remain "starting" until its first
+      // kernel_info request. Only the ID returned by our POST gets this grace.
+      const starting = model.execution_state === 'starting' && connection.owned.has(kernelId) && !entry?.verified;
+      if (verify && !starting && model.execution_state && model.execution_state !== 'unknown') checkState(model.execution_state);
+      if (!entry || entry.kernel.isDisposed) {
+        entry = remember(connection, new api.KernelConnection({ model, serverSettings: connection.settings, handleComms: false }));
+        fresh = true;
+      }
+    }
+    if (verify) await verifyPython(connection, entry, fresh);
+    return { connection, entry, model };
+  }
+  async function kernelAttach({ connectionId, kernelId }) {
+    const { connection, entry, model } = await attach(connectionId, kernelId, true);
+    return { kernel: publicKernel(connection, { ...model, execution_state: entry.kernel.status }) };
   }
   async function start({ connectionId, kernelName, path }) {
     const connection = get(connectionId);
     if (typeof kernelName !== 'string' || !kernelName || kernelName.length > 512) throw failure(400, 'Select a kernel specification.');
     if (path !== undefined && (typeof path !== 'string' || path.length > 4096 || path.includes('\0'))) throw failure(400, 'Invalid server working directory.');
     const api = services();
-    const model = await api.KernelAPI.startNew({ name: kernelName, ...(path !== undefined && path !== '' && { path }) }, connection.settings);
+    let model;
+    connection.mutations++;
+    try { model = await api.KernelAPI.startNew({ name: kernelName, ...(path !== undefined && path !== '' && { path }) }, connection.settings); }
+    catch (error) { throw serverError(connection, error); }
+    finally { connection.mutations--; }
+    get(connectionId);
     connection.owned.add(model.id);
     remember(connection, new api.KernelConnection({ model, serverSettings: connection.settings, handleComms: false }));
     return { kernel: publicKernel(connection, model) };
   }
   async function restart({ connectionId, kernelId }) {
-    const { connection, entry } = await attach(connectionId, kernelId);
-    const before = entry.generation;
-    await bounded(entry.kernel.restart(), requestTimeoutMs * 2, 'Kernel restart was requested but is not yet confirmed.');
-    await bounded(entry.kernel.requestKernelInfo(), requestTimeoutMs, 'The restarted kernel has not become ready.');
-    if (entry.generation === before) entry.generation++;
-    return { kernel: publicKernel(connection, entry.kernel.model) };
+    const connection = get(connectionId);
+    connection.mutations++;
+    try {
+      const { entry } = await attach(connectionId, kernelId);
+      const before = entry.generation;
+      await bounded(entry.kernel.restart(), requestTimeoutMs * 2, 'Kernel restart was requested but is not yet confirmed.');
+      const reply = await bounded(entry.kernel.requestKernelInfo(), requestTimeoutMs, 'The restarted kernel has not become ready.');
+      if (reply?.content?.status !== 'ok' || entry.kernel.connectionStatus !== 'connected') {
+        throw failure(409, 'The restart could not be confirmed.', 'not-ready');
+      }
+      if (entry.generation === before) entry.generation++;
+      // A renewed token can give the same kernel a second client. Retire
+      // futures on the old channel only after the restart is confirmed.
+      for (const other of connections.values()) {
+        if (other === connection || other.baseUrl !== connection.baseUrl) continue;
+        const old = other.kernels.get(kernelId);
+        if (old) { old.generation++; old.kernel.dispose(); }
+      }
+      return { kernel: publicKernel(connection, { ...entry.kernel.model, execution_state: entry.kernel.status }) };
+    } finally { connection.mutations--; }
   }
   async function interrupt({ connectionId, kernelId }) {
     const { entry } = await attach(connectionId, kernelId);
     await entry.kernel.interrupt();
   }
   async function execute(environment, source, handlers) {
-    const { connection, entry } = await attach(environment.connectionId, environment.kernelId);
+    // Managed notebooks have a private client and their own startup checks.
+    const external = environment.type === 'jupyter';
+    const { connection, entry } = await attach(environment.connectionId, environment.kernelId, external);
     const { kernel } = entry;
-    await bounded(kernel.info, requestTimeoutMs, 'The kernel did not become ready. No code was submitted.');
-    if (kernel.connectionStatus !== 'connected') throw failure(409, 'The kernel is disconnected. No code was submitted.');
-    if (kernel.status !== 'idle') throw failure(409, 'The selected kernel is busy or restarting. Wait until it is idle.');
+    if (!external) await bounded(kernel.info, requestTimeoutMs, 'The kernel did not become ready. No code was submitted.');
+    if (kernel.connectionStatus !== 'connected') throw failure(409, 'The kernel is disconnected. No code was submitted.', 'offline');
+    checkState(kernel.status);
     const identity = { type: 'jupyter', connectionId: connection.id, baseUrl: connection.baseUrl,
       kernelId: kernel.id, kernelName: kernel.name, kernelGeneration: entry.generation, shared: true,
       owned: connection.owned.has(kernel.id) };
@@ -157,6 +259,7 @@ function createJupyterRuntime({ services: suppliedServices, requestTimeoutMs = 1
     // and resolves only after reply + idle; do not reimplement that protocol.
     const future = kernel.requestExecute({ code: source, silent: false, store_history: true,
       user_expressions: {}, allow_stdin: false, stop_on_error: true }, false);
+    entry.executing = true;
     handlers.onMessageId?.(future.msg.header.msg_id);
     const connectionChanged = (_, state) => handlers.onConnection(state);
     kernel.connectionStatusChanged.connect(connectionChanged);
@@ -173,29 +276,44 @@ function createJupyterRuntime({ services: suppliedServices, requestTimeoutMs = 1
       return { status: kernel.status === 'dead' ? 'error' : 'unknown', exitCode: null,
         error: connection.redact(error.message || 'The execution result could not be confirmed.'), environment: identity };
     } finally {
+      entry.executing = false;
       kernel.connectionStatusChanged.disconnect(connectionChanged);
       // Retain the official future briefly for late background-thread output.
       // Output remains associated with the original run, never the next run.
       while (lateFutures.size >= 64) {
-        const [old, oldTimer] = lateFutures.entries().next().value;
-        clearTimeout(oldTimer);
+        const [old, retained] = lateFutures.entries().next().value;
+        clearTimeout(retained.timer);
         old.dispose();
         lateFutures.delete(old);
       }
-      const timer = setTimeout(() => { future.dispose(); lateFutures.delete(future); }, 60000);
-      timer.unref?.();
-      lateFutures.set(future, timer);
+      if (closed || !connections.has(connection.id)) future.dispose();
+      else {
+        const timer = setTimeout(() => { future.dispose(); lateFutures.delete(future); }, 60000);
+        timer.unref?.();
+        lateFutures.set(future, { timer, connection });
+      }
     }
+  }
+  function disconnect(connectionId) {
+    const connection = get(connectionId);
+    if (!closed && (connection.mutations || [...connection.kernels.values()].some(entry => entry.executing))) {
+      throw failure(409, 'Finish or resolve active runs before disconnecting this server.', 'active');
+    }
+    connections.delete(connectionId);
+    for (const [future, retained] of lateFutures) if (retained.connection === connection) {
+      clearTimeout(retained.timer);
+      future.dispose();
+      lateFutures.delete(future);
+    }
+    // Disposing a client never shuts down an attached external kernel.
+    for (const { kernel } of connection.kernels.values()) kernel.dispose();
+    return { disconnected: true };
   }
   async function close() {
     closed = true;
-    for (const [future, timer] of lateFutures) { clearTimeout(timer); future.dispose(); }
-    lateFutures.clear();
-    for (const connection of connections.values()) for (const { kernel } of connection.kernels.values()) kernel.dispose();
-    connections.clear();
-    // Disposing a client never shuts down an attached external kernel.
+    for (const id of connections.keys()) disconnect(id);
   }
-  return { connect, list, start, restart, interrupt, execute, close,
+  return { connect, list, kernelAttach, disconnect, start, restart, interrupt, execute, close,
     sanitize: message => [...connections.values()].reduce((text, connection) => connection.redact(text), String(message || 'Execution operation failed.')),
     key: environment => JSON.stringify(['jupyter', get(environment.connectionId).baseUrl, environment.kernelId]),
     connections: () => [...connections.values()].map(({ id, baseUrl }) => ({ id, baseUrl })) };

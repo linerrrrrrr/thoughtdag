@@ -3,7 +3,7 @@ import { isNotebook } from './notebook';
 import { hasNativeOfficeSource } from './office-formats';
 import { normalizeConversationGraph } from './normalize-graph';
 import { splitLegacyFileNodes } from './single-file-nodes';
-import { isViewerMode } from './viewer-mode';
+import { isOverviewViewer, isViewerMode } from './viewer-mode';
 import { insertedOrigins } from './answer-assets';
 import { activityWithoutMediaData } from './activity-media';
 
@@ -19,7 +19,9 @@ export function isLocalViewerOrigin(location: Pick<Location, 'protocol' | 'hostn
   return location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]', '::1'].includes(location.hostname);
 }
 
-export const isViewerUnavailable = isViewerMode && !isLocalViewerOrigin(window.location);
+// Only URL shares are limited to local origins. The overview frame receives
+// an in-memory graph from its parent and never decodes a shared link.
+export const isViewerUnavailable = isViewerMode && !isOverviewViewer && !isLocalViewerOrigin(window.location);
 
 const b64url = {
   encode(bytes: Uint8Array): string {
@@ -76,6 +78,7 @@ export async function buildViewerLink(nodes: ThoughtNode[], edges: ThoughtEdge[]
       selected: false,
       data: {
         ...n.data,
+        mindMap: n.data.mindMap && { ...n.data.mindMap, figures: undefined, bodyDocument: undefined },
         isLoading: false, isEditing: false, isEditingResponse: false, reasoning: undefined,
         codexVisuals: undefined,
         previousAgentSessions: undefined,
@@ -107,7 +110,7 @@ export async function decodeViewerHash(hash: string): Promise<ViewerPayload> {
 /** Boot path for viewer mode: silence persistence, then load the graph from
     the hash straight into the in-memory store. Replaces bootProjects(). */
 export async function bootViewer(): Promise<void> {
-  if (isViewerUnavailable) return;
+  if (isViewerUnavailable || isOverviewViewer) return;
   // (persistence is already a no-op: store/index.ts picks the storage by
   // isViewerMode at creation time, so no early set() can race this boot)
   const { useStore } = await import('../store');

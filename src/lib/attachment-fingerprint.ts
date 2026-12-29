@@ -10,5 +10,5 @@ export function attachmentFingerprint(att: Attachment): string {
 export function attachmentContextKey(att: Attachment): string {
   return JSON.stringify([attachmentFingerprint(att), att.editedText ?? null, att.editedHtml ?? null,
     att.editedDocxRevision ?? null,
-    att.extractedBy === 'manual' ? att.extractedText ?? att.content : null]);
+    att.extractedBy === 'manual' || att.transcript ? att.extractedText ?? att.content : null]);
 }

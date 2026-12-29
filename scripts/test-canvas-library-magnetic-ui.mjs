@@ -1,6 +1,7 @@
 // Exercise the production library and storage boundary with an isolated catalog.
 // Run directly for a focused fixture; importing this file only exports the checks.
 import assert from 'node:assert/strict';
+import { expectCursor } from './fixtures/cursor.mjs';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -193,6 +194,23 @@ async function checkDragSurfaceIsolation(page, ids, output, openLibrary) {
   const nav = library(page).locator('aside');
   await folder(page, ids.folder).click();
   await frames(page);
+  const source = card(page, ids.source);
+  const open = source.locator('.canvas-library-card-open');
+  const folderRow = nav.locator('[data-library-folder-row="' + ids.folder + '"]');
+  const sidebar = sidebarCanvas(page, ids.source);
+  await expectCursor(nav, 'neutral');
+  await expectCursor(main(page), 'neutral');
+  await expectCursor(folderRow, 'draggable');
+  await expectCursor(sidebar, 'draggable');
+  await expectCursor(source, 'draggable');
+  await expectCursor(open, 'draggable');
+  await page.evaluate(() => window.__projects.setState({ switching: true }));
+  await frames(page);
+  await expectCursor(folderRow, 'neutral');
+  await expectCursor(sidebar, 'neutral');
+  await expectCursor(open, 'neutral');
+  await page.evaluate(() => window.__projects.setState({ switching: false }));
+  await frames(page);
   const before = await catalog(page), mainBefore = await cardLayout(page);
   const row = sidebarCanvas(page, ids.source).locator('..');
   const sourceBounds = await row.boundingBox();
@@ -200,6 +218,10 @@ async function checkDragSurfaceIsolation(page, ids, output, openLibrary) {
   const target = { x: targetBounds.x + targetBounds.width * .55, y: targetBounds.y + targetBounds.height * .85 };
   await pointerDrag(page, sidebarCanvas(page, ids.source), target, { release: false, hold: 400 });
   await checkSidebarAvatar(page, sourceBounds, row);
+  await expectCursor(nav, 'dragging');
+  await expectCursor(sidebar, 'dragging');
+  await expectCursor(main(page), 'neutral');
+  await expectCursor(open, 'draggable');
   assert.equal(await nav.getAttribute('data-library-dragging'), ids.source, 'The directory owns its active pointer gesture');
   assert.equal(await main(page).getAttribute('data-library-dragging'), null, 'The main pane does not adopt a directory gesture');
   assert.equal(await main(page).locator('.is-drag-placeholder').count(), 0, 'A directory preview does not hide any overview card');
@@ -208,6 +230,8 @@ async function checkDragSurfaceIsolation(page, ids, output, openLibrary) {
   if (output) await page.screenshot({ path: join(output, 'magnetic-sidebar-drag.png') });
   await page.keyboard.press('Escape'); await page.mouse.up();
   await page.locator('.canvas-library-drag-preview').waitFor({ state: 'hidden' });
+  await expectCursor(nav, 'neutral');
+  await expectCursor(sidebar, 'draggable');
   assert.equal(await nav.locator('.is-drag-placeholder').count(), 0, 'Directory cancellation removes its placeholder');
   assert.equal(await page.locator('[data-library-preview-dialog]').count(), 0, 'Long-press cancellation suppresses the release click');
   assert.deepEqual(await catalog(page), before);
@@ -279,12 +303,20 @@ async function checkDragSurfaceIsolation(page, ids, output, openLibrary) {
   }, { release: false });
   await frames(page, 12);
   assert.equal(await page.locator('.canvas-library-drag-preview .canvas-library-card').count(), 1, 'A main-pane gesture keeps its overview-card appearance');
+  await expectCursor(main(page), 'dragging');
+  await expectCursor(source, 'dragging');
+  await expectCursor(open, 'dragging');
+  await expectCursor(nav, 'neutral');
+  await expectCursor(sidebar, 'draggable');
   assert.equal(await nav.evaluate(el => el.scrollTop), 0, 'A main-pane gesture cannot auto-scroll the directory');
   assert.equal(await nav.getAttribute('data-library-dragging'), null, 'The directory does not adopt a main-pane gesture');
   assert.equal(await nav.locator('.is-drag-placeholder,[data-library-drop]').count(), 0, 'A main-pane gesture creates no directory placeholder or target');
   assert.equal(await sidebarCanvas(page, ids.source).evaluate(el => getComputedStyle(el).visibility), 'visible');
   await page.mouse.up();
   await page.locator('.canvas-library-drag-preview').waitFor({ state: 'hidden' });
+  await expectCursor(main(page), 'neutral');
+  await expectCursor(source, 'draggable');
+  await expectCursor(open, 'draggable');
   assert.deepEqual(await catalog(page), beforeCardCrossing, 'Dropping an overview card in the directory cancels the placement');
   assert.equal(await page.locator('[data-library-preview-dialog]').count(), 0, 'Cross-pane cancellation suppresses preview clicks');
   await page.setViewportSize({ width: 1874, height: 988 });
@@ -360,6 +392,8 @@ async function checkSidebarDropTargets(page, ids) {
     }, cancellation);
     await page.mouse.up();
     await page.locator('.canvas-library-drag-preview').waitFor({ state: 'hidden' });
+    await expectCursor(nav, 'neutral');
+    await expectCursor(sidebarCanvas(page, ids.source), 'draggable');
     assert.equal(await nav.locator('.is-drag-placeholder,[data-library-drop]').count(), 0, `${cancellation} clears directory previews and targets`);
     assert.equal(await nav.getAttribute('data-library-dragging'), null, `${cancellation} releases directory ownership`);
     assert.deepEqual(await catalog(page), before, `${cancellation} never saves the pending directory order`);
@@ -377,6 +411,7 @@ async function resizeDrag(page, target, delta, { cancel = false } = {}) {
   await page.mouse.down();
   await page.mouse.move(x + delta, y, { steps: 10 });
   await frames(page);
+  assert.equal(await main(page).evaluate(el => getComputedStyle(el).cursor), 'ew-resize');
   if (cancel) await page.keyboard.press('Escape');
   await page.mouse.up();
   await frames(page);
@@ -798,7 +833,8 @@ export async function checkLibraryMagnetic(page, { openLibrary, ready, ids, outp
   await library(page).locator('[data-library-archived]').click();
   const archivedCard = card(page, ids.archived);
   await archivedCard.waitFor();
-  assert.equal(await archivedCard.getAttribute('data-cursor'), 'neutral', 'Archived cards do not advertise dragging');
+  await expectCursor(archivedCard, 'neutral');
+  await expectCursor(archivedCard.locator('.canvas-library-card-open'), 'action');
   assert.equal(await main(page).locator('[data-library-create-slot]').count(), 0, 'Archive never offers creation');
   const archivedBefore = (await catalog(page)).projects.find(project => project.id === ids.archived);
   await archivedCard.locator('[data-library-restore]').click();

@@ -1,21 +1,101 @@
-.node-context-sources-trigger {
-  display: inline-flex;
+/* Keep the source label clear of the central port and outside the reading flow. */
+.node-border-labels {
+  /* Convert the distance from the shell's padding edge to its outline center into label units. */
+  --label-edge-center: calc(var(--node-shell-stroke, 1px) + var(--node-selection-offset, 0px) + var(--node-selection-stroke, 0px) / 2);
+  --label-inset: calc(-1 * var(--label-edge-center) / var(--node-interior-scale, 1));
+  --label-overhang: .5px;
+  --label-port-width: var(--port-hit-width);
+  --label-port-clearance: calc(var(--label-port-width) / 2 / var(--node-interior-scale, 1));
+  position: absolute;
+  inset: var(--label-inset) var(--label-inset) auto;
+  /* Include the outer half-pixel ring at both ends of the measured height. */
+  padding-block: var(--label-overhang);
+  transform: translateY(-61.8%);
+  z-index: 13;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: var(--spacing-control-size);
-  padding: 4px 6px;
-  border-radius: var(--radius-control);
-  color: var(--color-ink-muted);
+  pointer-events: none;
+  container: node-labels / inline-size;
+}
+.node-border-labels:empty { display: none; }
+[data-node-overview-surface] > .node-border-labels { --label-port-width: var(--overview-port-hit-width); }
+[data-connection-layout='dock'] > .node-border-labels { grid-column: 2; }
+.node-reference-label {
+  --label-padding: var(--spacing-related);
+  /* 50cqi reaches the top port. In translateX, 100% is the label's border box. */
+  --label-corner: min(16px, 7cqi);
+  --label-port-gap: min(10cqi, var(--label-port-clearance));
+  --label-free: calc(50cqi - 100% - 2 * var(--label-overhang));
+  /* Align the 38.2% points, stopping at the divider after the fold button. */
+  --label-start: calc(var(--label-free) * .382);
+  max-width: calc(50cqi - var(--label-corner) - var(--label-port-gap) - 2 * var(--label-overhang));
+  transform: translateX(clamp(var(--label-corner),
+    min(var(--label-start), var(--header-divider-center, 50cqi)),
+    var(--label-free) - var(--label-port-gap)));
+  margin-inline: var(--label-overhang);
+  min-width: 0;
+  pointer-events: auto;
+  display: inline-flex;
+  border: 1px solid var(--color-accent);
+  /* Extend the stroke without moving either button or the divider. */
+  box-shadow: 0 0 0 var(--label-overhang) var(--color-accent);
+  border-radius: var(--radius-tag);
+  background: var(--color-card);
   font-size: var(--text-control);
   line-height: var(--text-control--line-height);
   white-space: nowrap;
 }
-.node-context-sources-trigger:hover { background: var(--color-wash); color: var(--color-ink); }
-.node-context-sources-trigger[aria-expanded='true'] {
-  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
-  color: var(--color-accent);
+.node-reference-label:has(> .node-reference-code:only-child) {
+  --label-start: calc(50cqi * (1 - .618) * (1 - .618));
 }
-.node-context-sources-trigger:focus-visible,
+.node-reference-label > :is(.node-reference-code, .node-context-sources-trigger) {
+  min-width: 0;
+  padding: 1px var(--label-padding);
+  border-radius: inherit;
+}
+.node-reference-code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.node-context-sources-trigger {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--color-accent-strong);
+}
+.node-reference-code + .node-context-sources-trigger::before {
+  content: "";
+  width: 1px;
+  height: 1em;
+  margin-inline: calc(-1 * var(--label-padding)) var(--label-padding);
+  background: var(--color-line);
+}
+.node-context-count { display: none; }
+@container node-labels (width < 430px) {
+  .node-reference-label { --label-padding: 5px; }
+}
+@container node-labels (width < 360px) {
+  .node-context-count + span { display: none; }
+  .node-context-count { display: inline-flex; align-items: center; gap: var(--spacing-control-gap); }
+}
+@container node-labels (width < 410px) {
+  .node-context-count:lang(en) + span { display: none; }
+  .node-context-count:lang(en) { display: inline-flex; align-items: center; gap: var(--spacing-control-gap); }
+}
+@container node-labels (width < 250px) {
+  .node-reference-code:not(:only-child), .node-reference-code + .node-context-sources-trigger::before { display: none; }
+}
+@container node-labels (width < 140px) {
+  .node-reference-label:has(.node-reference-code:only-child) { display: none; }
+  .node-context-count > svg { display: none; }
+}
+.node-reference-label > button:hover,
+.node-context-sources-trigger[aria-expanded='true'] {
+  color: var(--color-accent-strong);
+  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-card));
+}
+.node-reference-label > button:focus-visible,
 .context-source-action:focus-visible,
 .context-source-row:focus-visible {
   outline: 2px solid var(--color-accent);

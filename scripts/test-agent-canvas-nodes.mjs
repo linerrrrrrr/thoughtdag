@@ -585,6 +585,7 @@ try {
     assert.deepEqual(restoredFiles.sort((a, b) => a.nodeNumber - b.nodeNumber), fileReceipts.map(({ nodeNumber, attachmentId, filePath }) =>
       ({ nodeNumber, attachmentId, filePath })).sort((a, b) => a.nodeNumber - b.nodeNumber));
     await checkTopicInputs(page);
+    await checkMapToolTurn(page, receipts);
     await checkInheritedImage(page);
   }
   assert.equal(codeExecutions, 0);
@@ -626,18 +627,88 @@ async function checkTopicInputs(page) {
       return runId;
     };
     store.setState({ nodes: [agent, root, leaf], edges });
-    for (const relation of ['bidirectional', 'association']) {
-      const changed = store.getState().updateSelectedEdges(['mixed'], { relation });
-      if (!changed.ok) throw Error(changed.error);
-      await store.getState().editQuestion(agent.id, 'Read the map', { executionKind: 'codex', model: 'codex/codex/test' });
+    if (store.getState().edges.length !== 1) throw Error('Agent-to-graph wire survived');
+    for (const target of [root, leaf]) {
+      const number = store.getState().nodes.find(n => n.id === target.id).data.nodeNumber;
+      await store.getState().editQuestion(agent.id, 'Read #' + number, { executionKind: 'codex', model: 'codex/codex/test' });
+      if (store.getState().edges.length !== 1) throw Error('Graph reference created a wire');
     }
     if (history.length !== 2) throw Error(JSON.stringify(window.__ui.getState().toasts));
+    const { buildQuestionContext } = await import('/src/store/context-builder.ts');
+    const checkVersion = expected => {
+      const { nodes, edges } = store.getState();
+      const current = nodes.find(n => n.id === agent.id);
+      const payload = buildQuestionContext(current, nodes, edges, [], false);
+      if (payload.messages.some(m => m.content.includes('LEAF_TOPIC_INPUT')) !== expected) {
+        throw Error('Graph reference did not follow the selected question version');
+      }
+    };
+    store.getState().navigateVersion(agent.id, 'prev');
+    checkVersion(true);
+    store.getState().navigateVersion(agent.id, 'next');
+    checkVersion(false);
+    store.getState().deleteVersion(agent.id, 1);
+    checkVersion(true);
+    await store.getState().regenerate(agent.id);
+    const copy = store.getState().nodes.at(-1);
+    if (copy.data.graphReferenceIds?.[0] !== root.id || store.getState().edges.length !== 1) throw Error('Wrong regeneration inputs');
     return history;
   });
-  assert.equal(histories.length, 2, 'Only explicit questions may start a run');
-  for (const topic of ['ROOT_TOPIC_INPUT', 'LEAF_TOPIC_INPUT']) assert.equal(histories[0].split(topic).length, 2);
+  assert.equal(histories.length, 3, 'Only explicit questions or regeneration may start a run');
+  for (const topic of ['ROOT_TOPIC_INPUT', 'LEAF_TOPIC_INPUT']) {
+    for (const index of [0, 2]) assert.equal(histories[index].split(topic).length, 2);
+  }
   assert.doesNotMatch(histories[1], /ROOT_TOPIC_INPUT|LEAF_TOPIC_INPUT|Earlier answer/);
-  console.log('PASS Agent reads folded map inputs in reverse exactly once and drops them after switching to visual only.');
+  console.log('PASS Agent reads the folded graph once via its root and cannot reference a child.');
+}
+
+async function checkMapToolTurn(page, receipts) {
+  for (const name of ['canvas_read_mindmap', 'canvas_edit_mindmap', 'canvas_research']) {
+    assert.ok(canvasProtocol.canvasTools.find(tool => tool.name === name)?.inputSchema);
+  }
+  const rootNumber = await page.evaluate(async () => {
+    const { buildContentNode } = await import('/src/lib/content.ts');
+    const { buildMapTopic, branchWire } = await import('/src/lib/mind-map.ts');
+    const agent = buildContentNode('markdown', { x: 20, y: 400 }, { question: '' });
+    agent.data.stepKind = undefined;
+    const root = buildMapTopic('Research question', { x: 20, y: 20 }, '#336699', true);
+    const leaf = buildMapTopic('First direction', { x: 420, y: 20 }, '#336699', false, { body: 'PRIVATE_NOTE' });
+    const store = window.__store;
+    store.setState({ nodes: [agent, root, leaf], edges: [branchWire(root.id, leaf.id, '#336699')] });
+    const number = store.getState().nodes[1].data.nodeNumber;
+    window.desktopAgents.run = async request => {
+      window.fixtureMapTools = request.canvasTools;
+      return 'fixture-map';
+    };
+    window.finishedTurn = store.getState().editQuestion(agent.id, 'Add a direction to #' + number,
+      { executionKind: 'codex', model: 'codex/codex/test' });
+    return number;
+  });
+  await page.waitForFunction(() => window.fixtureMapTools);
+  let sequence = 0;
+  const call = async (tool, args, callId) => {
+    const id = 'map-request-' + ++sequence;
+    await page.evaluate(event => window.fixtureEvent({ runId: 'fixture-map', event }),
+      { type: 'canvas_tool_call', id, callId: callId || id, tool, arguments: args });
+    await assertEventually(() => receipts.has(id), 'Missing map receipt ' + id);
+    const receipt = receipts.get(id);
+    assert.equal(receipt.success, true, receipt.text);
+    return JSON.parse(receipt.text);
+  };
+  const map = await call('canvas_read_mindmap', { rootNumber });
+  assert.equal(map.topics.length, 2);
+  assert.doesNotMatch(JSON.stringify(map), /PRIVATE_NOTE/);
+  const add = { action: 'add', rootNumber, revision: map.revision, nodeNumber: rootNumber, title: 'Control group' };
+  const result = await call('canvas_edit_mindmap', add, 'add-control');
+  assert.deepEqual(await call('canvas_edit_mindmap', add, 'add-control'), result);
+  assert.equal((await call('canvas_read_mindmap', { rootNumber })).topics.length, 3);
+  assert.equal((await call('canvas_research', { action: 'status', rootNumber, revision: result.revision,
+    nodeNumber: result.nodeNumber })).status, 'idle');
+  await page.evaluate(() => {
+    window.fixtureEvent({ runId: 'fixture-map', event: { type: 'run_end', text: 'Done.', how: 'end' } });
+    return window.finishedTurn;
+  });
+  console.log('PASS native turn grants the compiled root and acknowledges a retried mind map operation once.');
 }
 
 // A parent question already supplied its image to the model. Losing the

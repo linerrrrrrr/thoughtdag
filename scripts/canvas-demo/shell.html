@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>画布示例</title>
+<style>
+@@CURSORS@@
+:root {
+  color-scheme: light;
+  --paper: #fff; --ink: #202632; --muted: #697487; --line: #dce0e8;
+  --wash: #f1f3f6; --accent: #5a4bd6; --tint: #efedff;
+  --meta: .75rem; --control: .875rem; --title: 1rem;
+  color: var(--ink); background: var(--paper);
+  font-family: Inter, system-ui, "Microsoft YaHei", sans-serif;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #202630; --ink: #e9edf4; --muted: #a0a9b9; --line: #3b4654;
+  --wash: #2a323f; --accent: #b9b2f7; --tint: #393353;
+}
+* { box-sizing: border-box }
+body { margin: 0; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; font-size: var(--control) }
+header, nav, section, label, h1, button, .row, #options { display: flex; align-items: center }
+header, nav, section { flex-shrink: 0; padding-inline: 20px; gap: 14px }
+header { min-height: 58px; overflow-x: auto; scrollbar-width: thin }
+h1 { margin: 0 10px 0 0; font-size: var(--title); gap: 9px; white-space: nowrap; font-weight: 650 }
+h1 svg { color: var(--accent) }
+button {
+  gap: 7px; white-space: nowrap; background: none; color: var(--muted); padding: 0 11px;
+  height: 32px; font: inherit; font-weight: 500; border: none; border-radius: 7px;
+}
+button:hover { background: var(--wash); color: var(--ink) }
+button[aria-pressed="true"] { background: var(--tint); color: var(--accent) }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+#options { padding: 3px; gap: 2px; background: var(--wash); border-radius: 10px }
+#options button[aria-pressed="true"] { color: var(--ink); background: var(--paper); box-shadow: 0 1px 4px #14213d24 }
+#options b { color: var(--muted); font: 600 var(--meta) system-ui }
+#options button[aria-pressed="true"] b { color: var(--accent) }
+.row { gap: 3px; margin-left: auto }
+small { color: var(--muted); font-size: var(--meta); white-space: nowrap; margin-right: 14px }
+nav { overflow-x: auto; gap: 3px; min-height: 47px; padding-block: 5px 9px; border-bottom: 1px solid var(--line); scrollbar-width: thin }
+nav button { font-size: var(--control); height: 30px }
+nav button:first-child { margin-right: 5px }
+section { padding-block: 4px 10px; gap: 18px; flex-wrap: wrap }
+label { gap: 8px; font-size: var(--meta); white-space: nowrap; color: var(--muted) }
+input { accent-color: var(--accent); width: min(10vw,145px); margin: 0 }
+output { color: var(--ink); font-variant-numeric: tabular-nums; min-width: 35px }
+#reset, #copy { font-size: var(--meta) }
+#copy { background: var(--tint); color: var(--accent) }
+#snippet { width: 320px; font-size: var(--meta) }
+main { flex: 1; position: relative; min-height: 0; background: var(--wash) }
+iframe { display: block; width: 100%; height: 100%; border: 0 }
+#status { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: var(--muted); background: var(--wash); padding: 24px }
+#show { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); color: var(--ink); background: var(--paper); border: 1px solid var(--line); box-shadow: 0 2px 6px #14213d17 }
+[hidden], .canvas-only :is(header, section, nav), body:not(.canvas-only) #show { display: none !important }
+@media (max-width: 1050px) { small { display: none } header, nav, section { padding-inline: 10px } header { gap: 7px } }
+@media (max-width: 765px) { h1 { display: none } section { gap: 10px } button { padding-inline: 8px } }
+</style>
+<body data-type-surface="screen">
+<header>
+  <h1>
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+      <path d="m12 2 10 5-10 5L2 7z" fill="currentColor" fill-opacity=".15"/><path d="m2 12 10 5 10-5M2 17l10 5 10-5"/>
+    </svg>
+    <span id="title"></span>
+  </h1>
+  <div id="options" role="group" aria-label="方案"></div>
+  <button id="tune" aria-pressed="false" aria-controls="sliders" hidden>调参数</button>
+  <div class="row">
+    <small>@@MODE@@ · 刷新复原</small>
+    <button id="theme">深色</button>
+    <button id="hide">只看画布</button>
+  </div>
+</header>
+<section id="sliders" hidden>
+  <button id="reset">恢复本档</button>
+  <button id="copy" aria-live="polite">复制方案</button>
+  <input id="snippet" readonly aria-label="方案参数" hidden>
+</section>
+<nav aria-label="画布定位"></nav>
+<main>
+  <iframe title="完整画布" data-canvas-demo></iframe>
+  <div id="status" role="status">正在打开画布…</div>
+</main>
+<button id="show">显示方案</button>
+<script type="application/json" id="spec">@@SPEC@@</script>
+<script type="application/octet-stream" id="runtime">@@RUNTIME@@</script>
+<script type="application/octet-stream" id="files">@@FILES@@</script>
+<script type="text/plain" id="offline">@@OFFLINE@@</script>
+<script>
+@@CONTROLS@@
+</script>
+</body>
+</html>

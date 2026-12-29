@@ -3,6 +3,7 @@ import { isHighlightPromptText } from './highlight-prompt-text';
 import { rulerSourceHandle } from './edge-anchors';
 import { chapterReferenceHandle, edgeRelation, isStructuralEdge, referenceRangeHandle, type EdgeRelation } from './graph';
 import { isHighlightRulerHandle } from './overview-ruler';
+import { mindMapLinkRule } from './mind-map-context';
 
 export const EDGE_RELATIONS = ['association', 'reference', 'continue', 'bidirectional'] as const satisfies readonly EdgeRelation[];
 
@@ -15,8 +16,8 @@ export interface EdgeEditSettings {
 
 export type EdgeSettingsPatch = Partial<EdgeEditSettings> | ((edge: ThoughtEdge) => Partial<EdgeEditSettings>);
 
-export type EdgeEditError = 'missing-node' | 'self-loop' | 'cycle' | 'duplicate' | 'restricted' | 'invalid-settings';
-export type EdgeEditRestriction = 'mindMap' | 'chapter' | 'excerpt' | 'highlight' | 'frame';
+export type EdgeEditError = 'missing-node' | 'self-loop' | 'cycle' | 'restricted' | 'invalid-settings';
+export type EdgeEditRestriction = 'mindMap' | 'graphAssociation' | 'blocked' | 'chapter' | 'excerpt' | 'highlight' | 'frame';
 export type EdgeEditResult = { ok: true; edge: ThoughtEdge; semanticChanged: boolean }
   | { ok: false; error: EdgeEditError };
 
@@ -46,10 +47,13 @@ export function applyBatchEdgeSettings(nodes: ThoughtNode[], edges: ThoughtEdge[
   return { ok: true, edges: next };
 }
 
-/** Only the hierarchy, frames, and range-specific links constrain the purpose. */
 export function edgeEditRestriction(edge: ThoughtEdge, nodes: ThoughtNode[]): EdgeEditRestriction | null {
-  if (edge.data?.mindMap === true) return 'mindMap';
-  if (nodes.some(node => (node.id === edge.source || node.id === edge.target) && node.data.stepKind === 'frame')) return 'frame';
+  const source = nodes.find(n => n.id === edge.source), target = nodes.find(n => n.id === edge.target);
+  const rule = mindMapLinkRule(source, target);
+  if (rule === 'blocked' || (edge.data?.mindMap && rule === 'ordinary')) return 'blocked';
+  if (rule === 'topics' && edge.data?.mindMap) return 'mindMap';
+  if (rule !== 'ordinary') return 'graphAssociation';
+  if (source?.data.stepKind === 'frame' || target?.data.stepKind === 'frame') return 'frame';
   if (chapterReferenceHandle(edge)) return 'chapter';
   if (edge.data?.highlightHandle || isHighlightRulerHandle(edge.sourceHandle)) {
     return referenceRangeHandle(edge, nodes.find(node => node.id === edge.target)) ? 'excerpt' : 'highlight';
@@ -58,9 +62,12 @@ export function edgeEditRestriction(edge: ThoughtEdge, nodes: ThoughtNode[]): Ed
 }
 
 export function canSetEdgeRelation(edge: ThoughtEdge, restriction: EdgeEditRestriction | null, relation: EdgeRelation): boolean {
-  if (restriction === 'mindMap' || restriction === 'frame') return edgeRelation(edge) === relation;
+  if (restriction === 'blocked') return false;
+  if (restriction === 'mindMap') return relation === 'bidirectional';
+  if (relation === 'bidirectional') return false;
+  if (restriction === 'graphAssociation') return relation === 'association';
+  if (restriction === 'frame') return edgeRelation(edge) === relation;
   if (restriction === 'chapter' || restriction === 'excerpt') return relation === 'association' || relation === 'reference';
-  if (restriction === 'highlight') return relation !== 'bidirectional';
   return true;
 }
 
@@ -83,20 +90,8 @@ export function applyEdgeSettings(
   const restricted = edgeEditRestriction(edge, nodes);
   if (!canSetEdgeRelation(edge, restricted, settings.relation)) return { ok: false, error: 'restricted' };
 
-  if (relationChanged && edge.source === edge.target && (settings.relation === 'continue' || settings.relation === 'bidirectional')) {
+  if (relationChanged && edge.source === edge.target && settings.relation === 'continue') {
     return { ok: false, error: 'self-loop' };
-  }
-  // A two-way input occupies both directions. Keep separate chapter and
-  // highlight connections, which have their own range and instructions.
-  if (relationChanged && !restricted && settings.relation !== 'association') {
-    const conflict = edges.some(other => {
-      if (other.id === edge.id || !((other.source === edge.source && other.target === edge.target)
-        || (other.source === edge.target && other.target === edge.source))) return false;
-      if (referenceRangeHandle(other) || isHighlightRulerHandle(other.sourceHandle)) return false;
-      const role = edgeRelation(other);
-      return role === 'bidirectional' || (settings.relation === 'bidirectional' && role !== 'association');
-    });
-    if (conflict) return { ok: false, error: 'duplicate' };
   }
   // Only a continuation adds a structural dependency to the DAG.
   if (relationChanged && settings.relation === 'continue') {
@@ -137,7 +132,6 @@ export function applyEdgeSettings(
     delete data.isCrossLink;
     delete data.isBidirectional;
     delete data.reverseContextOrder;
-    if (settings.relation === 'bidirectional') data.isBidirectional = true;
     if (settings.relation === 'association') data.isAssociation = true;
     if (settings.relation === 'reference') data.isCrossLink = true;
     const strokeDasharray = settings.relation === 'association' ? '2 5' : settings.relation === 'reference' ? '8 4' : undefined;

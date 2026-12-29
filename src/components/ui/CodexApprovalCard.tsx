@@ -1,4 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { followAnchoredMenu } from '../../lib/anchored-menu';
+import { navigateActionMenu } from '../../lib/menu-keyboard';
 import { ChevronDown, FilePenLine, Shield, SquareTerminal } from 'lucide-react';
 import { useT } from '../../i18n';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
@@ -15,7 +18,8 @@ export function CodexApprovalCard({ request, busy, onAnswer }: {
 }) {
   const t = useT();
   const scopeId = useId();
-  const scopeRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+  const menu = useRef<HTMLDivElement>(null);
   const scopeTriggerRef = useRef<HTMLButtonElement>(null);
   const previewRef = useRef<HTMLPreElement>(null);
   const [scopeOpen, setScopeOpen] = useState(false);
@@ -31,11 +35,16 @@ export function CodexApprovalCard({ request, busy, onAnswer }: {
 
   useDismissableLayer({
     open: scopeOpen,
-    refs: [scopeRef],
+    refs: [scopeTriggerRef, menu],
     dismissOnFocusOutside: true,
     restoreFocusRef: scopeTriggerRef,
     onDismiss: () => setScopeOpen(false),
   });
+  useLayoutEffect(() => {
+    if (!scopeOpen || !menu.current || !scopeTriggerRef.current) return;
+    return followAnchoredMenu(scopeTriggerRef.current, menu.current, 'end', 6,
+      { onAnchorHidden: () => setScopeOpen(false) });
+  }, [scopeOpen, request.rule]);
   useEffect(() => {
     const preview = previewRef.current;
     if (!preview || expanded) return;
@@ -70,19 +79,40 @@ export function CodexApprovalCard({ request, busy, onAnswer }: {
       {request.arguments && request.arguments !== detail && (
         <details className="codex-approval-arguments"><summary>{t('approval.showArgs')}</summary><pre>{request.arguments}</pre></details>
       )}
-      <div className="codex-approval-actions">
+      <div className="codex-approval-actions" data-action-group="form">
         <button type="button" className="codex-approval-deny" disabled={busy} onClick={() => choose({ confirmed: false }, 'rejected')} data-approval-reject>{t('approval.reject')}</button>
-        <div ref={scopeRef} className="codex-approval-split">
+        <div className="codex-approval-split">
           <button type="button" className="codex-approval-allow" disabled={busy} onClick={() => choose({ confirmed: true }, 'allowed-once')} data-approval-allow>{t('approval.allowOnce')}</button>
-          {request.rule && <button ref={scopeTriggerRef} type="button" className="codex-approval-trigger" aria-label={t('approval.codexOptions')} aria-expanded={scopeOpen} disabled={busy} onClick={() => setScopeOpen(value => !value)} data-approval-options><ChevronDown size={16} strokeWidth={1.75} aria-hidden="true" /></button>}
-          {scopeOpen && request.rule && (
-            <div className="codex-approval-menu" role="group" aria-label={t('approval.codexOptions')}>
+          {request.rule && <button ref={scopeTriggerRef} type="button" className="codex-approval-trigger" data-approval-options
+            aria-label={t('approval.codexOptions')} aria-expanded={scopeOpen} aria-controls={scopeOpen ? menuId : undefined}
+            disabled={busy} onClick={() => setScopeOpen(value => !value)}
+            onKeyDown={event => {
+              // Opening with Enter must never move its key repeat onto an approval.
+              if (!scopeOpen || event.shiftKey || !['Tab', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const choices = menu.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+              choices?.[event.key === 'ArrowUp' ? choices.length - 1 : 0]?.focus();
+            }}>
+            <ChevronDown size={16} strokeWidth={1.75} aria-hidden="true" />
+          </button>}
+          {scopeOpen && request.rule && createPortal(
+            <div ref={menu} id={menuId} className="codex-approval-menu text-control nodrag nopan nowheel" role="group"
+              data-context-menu="anchor" data-approval-menu data-type-surface="portal" aria-label={t('approval.codexOptions')}
+              onKeyDown={event => {
+                // Preserve the trigger's place in the document's Tab order.
+                if (event.key === 'Tab' && event.target === event.currentTarget.querySelector(event.shiftKey ? 'button:first-child' : 'button:last-child')) {
+                  if (event.shiftKey) event.preventDefault();
+                  scopeTriggerRef.current?.focus({ preventScroll: true });
+                  if (!event.shiftKey) setScopeOpen(false);
+                } else navigateActionMenu(event);
+              }}>
               <button type="button" disabled={busy} onClick={() => choose({ confirmed: true }, 'allowed-once')}>{t('approval.allowOnce')}</button>
               <button type="button" disabled={busy} aria-describedby={scopeId} onClick={() => choose({ confirmed: true, scope: 'session' }, 'allowed-session')} data-approval-allow-session>
                 <span>{t('approval.allowSession')}</span>
                 <span id={scopeId} className="codex-approval-scope" data-approval-session-scope>{t(isFile ? 'approval.codexFileSessionScope' : 'approval.codexSessionScope')}</span>
               </button>
-            </div>
+            </div>, document.body
           )}
         </div>
       </div>

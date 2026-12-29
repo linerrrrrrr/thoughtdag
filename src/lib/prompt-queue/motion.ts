@@ -1,4 +1,5 @@
 import type { QueueRect } from './geometry';
+import { prefersReducedMotion } from '../motion';
 
 /** Local interaction timings; they do not schedule network or runtime work. */
 export const PROMPT_QUEUE_MOTION = {
@@ -21,8 +22,6 @@ export function takeQueueOpening(nodeId: string) {
   return opening && Date.now() - opening.at < 1_000 ? opening.rect : undefined;
 }
 
-const reduced = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-
 /** Capture before changing order. Call once in layout effect after the same IDs move. */
 export function captureQueueRows(rows: ReadonlyMap<string, HTMLElement>): Map<string, DOMRect> {
   return new Map([...rows].map(([id, row]) => [id, row.getBoundingClientRect()]));
@@ -31,7 +30,7 @@ export function captureQueueRows(rows: ReadonlyMap<string, HTMLElement>): Map<st
 export function animateQueueReorder(
   before: ReadonlyMap<string, DOMRect>, rows: ReadonlyMap<string, HTMLElement>, canvasScale: number,
 ): () => void {
-  if (reduced() || canvasScale <= 0) return () => undefined;
+  if (prefersReducedMotion() || canvasScale <= 0) return () => undefined;
   const animations: Animation[] = [];
   for (const [id, row] of rows) {
     const old = before.get(id);
@@ -47,7 +46,7 @@ export function animateQueueReorder(
 
 /** Run only after accepted receipt has been persisted and rendered on its original turn. */
 export function animateGuideBubble(bubble: HTMLElement, canvasScale: number): () => void {
-  if (reduced() || canvasScale <= 0) return () => undefined;
+  if (prefersReducedMotion() || canvasScale <= 0) return () => undefined;
   const animation = bubble.animate([
     { opacity: .35, transform: `translateY(${8 / canvasScale}px)` },
     { opacity: 1, transform: 'translateY(0)' },
@@ -61,7 +60,7 @@ export function animateGuideBubble(bubble: HTMLElement, canvasScale: number): ()
 export function animateQueuedNodeOpening(
   nodeShell: HTMLElement, from: QueueRect, canvasScale: number, content?: HTMLElement,
 ): { finished: Promise<void>; cancel: () => void } {
-  if (reduced() || canvasScale <= 0) return { finished: Promise.resolve(), cancel: () => undefined };
+  if (prefersReducedMotion() || canvasScale <= 0) return { finished: Promise.resolve(), cancel: () => undefined };
   const to = nodeShell.getBoundingClientRect();
   if (to.height <= 0) return { finished: Promise.resolve(), cancel: () => undefined };
   const bottomCrop = Math.max(0, 100 - from.height / to.height * 100);

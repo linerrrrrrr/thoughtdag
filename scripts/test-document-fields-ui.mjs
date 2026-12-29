@@ -29,8 +29,9 @@ async function checkFields(context, theme) {
     localStorage.setItem('thoughtdag.lighting', theme);
     const topic = { id: 'walk', name: '南岸踏查' };
     window.desktopWhy = {
-      topics: async () => ({ topics: [topic], labeled: 1, turns: 1, status: { running: false } }),
-      dossiers: async () => [{ topicId: topic.id, name: topic.name, built: true, labeled: 1, pending: 0, newTurns: 0 }],
+      topics: async () => ({ topics: [topic], labeled: 4, turns: 4, status: { running: false } }),
+      dossiers: async () => [{ topicId: topic.id, name: topic.name, built: true, labeled: 4, pending: 2, newTurns: 3,
+        lead: '标出沿线长椅的位置。', updatedAt: '2026-01-05T10:30:00Z' }],
       dossier: async () => ({ topicId: topic.id, builtAt: '2026-01-05', covered: ['survey'], sources: {},
         sections: { what: [], decisions: [{ text: '标出沿线长椅的位置。', src: [] }], now: [], open: [] }, pending: [], changelog: [] }),
       memories: async () => [], turns: async () => ({ turns: [], total: 1 }), find: async () => ({ hits: [], total: 0 }),
@@ -114,18 +115,57 @@ async function checkFields(context, theme) {
     await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   }
 
-  await page.evaluate(() => window.__ui.getState().setMemoryManagerOpen(true));
+  await page.evaluate(() => {
+    const { profile, setMemoryManagerOpen } = window.__ui.getState();
+    window.__ui.setState({ profile: { ...profile, preferences: {
+      ...profile.preferences, text: '- 先给结论\n- 列明依据', updatedAt: '2026-12-12T23:10:00-08:00',
+    } } });
+    setMemoryManagerOpen(true);
+  });
   const memory = page.locator('[data-memory-manager]');
   for (const kind of ['preferences', 'identity']) {
     const entry = memory.locator('[data-mp-doc="' + kind + '"]');
+    const summary = entry.locator('span').last();
+    const title = await entry.locator('span').first().boundingBox();
+    const detail = await summary.boundingBox();
+    assert.ok(detail.y >= title.y + title.height && Math.abs(detail.x - title.x) < 1, kind + ' summary starts below its title');
+    if (kind === 'preferences') {
+      assert.equal(await entry.locator('time').getAttribute('datetime'), '2026-12-12');
+      assert.equal(await summary.textContent(), '先给结论 · 列明依据');
+      const date = await entry.locator('time').boundingBox();
+      assert.ok(Math.abs(date.y + date.height / 2 - title.y - title.height / 2) < 1 && detail.width > title.width);
+    } else {
+      assert.equal(await entry.locator('time').count(), 0);
+      assert.ok(await summary.innerText(), 'An empty profile still explains how to get started');
+    }
     await entry.click();
+    assert.equal(await entry.getAttribute('aria-expanded'), 'true');
     const drawer = memory.locator('[data-mp-profile-drawer="' + kind + '"]');
     await drawer.locator('[data-mp-profile-edit]').click();
     await checkLine(drawer.locator('textarea'), kind);
     await drawer.locator('[data-editor-action="cancel"]').click();
     await entry.click();
+    assert.equal(await entry.getAttribute('aria-expanded'), 'false');
   }
-  await memory.locator('[data-mp-project="walk"]').click();
+  const project = memory.locator('[data-mp-project="walk"]');
+  const title = project.getByText('南岸踏查', { exact: true });
+  const lead = project.getByText('标出沿线长椅的位置。', { exact: true });
+  const status = project.getByText('3 轮新内容', { exact: true });
+  const pending = project.getByText('2 条待并入', { exact: true });
+  const date = project.locator('time');
+  assert.equal(await date.getAttribute('datetime'), '2026-01-05');
+  for (const narrow of [false, true]) {
+    if (narrow) await page.setViewportSize({ width: 360, height: 780 });
+    const [name, first, second, updated, summary] = await Promise.all([title, status, pending, date, lead].map(el => el.boundingBox()));
+    assert.ok(Math.abs(name.y + name.height / 2 - updated.y - updated.height / 2) < 1);
+    assert.ok(narrow ? first.y >= name.y + name.height : first.x >= name.x + name.width);
+    assert.ok(second.x >= first.x + first.width && second.x + second.width <= summary.x + summary.width + 1);
+    assert.ok(summary.y >= second.y + second.height && Math.abs(summary.x - name.x) < 1);
+    assert.ok(Math.abs(summary.x + summary.width - updated.x - updated.width) < 1, 'The summary uses the full row');
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await project.click();
+  assert.equal(await project.getAttribute('aria-expanded'), 'true');
   const section = memory.locator('[data-mp-dossier-section="decisions"]');
   await section.hover();
   await section.getByRole('button', { name: '编辑', exact: true }).click();

@@ -1,5 +1,49 @@
 const MODEL_SOURCE_PREFIX = 'api-connection:';
-const PLAN_SOURCE = /^plan_(\d+)_[0-9a-f-]{36}$/;
+const PLAN_SOURCE = /^(plan|copilot)_(\d+)_[0-9a-f-]{36}$/;
+
+export function planTool(id) {
+  const match = PLAN_SOURCE.exec(planModel(id)?.sourceId ?? id ?? '');
+  return match && (match[1] === 'copilot' ? 'copilot' : 'codex');
+}
+
+// Reject malformed or mismatched account routes before a runtime can apply
+// its own default login. Native provider names remain local to their tool.
+export function agentSourceAllowed(runtime, provider) {
+  if (typeof provider === 'string' && /^(?:plan|copilot)_/.test(provider)) {
+    return PLAN_SOURCE.test(provider) && planTool(provider) === runtime;
+  }
+  if (typeof provider === 'string' && provider.startsWith(AGENT_API_PREFIX)) {
+    return (runtime === 'codex' || runtime === 'pi') && !!agentApiSource(provider);
+  }
+  return runtime !== 'copilot';
+}
+
+const wireLevels = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh']);
+export function chatEffort(value) {
+  return wireLevels.has(value) ? value : undefined;
+}
+
+// An explicit capability list, including an empty one, wins over family hints.
+// Avoid enabling controls for arbitrary endpoints based on a marketing name.
+export function chatReasoning(model, trustedFamily = false) {
+  const levels = model.efforts ?? model.supported_reasoning_levels ?? model.supported_reasoning_efforts ?? model.supportedReasoningEfforts;
+  const preferred = model.defaultEffort ?? model.default_reasoning_level ?? model.default_reasoning_effort ?? model.defaultReasoningEffort;
+  const id = model.slug || model.id;
+  let efforts = [];
+  if (Array.isArray(levels)) {
+    efforts = [...new Set(levels.map(level => chatEffort(level?.effort ?? level?.reasoningEffort ?? level)).filter(Boolean))];
+  } else if (trustedFamily && typeof id === 'string') {
+    const name = id.replace(/-\d{4}-\d\d-\d\d$/, '');
+    if (/^gpt-5\.[2345](-mini|-nano|-codex)?$/.test(name)) efforts = ['low', 'medium', 'high', 'xhigh'];
+    else if (/^(gpt-5(\.1)?(-mini|-nano|-codex)?|o3(-mini)?|o4-mini)$/.test(name)) efforts = ['low', 'medium', 'high'];
+  }
+  return efforts.length ? { efforts, ...(efforts.includes(preferred) && { defaultEffort: preferred }) } : {};
+}
+
+// The model list, manually added models, and both CLI adapters must agree.
+export function apiReasoning(model, baseURL) {
+  return chatReasoning(model, /^https:\/\/api\.openai\.com\/v1\/?$/i.test(baseURL));
+}
 
 // Local chat has its own identity. Never interpret it as an API provider
 // slug, a subscription registration, or an executable agent session.
@@ -19,7 +63,8 @@ export function localCodexModelId(id, kind) {
 // saved answers. Neither a display name nor a process-wide login is a route.
 export function planModel(id) {
   if (typeof id !== 'string') return null;
-  const agent = /^codex\/([^/]+)\/(.+)$/.exec(id);
+  const agent = /^(?:codex|copilot)\/([^/]+)\/(.+)$/.exec(id);
+  if (agent && id.startsWith('copilot/') !== agent[1].startsWith('copilot_')) return null;
   const route = agent ? { sourceId: agent[1], modelId: agent[2] } : parseApiConnectionModelId(id);
   return route && PLAN_SOURCE.test(route.sourceId) ? route : null;
 }
@@ -27,7 +72,8 @@ export function planModel(id) {
 export function planModelId(id, kind) {
   const route = planModel(id);
   if (!route) return undefined;
-  return kind === 'codex' ? `codex/${route.sourceId}/${route.modelId}` : apiConnectionModelId(route.sourceId, route.modelId);
+  if (kind === 'api') return apiConnectionModelId(route.sourceId, route.modelId);
+  if (planTool(route.sourceId) === kind) return `${kind}/${route.sourceId}/${route.modelId}`;
 }
 
 // A plan registration has an opaque local id. The ordinal remains readable
@@ -35,11 +81,24 @@ export function planModelId(id, kind) {
 export function planAccountLabel(id) {
   const source = planModel(id)?.sourceId ?? id;
   const match = PLAN_SOURCE.exec(source ?? '');
-  return match ? `ChatGPT #${match[1]}` : undefined;
+  return match ? `${match[1] === 'copilot' ? 'GitHub Copilot' : 'ChatGPT'} #${match[2]}` : undefined;
 }
 
 export function isApiConnectionId(id) {
   return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(id);
+}
+
+// A separate provider namespace ensures an unbound agent cannot quietly
+// fall back to the local login when an API connection was selected.
+export const AGENT_API_PREFIX = 'thoughtdag_api_';
+export function agentApiSource(provider) {
+  if (typeof provider !== 'string' || !provider.startsWith(AGENT_API_PREFIX)) return undefined;
+  const id = provider.slice(AGENT_API_PREFIX.length);
+  return isApiConnectionId(id) && !PLAN_SOURCE.test(id) ? id : undefined;
+}
+export function supportsAgentProtocol(runtime, protocol = 'chat') {
+  return runtime === 'codex' ? protocol === 'responses'
+    : runtime === 'pi' && (protocol === 'chat' || protocol === 'responses');
 }
 
 export function apiConnectionModelId(sourceId, modelId) {
@@ -86,7 +145,7 @@ export function apiProviderCatalog(providers, entryFactory, existingSourceNames 
     if (!models.length) continue;
     const name = String(provider.name || 'Custom').slice(0, 40);
     const sourceId = isApiConnectionId(provider.id) ? provider.id : undefined;
-    if (sourceId && sources.has(sourceId)) continue;
+    if (sourceId && (sources.has(sourceId) || PLAN_SOURCE.test(sourceId))) continue;
     if (sourceId) sources.add(sourceId);
     const connectionName = typeof provider.connectionName === 'string' ? provider.connectionName.trim().slice(0, 60) : '';
     countName(names, name);
@@ -114,5 +173,5 @@ export function apiProviderCatalog(providers, entryFactory, existingSourceNames 
 
 export function apiCatalogModel(id, entry) {
   const { name, provider, vision, modelId, sourceId, sourceLabel, connectionName } = entry;
-  return { id, name, provider, vision, modelId, sourceId, sourceLabel, connectionName };
+  return { id, name, provider, vision, modelId, sourceId, sourceLabel, connectionName, ...chatReasoning(entry) };
 }

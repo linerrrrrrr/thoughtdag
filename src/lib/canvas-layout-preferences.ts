@@ -4,18 +4,19 @@ import type { ReactFlowInstance } from '@xyflow/react';
 import { useStore } from '../store';
 import { t, type MessageKey } from '../i18n';
 import type { ThoughtEdge, ThoughtNode } from '../types';
-import type { CanvasLayoutOptions } from './canvas-layout';
+import { canvasLayoutBounds, type CanvasLayoutOptions } from './canvas-layout';
 import { useCanvasEditing } from './canvas-editing';
-import { frameContentIds, isFrameNode, nodesRect, type Rect } from './frames';
+import { frameContentIds, nodesRect, type Rect } from './frames';
 import { layoutSelectionIds } from './canvas-selection';
-import { nodeHeight } from './layout';
-import { NODE_CSS_WIDTH } from './constants';
 import { toast } from './ui-store';
 import { canvasToolViewport } from './use-canvas-panel-position';
+import { motionDuration } from './motion';
 import { browserZoom, screenZoom } from './ui-scale';
 import { useProjects } from '../store/projects';
 import { resolveEdgeRoute } from './edge-path';
 import { useEdgeRoutingPreferences } from './edge-routing-preferences';
+
+export { canvasLayoutBounds };
 
 const KEY = 'thoughtdag.canvasLayout';
 let pendingFit = 0;
@@ -45,6 +46,8 @@ export function saveCanvasLayoutOptions(options: CanvasLayoutOptions) {
 
 export function canvasLayoutErrorKey(error?: string): MessageKey {
   return error === 'empty-selection' ? 'canvasLayout.emptySelection'
+    : error === 'partial-mind-map' ? 'canvasLayout.partialMindMap'
+    : error === 'mind-map-frame-conflict' ? 'canvasLayout.mindMapFrameConflict'
     : error === 'cycle' ? 'canvasLayout.cycleBlocked'
     : error === 'obstacle-conflict' ? 'canvasLayout.obstacleBlocked'
     : error === 'frame-conflict' ? 'canvasLayout.frameBlocked'
@@ -88,22 +91,14 @@ export function beginCanvasLayoutTask(options: CanvasLayoutOptions, selectedIds?
   } };
 }
 
-/** Fitting uses the same full-size footprint as layout, not thumbnail measurements. */
-export function canvasLayoutBounds(nodes: ThoughtNode[]): Rect | undefined {
-  if (!nodes.length) return undefined;
-  const x = Math.min(...nodes.map((node) => node.position.x));
-  const y = Math.min(...nodes.map((node) => node.position.y));
-  return {
-    x, y,
-    width: Math.max(...nodes.map((node) => node.position.x + (node.width ?? node.measured?.width ?? NODE_CSS_WIDTH))) - x,
-    height: Math.max(...nodes.map((node) => node.position.y + (isFrameNode(node)
-      ? node.height ?? node.measured?.height ?? 420 : nodeHeight(node)))) - y,
-  };
-}
-
 /** Preview and applied layouts fit the same logical padding and zoom limits. */
-export function layoutViewport(bounds: Rect, { x, y, width, height }: Rect) {
+export function layoutViewport(bounds: Rect, viewport: Rect) {
   const scale = browserZoom.getState();
+  // Leave room for the creation tools on the left and actions at the bottom.
+  const clearance = 80 * scale;
+  const inset = Math.min(clearance, viewport.width / 5);
+  const x = viewport.x + inset, width = viewport.width - inset;
+  const y = viewport.y, height = Math.max(clearance, viewport.height - clearance);
   const zoom = Math.max(screenZoom(0.04), Math.min(screenZoom(1),
     (width - 48 * scale) / bounds.width, (height - 32 * scale) / bounds.height));
   return { x: x + width / 2 - (bounds.x + bounds.width / 2) * zoom,
@@ -156,16 +151,8 @@ export function fitCanvasLayout(flow?: ReactFlowInstance<ThoughtNode, ThoughtEdg
     }
     pendingFit = 0;
     if (canvas && panel) {
-      const viewport = canvasToolViewport(canvas, panel);
-      // Keep the left creation tools and timeline rail clear as well.
-      const clearance = 80 * browserZoom.getState();
-      const inset = Math.min(clearance, viewport.width / 5);
-      const { y } = viewport;
-      // Export / resume actions remain at the bottom of the canvas.
-      const height = Math.max(clearance, viewport.height - clearance);
-      const x = viewport.x + inset, width = viewport.width - inset;
-      void flow.setViewport(layoutViewport(bounds, { x, y, width, height }), { duration: 250 });
-    } else void flow.fitBounds(bounds, { duration: 250, padding: 0.22 });
+      void flow.setViewport(layoutViewport(bounds, canvasToolViewport(canvas, panel)), { duration: motionDuration(250) });
+    } else void flow.fitBounds(bounds, { duration: motionDuration(250), padding: 0.22 });
   };
   pendingFit = requestAnimationFrame(fit);
 }

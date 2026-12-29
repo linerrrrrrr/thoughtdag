@@ -22,32 +22,31 @@
 .codex-approval-expand:hover { background: color-mix(in srgb, var(--color-ink) 8%, transparent); color: var(--color-ink); }
 .codex-approval-arguments { margin: 8px 16px 0; color: var(--color-ink-muted); }
 .codex-approval-arguments pre { max-height: 240px; overflow: auto; margin-top: 8px; padding: 8px; border-radius: var(--radius-control); background: var(--color-wash); }
-.codex-approval-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 16px 16px; }
-.codex-approval-actions button { min-height: 32px; font-weight: 500; }
+.codex-approval-actions { padding: var(--spacing-section-gap) var(--spacing-surface-inset) var(--spacing-surface-inset); }
+.codex-approval-actions button, .codex-approval-menu button { min-height: var(--spacing-control-size); font-weight: 500; overflow-wrap: anywhere; }
 .codex-approval-deny { padding: 5px 12px; border: 1px solid var(--color-line); border-radius: var(--radius-control); background: var(--color-card); }
 .codex-approval-deny:hover:not(:disabled) { background: var(--color-wash); }
-.codex-approval-split { position: relative; display: flex; min-width: 0; border-radius: var(--radius-control); background: var(--color-action); color: var(--color-approval-ink); }
-.codex-approval-allow { flex: 1; min-width: 0; padding: 5px 12px; border-radius: var(--radius-control); }
+.codex-approval-split { display: flex; flex: 0 1 max-content; min-width: 0; max-width: 100%; border-radius: var(--radius-control); background: var(--color-action); color: var(--color-approval-ink); }
+.codex-approval-allow { flex: 1 1 auto; min-width: 0; padding: 5px 12px; border-radius: var(--radius-control); }
 .codex-approval-trigger { display: flex; align-items: center; justify-content: center; width: 32px; flex-shrink: 0; border-left: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 0 var(--radius-control) var(--radius-control) 0; }
 .codex-approval-allow:hover:not(:disabled), .codex-approval-trigger:hover:not(:disabled) { background: var(--color-action-strong); }
 .codex-approval-split:has(.codex-approval-trigger) .codex-approval-allow { border-radius: var(--radius-control) 0 0 var(--radius-control); }
-.codex-approval-menu { position: absolute; z-index: 20; right: 0; bottom: calc(100% + 6px); width: min(300px, calc(100cqw - 32px)); padding: 4px; border: 1px solid var(--color-line); border-radius: var(--radius-content); background: var(--color-card); color: var(--color-ink); box-shadow: var(--shadow-lg); }
+.codex-approval-menu { z-index: 100; width: 300px; padding-inline: var(--spacing-control-gap); }
 .codex-approval-menu button { display: block; width: 100%; padding: 7px 8px; border-radius: var(--radius-control); text-align: left; }
 .codex-approval-menu button:hover:not(:disabled), .codex-approval-menu button:focus-visible { background: color-mix(in srgb, var(--color-action) 15%, var(--color-card)); color: var(--color-accent); }
 .codex-approval-scope { display: block; margin-top: 3px; color: var(--color-ink-faint); font-weight: 400; overflow-wrap: anywhere; }
 .codex-approval-status { padding: 0 16px 12px; color: var(--color-ink-faint); }
-/* Short desktop requests need room for both choices above the split button.
-   The popup grows upward, keeping its action row under the pointer. */
-[data-waiting-popup] .codex-approval:has(.codex-approval-menu) {
+/* The desktop reminder grows upwards from a fixed bottom edge. Keep the
+   split action inside its old viewport until the native resize completes. */
+[data-waiting-popup] .codex-approval:has([data-approval-options][aria-expanded="true"]) {
   display: flex;
   flex-direction: column;
   min-height: 15em;
+  & .codex-approval-actions {
+    position: sticky;
+    bottom: var(--spacing-surface-inset);
+    margin-top: auto;
+  }
 }
-[data-waiting-popup] .codex-approval-actions { margin-top: auto; }
 .codex-approval button:disabled { opacity: .5; }
 .codex-approval :is(button, summary, pre):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-@container (max-width: 360px) {
-  .codex-approval-actions { flex-direction: column; align-items: stretch; }
-  .codex-approval-deny { width: 100%; }
-  .codex-approval-split { width: 100%; }
-}

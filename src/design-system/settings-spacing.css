@@ -3,5 +3,18 @@
   --settings-space-hint: 4px;
   --settings-space-heading: 8px;
   --settings-space-row: 16px;
+  --settings-space-field-hint: 8px;
+  --settings-space-text-hint: 12px;
+  --settings-space-switch-hint: 13px;
+  --settings-space-field-heading: 12px;
+  --settings-space-text-heading: 16px;
+  --settings-space-switch-heading: 21px;
+  --settings-space-mixed-row: 20px;
+  --settings-space-text-row: 24px;
+  --settings-space-switch-control: 22px;
+  --settings-space-status-row: 28px;
+  --settings-space-switch-row: 29px;
+  --settings-space-section-heading: 24px;
+  --settings-space-slider-row: 24px;
   --settings-space-section: 40px;
 }

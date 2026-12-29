@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { dragSurfacePoint } from './fixtures/drag-surface.mjs';
 import { withInteractionApp } from './fixtures/interaction-app.mjs';
 
 const output = 'local-tests/canvas-alignment';
@@ -58,6 +59,9 @@ function canvas(page, settle) {
       if (hit === true) break;
     }
     assert.equal(hit, true, `Wrong pointer target at ${JSON.stringify(at)}`);
+    return beginDrag(at);
+  };
+  const beginDrag = async at => {
     await page.mouse.down();
     let dx = 0, dy = 0;
     return {
@@ -69,7 +73,7 @@ function canvas(page, settle) {
   };
   const title = id => object(id).locator('.drag-handle').first();
   const startMove = async (id = 'source') => {
-    const drag = await press(title(id), .63, .55);
+    const drag = await beginDrag(await dragSurfacePoint(title(id)));
     await drag.move(18, 15, 3);
     return drag;
   };
@@ -208,7 +212,8 @@ await withInteractionApp(async (page, settle) => {
 
   await seed([card('a', 130, 170, 216, 155), card('b', 160, 365, 256, 155), card('width', 770, 480, 300, 174)], { selected: ['a'] });
   await page.keyboard.down('Control');
-  await object('b').locator('.drag-handle').first().click({ position: { x: 72, y: 14 } });
+  const pick = await dragSurfacePoint(object('b').locator('.drag-handle').first());
+  await page.mouse.click(pick.x, pick.y);
   await page.keyboard.up('Control'); await settle();
   const pad = page.locator('[data-selection-size-pad]');
   drag = await press(pad, .5, .5);

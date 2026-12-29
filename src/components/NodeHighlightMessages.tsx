@@ -123,7 +123,7 @@ function BranchMessage({ input, canvas, editing, setActiveKey }: {
     </div>
     <div className="editor-actions">
       <span className="editor-hint" id={id + '-hint'}>{t('highlight.localHint')}</span>
-      <button type="button" data-editor-action="cancel" data-branch-prompt-inherit
+      <button type="button" data-button="quiet" data-branch-prompt-inherit
         onClick={() => {
           useUiStore.getState().setDraft(draftKey, '', !!edge.data?.highlightPrompt);
           textarea.current?.focus();

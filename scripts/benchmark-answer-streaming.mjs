@@ -139,9 +139,11 @@ try {
           for (const [i, selector] of selectors.entries()) {
             const content = document.querySelector(selector);
             if (!content) continue;
-            const cursor = content.lastElementChild;
-            const lastBlock = cursor?.previousElementSibling ?? cursor?.previousSibling;
-            const match = /\bMARK-(\d+)\s*$/.exec(lastBlock?.textContent ?? '');
+            // Each synthetic chunk ends in a marker paragraph. Some older builds append a cursor.
+            const tail = content.lastElementChild;
+            const lastBlock = tail?.tagName === 'P' ? tail : tail?.previousElementSibling;
+            if (lastBlock?.tagName !== 'P') continue;
+            const match = /^MARK-(\d+)$/.exec(lastBlock.textContent.trim());
             if (!match?.[1]) continue;
             const sequence = Number(match[1]);
             if ((samples[i].at(-1)?.sequence ?? 0) < sequence) samples[i].push({ time, sequence });

@@ -1,22 +1,23 @@
 import { Position } from '@xyflow/react';
 import type { ThoughtNode } from '../types';
-import { resolveEdgeAnchors } from './edge-anchors';
+import type { createEdgeAnchorResolver } from './edge-anchors';
 import { normalizeEdgeRoutingSettings, routeEdge, type EdgeRouteMode, type EdgeRoutingContext, type EdgeRoutingSettings } from './edge-path';
-
-const examples = {
-  offset: [[2, 6], [232, 98]],
-  shallow: [[2, 62], [232, 42]],
-  stacked: [[117, 6], [117, 98]],
-} as const;
-export type RoutingScene = keyof typeof examples;
 
 const sampleWire = { id: 'sample', source: 'source', target: 'target', data: { mindMap: true, isBidirectional: true } };
 
+export const routingPreview = {
+  width: 304, height: 208,
+  boxes: [
+    { id: sampleWire.source, x: 14, y: 46, width: 46, height: 24 },
+    { id: sampleWire.target, x: 244, y: 138, width: 46, height: 24 },
+  ],
+};
+
 /** Isolated measured topics use the same automatic ports and path as the canvas. */
-export function routingExample(scene: RoutingScene, settings: EdgeRoutingSettings) {
-  const boxes = examples[scene].map(([x, y]) => ({ x, y, width: 46, height: 24 }));
-  const nodes: ThoughtNode[] = boxes.map(({ x, y, width, height }, i) => ({
-    id: i ? sampleWire.target : sampleWire.source, type: 'thought', position: { x, y }, measured: { width, height },
+export function routingExample(boxes: typeof routingPreview.boxes, settings: EdgeRoutingSettings,
+  resolver: ReturnType<typeof createEdgeAnchorResolver>, dragging?: string) {
+  const nodes: ThoughtNode[] = boxes.map(({ id, x, y, width, height }) => ({
+    id, type: 'thought', position: { x, y }, measured: { width, height }, dragging: id === dragging,
     data: {
       stepKind: 'markdown', mindMap: { color: 'currentColor' }, question: '', response: '', responses: [], responseIndex: -1,
       isCollapsed: false, isEditing: false, isEditingResponse: false, isLoading: false, tokenCount: 0,
@@ -24,10 +25,10 @@ export function routingExample(scene: RoutingScene, settings: EdgeRoutingSetting
     },
   }));
   const { sourceAnchor: start, targetAnchor: end, sourceSide, targetSide } =
-    resolveEdgeAnchors(sampleWire, nodes, undefined, undefined, undefined, settings)!;
+    resolver.resolve(sampleWire, nodes, undefined, undefined, settings)!;
   const { path } = routeEdge(start.x, start.y, sourceSide as Position, end.x, end.y, targetSide as Position,
     sampleWire.source, sampleWire.target, nodes, settings.defaultRoute, { settings });
-  return { boxes, start, end, sourceSide, targetSide, path };
+  return { start, end, sourceSide, targetSide, path };
 }
 
 const source = { x: 8, y: 111, width: 96, height: 48 };

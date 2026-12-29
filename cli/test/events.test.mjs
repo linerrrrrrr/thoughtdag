@@ -5,13 +5,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { CLI, tmp } from './fixture.mjs';
 
-const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'thoughtdag.mjs');
-const tmp = mkdtempSync(join(tmpdir(), 'td-events-'));
 const L = (o) => JSON.stringify(o);
 const proj = '/repo';
 const cc = (uuid, parent, type, content, extra = {}) => L({ type, uuid, parentUuid: parent, sessionId: 'sid-1', cwd: proj, isSidechain: false, timestamp: '2026-08-21T14:02:00.000Z', message: { role: type, content }, ...extra });
@@ -201,7 +198,6 @@ test('touches keep every distinct locator of the turn', () => {
 });
 
 
-
 test('derived touches: one per turn and artifact, strongest op, pointing back at the call', () => {
   const touches = run('events', ccFile, '--touches').trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(touches.length, 1);
@@ -209,5 +205,4 @@ test('derived touches: one per turn and artifact, strongest op, pointing back at
   assert.equal(touches[0].artifact, 'file:///repo/src/a.ts');
   assert.ok(touches[0].derivedFrom.endsWith('/t1'), 'the edit call, not the read');
   assert.equal(touches[0].change, 'a = 1 → a = 2');
-  rmSync(tmp, { recursive: true, force: true });
 });

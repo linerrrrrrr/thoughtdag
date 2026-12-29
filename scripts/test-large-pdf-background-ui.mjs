@@ -98,6 +98,8 @@ try {
         TEST_PRELOAD: path.resolve('desktop/preload.js'), TEST_URL: server.resolvedUrls.local[0] }, timeout: 60000 });
       electron.process().stdout?.on('data', data => process.stdout.write(String(data)));
       page = await electron.firstWindow();
+      // Electron owns beforeunload. Playwright's auto-accept can race the native close.
+      page.on('dialog', dialog => { if (dialog.type() !== 'beforeunload') void dialog.dismiss(); });
     }
     const storagePaths = [];
     page.on('request', request => {

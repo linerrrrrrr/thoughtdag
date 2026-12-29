@@ -1,18 +1,24 @@
 import type { AgentRuntime } from '../types';
 
+export function effortName(level: string): string {
+  return level.toLowerCase() === 'xhigh' ? 'XHigh' : level.charAt(0).toUpperCase() + level.slice(1);
+}
+
 /** Empty level follows the runtime. A missing source follows its runtime's selection. */
 export type AgentEffortDefaults = Partial<Record<AgentRuntime, {
   level: string;
   sources: Record<string, string>;
 }>>;
 
-const runtimes: AgentRuntime[] = ['codex', 'pi', 'claude-code'];
+const runtimes: AgentRuntime[] = ['codex', 'copilot', 'pi', 'claude-code'];
 
 export function readAgentEffortDefaults(raw: string | null, legacy: string | null): AgentEffortDefaults {
   const defaults: AgentEffortDefaults = {};
   // Only migrate the old shared choice before the first scoped write, including a reset to {}.
   if (raw === null) {
-    if (legacy) for (const runtime of runtimes) defaults[runtime] = { level: legacy, sources: Object.create(null) };
+    if (legacy) for (const runtime of runtimes) {
+      if (runtime !== 'copilot') defaults[runtime] = { level: legacy, sources: Object.create(null) };
+    }
     return defaults;
   }
   try {

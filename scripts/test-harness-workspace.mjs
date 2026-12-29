@@ -89,9 +89,9 @@ try {
   r = await createFor(ws);
   ok('a host without the registry: created by the folder', same(r, { cwd: ws }), JSON.stringify(r));
 } finally {
-  host.close();
+  await new Promise(resolve => host.close(resolve));
   rmSync(tmp, { recursive: true, force: true });
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+process.exitCode = failed ? 1 : 0;

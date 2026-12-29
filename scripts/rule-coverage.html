@@ -77,6 +77,37 @@ dialog::backdrop { background:#11172a66 }
   #count { margin:0 }
   .legend { gap:4px 9px }
 }
+.design :is(th,td) { padding:13px 15px; text-align:left; overflow-wrap:anywhere }
+.design p { margin-top:4px }
+.design code { display:block; color:var(--muted); font-size:12px }
+.design .source+.source { margin-top:5px }
+@media(min-width:901px) {
+  .design { table-layout:fixed }
+  .design thead th:first-child,.design tbody th { width:136px; min-width:136px; max-width:136px }
+  .design thead th:nth-child(3) { width:38% }
+  .design thead th:last-child { width:158px }
+  .design :is(th,td) { padding:10px 14px }
+  .design .source { display:grid; grid-template-columns:5em minmax(0,1fr); gap:8px; align-items:baseline }
+  .design .source+.source { margin-top:3px }
+}
+.design td:last-child { min-width:144px }
+.design button { min-height:34px; border:1px solid var(--line); border-radius:7px; color:var(--accent) }
+.design button+button { margin-top:6px }
+#detail section+section { margin-top:16px; padding-top:14px; border-top:1px solid var(--line) }
+#detail section h3 { margin-top:0 }
+#detail section code+code,#detail section small+code { margin-top:6px }
+#detail section small { color:var(--muted) }
+#detail details { margin-block:12px }
+#detail summary { cursor:pointer; font-weight:600; padding-block:5px }
+#detail .related { display:block; margin:5px 0 12px; line-height:1.6 }
+@media(max-width:900px) {
+  .design, .design tbody, .design tbody tr { display:block }
+  .design thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  .design tbody :is(th,td) { display:block; width:auto; min-width:0; max-width:none; position:static; border:0; padding:6px 14px }
+  .design tbody th { padding-top:14px; font-size:15px; color:var(--accent) }
+  .design tbody td:last-child { padding-bottom:14px; border-bottom:1px solid var(--line); min-width:0; display:flex; gap:6px; flex-wrap:wrap }
+  .design td button { width:auto; flex:1 1 105px; margin:0 }
+}
 </style>
 </head>
 <body>
@@ -85,6 +116,7 @@ dialog::backdrop { background:#11172a66 }
   <h1><small>ThoughtDAG</small>全软件规则覆盖矩阵</h1>
   <nav aria-label="查看范围">
     <button data-mode="journeys" aria-pressed="true">功能</button>
+    <button data-mode="design" aria-pressed="false">五层审查</button>
     <button data-mode="totals" aria-pressed="false">规则汇总</button>
     <button data-mode="parts" aria-pressed="false">工作台组件</button>
     <button data-mode="tests" aria-pressed="false">验收命令</button>
@@ -117,7 +149,7 @@ dialog::backdrop { background:#11172a66 }
 <script id="source" type="application/json"><!--COVERAGE--></script>
 <script>
 const $ = selector => document.querySelector(selector);
-const { rules, journeys, inventory, commands, evidence, messages, surfaces, overlays } = JSON.parse($('#source').textContent);
+const { rules, journeys, inventory, commands, evidence, messages, surfaces, overlays, audit } = JSON.parse($('#source').textContent);
 const labels = { covered:'已覆盖', partial:'部分覆盖', gap:'未覆盖', na:'不适用' };
 const symbols = { covered:'✓', partial:'◐', gap:'!', na:'—' };
 const entries = new Map(inventory.map(item => [item.key, item]));
@@ -137,6 +169,10 @@ function options(field, all, items) {
 function sourceNames(row) {
   return [...new Set([...row.parts.map(key => entries.get(key).file), ...row.files])];
 }
+function relatedCells(test) {
+  return (evidence[test].design?.cells || []).map(c =>
+    c.name + ' · ' + rules[c.rule][0] + '（' + labels[c.status] + '）');
+}
 function show(row, key, item) {
   const [title, goal, file] = rules[key], cell = row.cells[key];
   $('#topic').textContent = (item?.title || item?.key || row.name) + ' · ' + title;
@@ -148,6 +184,18 @@ function show(row, key, item) {
       const { owner, command } = evidence[test];
       detail.append(el('code', command), el('p', owner ? '本地计划包含 ' + owner : '本地计划未匹配，需单独验证'));
     }
+  }
+  const indexes = new Set(cell.checks.flatMap(k => evidence[k].design?.paths || []));
+  if (indexes.size) {
+    const group = el('details');
+    group.append(el('summary','复用同一检查的验收路径（' + indexes.size + '）'));
+    for (const index of indexes) {
+      const path = audit.paths[index];
+      const part = el('section');
+      part.append(el('h3',path.action),el('p',path.expected));
+      group.append(part);
+    }
+    detail.append(group);
   }
   if (item) {
     detail.append(el('h3','组件归属'),el('p',row.name + ' · 沿用该功能的规则评估'),el('code',item.file + ' · ' + item.symbol));
@@ -161,16 +209,71 @@ function show(row, key, item) {
   dialog.scrollTop = 0;
 }
 function matches(text) { return text.toLowerCase().includes(query.value.trim().toLowerCase()); }
+function renderDesign(head, rows) {
+  $('#summary').textContent = audit.issues.length + ' 类问题，' + audit.paths.length + ' 条验收路径。层级可以共用同一条路径，数字表示检查入口，不代表运行结果。';
+  $('#legend').textContent = '按层查看问题原因、处理方法和测试命令';
+  for (const name of ['规则归属','核对内容','维护入口','检查依据']) head.append(el('th', name));
+  let count = 0;
+  for (const layer of audit.layers) {
+    const all = matches([layer.title, layer.question, layer.risk, ...layer.sources.map(s => s.label + ' ' + s.file)].join(' '));
+    const issues = audit.issues.filter(r => r.layers.includes(layer.id) && (all || matches([r.symptom,r.reason,r.change].join(' '))));
+    const paths = audit.paths.filter(r => r.layers.includes(layer.id) && (all || matches([r.action,r.expected,
+      ...r.checks.flatMap(k => [k, evidence[k].owner, ...relatedCells(k)])].join(' '))));
+    if (!all && !issues.length && !paths.length) continue;
+    const tr = el('tr'), main = el('td'), sources = el('td'), actions = el('td');
+    main.append(el('strong',layer.question),el('p',layer.risk));
+    for (const source of layer.sources) {
+      const pair = el('div',undefined,'source');
+      pair.append(el('span',source.label),el('code',source.file));
+      sources.append(pair);
+    }
+    for (const [kind, list] of [['问题',issues],['验收路径',paths]]) {
+      if (!list.length) continue;
+      const button = el('button', kind + '（' + list.length + '）');
+      button.setAttribute('aria-haspopup','dialog');
+      button.setAttribute('aria-label',layer.title + ' · ' + button.textContent);
+      button.onclick = () => {
+        $('#topic').textContent = layer.title + ' · ' + kind;
+        detail.replaceChildren();
+        for (const item of list) {
+          const section = el('section');
+          section.append(el('h3',item.symptom || item.action));
+          if (item.symptom) section.append(el('p',item.reason),el('strong',item.change));
+          else {
+            section.append(el('p',item.expected));
+            for (const test of item.checks) {
+              const { command, owner } = evidence[test];
+              section.append(el('code', command));
+              if (owner && owner !== test) section.append(el('small','组合检查由 ' + owner + ' 执行'));
+              section.append(el('small', '同一检查关联的规则　' + relatedCells(test).join('、'), 'related'));
+            }
+          }
+          detail.append(section);
+        }
+        dialog.showModal();
+        dialog.scrollTop = 0;
+      };
+      actions.append(button);
+    }
+    tr.append(el('th',layer.title),main,sources,actions);
+    rows.append(tr);
+    count++;
+  }
+  return count;
+}
 function render() {
+  const design = mode === 'design';
   const tests = mode === 'tests';
   const totals = mode === 'totals';
   const cols = rule.value ? [rule.value] : Object.keys(rules);
   const head = el('tr'), rows = document.createDocumentFragment();
   const table = $('table');
-  table.className = tests ? 'tests' : totals ? 'totals' : '';
-  table.setAttribute('aria-label', tests ? '验收命令' : totals ? '规则汇总' : '规则矩阵');
+  table.className = design ? 'design' : tests ? 'tests' : totals ? 'totals' : '';
+  table.setAttribute('aria-label', design ? '五层审查' : tests ? '验收命令' : totals ? '规则汇总' : '规则矩阵');
   let count = 0;
-  if (totals) {
+  if (design) {
+    count = renderDesign(head, rows);
+  } else if (totals) {
     const scope = journeys.filter(row => !area.value || row.area === area.value);
     $('#summary').textContent = '按 ' + scope.length + ' 项功能统计，每项功能在每条规则下只计一次。组件沿用所属功能的判断。';
     $('#legend').textContent = '点击带下划线的数字查看对应功能。统计反映规则评估，实际运行结果需另行核对。';
@@ -222,7 +325,9 @@ function render() {
     for (const row of journeys) {
       if (area.value && area.value !== row.area) continue;
       if (status.value && !cols.some(k => row.cells[k].status === status.value)) continue;
-      const info = [row.area,row.name,...cols.flatMap(k => [row.cells[k].note, ...row.cells[k].checks])];
+      const info = [row.area,row.name,...cols.flatMap(k => [row.cells[k].note,
+        ...row.cells[k].checks.flatMap(name => [name, evidence[name].command,
+          ...(evidence[name].design?.paths || []).map(i => audit.paths[i].action)])])];
       const parts = row.parts.map(key=>entries.get(key));
       const description = item => [item.title, item.key, item.file, item.symbol].join(' ');
       for (const item of mode === 'parts' ? parts : [null]) {
@@ -257,10 +362,11 @@ function reset({group = '', key = '', state = ''} = {}) {
   area.value = group;
   rule.value = key;
   const tests = mode === 'tests';
-  query.placeholder = mode === 'totals' ? '搜索规则、核对内容或依据文件' : tests ? '搜索影响范围或验收命令' : '搜索功能、组件、文件或检查命令';
-  area.hidden = tests;
-  rule.hidden = tests || mode === 'totals';
-  status.hidden = mode === 'totals';
+  const design = mode === 'design';
+  query.placeholder = design ? '搜索层级、问题、源文件或验收路径' : mode === 'totals' ? '搜索规则、核对内容或依据文件' : tests ? '搜索影响范围或验收命令' : '搜索功能、组件、文件或检查命令';
+  area.hidden = tests || design;
+  rule.hidden = tests || design || mode === 'totals';
+  status.hidden = design || mode === 'totals';
   options(status,tests ? '全部计划状态':'全部覆盖状态',tests ? { in:'已纳入',out:'未匹配' } : labels);
   status.value = state;
   render();
@@ -275,7 +381,7 @@ function switchMode(next, filters) {
 for (const btn of document.querySelectorAll('nav button')) btn.onclick = () => switchMode(btn.dataset.mode);
 for (const field of [area,rule,status,query]) field.oninput = render;
 $('#clear').onclick = () => reset();
-reset();
+switchMode(location.hash === '#design' && audit ? 'design' : 'journeys');
 </script>
 </body>
 </html>

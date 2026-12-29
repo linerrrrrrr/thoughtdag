@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Link2, Loader2, Plus, Sparkles, X } from 'lucide-react';
+import { useId, useEffect, useRef, useState } from 'react';
+import { ChevronRight, Link2, Loader2, Plus, Sparkles, X } from 'lucide-react';
 import { whyBridge, hasWhy } from '../../lib/why-bridge';
 import { recallTerms } from '../../lib/recall';
 import { expandTerms, topicsOf, TOPIC_BAR } from '../../lib/topics';
@@ -24,6 +24,7 @@ const keyOf = (h: WhyFindHit) => `${h.session}#${h.turn}`;
 
 export default function RelatedSection({ question, answer }: { question: string; answer: string }) {
   const t = useT();
+  const contentId = useId();
   const [open, setOpen] = useState(false);
   const [terms, setTerms] = useState<string[]>(() => recallTerms(question));
   const [adding, setAdding] = useState(false);
@@ -101,24 +102,26 @@ export default function RelatedSection({ question, answer }: { question: string;
   const nameOf = (id: string) => table?.find((x) => x.id === id)?.name ?? id;
 
   return (
-    <section className="px-4 py-3 border-b border-line" data-related-section>
-      <button onClick={() => setOpen((v) => !v)} className="w-full flex items-center gap-2 text-left" data-related-toggle>
-        {open ? <ChevronDown size={14} strokeWidth={1.75} className="text-ink-faint" /> : <ChevronRight size={14} strokeWidth={1.75} className="text-ink-faint" />}
+    <section className="panel-card" data-related-section>
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls={open ? contentId : undefined}
+        data-disclosure="panel" className="focus-material-heading gap-2" data-related-toggle>
+        <ChevronRight data-disclosure-indicator size={14} strokeWidth={1.75} className="text-ink-faint" aria-hidden />
         <Link2 size={14} strokeWidth={1.75} className="text-accent" />
-        <span className="text-control font-medium text-ink flex-1">{t('panel.related')}</span>
-        {open && hits && <span className="text-meta text-ink-faint font-mono" data-related-count>{fmt(t('panel.relatedCount'), { n: hits.length })}</span>}
+        <span data-disclosure-label className="font-medium text-ink flex-1">{t('panel.related')}</span>
+        {open && hits && <span className="text-meta text-ink-faint font-mono whitespace-nowrap" data-disclosure-meta data-related-count>{fmt(t('panel.relatedCount'), { n: hits.length })}</span>}
       </button>
       {open && (
-        <div className="mt-2 space-y-2">
-          <div ref={addRef} onBlur={termEdit.onBlur} className="flex flex-wrap items-center gap-1" data-related-chips>
+        <div id={contentId} className="focus-material-body space-y-2">
+          <p className="text-control text-ink-muted" data-related-hint>{t('panel.relatedCiteHint')}</p>
+          <div ref={addRef} onBlur={termEdit.onBlur} className="flex flex-wrap items-center gap-related p-related rounded-content bg-field" data-related-chips>
             {terms.map((term) => (
-              <span key={term} className="inline-flex items-center gap-1 text-control px-2 py-0.5 rounded-tag border border-line bg-wash text-ink" data-related-term={term}>
-                {term}<button aria-label={fmt(t('panel.relatedRemoveTerm'), { name: term })} onClick={() => setTerms(terms.filter((x) => x !== term))} className="text-ink-faint hover:text-ink"><X size={10} /></button>
+              <span key={term} className="inline-flex min-w-0 max-w-full min-h-7 wrap-anywhere items-center gap-1.5 text-control px-2 py-0.5 rounded-tag border border-transparent bg-card text-ink" data-related-term={term}>
+                {term}<button aria-label={fmt(t('panel.relatedRemoveTerm'), { name: term })} onClick={() => setTerms(terms.filter((x) => x !== term))} className="shrink-0 text-ink-faint hover:text-ink"><X size={10} /></button>
               </span>
             ))}
             {picked.map((id) => (
-              <span key={id} className="inline-flex items-center gap-1 text-control px-2 py-0.5 rounded-tag border border-accent/40 bg-accent/10 text-accent" data-related-topic={id} aria-pressed="true">
-                {nameOf(id)}<button aria-label={fmt(t('panel.relatedRemoveTopic'), { name: nameOf(id) })} onClick={() => togglePick(id)} className="hover:text-ink"><X size={10} /></button>
+              <span key={id} className="inline-flex min-w-0 max-w-full wrap-anywhere items-center gap-1 text-control px-2 py-0.5 rounded-tag border border-accent/40 bg-accent/10 text-accent" data-related-topic={id} aria-pressed="true">
+                {nameOf(id)}<button aria-label={fmt(t('panel.relatedRemoveTopic'), { name: nameOf(id) })} onClick={() => togglePick(id)} className="shrink-0 hover:text-ink"><X size={10} /></button>
               </span>
             ))}
             {adding ? (
@@ -127,21 +130,21 @@ export default function RelatedSection({ question, answer }: { question: string;
                 autoFocus
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !isImeComposing(e)) { e.preventDefault(); e.stopPropagation(); finishAdding(); } }}
-                placeholder={t('panel.relatedTermPlaceholder')}
-                className="w-[90px]"
+                aria-label={t('panel.relatedAddChip')} placeholder={t('panel.relatedTermPlaceholder')}
+                className="w-[90px] [&:enabled:read-write]:bg-card"
                 data-related-input
               />
             ) : (
-              <button onClick={() => setAdding(true)} className="inline-flex items-center gap-0.5 text-control px-2 py-0.5 rounded-tag border border-dashed border-line text-ink-faint hover:text-ink hover:border-line-strong" data-related-add><Plus size={10} /> {t('panel.relatedAddChip')}</button>
+              <button onClick={() => setAdding(true)} className="inline-flex items-center gap-0.5 text-control px-2 py-0.5 rounded-tag border border-transparent text-ink-muted hover:text-ink hover:bg-card" data-related-add><Plus size={10} /> {t('panel.relatedAddChip')}</button>
             )}
-            <button onClick={() => void expand()} disabled={expanding} className="ml-auto text-control text-accent hover:bg-accent/10 px-1.5 py-0.5 rounded-tag disabled:opacity-50 flex items-center gap-1" data-related-expand>
+            <button onClick={() => void expand()} disabled={expanding} className="ml-auto text-control text-accent-strong hover:bg-accent/10 px-1.5 py-0.5 rounded-tag disabled:opacity-50 flex items-center gap-1" data-related-expand>
               {expanding ? <Loader2 size={10} className="animate-spin" /> : <Sparkles size={10} strokeWidth={1.75} />} {expanding ? t('panel.relatedExpanding') : t('panel.relatedExpandBtn')}
             </button>
             {adding && (
-              <div className="flex w-full flex-wrap items-center gap-1 pt-1" data-related-topic-picker>
+              <div className="flex w-full flex-wrap items-center gap-related pt-1" data-related-topic-picker>
                 <span className="text-control text-ink-faint">{t('panel.relatedPickTopic')}</span>
                 {(table ?? []).filter((x) => !picked.includes(x.id)).map((x) => (
-                  <button key={x.id} onMouseDown={(e) => e.preventDefault()} onClick={() => { togglePick(x.id); finishAdding(); }}  className="text-control px-2 py-0.5 rounded-tag border border-line text-ink-muted hover:bg-wash" data-related-topic-option={x.id}>{x.name}</button>
+                  <button key={x.id} onMouseDown={(e) => e.preventDefault()} onClick={() => { togglePick(x.id); finishAdding(); }} className="min-w-0 max-w-full wrap-anywhere text-control px-2 py-0.5 rounded-tag border border-line text-ink-muted hover:text-ink hover:bg-card" data-related-topic-option={x.id}>{x.name}</button>
                 ))}
               </div>
             )}
@@ -159,7 +162,7 @@ export default function RelatedSection({ question, answer }: { question: string;
           <div className="nowheel">
             {busy && <div className="text-control text-ink-faint flex items-center gap-1 px-1"><Loader2 size={10} className="animate-spin" /> {t('recall.searching')}</div>}
             {!busy && hits && hits.length === 0 && (terms.length > 0 || picked.length > 0) && <p className="text-control text-ink-faint italic px-1" data-related-none>{t('panel.relatedNone')}</p>}
-            {hits && hits.length > 0 && <HitCards hits={shown} />}
+            {hits && hits.length > 0 && <HitCards hits={shown} inDetails />}
             {hits && hits.length > SHOWN && (
               <p className="text-control text-ink-faint px-1 mt-1">{all ? '' : `${fmt(t('panel.relatedMore'), { n: hits.length - SHOWN })} · `}<button onClick={() => setAll((v) => !v)} className="text-accent hover:underline" data-related-all>{all ? t('panel.relatedFewer') : t('panel.relatedAll')}</button></p>
             )}

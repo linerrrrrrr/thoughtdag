@@ -23,7 +23,7 @@ Object.defineProperty(globalThis, 'localStorage', { value: {
   setItem: (key, value) => storage.set(key, value),
   removeItem: key => storage.delete(key),
 } });
-globalThis.window = { desktopAgents: {} };
+globalThis.window = { desktopAgents: {}, location: { search: '' } };
 const load = key => import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64') + '#' + key);
 const { useUiStore, agentEffortGroups, modelEffort } = await load('initial');
 const model = (id, efforts) => ({ id, provider: '__agent__', efforts, defaultEffort: 'low' });
@@ -68,7 +68,9 @@ assert.equal(resolveChoice(second).requested, 'off');
 reset(['pi', 'codex']);
 const remaining = await reread('reset');
 assert.deepEqual(Object.keys(remaining), ['claude-code'], 'reset only clears connected runtimes and all their sources');
-reset(['claude-code']);
+set('copilot', 'high', 'work');
+assert.equal((await reread('github')).copilot.sources.work, 'high');
+reset(['claude-code', 'copilot']);
 assert.deepEqual(await reread('empty'), {}, 'legacy settings must not reappear after resetting everything');
 storage.set('thoughtdag.agentEffortDefaults', '{');
 assert.deepEqual(await reread('invalid'), {});

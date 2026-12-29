@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { toSdkPrompt } = require('../api-prompt.mjs');
+const { chatEffort } = require('../api-model-sources.mjs');
 
 // These are process-local overrides. Keep the CLI's configured provider and
 // login, without handing credentials to the renderer or changing the user's files.
@@ -72,7 +73,9 @@ function chatInput(req) {
   const items = prompt.messages.map(({ role, content }) => ({
     type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text: content }],
   }));
-  return { items, request: { prompt: last.content, images, instructions: prompt.system, model: { provider: 'codex', id: model } } };
+  const effort = chatEffort(req.codexChat.effort);
+  return { items, request: { prompt: last.content, images, instructions: prompt.system,
+    ...(effort && { effort }), model: { provider: 'codex', id: model } } };
 }
 
 // Windows holds the cwd open until the child actually exits. Only remove

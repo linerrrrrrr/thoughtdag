@@ -1,9 +1,13 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../../src/store';
 import { useConnectionLayoutPreferences } from '../../src/lib/connection-layout-preferences';
 import ConnectionLayoutControls from '../../src/components/ConnectionLayoutControls';
-import { InterfacePreferences } from '../../src/components/CanvasPreferences';
+import { CanvasAppearanceChoices, InterfacePreferences, NodeShadowChoices } from '../../src/components/CanvasPreferences';
+import { DEFAULT_NODE_SHADOW, DEFAULT_SELECTION_SHADOW, useAppearance, type NodeShadow, type SelectionShadow } from '../../src/lib/appearance';
 import EdgeRoutingControls from '../../src/components/EdgeRoutingControls';
+import '../../src/design-system/settings-spacing.css';
+import '../../src/components/ui/ConnectionSettings.css';
+import '../../src/components/ui/WorkspaceSettings.css';
 import { Diagram } from './canvas-fixture';
 import { ArrangeExample, FrameSettingsExample, SelectionToolbarExample } from './canvas-selection';
 import { LibraryExample } from './canvas-tools';
@@ -42,8 +46,40 @@ export function ActionPopoverExample() {
 }
 export function GeometryExample() { return <div className="wb-fixture-geometry"><SelectionToolbarExample /></div>; }
 export function FrameNameExample() { return <div className="wb-fixture-frame-name"><FrameSettingsExample /></div>; }
-export function AppearanceExample() { return <div className="wb-fixture-appearance"><InterfacePreferences /></div>; }
-export function RoutingValueExample() { return <div className="wb-fixture-routing"><EdgeRoutingControls /></div>; }
+function SettingsFields({ children }: { children: ReactNode }) {
+  return <div className="workspace-settings" style={{ display: 'contents' }}>
+    <div className="settings-page" style={{ container: 'settings-fields / inline-size' }}>{children}</div>
+  </div>;
+}
+export function InterfaceExample() { return <SettingsFields><InterfacePreferences /></SettingsFields>; }
+export function AppearanceExample() {
+  const { lighting, paper, setLighting, setPaper } = useAppearance();
+  return <SettingsFields>
+    <div data-visual-preferences>
+      <section className="settings-field-section" data-visual-theme>
+        <CanvasAppearanceChoices lighting={lighting} paper={paper} onLighting={setLighting} onPaper={setPaper} />
+      </section>
+    </div>
+  </SettingsFields>;
+}
+export function NodeShadowExample() {
+  const [nodeShadow, setNodeShadow] = useState<NodeShadow>(DEFAULT_NODE_SHADOW);
+  const [selectionShadow, setSelectionShadow] = useState<SelectionShadow>(DEFAULT_SELECTION_SHADOW);
+  return <div className="settings-page" style={{ container: 'settings-fields / inline-size' }}>
+    <div className="settings-field-section" data-visual-preferences>
+      <NodeShadowChoices nodeShadow={nodeShadow} selectionShadow={selectionShadow}
+        onNodeShadow={setNodeShadow} onSelectionShadow={setSelectionShadow} />
+    </div>
+  </div>;
+}
+export function RoutingSettingsExample() {
+  return <div className="workspace-settings" style={{ display: 'contents' }}>
+    <div className="settings-page" style={{ container: 'settings-fields / inline-size' }}>
+      <EdgeRoutingControls />
+    </div>
+  </div>;
+}
+export function RoutingValueExample() { return <div className="wb-fixture-routing"><RoutingSettingsExample /></div>; }
 export function LibraryNavigationExample() {
   return <div className="wb-library-narrow"><LibraryExample /></div>;
 }
@@ -51,28 +87,25 @@ export function PaletteDragExample() {
   useEffect(() => {
     const pointerId = 1000001;
     const release = () => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId }));
-    const clearOnKey = (e: KeyboardEvent) => { if (e.key === 'Escape') release(); };
     const observer = new MutationObserver(show);
     function show() {
-      const entry = document.querySelector<HTMLElement>('[data-content-palette] [data-create-markdown]');
+      const entry = document.querySelector<HTMLElement>('[data-creation-menu="document"] [data-create-markdown]');
       if (!entry) return;
       observer.disconnect();
       const { left, top, width, height } = entry.getBoundingClientRect();
       const clientX = left + width / 2, clientY = top + height / 2;
-      entry.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId, clientX, clientY }));
-      window.dispatchEvent(new PointerEvent('pointermove', { pointerId, clientX: clientX + 45, clientY: clientY - 52 }));
+      entry.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, button: 0, pointerId, clientX, clientY }));
+      window.dispatchEvent(new PointerEvent('pointermove', { pointerId, clientX: left + width + 45, clientY: clientY - 52 }));
       // Dismiss the staged pointer before the visitor starts their own drag.
       window.addEventListener('pointerdown', release, { capture: true, once: true });
-      window.addEventListener('keydown', clearOnKey);
     }
     observer.observe(document.body, { childList: true, subtree: true }); show();
     return () => {
       observer.disconnect(); release();
       window.removeEventListener('pointerdown', release, true);
-      window.removeEventListener('keydown', clearOnKey);
     };
   }, []);
-  return <CanvasWorkspaceExample />;
+  return <CreationMenuExample />;
 }
 export function LayoutSampleExample() {
   useLayoutEffect(() => { useConnectionLayoutPreferences.getState().setSettings({ enabled: true }); }, []);

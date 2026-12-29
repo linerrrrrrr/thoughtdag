@@ -12,10 +12,11 @@ import { resizePointerSamples, startCanvasResize } from '../lib/canvas-resize-ge
 import { createResizeGesture, renderResizeNodes } from '../lib/node-geometry';
 import { canvasBoundsStyle, projectedBounds } from '../lib/canvas-dimensions';
 import { browserZoom } from '../lib/ui-scale';
+import { useCanvasStateAttribute } from '../lib/use-canvas-state-attribute';
 import { useSelectionPortClips } from '../lib/selection-port-hits';
 import { resizeControlStyle, resizeEdges, resizeEdgeAxes, type ResizeEdge } from '../lib/resize-controls';
 import { condenseGuard } from '../lib/condense-guard';
-import { useDismissableLayer } from '../lib/use-dismissable-layer';
+import { selectionLayerPriority, useDismissableLayer } from '../lib/use-dismissable-layer';
 import { toggleNodeSelection, useCanvasEditing } from '../lib/canvas-editing';
 import { canvasObjectTarget, fittedSelectionBounds, hasSelectionModifier, isCanvasPanTarget, resolveSelectionGeometry } from '../lib/canvas-selection';
 import { fmt, useT } from '../i18n';
@@ -121,13 +122,12 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     // Removing a captured handle need not deliver lostpointercapture to it.
     if (!viewportPortal || connecting) gesture.current?.session.finish(true);
   }, [viewportPortal, connecting]);
-  useLayoutEffect(() => {
-    if (!root || !movable || drawing) return;
-    root.setAttribute('data-group-move-controls', '');
-    return () => root.removeAttribute('data-group-move-controls');
-  }, [root, movable, drawing]);
+  const controls = viewportPortal ? root : null;
+  useCanvasStateAttribute(controls, 'data-group-controls', multiple ? 'multiple' : 'single');
+  useCanvasStateAttribute(controls, 'data-group-move-controls', movable);
+  useCanvasStateAttribute(controls, 'data-group-resizing', !!active && active !== 'move');
   useDismissableLayer({
-    open: !drawing && multiple && !region, refs: [ref], priority: -100, restoreFocus: false, independentOutside: true,
+    open: !drawing && multiple && !region, refs: [ref], priority: selectionLayerPriority.selection, restoreFocus: false, independentOutside: true,
     onDismiss: () => {
       useStore.getState().setSelectedNodeIds([]);
       useStore.setState(state => ({ edges: state.edges.map(edge => edge.selected ? { ...edge, selected: false } : edge) }));

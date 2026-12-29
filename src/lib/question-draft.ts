@@ -2,7 +2,7 @@ import type { ThoughtEdge, ThoughtNode } from '../types';
 import { useStore } from '../store';
 import { generateId } from '../utils';
 import { COLORS, EDGE_ARROW_GEOMETRY } from './constants';
-import { newNodeWidth, workingCardWidth } from './node-geometry';
+import { newQuestionWidth } from './node-geometry';
 import { condenseGuard } from './condense-guard';
 import { placeNewNodes } from './layout';
 import type { InsertionTarget } from './canvas-insertion';
@@ -47,13 +47,13 @@ export function createQuestionDraft(options: QuestionDraftOptions = {}): string 
 
 export function buildQuestionDraft(state: Pick<StoreState, 'nodes'>, options: QuestionDraftOptions, id: string) {
   const parent = options.parentId ? state.nodes.find((node) => node.id === options.parentId) : undefined;
-  if (options.parentId && (!parent || parent.data.stepKind === 'frame')) return null;
+  if (options.parentId && (!parent || parent.data.stepKind === 'frame' || parent.data.mindMap)) return null;
   const rulerParent = parent && liveDocxRulerNode(parent);
   const mark = rulerSourceHandle(options.sourceHandle);
   if (mark && (!rulerParent || resolveRulerHandle(rulerParent.data, mark) !== mark)) return null;
   const node: ThoughtNode = {
     id, type: 'thought', position: { x: 0, y: 0 }, dragHandle: '.drag-handle', selected: true,
-    width: parent ? workingCardWidth(parent) : newNodeWidth(state.nodes),
+    width: newQuestionWidth(parent),
     data: {
       question: '', response: '', responses: [], responseIndex: -1,
       createdAt: new Date().toISOString(),

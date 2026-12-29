@@ -46,6 +46,7 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
     if (!open) return [];
     const out: Entry[] = [];
     for (const n of nodes) {
+      if (n.data.mindMap) continue;
       const kind = n.data.stepKind;
       if (kind === 'markdown' || kind === 'link') {
         const title = kind === 'link'
@@ -95,8 +96,8 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
   );
 
   return createPortal((
-    <div data-materials-overview-dialog data-type-surface="portal" className="fixed inset-0 z-[60] bg-ink/30 flex items-center justify-center p-6">
-      <div ref={layerRef} role="dialog" aria-modal="true" aria-label={t('matov.title')} tabIndex={-1} className="overview-dialog bg-card rounded-panel shadow-lg border border-line max-h-[calc(80*var(--ui-vh))] flex flex-col" onClick={(e) => e.stopPropagation()}>
+    <div data-materials-overview-dialog data-type-surface="portal" data-scrim="viewport" className="fixed inset-0 z-[60] flex items-center justify-center p-6">
+      <div ref={layerRef} role="dialog" aria-modal="true" data-dialog-layout="split" aria-label={t('matov.title')} tabIndex={-1} className="overview-dialog bg-card rounded-panel shadow-lg border border-line max-h-[min(100%,calc(80*var(--ui-vh)))]" onClick={(e) => e.stopPropagation()}>
         <div className="overview-dialog-heading px-5 py-3 border-b border-line shrink-0">
           <div className="overview-dialog-title">
             <Paperclip size={15} strokeWidth={1.75} className="shrink-0 text-material-file-ink" />
@@ -107,12 +108,12 @@ export default function MaterialsOverviewModal({ onLocate }: { onLocate: (nodeId
             {sortBtn('time', t('hlov.byTime'))}
             {sortBtn('node', t('hlov.byNode'))}
           </div>
-          <button onClick={close} aria-label={fmt(t('common.closeNamed'), { name: t('matov.title') })} className="text-ink-faint hover:text-ink w-7 h-7 rounded-control hover:bg-wash flex items-center justify-center transition-colors ml-1">
+          <button onClick={close} aria-label={fmt(t('common.closeNamed'), { name: t('matov.title') })} data-button="quiet" data-icon-only>
             <X size={15} strokeWidth={1.75} />
           </button>
         </div>
 
-        <div role="list" aria-label={t('matov.records')} className="flex-1 min-h-0 overflow-y-auto px-5 py-3">
+        <div role="list" aria-label={t('matov.records')} data-dialog-body className="px-5 py-3">
           {entries.length === 0 && <p className="text-control text-ink-faint italic py-2">{t('matov.empty')}</p>}
           {entries.map((e, i) => {
             const entry = fmt(t('matov.record'),{n:i + 1,name:overviewEntryExcerpt(e.name)});

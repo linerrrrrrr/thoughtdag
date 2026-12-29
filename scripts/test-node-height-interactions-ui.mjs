@@ -149,7 +149,7 @@ const step = async (name, height, history, mode = 'fixed', { selected = true, hi
   if (s.titleFocus) assert.ok(s.save && s.cancel, 'The form actions remain reachable');
   assert.equal(s.send, !hidden, 'The send button is fully inside the active viewport');
   assert.equal(s.footer, !hidden, 'The response controls stay whole');
-  if (selected && mode !== 'fixed') assert.equal(s.readout, mode === 'fit' ? '适应内容' : '自动');
+  if (selected && mode !== 'fixed') assert.equal(s.readout, mode === 'fit' ? '适应' : '自动');
   if (selected && mode === 'fixed') near(Number(s.readout), height, 'Property readout');
   return s;
 };
@@ -202,7 +202,7 @@ try {
   }
   await other.locator('[data-model-picker-trigger]').hover();
   await step('16-other-model', natural, 1, 'fit');
-  await page.locator('[data-node-format-golden-ratio]').click();
+  await page.locator('[data-node-format-golden-ratio="1.618"]').click();
   await step('17-golden', golden, 2);
   const { x, y } = await grip();
   await step('18-before-drag', golden, 2);

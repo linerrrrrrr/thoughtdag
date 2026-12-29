@@ -18,6 +18,7 @@ import { validCanvasPath } from '../canvas-file-layout';
 import { isFileMaterial, openNodeFile } from '../node-files';
 import { isHtmlFile } from '../html-file';
 import { qaNodeTool } from './qa-node-tool';
+import { mindMapTools } from './mind-map-tools';
 
 type EditableKind = 'markdown' | RunnableKind;
 const editableKind = (kind: unknown): kind is EditableKind => kind === 'markdown' || isRunnableKind(kind);
@@ -84,12 +85,15 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
   const original = session ?? getCanvasStore(canvasId);
   if (!original) throw new Error('This canvas turn is no longer available.');
   const allowed = new Set<string>();
+  const maps = mindMapTools(canvasId, original, signal);
   const byId = new Map(original.getState().nodes.map(node => [node.id, node]));
   for (const message of messages) {
     const origin = message.canvasSource;
     const id = origin?.nodeId ?? origin?.refSourceId;
     const node = id && byId.get(id);
-    if (!node || message.role !== 'user') continue;
+    if (node && node.data.mindMap && message.role === 'user' && origin?.layer === 'reference'
+      && origin.part === 'reference' && origin.refSourceId === node.id) maps.grant(node.id, message.content);
+    if (!node || node.data.mindMap || message.role !== 'user') continue;
     if (node.data.stepKind === 'file' && origin?.part === 'attachment') {
       const ids = new Set(origin.attachmentIds ?? (origin.attachmentId ? [origin.attachmentId] : []));
       if (node.data.attachments?.some(attachment => ids.has(attachment.id) && isFileMaterial(attachment))) allowed.add(node.id);
@@ -121,9 +125,10 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
     return { state, owner, store };
   }
 
-  function grantReferences(text: string) {
+  function grantReferences(text: string, graphs: { id: string; content: string }[] = []) {
     const { nodes } = currentCanvas().state;
     for (const node of resolveNodeNumberReferences(text, nodes).nodes) allowed.add(node.id);
+    for (const graph of graphs) maps.grant(graph.id, graph.content);
   }
   grantReferences(question);
 
@@ -150,11 +155,19 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
     const { state, owner, store } = currentCanvas();
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Expected a JSON object.');
     const args = input as Record<string, unknown>;
+    if (name === 'canvas_read_mindmap' || name === 'canvas_edit_mindmap' || name === 'canvas_research') {
+      const requireActive = () => {
+        const project = useProjects.getState();
+        if (project.activeId !== canvasId || project.switching) throw new Error('Mind map tools require the active canvas.');
+      };
+      requireActive();
+      return maps.execute(name, args, owner, () => { assertTurnCurrent?.(); currentCanvas(); requireActive(); });
+    }
     if (name === 'canvas_list_nodes') {
-      return { nodes: state.nodes.filter(node => node.id !== nodeId
+      return { nodes: [...maps.list(), ...state.nodes.filter(node => node.id !== nodeId && !node.data.mindMap
         && ((allowed.has(node.id) && readableKind(node.data.stepKind)) || qa.read(node)))
         .map(({ data }) => ({ nodeNumber: data.nodeNumber, kind: data.stepKind ?? 'qa', displayName: data.displayName ?? '',
-          preview: (data.stepKind === 'file' ? data.attachments?.[0]?.name ?? '' : data.question.split('\n', 1)[0]).slice(0, 120) })) };
+          preview: (data.stepKind === 'file' ? data.attachments?.[0]?.name ?? '' : data.question.split('\n', 1)[0]).slice(0, 120) }))] };
     }
     if (name === 'canvas_read_office' || name === 'canvas_propose_office') {
       office ??= import('./office-tools').then(module => module.officeTools(canvasId, resolveOffice, signal));
@@ -208,7 +221,7 @@ export function createCanvasNodeTools(canvasId: string, nodeId: string, question
       if (name === 'canvas_edit_node') throw new Error('Q&A nodes cannot be edited with canvas tools.');
       return pair;
     }
-    if (!node || !allowed.has(node.id) || node.id === nodeId || !readableKind(kind)) {
+    if (!node || node.data.mindMap || !allowed.has(node.id) || node.id === nodeId || !readableKind(kind)) {
       throw new Error('No available node with that number in this turn. Use canvas_list_nodes.');
     }
     if (kind === 'file') {

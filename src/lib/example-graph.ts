@@ -5,8 +5,8 @@ import { COLORS } from './constants';
 // question — why saved articles stay unread. ① the conversation chain +
 // conversation paths, ② materials + dashed references + the
 // staleness/version loop, ③ the ⚖️ context-pruning pair (the core pitch),
-// ④ the reading loop (a real embedded PDF with an anchored question and a
-// digest node). Every substantive node carries a takeaway + type so
+// ④ the reading loop (a real embedded PDF with an anchored question and
+// a discussion). Every substantive node carries a takeaway + type so
 // zooming out demonstrates the map. Loaded for brand-new users and via
 // the landing "Load example" button.
 
@@ -80,7 +80,7 @@ const CONTENT: Record<Lang, { nodes: SeedNode[] }> = {
       {
         id: 'welcome',
         q: '👋 Welcome to ThoughtDAG: read me first',
-        a: "This canvas is a **conversation you can edit**. Each chat card holds one question and answer. Connections decide what reaches the next question.\n\n**Controls**\n- Pan with the middle or right mouse button, or Space + drag.\n- Zoom with Ctrl/⌘ + scroll or a pinch gesture.\n- Double-click empty canvas to create a question; double-click a card to read it.\n- Select a connection to choose its purpose.\n\n**Connections**\n- **Solid**: conversation. The upstream conversation flows into the next question.\n- **Dashed**: reference. Only the source card's question and answer are included.\n- A **dotted line** marks an association. It only appears on the canvas and adds nothing to the next question.\n\nA conversation start is a card with no incoming conversation connection. Parallel paths and merged inputs use the same chat cards. Select text to include a quote in a new question. Answers update only when you send or explicitly regenerate them.\n\nZoom out for summaries, then zoom in to read. Undo is available with Ctrl/⌘ + Z.",
+        a: "This canvas is a **conversation you can edit**. Each chat card holds one question and answer. Connections decide what reaches the next question.\n\n**Controls**\n- Pan with the middle or right mouse button, or Space + drag.\n- Zoom with Ctrl/⌘ + scroll or a pinch gesture.\n- Double-click empty canvas to create a question; double-click a card to read it.\n- Select a connection to choose its purpose.\n\n**Connections**\n- **Solid**: conversation. The upstream conversation flows into the next question.\n- **Dashed**: reference. Only the source card's question and answer are included.\n- A **dotted line** marks an association. It only appears on the canvas and adds nothing to the next question.\n\nA conversation start is a card with no incoming conversation connection. Parallel paths and merged inputs use the same chat cards. Select text in the reader to clip it to the canvas. Answers update only when you send or explicitly regenerate them.\n\nZoom out for summaries, then zoom in to read. Undo is available with Ctrl/⌘ + Z.",
         x: 40, y: -400,
       },
       // ── ① the conversation chain ──
@@ -143,10 +143,10 @@ const CONTENT: Record<Lang, { nodes: SeedNode[] }> = {
       {
         id: 'stale-demo',
         q: 'Condense everything above into a one-line takeaway',
-        a: '**Takeaway: saving is not the start of learning — processing is. Change "save it" into "write one line" and the loop turns around.**\n\n*This node demonstrates two things.*\n\n*① The amber **"Upstream changed"** badge in my header: my upstream was edited after this answer was written, so my answer may no longer follow from what\'s above. Click the badge to update this answer using the current upstream context.*\n\n*② The **v2/2 pager** under my answer: every re-run appends a VERSION (old ones kept for comparison; switch back and watch downstream badges react). Versions are alternate answers to the same question; a BRANCH (⋯ menu → "Regenerate as branch") is a parallel node that can grow its own downstream.*',
+        a: '**Takeaway: saving is not the start of learning — processing is. Change "save it" into "write one line" and the loop turns around.**\n\n*This node demonstrates two things.*\n\n*① The amber **Regenerate** icon below this answer means I used earlier context. Click to generate another version using the current context.*\n\n*② The **v2/2 pager** under my answer: every re-run appends a VERSION (old ones kept for comparison; switch back to compare the wording). Versions are alternate answers to the same question; a BRANCH (⋯ menu → "Regenerate as branch") is a parallel node that can grow its own downstream.*',
         x: 1450, y: 1080,
         extra: {
-          responses: ['Either archive the library or process new saves on the spot.', '**Takeaway: saving is not the start of learning — processing is. Change "save it" into "write one line" and the loop turns around.**\n\n*This node demonstrates two things.*\n\n*① The amber **"Upstream changed"** badge in my header: my upstream was edited after this answer was written, so my answer may no longer follow from what\'s above. Click the badge to update this answer using the current upstream context.*\n\n*② The **v2/2 pager** under my answer: every re-run appends a VERSION (old ones kept for comparison; switch back and watch downstream badges react). Versions are alternate answers to the same question; a BRANCH (⋯ menu → "Regenerate as branch") is a parallel node that can grow its own downstream.*'],
+          responses: ['Either archive the library or process new saves on the spot.', '**Takeaway: saving is not the start of learning — processing is. Change "save it" into "write one line" and the loop turns around.**\n\n*This node demonstrates two things.*\n\n*① The amber **Regenerate** icon below this answer means I used earlier context. Click to generate another version using the current context.*\n\n*② The **v2/2 pager** under my answer: every re-run appends a VERSION (old ones kept for comparison; switch back to compare the wording). Versions are alternate answers to the same question; a BRANCH (⋯ menu → "Regenerate as branch") is a parallel node that can grow its own downstream.*'],
           responseIndex: 1,
           summaries: [null, 'Pivot: from "save it" to "write one line", processing moves to the moment of capture'],
           summaryTypes: [null, 'pivot'],
@@ -185,7 +185,7 @@ const CONTENT: Record<Lang, { nodes: SeedNode[] }> = {
       {
         id: 'brief-ask',
         q: '"The act of saving is mistaken for the act of learning" — isn\'t that too absolute?',
-        a: 'For purely retrieval-type saves, yes: the correct use of a saved manual is "findable when needed", and nobody plans to read it cover to cover.\n\nBut for saves made **in order to learn**, the sentence is precise: the mechanism on page 2 (cost asymmetry) shows that as long as "saving" substitutes for "processing", the library keeps inflating (p.2). The three chapters on the left and this brief confirm each other.\n\n*(This node was asked by selecting that sentence inside the reader: double-click the file node to open it — page 1 wears the 💬 bubble this selection left behind; click it to reopen this thread. The p.1 chip next to my quote jumps the other way, from canvas back into the reader.)*',
+        a: 'For purely retrieval-type saves, yes: the correct use of a saved manual is "findable when needed", and nobody plans to read it cover to cover.\n\nBut for saves made **in order to learn**, the sentence is precise: the mechanism on page 2 (cost asymmetry) shows that as long as "saving" substitutes for "processing", the library keeps inflating (p.2). The three chapters on the left and this brief confirm each other.\n\n*Click p.1 to return to the source page.*',
         x: 3580, y: 220,
         extra: {
           anchor: BRIEF_ANCHOR,
@@ -194,12 +194,11 @@ const CONTENT: Record<Lang, { nodes: SeedNode[] }> = {
       },
       {
         id: 'brief-digest',
-        q: 'Guided digest: unread-brief.pdf',
-        a: '# Why your saved articles stay unread\n\n**In one line**: saving is nearly free and reading is expensive, so libraries inflate by default — "the act of saving is mistaken for the act of learning" (p.1).\n\n## The core concept\n\n**The collector\'s fallacy**: collecting delivers an immediate sense of progress while the understanding it promises is deferred (p.1).\n\n## Why it persists\n\nCost asymmetry: a save takes one second and pays out now; reading takes an hour and pays out later (p.2). Habits follow the cheaper loop.\n\n## What actually helps\n\nMove processing to the moment of capture: one line in your own words on why it matters, plus a scheduled review pass (p.2). A small processed library beats a complete dead one.\n\n*(I am a digest NODE, grown by the reader\'s "Guided digest" button. The reader\'s digest tab is my reading view — the (p.N) marks are clickable jump buttons there. Wire me downstream and later questions ride this compression instead of the full text.)*',
+        q: 'Why do we keep saving articles we never read? What could we do differently?',
+        a: '# Why your saved articles stay unread\n\n**In one line**: saving is nearly free and reading is expensive, so libraries inflate by default — "the act of saving is mistaken for the act of learning" (p.1).\n\n## The core concept\n\n**The collector\'s fallacy**: collecting delivers an immediate sense of progress while the understanding it promises is deferred (p.1).\n\n## Why it persists\n\nCost asymmetry: a save takes one second and pays out now; reading takes an hour and pays out later (p.2). Habits follow the cheaper loop.\n\n## What actually helps\n\nMove processing to the moment of capture: one line in your own words on why it matters, plus a scheduled review pass (p.2). A small processed library beats a complete dead one.',
         x: 2980, y: 690,
         extra: {
-          digestOf: 'ex-att-brief',
-          summaries: ['Digest done: saving ≠ learning, processing counts; every point page-anchored'],
+          summaries: ['Write one line about why the article matters and schedule a review'],
         },
       },
       // ── frames: the chapters ──
@@ -214,7 +213,7 @@ const CONTENT: Record<Lang, { nodes: SeedNode[] }> = {
       {
         id: 'welcome',
         q: '👋 欢迎来到 ThoughtDAG：先读我',
-        a: "这张画布是一段**可以编辑的对话**。每张聊天卡片保存一轮问题与回答，连线决定下一个问题能读到什么。\n\n**基本操作**\n- 按住鼠标中键或右键拖动，或按住空格拖动，平移画布。\n- Ctrl/⌘ 加滚动或捏合，缩放画布。\n- 双击空白处创建问题；双击卡片打开阅读面板。\n- 选中连线，设置它的用途。\n\n**连线用途**\n- **实线：对话**，上游对话沿线传入。\n- **虚线：引用**，只带来源卡片的问题和回答。\n- **点线**表示「仅关联」，只在画布上标记联系，不参与提问。\n\n没有对话入边的聊天卡片就是起点。并行路径和多路汇合都使用同一种聊天卡片。圈选文本后，可以把引文放进新问题。回答只在明确发送或重新生成时更新。\n\n缩小可看摘要，放大可读全文；Ctrl/⌘ + Z 可撤销。",
+        a: "这张画布是一段**可以编辑的对话**。每张聊天卡片保存一轮问题与回答，连线决定下一个问题能读到什么。\n\n**基本操作**\n- 按住鼠标中键或右键拖动，或按住空格拖动，平移画布。\n- Ctrl/⌘ 加滚动或捏合，缩放画布。\n- 双击空白处创建问题；双击卡片打开阅读面板。\n- 选中连线，设置它的用途。\n\n**连线用途**\n- **实线：对话**，上游对话沿线传入。\n- **虚线：引用**，只带来源卡片的问题和回答。\n- **点线**表示「仅关联」，只在画布上标记联系，不参与提问。\n\n没有对话入边的聊天卡片就是起点。并行路径和多路汇合都使用同一种聊天卡片。在阅读器中选中文字后，可以将它摘到画布。回答只在明确发送或重新生成时更新。\n\n缩小可看摘要，放大可读全文；Ctrl/⌘ + Z 可撤销。",
         x: 40, y: -400,
       },
       // ── ① 对话主链 ──
@@ -277,10 +276,10 @@ const CONTENT: Record<Lang, { nodes: SeedNode[] }> = {
       {
         id: 'stale-demo',
         q: '把上面的一切浓缩成一句 takeaway',
-        a: '**Takeaway：收藏不是学习的开始，处理才是——把「存下来」改成「写一句」，环路才会掉头。**\n\n*这个节点演示两件事。*\n\n*① 我头部琥珀色的**「上游已变」徽章**：这个回答写成之后，上游被改过，所以我的回答可能已经接不上上文了。点击徽章，就能用最新的上游内容重新生成这个回答。*\n\n*② 回答下方的 **v2/2 翻页**：每次重放都会**追加一个版本**（旧版保留可对比。切回旧版试试，下游的徽章会跟着反应）。版本=同一问题的备选回答；分支（⋯ 菜单 →「另开分支重答」）才是能各自发展下游的平行探索。*',
+        a: '**Takeaway：收藏不是学习的开始，处理才是——把「存下来」改成「写一句」，环路才会掉头。**\n\n*这个节点演示两件事。*\n\n*① 左下角的**「重新生成」**图标变成琥珀色，表示我用的是之前的上下文。点击可用当前上下文生成新版本。*\n\n*② 回答下方的 **v2/2 翻页**：每次重放都会**追加一个版本**（旧版保留可对比。切回旧版可以对照两次回答）。版本=同一问题的备选回答；分支（⋯ 菜单 →「另开分支重答」）才是能各自发展下游的平行探索。*',
         x: 1450, y: 1080,
         extra: {
-          responses: ['收藏夹要么归档，要么当场处理。', '**Takeaway：收藏不是学习的开始，处理才是——把「存下来」改成「写一句」，环路才会掉头。**\n\n*这个节点演示两件事。*\n\n*① 我头部琥珀色的**「上游已变」徽章**：这个回答写成之后，上游被改过，所以我的回答可能已经接不上上文了。点击徽章，就能用最新的上游内容重新生成这个回答。*\n\n*② 回答下方的 **v2/2 翻页**：每次重放都会**追加一个版本**（旧版保留可对比。切回旧版试试，下游的徽章会跟着反应）。版本=同一问题的备选回答；分支（⋯ 菜单 →「另开分支重答」）才是能各自发展下游的平行探索。*'],
+          responses: ['收藏夹要么归档，要么当场处理。', '**Takeaway：收藏不是学习的开始，处理才是——把「存下来」改成「写一句」，环路才会掉头。**\n\n*这个节点演示两件事。*\n\n*① 左下角的**「重新生成」**图标变成琥珀色，表示我用的是之前的上下文。点击可用当前上下文生成新版本。*\n\n*② 回答下方的 **v2/2 翻页**：每次重放都会**追加一个版本**（旧版保留可对比。切回旧版可以对照两次回答）。版本=同一问题的备选回答；分支（⋯ 菜单 →「另开分支重答」）才是能各自发展下游的平行探索。*'],
           responseIndex: 1,
           summaries: [null, '转向：把「存下来」改成「写一句」，处理前置到收藏那一刻'],
           summaryTypes: [null, 'pivot'],
@@ -319,7 +318,7 @@ const CONTENT: Record<Lang, { nodes: SeedNode[] }> = {
       {
         id: 'brief-ask',
         q: '「存下来的动作被误当成学习的动作」——这句是不是说得太绝对了？',
-        a: '对纯检索型收藏，确实太绝对：存一份手册的正确用法就是「要用时找得到」，没人打算通读它。\n\n但对**为学习而存**的收藏，这句话精确成立：简报第 2 页给出的机制（成本不对称）说明，只要「存」还在替代「处理」，书库就会继续膨胀 (p.2)。左边三章的推理链和这份简报互相印证。\n\n*（这个节点是在阅读器里圈选第 1 页那句话问出来的：双击文件节点打开阅读器，第 1 页留着这次圈选的 💬 气泡，点击就回到这条对话；我引文右侧的 p.1 芯片则反向从画布跳回阅读器那一页。）*',
+        a: '对纯检索型收藏，确实太绝对：存一份手册的正确用法就是「要用时找得到」，没人打算通读它。\n\n但对**为学习而存**的收藏，这句话精确成立：简报第 2 页给出的机制（成本不对称）说明，只要「存」还在替代「处理」，书库就会继续膨胀 (p.2)。左边三章的推理链和这份简报互相印证。\n\n*点击 p.1 可返回简报原文。*',
         x: 3580, y: 220,
         extra: {
           anchor: BRIEF_ANCHOR,
@@ -328,12 +327,11 @@ const CONTENT: Record<Lang, { nodes: SeedNode[] }> = {
       },
       {
         id: 'brief-digest',
-        q: '导读：unread-brief.pdf',
-        a: '# 为什么收藏的文章总是没读\n\n**一句话**：存下来几乎免费、读完很贵，于是收藏夹默认膨胀——「存下来的动作被误当成学习的动作」(p.1)。\n\n## 核心概念\n\n**收藏家谬误**：收集带来即时的进度感，而它允诺的理解被无限推迟 (p.1)。\n\n## 为什么戒不掉\n\n成本不对称：收藏一秒钟、奖励当下兑现；阅读一小时、回报在远处 (p.2)。习惯永远沿着更便宜的环路走。\n\n## 有效的做法\n\n把「处理」前置到收藏那一刻：当场用自己的话写一句为什么重要，并安排定期回访，而不是指望收藏夹自己浮现 (p.2)。被处理的小书库，胜过完整的死书库。\n\n*（我是一个导读节点：在阅读器里点「生成导读」长出来的。阅读器顶部的「导读」标签页就是我的阅读视图，(p.N) 在那里是可点击的跳页按钮。把我连向下游，后续问题就以这份压缩为上下文，而不是整份原文。）*',
+        q: '为什么收藏的文章总是没读？有什么办法能改变这个习惯？',
+        a: '# 为什么收藏的文章总是没读\n\n**一句话**：存下来几乎免费、读完很贵，于是收藏夹默认膨胀——「存下来的动作被误当成学习的动作」(p.1)。\n\n## 核心概念\n\n**收藏家谬误**：收集带来即时的进度感，而它允诺的理解被无限推迟 (p.1)。\n\n## 为什么戒不掉\n\n成本不对称：收藏一秒钟、奖励当下兑现；阅读一小时、回报在远处 (p.2)。习惯永远沿着更便宜的环路走。\n\n## 有效的做法\n\n把「处理」前置到收藏那一刻：当场用自己的话写一句为什么重要，并安排定期回访，而不是指望收藏夹自己浮现 (p.2)。被处理的小书库，胜过完整的死书库。',
         x: 2980, y: 690,
         extra: {
-          digestOf: 'ex-att-brief',
-          summaries: ['导读完成：存≠学，处理才算数；要点均带页码'],
+          summaries: ['收藏时记下阅读理由，再约定回看的时间'],
         },
       },
       // ── 分区框：章节 ──
@@ -405,7 +403,7 @@ export function buildExampleGraph(lang: Lang): { nodes: ThoughtNode[]; edges: Th
     // and adjacent-chapter edges keep the map free of cross-canvas arcs
     E('stale-demo', 'cmp-full'),
     E('stale-demo', 'cmp-pruned'),
-    // ④ the reading loop: an anchored selection ask + the digest node
+    // ④ the reading loop: an anchored passage and a second discussion
     E('brief', 'brief-ask'),
     E('brief', 'brief-digest'),
   ];

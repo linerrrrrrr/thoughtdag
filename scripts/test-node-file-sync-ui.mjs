@@ -8,6 +8,7 @@ import { PDFDocument } from 'pdf-lib';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { documentBrowser } from './fixtures/original-file-browser.mjs';
+import { clickDocumentAction } from './fixtures/node-header-actions.mjs';
 import { createDocxFixture } from './fixtures/docx-fixture.mjs';
 import managed from '../runtime/managed-documents.cjs';
 import JSZip from 'jszip';
@@ -147,12 +148,13 @@ try {
     const zip = await JSZip.loadAsync(bytes, { checkCRC32: true });
     return zip.file('word/document.xml').async('string');
   }
-  async function exportDraft(view) {
-    const [download] = await Promise.all([page.waitForEvent('download'), view.locator('[data-office-export]').click()]);
+  async function exportCopy(view, draft = true) {
+    const item = draft ? '[data-office-export-draft]' : '[data-document-original]';
+    const [download] = await Promise.all([page.waitForEvent('download'), clickDocumentAction(view, item)]);
     return documentXml(await readFile(await download.path()));
   }
   await typeInEditor(' LOCAL SAVE');
-  assert.match(await exportDraft(card), /LOCAL SAVE/);
+  assert.match(await exportCopy(card), /LOCAL SAVE/);
   const geometry = () => page.evaluate(() => ({
     nodes: window.__store.getState().nodes.map(n => [n.id, n.position, n.width, n.height]),
     edges: window.__store.getState().edges.map(e => [e.id, e.source, e.target]),
@@ -215,7 +217,7 @@ try {
   await tree.locator('[data-tree-path="Moved externally/' + path.basename(fixture.path) + '"]').waitFor();
   await tree.getByRole('button', { name: /^(关闭|Close)$/ }).click();
   assert.ok(await editor.evaluate((el, prior) => el === prior, frame));
-  assert.match(await exportDraft(card), /LOCAL SAVE/);
+  assert.match(await exportCopy(card), /LOCAL SAVE/);
   await card.locator('[data-office-save]').click();
   await card.locator('[data-office-dirty="false"][data-office-saving="false"]').waitFor();
   assert.match(await page.evaluate(id => window.__store.getState().nodes.find(n => n.id === id).data.attachments[0].editedText, fixture.node), /LOCAL SAVE/);
@@ -234,7 +236,7 @@ try {
   await sibling.locator('[data-office-claim]').click();
   await sibling.locator('[data-office-ready="true"][data-office-dirty="true"]').waitFor();
   assert.ok(await editor.evaluate((el, prior) => el === prior, frame));
-  assert.match(await exportDraft(sibling), /PRIVATE DRAFT/);
+  assert.match(await exportCopy(sibling), /PRIVATE DRAFT/);
   assert.deepEqual(await readFile(relocated), saved);
   await page.evaluate(() => window.__rf.setViewport({ x: 100, y: 80, zoom: 1 }, { duration: 0 }));
   await card.locator('[data-office-claim]').click();
@@ -246,15 +248,17 @@ try {
   const reload = card.locator('[data-office-reopen]');
   await reload.waitFor();
   assert.ok(await card.locator('[data-office-save]').isDisabled());
-  assert.match(await exportDraft(card), /PRIVATE DRAFT/);
+  assert.match(await exportCopy(card), /PRIVATE DRAFT/);
   assert.deepEqual(await readFile(relocated), winner);
   await reload.click();
   const confirm = page.getByRole('alertdialog');
   await confirm.getByRole('button', { name: 'Reopen saved file' }).click();
   await card.locator('[data-office-ready="true"][data-office-dirty="false"]').waitFor();
-  assert.match(await exportDraft(card), /EXTERNAL EDIT/);
+  assert.match(await exportCopy(card, false), /EXTERNAL EDIT/);
+  const [retained] = await Promise.all([page.waitForEvent('download'), clickDocumentAction(card, '[data-office-export-retained]')]);
+  assert.match(await documentXml(await readFile(await retained.path())), /PRIVATE DRAFT/);
   assert.deepEqual(await readFile(relocated), winner);
-  await card.locator('[data-office-close]').click();
+  await clickDocumentAction(card, '[data-office-close]');
   await card.locator('[data-office-open]').waitFor();
   await page.evaluate(id => window.__store.getState().deleteNode(id), siblingId);
   console.log('PASS two references share a single editor and an external replacement keeps both the saved file and exportable draft');

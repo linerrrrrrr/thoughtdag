@@ -1,0 +1,14 @@
+.magnetic-drag-preview {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  isolation: isolate;
+}
+.magnetic-drag-preview * { pointer-events: none; }
+.magnetic-drag-preview[data-magnetic-layout="list"] > :first-child {
+  background: var(--color-card);
+  outline: 1px solid var(--color-accent);
+  box-shadow: var(--shadow-lg);
+}
+[data-magnetic-placeholder] { visibility: hidden; }
+[data-magnetic-dragging] { overflow-anchor: none; user-select: none; }

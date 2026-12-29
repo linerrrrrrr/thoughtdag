@@ -1,0 +1,4 @@
+interface:
+  display_name: "ThoughtDAG 真实画布演示"
+  short_description: "用设置页保存的演示画布实时对比效果，或导出可交互的离线快照"
+  default_prompt: "用 $thoughtdag-canvas-demo 在我编排的画布上演示这个改动。"

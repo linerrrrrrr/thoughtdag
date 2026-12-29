@@ -23,14 +23,8 @@ export default function ConfirmDialog() {
       for (const { target } of entries) {
         if (target !== panel && target instanceof HTMLElement) target.tabIndex = target.scrollHeight > target.clientHeight ? 0 : -1;
       }
-      // At extreme zoom even one line plus the footer may exceed the window.
-      const focused = panel.querySelector('button:focus');
-      if (focused && panel.scrollHeight > panel.clientHeight) {
-        panel.scrollTop = panel.scrollHeight;
-        focused.scrollIntoView({ block: 'nearest' });
-      }
     });
-    observer.observe(panel);
+    panel.scrollTop = 0;
     for (const section of panel.querySelectorAll('h3, p')) {
       section.scrollTop = 0;
       observer.observe(section);
@@ -44,12 +38,12 @@ export default function ConfirmDialog() {
 
   return (
     <div
-      className="fixed inset-0 z-[100] bg-black/25 flex items-center justify-center p-surface-inset animate-fade-in"
+      data-scrim="viewport" data-scrim-light="neutral" className="fixed inset-0 z-[100] flex items-center justify-center p-surface-inset animate-fade-in"
     >
       <div
-        ref={ref} role="alertdialog" aria-modal="true" aria-labelledby={request.title ? titleId : undefined}
-        aria-describedby={request.excerpt ? `${messageId} ${excerptId}` : messageId} tabIndex={-1}
-        className="bg-card border border-line rounded-panel shadow-lg w-full max-w-[380px] max-h-full p-5 flex flex-col overflow-y-auto overscroll-contain [overflow-wrap:anywhere]"
+        ref={ref} role="alertdialog" aria-modal="true" data-dialog-layout="flow" aria-labelledby={request.title ? titleId : messageId}
+        aria-describedby={[request.title && messageId, request.excerpt && excerptId].filter(Boolean).join(' ') || undefined} tabIndex={-1}
+        className="bg-card border border-line rounded-panel shadow-lg w-full max-w-[380px] p-5 flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {request.title && (
@@ -65,20 +59,18 @@ export default function ConfirmDialog() {
         <p id={messageId} className={`text-body text-ink-muted whitespace-pre-line min-h-lh overflow-y-auto ${request.excerpt ? 'shrink-0 max-h-[calc(40*var(--ui-dvh))]' : ''}`}>
           {request.message}
         </p>
-        <div className="flex shrink-0 flex-wrap justify-end gap-2 mt-5">
+        <div data-action-group="dialog" className="mt-5">
           <button
             onClick={() => resolveConfirm(false)}
             ref={initialFocus === 'cancel' ? initialButton : null}
-            className="text-control text-ink-muted hover:text-ink px-4 py-2 rounded-control hover:bg-wash transition-colors"
+            data-button="quiet"
           >
             {request.cancelLabel ?? t('common.cancel')}
           </button>
           <button
             onClick={() => resolveConfirm(true)}
             ref={initialFocus === 'confirm' ? initialButton : null}
-            className={`text-control text-white px-4 py-2 rounded-control transition-colors ${
-              request.danger ? 'bg-danger-action hover:bg-danger-action-strong' : 'bg-action hover:bg-action-strong'
-            }`}
+            data-button={request.danger ? 'danger' : 'primary'}
           >
             {request.confirmLabel ?? t('common.confirm')}
           </button>

@@ -45,7 +45,7 @@ function CatalogCardDialog({card, close}: {card: ComponentCard; close: () => voi
   url.searchParams.set('id',card.storyId);
   url.searchParams.set('viewMode','story');
   url.searchParams.set('wb-example','catalog-card');
-  return <dialog ref={dialog} className="pi-catalog-dialog" aria-label="组件说明卡"
+  return <dialog ref={dialog} data-scrim="viewport" className="pi-catalog-dialog" aria-label="组件说明卡"
     onCancel={event => { event.preventDefault(); close(); }}>
     <div className="pi-catalog-content" ref={content}>
       <header>

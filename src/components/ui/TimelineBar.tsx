@@ -6,15 +6,15 @@ import { useUiStore } from '../../lib/ui-store';
 import { useZoomTier } from '../../lib/use-map-mode';
 import { fmt, useT } from '../../i18n';
 import { collectTimeline } from '../../lib/timeline';
-import { panelShift } from '../../lib/panel-shift';
+import { locateCanvasNode } from '../../lib/canvas-node-navigation';
 import { screenZoom } from '../../lib/ui-scale';
 
 // The map's second axis. Space answers "where is it in the graph"; this rail
 // answers "when did I think it". Not a floating panel — a bare ruler drawn
 // onto the canvas itself: one hairline baseline, one horizontal tick per
 // node (badge-colored, fisheye-swelling under the pointer), dates annotated
-// beside the axis. It hangs under the content palette and yields to the
-// zoom controls below via bottom-anchoring. Ticks in the current viewport
+// beside the axis. It shares the left column with the content palette
+// and zoom controls. Ticks in the current viewport
 // run at full strength; the rest fade back. Appears only at map / glyph
 // tiers: zoomed in you are working, zoomed out you are searching.
 
@@ -30,7 +30,10 @@ const tickWidth = (i: number, hoverIdx: number | null, badged: boolean) => {
 };
 
 export function TimelineBar() {
-  const tier = useZoomTier();
+  return useZoomTier() === 'work' ? null : <TimelineRail />;
+}
+
+function TimelineRail() {
   const nodes = useStore((s) => s.nodes);
   const setSelectedNodeId = useStore((s) => s.setSelectedNodeId);
   const setOverviewOpen = useUiStore((s) => s.setTimelineOverviewOpen);
@@ -56,19 +59,19 @@ export function TimelineBar() {
     const x0 = -tx / z, y0 = -ty / z, x1 = (vw - tx) / z, y1 = (vh - ty) / z;
     const s = new Set<string>();
     for (const e of entries) {
-      if (e.x + 520 > x0 && e.x < x1 && e.y + 220 > y0 && e.y < y1) s.add(e.id);
+      if (e.x + e.width > x0 && e.x < x1 && e.y + e.height > y0 && e.y < y1) s.add(e.id);
     }
     return s;
   }, [entries, transform, vw, vh]);
 
-  if (tier === 'work' || entries.length < 2) return null;
+  if (entries.length < 2) return null;
 
   const dayOf = (iso?: string) => (iso ? iso.slice(0, 10) : '');
   const fmtDay = (iso: string) => iso.slice(5).replace('-', '/');
 
   return (
     // One left-side axis group with the content palette: the rail hangs just
-    // under it, sized to its content (capped at 240px, then it scrolls), and
+    // under it, sized to its content (capped at 170px, then it scrolls), and
     // everything — History button, resting ticks — centers on the palette's
     // own centerline (x≈41px). pointer-events pass through except the rows
     // and the button themselves.
@@ -86,7 +89,7 @@ export function TimelineBar() {
       >
         <History size={14} strokeWidth={1.75} />
       </button>
-      <div data-timeline-entries className="pointer-events-auto overflow-y-auto tdag-noscrollbar max-h-[170px] mt-0.5">
+      <div data-timeline-entries className="relative pointer-events-auto overflow-y-auto tdag-noscrollbar max-h-[170px] mt-0.5">
         <div className="flex flex-col py-1">
           {entries.map((e, i) => {
             const prevDay = i > 0 ? dayOf(entries[i - 1].createdAt) : '';
@@ -106,22 +109,14 @@ export function TimelineBar() {
                 onBlur={() => setHover((h) => (h?.id === e.id ? null : h))}
                 onKeyDown={(ev) => { if (ev.key === 'Escape' && !ev.nativeEvent.isComposing) setHover(null); }}
                 onPointerDown={() => setHover(null)}
-                // Single click = pinpoint: pan the node into view at the
-                // CURRENT zoom, so the rail survives and a miss costs one
-                // more click. Double click = commit: fly into the card tier.
-                // Either way the target is the center of the VISIBLE canvas:
-                // selecting a Q&A node opens the focus panel on the right,
-                // so the world target shifts right by half the panel width
-                // (in world units) to land the node beside it, not under it.
+                // Keep the rail for a single jump. Double-click enters the reading tier.
                 onClick={() => {
                   setSelectedNodeId(e.id);
-                  const zoom = rf.getViewport().zoom;
-                  rf.setCenter(e.x + 260 + panelShift(e.id) / (2 * zoom), e.y + 110, { zoom, duration: 300 });
+                  void locateCanvasNode(rf, e.id, { duration: 300 });
                 }}
                 onDoubleClick={() => {
                   setSelectedNodeId(e.id);
-                  const zoom = screenZoom(1);
-                  rf.setCenter(e.x + 260 + panelShift(e.id) / (2 * zoom), e.y + 110, { zoom, duration: 350 });
+                  void locateCanvasNode(rf, e.id, { zoom: screenZoom(1) });
                 }}
                 className="relative flex items-center w-full h-[14px] shrink-0 pl-[17px]"
                 aria-label={fmt(t('timeline.jumpToNode'), { index: i + 1,

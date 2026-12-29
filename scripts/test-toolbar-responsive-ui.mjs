@@ -28,6 +28,27 @@ await page.addInitScript(() => {
   localStorage.setItem('thoughtdag.tutorialDone', '1');
 });
 const item = name => page.locator(`[data-${name}]`);
+// Measure adjacent hit areas so invisible wrappers and group boundaries count too.
+const toolbarRows = () => page.locator('[data-canvas-header] .canvas-toolbar-main').evaluateAll(bars =>
+  bars.map(bar => [...bar.querySelectorAll('.canvas-toolbar-button, [data-model-picker-trigger]')]
+    .filter(button => !button.closest('.canvas-tool-panel') && button.getClientRects().length)
+    .map(button => {
+      const { x, right, height } = button.getBoundingClientRect();
+      return { x, right, height };
+    })));
+const checkSpacing = async (width, density) => {
+  const rows = await toolbarRows();
+  const gap = density === 'minimal' && width < 368 * uiScale ? 2 : 4;
+  assert.equal(rows.length, 2);
+  for (const row of rows) {
+    assert.ok(row.length >= 3);
+    for (const [i, box] of row.entries()) {
+      assert.ok(Math.abs(box.height - 32 * uiScale) < 0.5);
+      if (i) assert.ok(Math.abs(box.x - row[i - 1].right - gap * uiScale) < 0.5,
+        `${width}/${density} expected ${gap}px between controls ${i} and ${i + 1}: ${JSON.stringify(row)}`);
+    }
+  }
+};
 const geometry = () => page.evaluate(() => {
   const rect = selector => {
     const r = document.querySelector(selector).getBoundingClientRect();
@@ -85,6 +106,13 @@ try {
   assert.equal(await item('top-toolbar').locator('[data-layout-entry]').count(), 1);
   await item('canvas-header').screenshot({ path: `${output}/toolbar-wide.png` });
   assert.match(await page.locator('.canvas-project-button').getAttribute('data-tooltip'), /Long research canvas/);
+  const beforeDiagnostics = await toolbarRows();
+  await item('toolbar-more').click();
+  await item('menu-diagnose').click();
+  await item('diagnostics-panel').waitFor();
+  assert.deepEqual(await toolbarRows(), beforeDiagnostics, 'diagnostics must not occupy a toolbar slot');
+  await page.keyboard.press('Escape');
+  await item('diagnostics-panel').waitFor({ state: 'hidden' });
   const densities = new Set();
   for (const lang of ['zh', 'en']) {
     await page.evaluate(async lang => (await window.__importLive('/src/i18n/index.ts')).useI18n.getState().setLang(lang), lang);
@@ -102,6 +130,7 @@ try {
         await page.setViewportSize({ width, height: 1000 });
         await page.waitForTimeout(280);
         const g = await fits(`${lang}, viewport ${width}, reader ${panelWidth}`);
+        await checkSpacing(width, g.density);
         assert.equal(await item('settings-entry').isVisible(), true);
         densities.add(g.density);
         if (lang === 'zh' && panelWidth === 0 && [1760, 390].includes(width)) {
@@ -120,7 +149,7 @@ try {
     }
   }
   assert.deepEqual([...densities].sort(), ['compact', 'full', 'minimal', 'overflow']);
-  console.log('PASS 66 width/language/reader combinations stay on one row without overlap');
+  console.log('PASS 66 width/language/reader combinations preserve both toolbar rows, control heights and gaps');
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.evaluate(() => window.__ui.setState({ panelOpen: true, panelNodeId: 'a', panelWidth: 520 }));
@@ -218,7 +247,7 @@ try {
   await page.setViewportSize({ width: 1760, height: 1000 });
   await page.evaluate(() => window.__ui.getState().setPanelOpen(false));
   await page.waitForTimeout(300);
-  await openModelConnection(page, 'agents');
+  await openModelConnection(page, 'canvas');
   await item('agent-connection-settings').waitFor();
   await assertSettingsModal(page);
   await item('agent-cwd-path').waitFor();
@@ -255,7 +284,7 @@ try {
     assert.equal(await item('toolbar-more-panel').getByRole('button', { name, exact: true }).count(), 0);
   }
   await page.keyboard.press('Escape');
-  await openModelConnection(page, 'agents');
+  await openModelConnection(page, 'canvas');
   await item('agent-cwd-add').click();
   await item('agent-cwd-input').waitFor();
   await assertSettingsModal(page);
@@ -266,7 +295,7 @@ try {
   assert.equal(await item('agent-connection-page').isVisible(), true);
   await page.keyboard.press('Escape');
   assert.equal(await item('settings-entry').evaluate(el => el === document.activeElement), true);
-  await openModelConnection(page, 'agents');
+  await openModelConnection(page, 'canvas');
   await item('agent-permission-chip').click();
   await item('agent-permission-menu').waitFor();
   await assertSettingsModal(page);
@@ -274,14 +303,14 @@ try {
   assert.equal(await item('agent-permission-chip').evaluate(el => el === document.activeElement), true);
   await page.keyboard.press('Escape');
   assert.equal(await item('settings-entry').evaluate(el => el === document.activeElement), true);
-  await openModelConnection(page, 'agents');
+  await openModelConnection(page, 'canvas');
   await item('agent-cwd-add').click();
   await item('agent-cwd-input').waitFor();
   assert.equal(await item('agent-cwd-path').evaluate(el => el.dataset.tooltip ?? el.textContent), canvasDirectory);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await openModelConnection(page, 'api');
-  assert.equal(await page.locator('[data-connection-page="api"]').isVisible(), true);
+  assert.equal(await page.locator('[data-connection-page="apis"]').isVisible(), true);
   await assertSettingsModal(page);
   assert.equal(await item('agent-connection-settings').count(), 0);
   await page.keyboard.press('Escape');

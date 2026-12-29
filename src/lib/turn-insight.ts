@@ -40,7 +40,7 @@ export interface TurnComposition {
   q: number;
   a: number;
   tool: number;
-  /** thinking the active version spent; never forwarded downstream */
+  /** Thinking usage for the active version, including count-only imports. */
   think: number;
   total: number;
   /** tool output share of the turn, 0..1 — the pruning signal */
@@ -62,6 +62,20 @@ export const isToolStep = (att: { name: string; op?: string }) => !!att.op || /^
 export function thinkingTokens(data: Pick<ThoughtData, 'reasonings' | 'reasoningTokens' | 'responseIndex'>): number {
   const text = data.reasonings?.[data.responseIndex];
   return text ? countTokens(text) : data.reasoningTokens?.[data.responseIndex] ?? 0;
+}
+
+/** Use only readable text from the selected answer. Some agents expose
+ * public summaries in the activity list instead of a thinking stream. */
+export function savedThinking(data: ThoughtData): string {
+  const i = data.responseIndex;
+  return data.reasonings?.[i]?.trim() || data.agentActivities?.[i]
+    ?.filter(entry => entry.kind === 'reasoning' && entry.status === 'completed')
+    .map(entry => entry.text?.trim()).filter(Boolean).join('\n\n') || '';
+}
+
+export function forwardedThinking(data: ThoughtData): string | undefined {
+  if (data.isLoading || !data.response || data.reasoningForwarded?.[data.responseIndex] !== true) return;
+  return savedThinking(data) || undefined;
 }
 
 /** Token split of one turn — null when it carries no tool output (nothing

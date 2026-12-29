@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Wrench } from 'lucide-react';
 import { fmt, useT } from '../i18n';
 import { followAnchoredMenu } from '../lib/anchored-menu';
+import { nodeTokenBarStyle } from '../lib/node-token-bar';
 import { useUiStore } from '../lib/ui-store';
 import { isToolStep, thinkingTokens, toolFingerprint } from '../lib/turn-insight';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
@@ -37,13 +38,10 @@ export default memo(function NodeTokenUsage({ data }: { data: ThoughtData }) {
   useLayoutEffect(() => {
     if (!open || !trigger.current || !panel.current) return;
     const anchor = trigger.current;
-    const stop = followAnchoredMenu(anchor, panel.current, (rect, width) => rect.left + (rect.width - width) / 2, 0);
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting || !entry.boundingClientRect.width) setOpen(false);
-    });
-    observer.observe(anchor);
+    const stop = followAnchoredMenu(anchor, panel.current, (rect, width) => rect.left + (rect.width - width) / 2, 0,
+      { onAnchorHidden: () => setOpen(false) });
     if (keyboardOpen.current) panel.current.focus({ preventScroll: true });
-    return () => { stop(); observer.disconnect(); cancelLeave(); };
+    return () => { stop(); cancelLeave(); };
   }, [open]);
   const usage = useMemo(() => {
     const excluded = new Set(excludedAttachmentIds);
@@ -70,17 +68,9 @@ export default memo(function NodeTokenUsage({ data }: { data: ThoughtData }) {
     { key: 'answer', label: t('insight.usageAnswer'), value: usage.a },
     { key: 'tool', label: t('insight.usageTools'), value: usage.tool },
     { key: 'think', label: t('insight.usageThinking'), value: usage.think },
-  ];
-  // Paint one continuous surface. Separate scaled rectangles can acquire
-  // different antialiased edges even when their layout heights are equal.
-  let accumulated = 0;
-  const colorStops = parts.filter(part => part.value > 0).map(part => {
-    const start = accumulated / usage.total * 100;
-    accumulated += part.value;
-    const end = accumulated / usage.total * 100;
-    return `var(--node-usage-${part.key}) ${start}% ${end}%`;
-  });
-  const total = `≈ ${numberFormat.format(usage.total)} tokens`;
+  ] as const;
+  const amount = numberFormat.format(usage.total);
+  const total = `≈ ${amount} tokens`;
   const toolCountLabel = fmt(t('insight.toolCalls'), { n: usage.toolSteps });
   const title = t('insight.usageTitle');
 
@@ -107,14 +97,13 @@ export default memo(function NodeTokenUsage({ data }: { data: ThoughtData }) {
           leaveTimer.current = window.setTimeout(() => setOpen(false), 180);
         }}>
         <span className="node-token-heading">
-          <span className="node-token-total" data-node-token-total>{total}</span>
+          <span className="node-token-total" data-node-token-total>≈ <span className="node-token-amount">{amount}</span> tokens</span>
           {usage.toolSteps > 0 && <span className="node-tool-marks" data-tool-marks>
             <Wrench size={13} strokeWidth={1.75} aria-hidden="true" />
             {numberFormat.format(usage.toolSteps)}
           </span>}
         </span>
-        <span className="node-token-bar" data-comp-bar aria-hidden="true"
-          style={{ backgroundImage: colorStops.length ? `linear-gradient(to right, ${colorStops.join(', ')})` : undefined }} />
+        <span className="node-token-bar" data-comp-bar aria-hidden="true" style={nodeTokenBarStyle(parts)} />
       </button>
       {open && createPortal(<div ref={panel} id={panelId} role="dialog" aria-label={title} tabIndex={-1}
         className="node-token-details nodrag nopan nowheel" data-node-token-details data-type-surface="portal"

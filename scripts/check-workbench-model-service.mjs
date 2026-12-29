@@ -41,7 +41,11 @@ export async function checkWorkbenchModelService(browser, base) {
     assert.equal(await select.inputValue(),'sample');
     available = true;
     await select.selectOption('local');
-    await product.locator('[data-landing-execution] [data-model-picker-trigger]').filter({hasText:'场景验收模型'}).waitFor();
+    // The compact trigger displays the route. Verify the actual identifier
+    // and the outgoing payload independently of the catalog description.
+    const model = product.locator('[data-landing-execution] [data-model-picker-trigger]');
+    await model.getByText('field-model', {exact:true}).waitFor();
+    assert.match(await model.getAttribute('aria-label'), /field-model/);
     await input.fill('比较两条步行路线');
     await input.press('Enter');
     await product.getByText('两条步行路线已比较。',{exact:true}).first().waitFor();

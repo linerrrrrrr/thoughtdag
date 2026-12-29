@@ -1,16 +1,16 @@
 .canvas-tool-panel.canvas-search-panel {
   border-radius: var(--radius-overlay);
+  padding: 0;
   box-shadow: none;
   transition: border-color .15s;
 }
-/* One input boundary, without the generic transparent-field outline or a second ring. */
-.canvas-search-panel:has(.canvas-search-input:focus-visible) { border-color: var(--color-accent); }
 .canvas-search-row {
+  background: var(--color-field);
   display: flex;
   align-items: center;
   flex-shrink: 0;
   min-height: 40px;
-  padding-inline-end: 12px;
+  padding-inline-end: var(--spacing-related);
 }
 .canvas-search-field {
   display: flex;
@@ -22,8 +22,6 @@
   padding-inline: 12px 8px;
 }
 .canvas-search-input { flex: 1; }
-.canvas-search-close { display: flex; align-items: center; justify-content: center; width: 24px; height: 28px; border-radius: var(--radius-control); }
-.canvas-search-close:focus-visible { outline-offset: -2px; }
 .canvas-search-hint {
   flex-shrink: 0;
   margin: 0;

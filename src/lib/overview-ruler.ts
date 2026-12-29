@@ -1,15 +1,18 @@
-import type { Attachment, Highlight, ThoughtData, ThoughtEdge } from '../types';
+import type { Attachment, Highlight, PdfAnnotation, ThoughtData, ThoughtEdge } from '../types';
 import { isRunnableKind } from '../types';
 import { documentCopyText, isEditableDocument } from './document-copy';
 import { attachmentHighlights, highlightOccurrences, renderedHighlightText, visibleHighlights } from './highlight-match';
 import { questionPassages } from './question-passages';
 import { isNotebook } from './notebook';
 import { isHtmlFile } from './html-file';
-import { isPdfPointNote } from './pdf-mark';
+import { pdfHighlightRect, pdfInkGroups } from './pdf-mark';
 import { carriesContext, chapterReferenceHandle, isChapterRulerHandle, isHighlightRulerHandle, referenceRangeHandle, type ContextReference } from './graph';
 import { isToolStep } from './turn-insight';
 import { isMarkdownAttachment, markdownChapterMarks, markdownLabel, type RulerChapter } from './ruler-chapters';
 import { rulerGeometry } from './canvas-dimensions';
+import { hiddenMarks, structureMarks, type SectionTarget } from './structure/ruler';
+import { currentStructure, structureRevision } from './structure/model';
+import { conversationFile } from './structure/conversation';
 
 export { isChapterRulerHandle, isHighlightRulerHandle } from './graph';
 export { rulerGeometry } from './canvas-dimensions';
@@ -26,16 +29,65 @@ export interface OverviewRulerMark {
   attachmentId?: string;
   /** Stable ID inside a native document's highlight or chapter index. */
   documentMarkId?: string;
+  /** The painted anchor may be shared by several identical PDF layers. */
+  pdfAnchorId?: string;
+  pdfRect?: PdfAnnotation['rects'][number];
+  comment?: string;
+  native?: Pick<NonNullable<PdfAnnotation['native']>, 'author'>;
   /** Zero-based among visible occurrences of this passage in its own text. */
   occurrence?: number;
   /** Short locators for repeated passages, taken from the same rendered text as the tick. */
   nearby?: { before: string; after: string };
   htmlAnchor?: Highlight['htmlAnchor'];
+  previewAnchor?: Highlight['previewAnchor'];
   codeBlock?: boolean;
   chapter?: RulerChapter;
+  section?: SectionTarget;
 }
 
-export interface OverviewRulerTick { mark: OverviewRulerMark; left: number; top: number; width: number }
+export interface OverviewRulerTick { mark: OverviewRulerMark; left: number; top: number; width: number; members?: OverviewRulerMark[] }
+
+/** Only the visible tick is shared. Member IDs remain the source of truth
+ * for connections, including when a resize changes the available slots. */
+function packPdfTicks(sorted: OverviewRulerTick[], height: number) {
+  // Share one painted tick per attachment page, while preserving every chapter port.
+  const pages = new Map<string, OverviewRulerTick>();
+  sorted = sorted.filter(tick => {
+    const { mark } = tick;
+    if (!mark.page || !mark.section || !mark.chapter) return true;
+    const key = mark.attachmentId + '/' + mark.page;
+    const existing = pages.get(key);
+    if (!existing) { pages.set(key, tick); return true; }
+    (existing.members ??= [existing.mark]).push(mark);
+    if (existing.mark.chapter!.depth > mark.chapter.depth) existing.mark = mark;
+    return false;
+  });
+  const count = sorted.reduce((n, tick) => n + (tick.mark.pdfRect ? 1 : 0), 0);
+  if (count < 2) return sorted;
+  const capacity = Math.max(1, Math.floor(height / rulerGeometry.hitHeight) + 1 - (sorted.length - count));
+  const dense = count > capacity;
+  const buckets = new Map<number, OverviewRulerTick>();
+  const output: OverviewRulerTick[] = [];
+  for (const tick of sorted) {
+    const { mark } = tick;
+    if (!mark.pdfRect) { output.push(tick); continue; }
+    const [x, y, w, h] = mark.pdfRect;
+    const slot = Math.min(capacity - 1, Math.floor(tick.top * capacity / Math.max(height, 1)));
+    const match = dense ? buckets.get(slot) : output.find(other => {
+      const a = other.mark;
+      if (!a.pdfRect || a.attachmentId !== mark.attachmentId || a.page !== mark.page) return false;
+      const [u, v, width, line] = a.pdfRect;
+      return x < u + width && u < x + w && Math.min(y + h, v + line) - Math.max(y, v) > Math.min(line, h) * .5;
+    });
+    if (match) {
+      (match.members ??= [match.mark]).push(mark);
+    } else {
+      buckets.set(slot, tick);
+      output.push(tick);
+    }
+  }
+  return output;
+}
 const tickCache = new WeakMap<OverviewRulerMark[], { trackHeight: number; ticks: OverviewRulerTick[] }>();
 
 /** The two sweeps spread a cluster above and below its original location.
@@ -45,8 +97,9 @@ export function overviewRulerTicks(marks: OverviewRulerMark[], trackHeight: numb
   measured?: ReadonlyMap<string, number>): OverviewRulerTick[] {
   const previous = !measured?.size ? tickCache.get(marks) : undefined;
   if (previous?.trackHeight === trackHeight) return previous.ticks;
-  const ticks = marks.map(mark => ({ mark, left: 0, width: rulerGeometry.tickWidth,
+  const sorted = marks.map(mark => ({ mark, left: 0, width: rulerGeometry.tickWidth,
     top: measured?.get(mark.id) ?? mark.fraction * trackHeight })).sort((a, b) => a.top - b.top);
+  const ticks = packPdfTicks(sorted, trackHeight);
   const spacing = Math.min(rulerGeometry.hitHeight, trackHeight / Math.max(1, ticks.length - 1));
   const forward: number[] = [];
   for (let i = 0; i < ticks.length; i++) {
@@ -101,21 +154,23 @@ export function remapOverviewRulerHandle(id: string, attachmentIds: ReadonlyMap<
 }
 
 function textSection(source: string, highlights: Highlight[], attachmentId?: string, turn?: Highlight['source'],
-  chapters: OverviewRulerMark[] = [], measureUnmarked = false) {
+  chapters: OverviewRulerMark[] = [], measureUnmarked = false, literal = false) {
   const applicable = highlights.filter(mark => mark.source === turn && mark.text.trim() && (!mark.attachmentId || mark.attachmentId === attachmentId));
   const result = [...chapters];
   // The extracted copy may drop headers, slide content or the entire article.
   // Anchor original-page gestures to the page that was actually selected.
   for (const mark of applicable) {
-    if (!mark.htmlAnchor || !Number.isFinite(mark.htmlAnchor.fraction)) continue;
+    const anchor = mark.htmlAnchor ?? mark.previewAnchor;
+    if (!anchor || !Number.isFinite(anchor.fraction)) continue;
     result.push({ id: `${PREFIX}text/${encode(attachmentId ?? '')}/${encode(mark.id)}/0`, text: mark.text,
-      fraction: clamp(mark.htmlAnchor.fraction), htmlAnchor: mark.htmlAnchor, page: mark.htmlAnchor.page,
+      fraction: clamp(anchor.fraction), htmlAnchor: mark.htmlAnchor, previewAnchor: mark.previewAnchor,
+      page: anchor.page, occurrence: anchor.occurrence,
       attachmentId, codeBlock: mark.codeBlock });
   }
-  if ((!applicable.some(mark => !mark.htmlAnchor) && !measureUnmarked) || !source.trim()) return { length: source.length, marks: result };
-  const rendered = renderedHighlightText(source);
+  if ((!applicable.some(mark => !mark.htmlAnchor && !mark.previewAnchor) && !measureUnmarked) || !source.trim()) return { length: source.length, marks: result };
+  const rendered = literal ? { text: source.replace(/\s+/g, ' ').trim(), codeBlocks: [] } : renderedHighlightText(source);
   for (const mark of applicable) {
-    if (mark.htmlAnchor) continue;
+    if (mark.htmlAnchor || mark.previewAnchor) continue;
     const needle = mark.text.replace(/\s+/g, ' ').trim();
     let handleIndex = 0;
     for (const { index, occurrence } of highlightOccurrences(rendered, needle, mark.codeBlock)) {
@@ -202,11 +257,15 @@ function documentMarks(att: Attachment): OverviewRulerMark[] {
   const annotations = att.pdfAnnotations ?? [];
   const pages = annotations.reduce((count, mark) => Number.isInteger(mark.page) ? Math.max(count, mark.page) : count,
     Math.max(1, att.numPages || 0, att.pageImages?.length ?? 0));
+  const anchors = new Map<string, string>();
+  for (const group of pdfInkGroups(annotations)) {
+    for (const item of group) anchors.set(item.id, group[0].id);
+  }
   for (const mark of annotations) {
-    if (isPdfPointNote(mark) || !Number.isInteger(mark.page) || mark.page < 1) continue;
-    const rect = mark.rects?.find(([x, y, w, h]) => [x, y, w, h].every(Number.isFinite) && w > 0 && h > 0);
+    const rect = pdfHighlightRect(mark);
     if (!rect) continue;
     marks.push({ id: prefix + encode(mark.id), fraction: (mark.page - 1 + clamp(rect[1] + rect[3] / 2)) / pages,
+      pdfAnchorId: anchors.get(mark.id), pdfRect: rect, comment: mark.comment, native: mark.native?.author ? { author: mark.native.author } : undefined,
       text: mark.text || mark.comment || '', page: mark.page, color: mark.color, attachmentId: att.id, documentMarkId: mark.id });
   }
   return marks;
@@ -220,8 +279,10 @@ function conversationMarks(data: ThoughtData, highlights: Highlight[]): Overview
   const markdown = data.stepKind !== 'frame' && !isRunnableKind(data.stepKind);
   // Existing chapter handles and excerpts point into the canonical source,
   // including manual instructions split out for independent text marks.
-  const questionChapters = markdown ? markdownChapterMarks(data.question ?? '', 'question') : [];
-  const answerChapters = markdown ? markdownChapterMarks(a, 'response') : [];
+  const file = markdown && data.conversationStructure ? conversationFile(data) : undefined;
+  const custom = file?.readingStructure ? structureMarks(file) : undefined;
+  const questionChapters = custom?.filter(mark => mark.source) ?? (markdown ? markdownChapterMarks(data.question ?? '', 'question') : []);
+  const answerChapters = custom?.filter(mark => !mark.source) ?? (markdown ? markdownChapterMarks(a, 'response') : []);
   const hasHighlights = highlights.some(mark => !mark.attachmentId && mark.text.trim());
   if (!questionChapters.length && !answerChapters.length && !hasHighlights) return [];
   let start = 0;
@@ -231,7 +292,7 @@ function conversationMarks(data: ThoughtData, highlights: Highlight[]): Overview
       .filter(mark => mark.chapter!.start >= start && mark.chapter!.start < end)
       .map(mark => ({ ...mark, fraction: (mark.chapter!.start - start) / text.length }));
     start = end + 2;
-    return textSection(text, highlights.filter(mark => mark.guidanceId === guidanceId), undefined, 'question', chapters, hasHighlights);
+    return textSection(text, highlights.filter(mark => mark.guidanceId === guidanceId), undefined, 'question', chapters, hasHighlights, isRunnableKind(data.stepKind));
   });
   sections.push(textSection(a, highlights, undefined, undefined, answerChapters, hasHighlights));
   const total = sections.reduce((sum, section) => sum + section.length, 0);
@@ -255,15 +316,18 @@ export function overviewRulerMarks(data: ThoughtData): OverviewRulerMark[] {
     if (question.marks.length) sections.push(question.marks);
     const primary = (data.stepKind === 'file' ? data.response : data.question) ?? '';
     if (primary || data.linkSnapshotHtml) {
-      const chapters = data.stepKind === 'file' ? [] : markdownChapterMarks(primary, 'question');
-      sections.push(textSection(primary, highlights, undefined, undefined, chapters).marks);
+      const file = data.conversationStructure && data.stepKind !== 'file' ? conversationFile(data) : undefined;
+      const chapters = data.stepKind === 'file' ? [] : file?.readingStructure ? structureMarks(file) : markdownChapterMarks(primary, 'question');
+      sections.push(textSection(primary, highlights, undefined, undefined, chapters, false, data.stepKind === 'link' && !data.linkSnapshotHtml).marks);
     }
   }
   for (const att of data.attachments ?? []) {
     const source = attachmentText(att);
-    if (!source && !isEditableDocument(att) && !highlights.some(mark => mark.attachmentId === att.id && mark.htmlAnchor)) continue;
-    const chapters = isMarkdownAttachment(att) ? markdownChapterMarks(source, 'attachment', att.id) : docxChapterMarks(att, source);
-    sections.push([...textSection(source, attachmentHighlights(data, att.id), att.id, undefined, chapters).marks, ...documentMarks(att)]);
+    if (!source && !att.readingStructure && !isEditableDocument(att) && !highlights.some(mark => mark.attachmentId === att.id && (mark.htmlAnchor || mark.previewAnchor))) continue;
+    const chapters = att.readingStructure ? structureMarks(att)
+      : isMarkdownAttachment(att) ? markdownChapterMarks(source, 'attachment', att.id) : docxChapterMarks(att, source);
+    const passages = attachmentHighlights(data, att.id).filter(mark => !mark.previewAnchor || mark.previewAnchor.revision === structureRevision(att));
+    sections.push([...textSection(source, passages, att.id, undefined, chapters).marks, ...documentMarks(att)]);
   }
   // Materials map each readable document to a span in node order. Conversation
   // attachments use the same document coordinates on a separate reading surface.
@@ -275,10 +339,26 @@ export function overviewRulerMarks(data: ThoughtData): OverviewRulerMark[] {
   return marks;
 }
 
+const filtered = new WeakMap<ThoughtData, { visible: OverviewRulerMark[]; hidden: Set<string> }>();
+const emptyDisplay = { visible: [] as OverviewRulerMark[], hidden: new Set<string>() };
+export function rulerDisplay(data: ThoughtData) {
+  const saved = filtered.get(data);
+  if (saved) return saved;
+  const all = overviewRulerMarks(data);
+  if (!all.length) return emptyDisplay;
+  const hidden = hiddenMarks(data, all);
+  const result = { hidden, visible: hidden.size ? all.filter(mark => !hidden.has(mark.id)) : all };
+  filtered.set(data, result);
+  return result;
+}
+
 /** Resolve the actual passage on the active version. */
 export function linkedHighlight(data: ThoughtData, edge: ThoughtEdge): OverviewRulerMark | undefined {
   const selected = edge.data?.highlightHandle ?? edge.sourceHandle;
-  if (data.archived || (data.highlightMode !== 'tag' && data.highlightMode !== 'filter')
+  // An explicit side question addresses this one passage even when automatic
+  // highlighting of the source turn is off. Do not enable its other marks.
+  const explicitPassage = edge.data?.sideDock === 'root' && !edge.data.sidePlain;
+  if (data.archived || (!explicitPassage && data.highlightMode !== 'tag' && data.highlightMode !== 'filter')
     || !isHighlightRulerHandle(selected) || !carriesContext(edge) || chapterReferenceHandle(edge)) return;
   const handle = resolveRulerHandle(data, selected);
   if (!handle) return;
@@ -291,6 +371,12 @@ export function rulerChapterExcerpt(data: ThoughtData, handle: string): string |
   const mark = overviewRulerMarks(data).find(mark => mark.id === handle);
   if (!mark?.chapter || mark.chapter.start < 0 || mark.chapter.end <= mark.chapter.start) return;
   const attachment = mark.attachmentId && data.attachments?.find(att => att.id === mark.attachmentId);
+  if (mark.section) {
+    const body = currentStructure(attachment || conversationFile(data))?.body;
+    if (!body) return;
+    if (mark.section.ranges) return mark.section.ranges.map(part => body.slice(part.start, part.end).trimEnd()).join('\n');
+    return body.slice(mark.chapter.start, mark.chapter.end).trimEnd();
+  }
   const source = attachment ? attachmentText(attachment) : mark.source === 'question' ? data.question : data.response;
   return source?.slice(mark.chapter.start, mark.chapter.end).trimEnd();
 }

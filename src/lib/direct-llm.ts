@@ -2,7 +2,7 @@ import type { ContextMessage, ImageAttachment, StreamCallbacks } from './api';
 import type { Reference } from '../types';
 import { API_BASE } from './constants';
 import { storedProviderForModel, type RuntimeProvider } from './runtime-providers';
-import { isLocalChat, parseApiConnectionModelId, planAccountLabel } from '../../runtime/api-model-sources.mjs';
+import { chatEffort, isLocalChat, parseApiConnectionModelId, planAccountLabel } from '../../runtime/api-model-sources.mjs';
 
 // Direct browser→gateway streaming. On the Workers deployment the proxy has
 // a small per-request CPU allowance; big contexts + thinking models exhaust
@@ -26,8 +26,8 @@ const isWorkerBackend = API_BASE === '' && !isLoopback;
 // (preflight tested 2026-08-02 incl. the x-title header — their thinking
 // models are exactly the ones the worker CPU allowance kills). Others keep
 // the proxy until tested — a CORS-blocked endpoint would fail 100% direct.
-const DIRECT_CORS_OK = /openrouter\.ai|api\.moonshot\.(cn|ai)|api\.deepseek\.com/i;
-const isOpenRouterURL = (baseURL: string) => /openrouter\.ai/i.test(baseURL);
+const DIRECT_CORS_OK = /^https:\/\/(?:openrouter\.ai|api\.moonshot\.(?:cn|ai)|api\.deepseek\.com)(?:\/|$)/i;
+const isOpenRouterURL = (baseURL: string) => /^https:\/\/openrouter\.ai(?:\/|$)/i.test(baseURL);
 
 /** The provider to talk to directly for this model, or null → use the proxy.
     Tool wishes (search/scholar/MCP) never force a CORS-capable model back
@@ -38,7 +38,7 @@ const isOpenRouterURL = (baseURL: string) => /openrouter\.ai/i.test(baseURL);
 export function directProvider(modelId?: string): RuntimeProvider | null {
   if (!isWorkerBackend || !modelId) return null;
   const provider = storedProviderForModel(modelId)?.provider;
-  return provider?.apiKey && DIRECT_CORS_OK.test(provider.baseURL) ? provider : null;
+  return provider?.apiKey && provider.protocol !== 'responses' && DIRECT_CORS_OK.test(provider.baseURL) ? provider : null;
 }
 
 /** True when this model's requests bypass the proxy on a gateway that cannot
@@ -117,6 +117,7 @@ async function streamOnePass(
   citations: Map<string, Reference>,
   signal?: AbortSignal,
   onStarted?: () => void,
+  effort?: string,
 ): Promise<StreamPassResult> {
   const res = await fetch(`${provider.baseURL.replace(/\/$/, '')}/chat/completions`, {
     method: 'POST',
@@ -133,7 +134,9 @@ async function streamOnePass(
       // OpenRouter-only extensions; stricter endpoints reject unknown keys.
       // usage: detailed accounting (incl. cached_tokens) — chained follow-ups
       // share their upstream prefix, so provider prompt caches cut real cost.
-      ...(isOpenRouterURL(provider.baseURL) ? { reasoning: { enabled: true }, usage: { include: true } } : {}),
+      ...(isOpenRouterURL(provider.baseURL)
+        ? { reasoning: effort ? { effort } : { enabled: true }, usage: { include: true } }
+        : effort ? { reasoning_effort: effort } : {}),
     }),
     signal,
   });
@@ -200,8 +203,11 @@ export async function directLlmStream(
   callbacks?: StreamCallbacks,
   webSearch?: boolean,
   explicitContextOnly = false,
+  requestedEffort?: string,
 ): Promise<string> {
   const upstreamId = parseApiConnectionModelId(modelId)?.modelId ?? modelId;
+  const effort = requestedEffort && provider.models.find(m => m.id === upstreamId)?.efforts?.includes(requestedEffort)
+    ? chatEffort(requestedEffort) : undefined;
   const body = toOpenAiMessages(contextMessages, images, explicitContextOnly);
   // `:online` is an OpenRouter model-id suffix; other gateways 404 on it.
   const useOnline = !explicitContextOnly && isOpenRouterURL(provider.baseURL) && webSearch !== false;
@@ -216,17 +222,18 @@ export async function directLlmStream(
 
   try {
     let pass = await streamOnePass(
-      provider, useOnline ? `${upstreamId}:online` : upstreamId, body, onText, onReasoning, citations, signal, callbacks?.onRunStarted);
+      provider, useOnline ? `${upstreamId}:online` : upstreamId, body, onText, onReasoning, citations, signal, callbacks?.onRunStarted, effort);
 
     // :online sometimes closes with zero text (thinking models most of all):
     // retry once with the plain model so the user always gets an answer.
     if (useOnline && full.length === 0) {
-      pass = await streamOnePass(provider, upstreamId, body, onText, onReasoning, citations, signal, callbacks?.onRunStarted);
+      pass = await streamOnePass(provider, upstreamId, body, onText, onReasoning, citations, signal, callbacks?.onRunStarted, effort);
     }
 
     if (full.length === 0) {
       throw new Error(`Model produced no text (finish: ${pass.finishReason}, model: ${upstreamId}${useOnline ? ' via :online' : ''})`);
     }
+    if (effort) callbacks?.onEffortResolved?.(effort);
     if (citations.size > 0) callbacks?.onSources?.([...citations.values()]);
     if (pass.finishReason === 'stop') callbacks?.onRunCompleted?.();
     return full;

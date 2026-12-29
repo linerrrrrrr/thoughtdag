@@ -3,17 +3,13 @@
 // summary of every topic's document state, what is new since the document
 // last read the topic's turns, facts filed for a later merge, replacement
 // and deletion. Labels come from the same stub judge as the topics test.
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { home, tmp } from './fixture.mjs';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const tmp = mkdtempSync(join(tmpdir(), 'td-dossiers-'));
-const home = join(tmp, 'home');
 const sessions = join(tmp, 'sessions'); mkdirSync(sessions);
 const proj = join(tmp, 'proj'); mkdirSync(proj);
 const rollout = join(sessions, '2026', '09', '21'); mkdirSync(rollout, { recursive: true });
@@ -30,9 +26,7 @@ writeFileSync(join(rollout, 'rollout-2026-09-21T10-00-00-bbbb.jsonl'), [
   ...turn('Draft the DFG budget table.', 'The DFG budget lists one postdoc for 36 months plus student assistants.', 3),
 ].join('\n') + '\n');
 
-process.env.THOUGHTDAG_HOME = home;
-process.env.THOUGHTDAG_SESSION_ROOTS = sessions;
-const why = await import(join(here, '..', '..', 'desktop', 'why.mjs'));
+const why = await import('../../desktop/why.mjs');
 
 const server = createServer((req, res) => {
   let body = ''; req.on('data', (c) => { body += c; });
@@ -43,6 +37,7 @@ const server = createServer((req, res) => {
   });
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r)); server.unref();
+after(() => server.close());
 const url = `http://127.0.0.1:${server.address().port}/v1/systemone`;
 
 let solarisId;
@@ -126,5 +121,4 @@ test('concurrent filings queue behind each other and all land (#48)', async () =
   assert.equal(d.pending.length, 6);
   assert.equal(new Set(d.pending.map((p) => p.id)).size, 6, 'every filing has its own id');
   assert.ok(!existsSync(join(home, 'dossiers.lock')), 'the lock is released');
-  server.close();
 });

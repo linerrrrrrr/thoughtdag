@@ -85,7 +85,7 @@ try {
       providers: data.appSettings.getItem('thoughtdag.providers') };
   });
   assert.deepEqual(first, { original: originalDocx, revision: editedDocx, providers: 'synthetic-provider-configuration' });
-  await openModelConnection(page, 'agents');
+  await openModelConnection(page, 'canvas');
   await page.locator('[data-agent-connection-status="disconnected"]').waitFor();
   assert.equal(await page.evaluate(() => !!window.desktopAgents), false);
   await page.locator('[data-agent-cwd-path]').waitFor();

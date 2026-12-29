@@ -1,8 +1,10 @@
-import { CodeXml, File, FileCode2, FileImage, FilePenLine, FileText, Frame, Link2, MessageCircleQuestion, Minimize2, Notebook, ScrollText, SquareTerminal, Table2 } from 'lucide-react';
+import { CodeXml, File, FileCode2, FileImage, FilePenLine, FileText, Frame, Link2, MessageCircleQuestion, Notebook, ScrollText, SquareTerminal, Table2 } from 'lucide-react';
 import { fileIdentity } from './file-identity';
+import { FileVideo, ListChecks } from 'lucide-react';
 
 export const nodeKindIcons = {
   qa: MessageCircleQuestion,
+  todo: ListChecks,
   markdown: FilePenLine,
   rules: ScrollText,
   file: FileText,
@@ -11,7 +13,6 @@ export const nodeKindIcons = {
   python: FileCode2,
   'notebook-cell': Notebook,
   cli: SquareTerminal,
-  distill: Minimize2,
 } as const;
 
 export const creationIcons = {
@@ -21,6 +22,7 @@ export const creationIcons = {
 } as const;
 
 export const fileKindIcons = {
+  video: FileVideo,
   document: FileText,
   table: Table2,
   notebook: Notebook,

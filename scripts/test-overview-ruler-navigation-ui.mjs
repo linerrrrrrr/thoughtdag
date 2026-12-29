@@ -104,6 +104,11 @@ async function checkConversationRulerGeometry() {
   });
   const report = card('report');
   await report.locator('[data-conversation-answer] mark.highlight-mark').last().waitFor();
+  // Check the default preset against the actual table and list positions.
+  const rulerHost = report.locator('[data-overview-ruler]');
+  assert.equal(await rulerHost.getAttribute('data-ruler-style'), 'number-line');
+  assert.equal(await rulerHost.locator('[data-reading-band]').count(), 0);
+  assert.equal(await rulerHost.getAttribute('data-ruler-fill'), null);
   for (const [zoom, size] of [[1, 16], [.80, 16], [.81, 16], [0.75, 16], [0.75, 19]]) {
     await page.evaluate(async size => {
       const { useCanvasTypographyPreferences } = await import('/src/lib/canvas-typography-preferences.ts');
@@ -136,17 +141,18 @@ async function checkConversationRulerGeometry() {
     const gaps = await report.evaluate(node => {
       const ruler = node.querySelector('[data-overview-ruler]');
       const right = ruler.parentElement.getBoundingClientRect().right;
-      const track = ruler.querySelector('[data-overview-ruler-track]').getBoundingClientRect();
       const marks = [...ruler.querySelectorAll('[data-overview-ruler-mark]')];
-      const axis = track.left + track.width / 2;
-      return { axis: axis - right, marks: marks.map(mark => {
+      return { style: ruler.dataset.rulerStyle, marks: marks.map(mark => {
         const box = mark.getBoundingClientRect();
-        return [axis - box.left, box.right - axis];
+        return [mark.dataset.rulerKind, box.left - right, box.right - right];
       }) };
     });
-    assert.ok(Math.abs(gaps.axis - 18 * zoom) < .1 &&
-      gaps.marks.every(halves => halves.every(half => Math.abs(half - 10 * zoom) < .1)),
-      `Ruler symmetry and axis offset from the conversation's outer border at zoom ${zoom}: ${JSON.stringify(gaps)}`);
+    assert.equal(gaps.style, 'number-line');
+    const end = 10 + 17 * 8 / 12 + 1 + 12 * .45;
+    const lengths = { chapter: 12 * .45, section: 9 * .6, highlight: 15 };
+    assert.ok(gaps.marks.every(([kind, left, right]) =>
+      Math.abs(left - (end - lengths[kind]) * zoom) < .1 && Math.abs(right - end * zoom) < .1),
+      `Tick endpoints from the conversation's outer border at zoom ${zoom}: ${JSON.stringify(gaps)}`);
   }
   const box = await report.boundingBox();
   const ruler = await report.locator('[data-overview-ruler]').boundingBox();
@@ -214,13 +220,17 @@ try {
   await page.evaluate(() => window.__store.getState().setSelectedNodeId('file'));
   const tick = await secondMarkdownTick.boundingBox();
   const x = tick.x + tick.width / 2, y = tick.y + tick.height / 2;
+  const markCursor = () => secondMarkdownTick.evaluate(el => getComputedStyle(el).cursor);
   await page.mouse.move(x, y);
+  assert.equal(await markCursor(), 'pointer');
   await page.mouse.down();
   await page.mouse.move(x + 70, y, { steps: 7 });
   await page.waitForFunction(() => document.body.classList.contains('tdag-connecting'));
+  assert.equal(await markCursor(), 'crosshair');
   assert.equal(await page.evaluate(() => window.__store.getState().selectedNodeId), null);
   await page.mouse.move(x, y, { steps: 7 });
   await page.mouse.up();
+  assert.equal(await markCursor(), 'pointer');
   assert.equal(await markdownScroll.evaluate(el => el.scrollTop), 0, 'Returning a wire to its starting tick must not navigate');
   assert.deepEqual(await graph(), beforeJumps, 'Returning a wire to its origin must not create a new question');
   await secondMarkdownTick.click();

@@ -10,6 +10,16 @@ import { CatalogCardDismissal } from '../workbench/page-inspector/CatalogCardLin
 document.body.dataset.typeSurface = 'screen';
 useI18n.setState({ lang: 'zh' });
 
+// Storybook owns iframe.html. Keep the story route, but boot the product in the nested canvas.
+const visualFrame = window.frameElement?.hasAttribute('data-visual-frame');
+if (!visualFrame) Object.assign(window, {
+  launchPreviewFrame(frame: HTMLIFrameElement) {
+    const url = new URL(location.href);
+    url.searchParams.set('wb-example', 'VisualWorkspace');
+    frame.src = url.href;
+  },
+});
+
 // Keyboard events stay in the focused frame, including a card's live example.
 function enclosingCatalogDialog() {
   for (let frame = window.frameElement; frame; frame = frame.ownerDocument.defaultView?.frameElement ?? null) {
@@ -32,6 +42,10 @@ const preview: Preview = {
   decorators: [function WithTheme(Story, { globals }) {
     useLayoutEffect(bindDocumentLanguage, []);
     useLayoutEffect(() => {
+      if (visualFrame) {
+        void import('../src/main');
+        return;
+      }
       // Embedded examples follow the preview in place. Standalone links use their own globals.
       const host = new URLSearchParams(location.search).has('wb-example')
         ? window.frameElement?.ownerDocument.documentElement : null;
@@ -45,6 +59,7 @@ const preview: Preview = {
       observer.observe(host, { attributes: true, attributeFilter: ['data-theme'] });
       return () => observer.disconnect();
     }, [globals.theme]);
+    if (visualFrame) return <div id="root" style={{ position: 'fixed', inset: 0 }} />;
     const dialog = enclosingCatalogDialog();
     return <>{dialog && <CatalogCardDismissal dialog={dialog}/>}<Story /></>;
   }],

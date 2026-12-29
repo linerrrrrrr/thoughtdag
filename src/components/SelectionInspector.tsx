@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import { useT, fmt } from '../i18n';
 import { useCanvasPanelPosition } from '../lib/use-canvas-panel-position';
 import { useCanvasEditing } from '../lib/canvas-editing';
-import { useDismissableLayer } from '../lib/use-dismissable-layer';
+import { selectionLayerPriority, useDismissableLayer } from '../lib/use-dismissable-layer';
 import { SelectionPanelContext, type SelectionDraftBoundary } from '../lib/selection-panel-context';
 import type { CanvasSelection } from '../lib/canvas-selection';
 import { isImeComposing } from '../utils';
@@ -33,19 +33,22 @@ export default function SelectionInspector({ selection, getViewportRect, withDet
   const pickRequest = useCanvasEditing(state => state.selectionRegionMode === 'inactive' ? state.propertiesRequest : null);
   const [drafts] = useState(() => new Map<symbol, SelectionDraftBoundary>());
   const position = useCanvasPanelPosition(true, 'selection-properties');
-  useDismissableLayer({ open: true, refs: [ref], dismissOnOutside: false, restoreFocus: false,
+  useDismissableLayer({ open: true, refs: [ref], priority: selectionLayerPriority.properties, dismissOnOutside: false, restoreFocus: false,
     onDismiss: () => {
       const dirty = [...drafts.values()].filter(boundary => boundary.dirty);
       if (dirty.length) dirty.forEach(boundary => boundary.cancel());
       else onClose();
     } });
-  // The selection opens this layer now. Delaying only its DOM lets a later
-  // editor keep Escape even when the inspector appears during that edit.
+  // Selection owns this layer even while its presentation is deferred.
+  // Editors keep Escape regardless of which React effect registered first.
   if (!visible) return null;
   const edgeScope = connections.length ? fmt(t('selection.edgesSelected'), { n: connections.length }) : '';
   const topics = nodes.filter(node => node.data.mindMap).length;
+  const todos = nodes.filter(node => node.data.stepKind === 'todo').length;
+  const others = nodeCount - topics - todos;
   const summary = [topics ? fmt(t('selection.mapTopics'), { n: topics }) : '',
-    nodeCount > topics ? fmt(t(topics ? 'selection.contentNodes' : 'selection.nodesSelected'), { n: nodeCount - topics }) : '',
+    todos ? fmt(t('selection.todoNodes'), { n: todos }) : '',
+    others ? fmt(t(topics || todos ? 'selection.contentNodes' : 'selection.nodesSelected'), { n: others }) : '',
     frameCount ? fmt(t('selection.framesSelected'), { n: frameCount }) : '', edgeScope].filter(Boolean).join(' · ');
   const card = <aside ref={ref} className="canvas-tool-panel flex flex-col max-w-full pointer-events-auto" style={{ position: 'relative' }}
     onKeyDown={handleCanvasPanelKeyDown}

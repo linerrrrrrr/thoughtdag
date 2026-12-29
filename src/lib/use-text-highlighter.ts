@@ -8,6 +8,7 @@ import { htmlPassageText, insideCodeBlock } from './highlight-navigation';
 import { focusedHtmlPage, htmlAnchor } from './html-highlights';
 import { useDismissableLayer } from './use-dismissable-layer';
 import { isViewerMode } from './viewer';
+import { recordPen } from './reading/records';
 
 export function conversationHighlightScope(id: string, data?: ThoughtData) {
   return JSON.stringify([id, data?.responseIndex, data && questionPassages(data), data?.response]);
@@ -102,6 +103,7 @@ export function useTextHighlighter({ scopeKey, enabled, surfaceRef, nodeId, mate
       : conversationHighlights(visibleHighlights(node.data), turn, guidanceId);
     const matching = candidates.filter(item => !!item.codeBlock === codeBlock && item.text.replace(/\s+/g, ' ').trim() === text);
     const existing = matching.find(item => item.attachmentId === attachmentId) ?? matching[0];
+    if (materialTurn) recordPen(id, attachmentId, text, selection.range);
     if (existing) state.removeHighlight(id, existing.id);
     else state.addHighlight(id, { id: generateId(), text, ...(codeBlock && { codeBlock }),
       ...(passage instanceof HTMLIFrameElement && { htmlAnchor: htmlAnchor(passage, selection.range) }),

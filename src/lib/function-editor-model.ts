@@ -6,6 +6,7 @@ import {
 export interface CurvePoint { x: number; y: number }
 export interface NumericRange { min: number; max: number; step: number }
 export type FunctionDefinition =
+  | { kind: 'linear'; base: number }
   | { kind: 'floor'; base: number; threshold: number }
   | { kind: 'ceiling'; cap: number; threshold: number }
   | { kind: 'body'; base: number; exponent: number }
@@ -84,6 +85,7 @@ const numeric = (n: number) => String(clean(n));
 
 export function functionSource(definition: FunctionDefinition): string {
   switch (definition.kind) {
+    case 'linear': return `${numeric(definition.base)} * z`;
     case 'floor': return `${numeric(definition.base)} * max(z, ${numeric(definition.threshold)})`;
     case 'ceiling': return `${numeric(definition.cap)} * min(z / ${numeric(definition.threshold)}, 1)`;
     case 'body': return `${numeric(definition.base)} * min(z, 1) ^ ${numeric(definition.exponent)}`;
@@ -162,7 +164,12 @@ function nativeFromText(profile: FunctionRuleProfile, text: string): FunctionDef
   const inRange = (n: number, r: NumericRange) => n >= r.min && n <= r.max && close(snap(n, r), n);
   const template = profile.defaultDefinition.kind;
   let match: RegExpExecArray | null;
-  if (template === 'floor' && (match = new RegExp(`^${number}\\*max\\(z,${number}\\)$`, 'i').exec(input))) {
+  if (template === 'linear' && (match = new RegExp(`^${number}\\*z$`, 'i').exec(input))) {
+    const base = Number(match[1]);
+    if (inRange(base, profile.baseRange)) return { kind: 'linear', base };
+  }
+  // Previously saved stroke curves keep both their editable controls.
+  if ((template === 'floor' || template === 'linear') && (match = new RegExp(`^${number}\\*max\\(z,${number}\\)$`, 'i').exec(input))) {
     const base = Number(match[1]), threshold = Number(match[2]);
     if (inRange(base, profile.baseRange) && inRange(threshold, profile.thresholdRange)) return { kind: 'floor', base, threshold };
   }
@@ -197,6 +204,9 @@ export function functionHandles(profile: FunctionRuleProfile, definition: Functi
     yMin: profile.minOutput, yMax: profile.maxOutput, yStep: .1 };
   const handle = (id: string, label: string, x: number, axis: CurveHandle['axis'], extra: Partial<CurveHandle> = {}): CurveHandle =>
     ({ ...common, id, label, axis, x, y: checkedValue(profile, definition, x), ...extra });
+  if (definition.kind === 'linear') return [
+    handle('base', 'base', 1, 'y', { yMin: profile.baseRange.min, yMax: profile.baseRange.max, yStep: profile.baseRange.step }),
+  ];
   if (definition.kind === 'floor') return [
     handle('base', 'base', 1, 'y', { yMin: Math.max(profile.baseRange.min, profile.minOutput / Math.max(profile.minZoom, definition.threshold)), yMax: profile.baseRange.max, yStep: profile.baseRange.step }),
     handle('threshold', 'threshold', definition.threshold, 'x', { xMin: profile.thresholdRange.min, xMax: profile.thresholdRange.max, xStep: profile.thresholdRange.step }),
@@ -245,6 +255,11 @@ export function moveFunctionHandle(profile: FunctionRuleProfile, definition: Fun
   anchorZoom = 1): FunctionDefinition {
   if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) throw new Error('The control point must be finite.');
   const result = clone(definition);
+  if (result.kind === 'linear') {
+    if (handleId !== 'base') throw new Error('Unknown control point.');
+    result.base = snap(point.y, profile.baseRange);
+    return result;
+  }
   if (result.kind === 'floor') {
     if (handleId === 'base') result.base = snap(point.y / Math.max(1, result.threshold), { ...profile.baseRange,
       min: Math.max(profile.baseRange.min, profile.minOutput / Math.max(profile.minZoom, result.threshold)) });

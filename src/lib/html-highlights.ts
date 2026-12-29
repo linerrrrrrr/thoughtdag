@@ -47,7 +47,12 @@ function* pageRanges(body: HTMLElement, marks: readonly Pick<PassageMark, 'text'
 }
 
 export function findHtmlHighlight(body: HTMLElement, mark: OverviewRulerMark) {
-  return pageRanges(body, [mark]).next().value;
+  if (mark.htmlAnchor?.occurrence !== undefined) {
+    let index = mark.htmlAnchor.occurrence;
+    for (const range of pageIndex(body)(mark.text)) if (index-- === 0) return range;
+    return;
+  }
+  for (const range of pageRanges(body, [mark])) return range;
 }
 
 /** Jump within the owning scroller. Frame-local coordinates omit canvas zoom
@@ -65,10 +70,10 @@ export function revealHtmlHighlight(host: Element, mark: OverviewRulerMark): boo
     const doc = frame.contentDocument;
     const scroller = frame.closest<HTMLElement>('[data-content-body], [data-reader-body]');
     if (!doc?.body || !scroller?.clientHeight || !frame.offsetWidth) return;
-    const ranges = pageRanges(doc.body, [mark]);
     const frameBox = frame.getBoundingClientRect(), box = scroller.getBoundingClientRect();
     let best: Range | undefined, distance = Infinity;
-    for (const range of ranges) {
+    if (mark.htmlAnchor.occurrence !== undefined) best = findHtmlHighlight(doc.body, mark);
+    else for (const range of pageRanges(doc.body, [mark])) {
       const delta = Math.abs(htmlAnchor(frame, range).fraction - mark.htmlAnchor.fraction);
       if (delta < distance) { best = range; distance = delta; }
     }

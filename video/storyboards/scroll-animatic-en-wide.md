@@ -8,7 +8,7 @@ remain on screen from setup through resolution.
 
 | Time | Story beat | On-screen copy | Visual causality |
 | --- | --- | --- | --- |
-| 0:00–0:02.5 | Setup | ONE PAPER. ONE QUESTION. | A question is asked from a highlighted passage in one paper. |
+| 0:00–0:02.5 | Setup | ONE PAPER. ONE QUESTION. | A passage is clipped from the paper and connected to a canvas question. |
 | 0:02.5–0:06.5 | Escalation | THEN MORE QUESTIONS. | Evidence, an image region, a counterexample, and a detour accumulate in the same scrolling conversation. |
 | 0:06.5–0:10 | Conflict | WHAT WILL THE MODEL REMEMBER NEXT? | The conversation keeps growing while the next request remains hidden inside the transcript. |
 | 0:10–0:12.5 | Narrative drop | I COULDN’T SEE THE CONTEXT ANYMORE. | Motion and clap rhythm stop; the crowded transcript falls behind a clean wash. |

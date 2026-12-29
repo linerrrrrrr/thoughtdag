@@ -5,19 +5,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { CLI, openTarget, tmp } from './fixture.mjs';
 import * as zlib from 'node:zlib';
 
-const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'thoughtdag.mjs');
 const hasZstd = typeof zlib.zstdCompressSync === 'function' && typeof zlib.zstdDecompressSync === 'function';
 const t = hasZstd ? test : test.skip; // Node < 22.15 has no zstd; the CLI then skips these logs and says so
 
-const tmp = mkdtempSync(join(tmpdir(), 'td-dsh-'));
 const proj = join(tmp, 'proj'); mkdirSync(join(proj, 'src', 'lib'), { recursive: true }); mkdirSync(join(proj, '.git'));
-const home = join(tmp, 'home'); const dshRoot = join(tmp, 'dsh');
+const dshRoot = join(tmp, 'dsh');
 const dir = join(dshRoot, '--proj--', 'session-dsh-1'); mkdirSync(dir, { recursive: true });
 const blankDir = join(dshRoot, '--proj--', 'session-dsh-blank'); mkdirSync(blankDir, { recursive: true });
 const file = join(dir, 'session.jsonl.zstd');
@@ -56,7 +53,7 @@ if (hasZstd) {
   writeFileSync(file, Buffer.concat([zlib.zstdCompressSync(Buffer.from(frame1.join('\n') + '\n')), zlib.zstdCompressSync(Buffer.from(frame2.join('\n') + '\n'))]));
   writeFileSync(join(blankDir, 'session.jsonl.zstd'), zlib.zstdCompressSync(Buffer.from(header('session-dsh-blank') + '\n')));
 }
-const env = { ...process.env, THOUGHTDAG_HOME: home, THOUGHTDAG_SESSION_ROOTS: dshRoot };
+const env = { ...process.env, THOUGHTDAG_SESSION_ROOTS: dshRoot };
 const run = (...a) => execFileSync(process.execPath, [CLI, ...a], { env, cwd: proj, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
 t('index reads a two-frame zstd log and a blank one as two sessions', () => {
@@ -73,7 +70,9 @@ t('the footprint is the edit run_code dispatched, shown as the runner\'s own cha
   assert.match(why, /Q: 把 backoff\.ts 的重试改成退避/);
   assert.ok(!why.includes('runtime-context'), 'the injected context is not a question');
   assert.ok(!why.includes('The user wants backoff'), 'reasoning is not the answer');
-  assert.match(why, /thoughtdag:\/\/open\?session=session-dsh-1&turn=m-u1/);
+  assert.deepEqual(openTarget(why.match(/thoughtdag:\/\/open\?\S+/)[0]), {
+    session: 'session-dsh-1', runner: 'dsh', cwd: realpathSync(proj), turn: 'm-u1',
+  });
 });
 
 t('an edit the PTC preset dispatched (tool/ptc-dispatch) is a footprint too (#46)', () => {
@@ -121,7 +120,6 @@ t('a call the harness answered with an error is no footprint, nested or direct (
   assert.ok(!new RegExp('"op":"edit"[^\\n]*failed\\.ts').test(ev) && !new RegExp('"op":"edit"[^\\n]*stale\\.ts').test(ev), 'no edit event names a file the harness did not change');
 });
 
-t('purge, then the fixture goes', () => {
-  run('purge');
-  rmSync(tmp, { recursive: true, force: true });
+t('purge removes the index', () => {
+  assert.match(run('purge'), /removed 4 files/);
 });

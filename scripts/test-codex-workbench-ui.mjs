@@ -1,4 +1,5 @@
 // Deterministic workbench flow: actual store/dispatch/rendering, a local bridge fixture.
+import { clickNodeAction } from './fixtures/node-header-actions.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
@@ -81,7 +82,6 @@ try {
     const { useProjects, bootProjects } = await import(projectsUrl);
     await bootProjects();
     window.__projects = useProjects;
-    useProjects.setState({ activeId: 'workbench', projects: [{ id: 'workbench', name: 'Workbench', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }] });
     const { useUiStore } = await import('/src/lib/ui-store.ts');
     useUiStore.setState({ selectedModel: 'api/fixture', panelOpen: true, panelNodeId: 'source', panelWidth: 560, recallEnabled: false });
     const question = '检查项目的类型错误，并说明修复结果。';
@@ -99,12 +99,16 @@ try {
     window.__store.setState({ selectedNodeId: 'source' });
     window.__rf.setViewport({ x: 70, y: 110, zoom: 1 }, { duration: 0 });
   });
+  // The booted canvas keeps its persisted identity across the child layout and save.
+  const projectId = await page.evaluate(() => window.__projects.getState().activeId);
+  assert.ok(projectId);
+  const canvasWorkspace = 'D:/workspaces/' + projectId + '/external';
   await panel().waitFor();
   assert.equal(await panel().locator('[data-agent-session-cwd]').getAttribute('data-agent-session-cwd'), 'D:/fixture');
   assert.equal(await panel().locator('[data-agent-session-pin]').count(), 0);
   await panel().getByRole('button', { name: '在终端打开这个会话' }).click();
   await page.waitForFunction(() => window.__calls.some(call => call.type === 'cli'));
-  assert.equal((await calls('cli'))[0].cwd, 'D:/workspaces/workbench/external');
+  assert.equal((await calls('cli'))[0].cwd, canvasWorkspace);
   for (const surface of [node('source'), panel()]) {
     assert.equal(await surface.locator('textarea, [data-inline-followup], [data-panel-composer], [data-agent-composer-bar]').count(), 0);
   }
@@ -115,7 +119,8 @@ try {
   await openOriginal().waitFor();
   await page.keyboard.press('Escape');
   assert.equal((await calls('openCodex')).length, 0);
-  await node('source').locator('.drag-handle').first().click({ button: 'right' });
+  // The center of the header belongs to the top connection handle.
+  await node('source').locator('.drag-handle').first().click({ button: 'right', position: { x: 150, y: 15 } });
   await openOriginal().click();
   assert.equal((await calls('openCodex'))[0].id, '00000000-1111-2222-3333-444444444444');
   check('the source thread opens from the node menu; dismissing the reading menu does not launch it');
@@ -156,11 +161,11 @@ try {
   await page.waitForFunction(() => window.__calls.some(call => call.type === 'run'));
   const request = (await calls('run'))[0].request;
   assert.equal(request.runtime, 'codex');
-  assert.equal(request.cwd, 'D:/workspaces/workbench/external');
+  assert.equal(request.cwd, canvasWorkspace);
   assert.ok(!request.sessionPath, 'An imported session in another directory starts a fresh turn');
   assert.match(request.prompt, /请继续检查测试失败的原因。/);
   assert.equal(await page.evaluate(() => window.__store.getState().nodes.length), 2, 'Sending fills the draft node rather than creating a third card');
-  await node(childId).locator('[data-node-details]').click();
+  await clickNodeAction(node(childId), '[data-node-details]');
   await panel().locator('[data-activity-id="live-note"]').waitFor();
   const geometry = await page.evaluate(id => {
     const nodes = window.__rf.getNodes();
@@ -215,7 +220,10 @@ try {
   await page.waitForFunction(() => window.__calls.some(call => call.type === 'abort'));
   await page.waitForFunction(() => !window.__store.getState().nodes.some(node => node.data.isLoading));
   await instruction().waitFor({ state: 'detached' });
-  assert.equal(await panel().locator('textarea, [data-agent-stop]').count(), 0);
+  assert.equal(await panel().locator('[data-agent-instruction-input], [data-agent-stop]').count(), 0);
+  const stoppedQuestion = panel().locator('[data-conversation-question] textarea');
+  assert.match(await stoppedQuestion.inputValue(), /补充检查边界情况/);
+  assert.equal(await panel().locator('textarea').count(), 1, 'Only the stopped question is editable');
   await panel().getByRole('button', { name: '更多操作', exact: true }).click();
   await openOriginal().click();
   assert.equal((await calls('openCodex')).length, 2, 'The interrupted turn keeps its acknowledged thread');

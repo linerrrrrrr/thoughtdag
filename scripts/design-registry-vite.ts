@@ -1,6 +1,8 @@
 import path from 'node:path';
 import type { Plugin, ViteDevServer } from 'vite';
 import { checkTypography } from './check-typography.mjs';
+import { readDesignSources } from './check-design-sources.mjs';
+import { inspectControls } from './check-design-controls.mjs';
 import { checkCursors } from './check-cursors.mjs';
 import { checkSettingsSpacing } from './check-settings-spacing.mjs';
 import { checkPageHierarchy } from './check-page-hierarchy.mjs';
@@ -12,12 +14,15 @@ export function designRegistryGate(): Plugin {
   let pending: Promise<void> | undefined;
   const verify = () => {
     try {
-      const typography = checkTypography(root);
+      const snapshot = readDesignSources(root);
+      const typography = checkTypography(root, snapshot);
+      const controls = inspectControls(snapshot).issues;
       const cursors = checkCursors(root);
       const spacing = checkSettingsSpacing(root);
       const hierarchy = checkPageHierarchy(root);
       error = [
         typography.length && 'Typography registration failed\n' + typography.join('\n'),
+        controls.length && 'Control composition failed\n' + controls.join('\n'),
         cursors.length && 'Cursor registration failed\n' + cursors.join('\n'),
         spacing.length && 'Settings spacing registration failed\n' + spacing.join('\n'),
         hierarchy.length && 'Page hierarchy failed\n' + hierarchy.join('\n'),

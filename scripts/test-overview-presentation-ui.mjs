@@ -67,6 +67,80 @@ const expectDetail = async (id, detail) => {
 };
 const dataSnapshot = () => page.evaluate(() => window.__store.getState().nodes.map(({ id, position, width, height, data }) => ({ id, position, width, height, data })));
 
+async function checkOverviewContent() {
+  const material = { displayName: undefined, displaySummary: undefined, question: '', response: '', responses: [], responseIndex: -1 };
+  const name = '西方哲学史（修订第三版）.pdf';
+  const pdf = { ...material, stepKind: 'file', attachments: [
+    { id: 'source', name, type: 'application/pdf', size: 0, content: '', extractedText: '<!-- tdag-page:1 --> Raw page' },
+  ] };
+  const summary = '从古希腊哲学到近代经验论';
+  const cases = [
+    { id: 'plain', data: pdf },
+    { id: 'generated', data: { ...pdf, summaries: [summary] } },
+    { id: 'custom', data: { ...pdf, summaries: [summary], displaySummary: '手写摘要', detailLevel: 'summary' } },
+    { id: 'hidden', data: { ...pdf, summaries: [summary], displaySummary: '' } },
+    { id: 'duplicate', data: { ...pdf, summary: name } },
+    { id: 'note', data: { ...material, stepKind: 'markdown', question: '# 标题\n笔记正文' } },
+    { id: 'link', data: { ...material, stepKind: 'link', linkTitle: '来源', linkUrl: 'https://example.test/a', question: '网页摘录' } },
+    { id: 'run', data: { ...material, stepKind: 'python', question: 'print(42)', response: '42' } },
+  ];
+  await zoom(.5);
+  await seed(cases, 'auto');
+  const before = await dataSnapshot();
+  const read = () => page.locator('.react-flow__node [data-node-overview]').evaluateAll(cards => Object.fromEntries(cards.map(card =>
+    [card.closest('.react-flow__node').dataset.id, {
+      detail: card.dataset.overviewDetail, preview: card.querySelector('[data-node-preview]')?.textContent ?? null,
+      meta: card.querySelector('.node-overview-meta')?.textContent ?? null, height: card.getBoundingClientRect().height,
+    }])));
+  for (const scale of [.5, .78, .5]) {
+    await zoom(scale);
+    await expectDetail('plain', 'summary');
+    const automatic = await read();
+    await preference('summary');
+    assert.deepEqual(await read(), automatic, 'The same summary has identical content and height regardless of how it was selected at ' + scale);
+    for (const id of ['plain', 'hidden', 'duplicate']) {
+      assert.equal(automatic[id].detail, 'name');
+      assert.equal(automatic[id].preview, null);
+      assert.equal(automatic[id].meta, null);
+    }
+    assert.equal(await root('plain').locator('.node-file-type').textContent(), '.pdf');
+    assert.equal(automatic.generated.preview, summary);
+    assert.equal(automatic.custom.preview, '手写摘要');
+    assert.equal(automatic.note.preview, '笔记正文');
+    assert.equal(automatic.link.preview, '网页摘录');
+    assert.equal(automatic.link.meta, 'example.test');
+    assert.equal(automatic.run.preview, '42');
+    await preference('auto');
+  }
+  await zoom(.25);
+  await expectDetail('generated', 'compact');
+  assert.equal(await root('generated').locator('[data-node-preview]').count(), 0);
+  assert.equal(await root('custom').locator('[data-node-preview]').textContent(), '手写摘要');
+  assert.deepEqual(await dataSnapshot(), before);
+
+  await preference('summary');
+  await page.evaluate(() => {
+    const store = window.__store.getState();
+    store.removeAttachment('generated', 'source');
+    store.addAttachment('generated', { id: 'next', name: 'notes.txt', type: 'text/plain', size: 3, content: 'new' });
+  });
+  await expectDetail('generated', 'summary');
+  assert.equal((await read()).generated.preview, null, 'A new file cannot inherit the previous material summary');
+  await page.evaluate(() => {
+    window.__store.getState().undo();
+    window.__store.getState().undo();
+  });
+  await expectDetail('generated', 'summary');
+  assert.equal((await read()).generated.preview, summary, 'Undo restores the summary with the source file');
+  await page.evaluate(() => {
+    window.__store.getState().redo();
+    window.__store.getState().redo();
+  });
+  await expectDetail('generated', 'summary');
+  assert.equal((await read()).generated.preview, null, 'Redo keeps the replacement free of the old summary');
+  console.log('PASS summary content follows the resolved tier and the available information');
+}
+
 async function checkResponsiveHeader(lang) {
   // Locked summary reproduces the river branch even at camera scales below map detail.
   const data = { detailLevel: 'summary', displayName: '河岸路线', displaySummary: '连续树荫',
@@ -74,7 +148,6 @@ async function checkResponsiveHeader(lang) {
   await seed([{ id: 'river', width: 365, data }], 'full');
   const card = root('river');
   const fold = card.getByRole('button', { name: lang === 'zh' ? '展开问答正文' : 'Expand conversation', exact: true });
-  const read = card.locator('[data-node-details]');
   const menuButton = card.locator('[data-node-header-menu]');
   let reference;
   for (const [width, scale] of [[365, .5], [520, .35], [365, .4], [280, .35]]) {
@@ -82,7 +155,7 @@ async function checkResponsiveHeader(lang) {
     await page.evaluate(width => window.__store.setState(s => ({ nodes: s.nodes.map(n => ({ ...n, width })) })), width);
     await zoom(scale);
     const label = `${lang}/${width}/${scale}`;
-    const [box, left, right] = await Promise.all([card, fold, read].map(locator => locator.boundingBox()));
+    const [box, left, right] = await Promise.all([card, fold, menuButton].map(locator => locator.boundingBox()));
     near(box.width, width * scale, label + ' projected width');
     for (const button of [left, right]) {
       assert.ok(button, label + ' main hit target');
@@ -94,7 +167,7 @@ async function checkResponsiveHeader(lang) {
     near(left.y + left.height / 2, right.y + right.height / 2, label + ' main actions share one row');
     assert.ok(left.x + left.width <= right.x, label + ' main actions are distinct');
     await fold.click({ trial: true });
-    await read.click({ trial: true });
+    await menuButton.click({ trial: true });
     const inset = await card.evaluate(card => {
       const header = card.querySelector('.thought-node-header');
       const summary = card.querySelector('.node-summary-preview');
@@ -130,7 +203,7 @@ async function checkResponsiveHeader(lang) {
   await zoom(.4);
   const stop = card.getByRole('button', { name: lang === 'zh' ? '停止' : 'Stop', exact: true });
   await stop.click({ trial: true });
-  const stopped = await stop.boundingBox(), reading = await read.boundingBox();
+  const stopped = await stop.boundingBox(), reading = await menuButton.boundingBox();
   near(stopped.y + stopped.height / 2, reading.y + reading.height / 2, lang + ' active stop stays in the main row');
   await page.evaluate(() => window.__store.setState(s => ({ nodes: s.nodes.map(n => ({ ...n, width: 150 })) })));
   await zoom(.35);
@@ -204,11 +277,12 @@ try {
       isLoading: false, isCollapsed: false, isEditing: false, isEditingResponse: false, keepOverviewHeight: true };
     window.__ui.setState({ tutorialOpen: false, releaseNotesOpen: false });
   });
+  await checkOverviewContent();
   const cases = [
     { id: 'thought' },
     { id: 'thought-natural', height: undefined },
     { id: 'collapsed', data: { isCollapsed: true } },
-    { id: 'archived', data: { archived: true, model: 'research/model-long-name', condensedFrom: ['thought'] } },
+    { id: 'archived', data: { archived: true, model: 'research/model-long-name' } },
     { id: 'panel-editor', data: { isEditing: true, questionEditor: 'panel' } },
     { id: 'note', data: { stepKind: 'markdown' } },
     { id: 'file', data: { stepKind: 'file', attachments: [
@@ -241,7 +315,7 @@ try {
               const box = card.getBoundingClientRect();
               const rf = card.parentElement.getBoundingClientRect();
               const text = name.getBoundingClientRect();
-              const content = name.closest('[data-node-overview], .node-summary-preview');
+              const content = name.closest('[data-node-overview], .node-summary-heading');
               const action = card.querySelector('[data-node-details]');
               const actionBox = action?.getBoundingClientRect();
               const style = getComputedStyle(card);

@@ -1,4 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { Copy } from 'lucide-react';
+import { copyText } from '../../../src/lib/export';
 import type { Attachment } from '../../../src/types';
 import { encodeBytes } from '../../../src/lib/attachment-vault';
 import { useStore } from '../../../src/store';
@@ -6,16 +8,21 @@ import { parseNotebook } from '../../../src/lib/notebook';
 import { HtmlMaterialView } from '../../../src/components/HtmlMaterialView';
 import { NotebookCells, NotebookView } from '../../../src/components/NotebookView';
 import DocumentAttachmentCard from '../../../src/components/DocumentAttachmentCard';
+import DocumentActionsMenu from '../../../src/components/DocumentActionsMenu';
 import DocumentEditPreview from '../../../src/components/DocumentEditPreview';
 import DocumentOriginalButton from '../../../src/components/DocumentOriginalButton';
 import DocumentRichBody from '../../../src/components/DocumentRichBody';
 import FileIdentity from '../../../src/components/FileIdentity';
 import FileAttachmentHeader from '../../../src/components/FileAttachmentHeader';
+import { StructureEntry, StructureHost } from '../../../src/components/StructureEntry';
+import { useUiStore } from '../../../src/lib/ui-store';
+import MaterialReader from '../../../src/components/MaterialReader';
 import AgentRulesFile from '../../../src/components/AgentRulesFile';
 import FileTextPreview, { StreamingFileText } from '../../../src/components/FileTextPreview';
 import OfficeDocumentEditor from '../../../src/components/OfficeDocumentEditor';
 import PdfDocumentView from '../../../src/components/PdfDocumentView';
-import { Again, entry, html, nodeId, notebook, paragraph, plain, webPage } from './fixtures';
+import { Again, entry, html, nodeId, notebook, OpenChild, paragraph, plain, webPage } from './fixtures';
+import { TopicBody } from '../../../src/components/TopicBody';
 import docxUrl from './field-note.docx?url';
 import pdfUrl from './field-note.pdf?url';
 
@@ -44,6 +51,58 @@ function NativeFile({ format, children }: { format: 'pdf' | 'docx'; children: (a
   }, [format]);
   if (error) return <p role="alert">{error}</p>;
   return file ? children(file) : <p role="status">正在打开示例文件…</p>;
+}
+
+function ChapterPdfExample() {
+  return <NativeFile format="pdf">{file =>
+    <OpenChild selector="[data-structure-open][aria-expanded=false]">
+      <FileAttachmentHeader attachment={file}><StructureEntry nodeId={nodeId} file={file} /></FileAttachmentHeader>
+      <StructureHost />
+    </OpenChild>}
+  </NativeFile>;
+}
+
+function ConversationStructureExample() {
+  const data = useStore(s => s.nodes.find(n => n.id === nodeId)?.data);
+  useEffect(() => {
+    const response = ['## 河岸路线', paragraph, '### 桥下步道', '**树荫连续**，适合午后步行。',
+      '## 街道路线', '- 对照公交站的位置。\n- 记录行人停留时间。'].join('\n\n');
+    useStore.setState(s => ({ nodes: s.nodes.map(node => node.id === nodeId
+      ? { ...node, data: { ...node.data, response, responses: [response], responseIndex: 0 } } : node) }));
+    return () => {
+      if (useUiStore.getState().structureTarget?.nodeId === nodeId) useUiStore.setState({ structureTarget: null });
+    };
+  }, []);
+  return data?.response.startsWith('## 河岸路线') ? <OpenChild selector="[data-structure-open][aria-expanded=false]">
+    <StructureEntry nodeId={nodeId} data={data} label /><StructureHost />
+  </OpenChild> : null;
+}
+
+function StructureExample({ mode = 'open' }: { mode?: string }) {
+  const file = useStore(s => s.nodes.find(n => n.id === nodeId)?.data.attachments[0]);
+  useEffect(() => {
+    const content = ['# 河岸路线', paragraph, '## 桥下步道', '树荫连续，适合午后步行。', '## 观景平台', '下午两点，阳光直射平台。',
+      '# 街道路段', '两侧均有公交站。', '## 街角广场', '傍晚，树下开始聚集等车的人。', '## 市集入口', '沿着树荫步行到市集。'].join('\n\n');
+    const paper = { ...plain, id: 'walking-structure', name: '步行观察.md', type: 'text/markdown', content, size: new TextEncoder().encode(content).length };
+    useStore.setState(state => ({ nodes: state.nodes.map(node => node.id === nodeId
+      ? { ...node, data: { ...node.data, stepKind: 'file', attachments: [paper] } } : node) }));
+    if (mode === 'reader') useUiStore.getState().setReaderNodeId(nodeId, { attachmentId: paper.id });
+    return () => {
+      const ui = useUiStore.getState();
+      if (ui.structureTarget?.nodeId === nodeId) useUiStore.setState({ structureTarget: null });
+      if (ui.readerNodeId === nodeId) ui.setReaderNodeId(null);
+    };
+  }, [mode]);
+  if (file?.id !== 'walking-structure') return null;
+  if (mode === 'reader') return <><MaterialReader onLocate={() => {}} /><StructureHost /></>;
+  const header = <FileAttachmentHeader attachment={file}><StructureEntry nodeId={nodeId} file={file} /></FileAttachmentHeader>;
+  const target = mode === 'select' || mode === 'edit' ? '[data-structure-item] [data-chapter]' : '[data-structure-' + mode + ']';
+  return <>
+    {mode === 'entry' ? header : <OpenChild selector="[data-structure-open][aria-expanded=false]">{header}</OpenChild>}
+    <StructureHost />
+    {mode !== 'entry' && mode !== 'open' && <OpenChild selector={target}>{null}</OpenChild>}
+    {mode === 'edit' && <OpenChild selector="[data-structure-edit]">{null}</OpenChild>}
+  </>;
 }
 
 function RulesExample() {
@@ -75,7 +134,54 @@ function HtmlExample() {
 }
 
 export const documentExamples = {
+  TopicPdf: entry('主题原始版面', group, '按文档保存时的宽度阅读主题正文。', () =>
+    <NativeFile format="pdf">{file => <div style={{ width: 480 }}><TopicBody body={paragraph} width={480}
+      bodyDocument={{ pdf: file.content, docx: '', width: 480, aspect: 1.414 }} /></div>}</NativeFile>),
+  TopicReflow: entry('主题正文换行', group, '缩窄主题后检查正文的换行和段落。', () =>
+    <NativeFile format="docx">{file => <div style={{ width: 360 }}><TopicBody body={paragraph} width={360}
+      bodyDocument={{ docx: file.content, pdf: '', width: 480, aspect: 1.414 }} /></div>}</NativeFile>),
+  StructureEntry: entry('章节结构入口', group, '点击文件名旁的章节图标，打开树图与原文。', () => <StructureExample mode="entry" />),
+  StructureHost: entry('章节结构窗口', group, '关闭后从同一文件重新打开，检查未应用的草稿。', StructureExample),
+  StructureManager: entry('章节结构', group, '展开河岸路线，沿着流带核对原文，按需调整章节。', StructureExample),
+  ChapterStatus: entry('文档读取状态', group, '重新提取已有的标题，检查读取提示和停止操作。', () => <StructureExample mode="read" />),
+  ChapterDivider: entry('树图与原文的分隔线', group, '拖动原文左侧分隔线，检查相邻范围是否对齐。', StructureExample),
+  ChapterWorkspace: entry('章节工作区', group, '从原文定位树图节点，再从章节返回对应段落。', StructureExample),
+  Panel: entry('章节操作弹窗', group, '在弹窗外点击一次，回到章节工作区。', () => <StructureExample mode="ai" />),
+  RecognitionPanel: entry('AI 识别章节', group, '输入划分要求，按 Esc 收起后再打开检查草稿。', () => <StructureExample mode="ai" />),
+  ProposalPanel: entry('提取结果预览', group, '移除一个原有标题，再次提取标题，确认要恢复的内容。', StructureExample),
+  ParentOptions: entry('所属章节', group, '在编辑窗口中选择所属章节。', () => <StructureExample mode="edit" />),
+  ChapterEditor: entry('编辑章节', group, '点击章节名称，输入新名称并保存到草稿。', () => <StructureExample mode="edit" />),
+  GapEditor: entry('归类原文', group, '移除章节并保留未归类的原文，再从底部选择所属章节。', StructureExample),
+  ConfirmPanel: entry('放弃章节更改', group, '编辑标题后点取消更改，按 Esc 返回草稿。', () => <StructureExample mode="edit" />),
+  ChapterFinder: entry('章节与原文搜索', group, '输入桥下，按回车逐项跳转。', () => <StructureExample mode="search" />),
+  ChapterHeader: entry('章节窗口标题栏', group, '拖动标题栏，切换最大化，检查搜索和标尺入口。', StructureExample),
+  RulerIcon: entry('标尺入口图标', group, '打开标尺显示，检查图标与菜单的状态。', () => <StructureExample mode="visibility" />),
+  RulerPreview: entry('标尺预览', group, '悬停标题层级，观察小书上的对应刻度。', () => <StructureExample mode="visibility" />),
+  RulerOptions: entry('标尺层级', group, '分别勾选一级和二级标题，确认刻度数量变化。', () => <StructureExample mode="visibility" />),
+  RulerCard: entry('概览标尺', group, '切换开关和各级标题，检查小书预览。', () => <StructureExample mode="visibility" />),
+  ChapterFlowLayer: entry('章节流带', group, '查看章节与子项怎样同时覆盖右侧原文。', StructureExample),
+  ChapterSelectionTools: entry('章节操作', group, '选中节点，从底部工具栏转到相邻章节或调整范围。', () => <StructureExample mode="select" />),
+  ChapterTree: entry('章节树', group, '展开或收起一章，检查其余节点的位置。', StructureExample),
+  ChapterReadingTools: entry('原文缩放', group, '调整原文缩放并恢复到默认比例。', StructureExample),
+  ReadingPane: entry('章节原文', group, '点击加号，在右侧拖选一段文字。', () => <StructureExample mode="add" />),
+  ReadingRuler: entry('阅读窗口标尺', group, '点击不同长短的刻度，定位到原文对应章节。', () => <StructureExample mode="reader" />),
+  ChapterTextRows: entry('原文段落', group, '改变阅读宽度，检查换行和章节覆盖位置。', StructureExample),
+  MarkdownSource: entry('对话原文排版', group, '对照章节树查看回答中的分级标题、强调和列表。', ConversationStructureExample),
+  ChapterOriginalPage: entry('PDF 章节原页', group, '在原始版面上核对章节范围。', ChapterPdfExample),
+  SourceContent: entry('章节原始版面', group, '对照原始文档和树上的章节位置。', ChapterPdfExample),
+  Coverage: entry('章节覆盖范围', group, '跨两节划出新范围，观察原文边界联动。', () => <StructureExample mode="add" />),
+  PassageHighlight: entry('预览行定位', group, '沿右侧概览移动鼠标，查看悬停行。', StructureExample),
+  ChapterMiniature: entry('原文概览缩略图', group, '核对概览中的内容密度与章节颜色。', StructureExample),
+  ChapterOverviewPeek: entry('概览预览', group, '悬停概览查看原文，移出后保留原阅读位置。', StructureExample),
+  DocumentOverview: entry('原文概览', group, '悬停查看原文，点击或拖动跳转。', StructureExample),
+  ChapterSelectedText: entry('选区文字', group, '拖选原文，从底部打开文字预览，检查两端位置。', () => <StructureExample mode="add" />),
+  ChapterFooter: entry('章节草稿操作', group, '拖选一段原文，填写标题并新建章节。', () => <StructureExample mode="add" />),
   AgentRulesFile: entry('画布规则节点', group, '编辑 AGENTS.md，点外部暂存草稿，再继续编辑并保存。', RulesExample),
+  DocumentActionsMenu: entry('更多文档操作', group, '用方向键在复制正文和下载文件之间切换，按 Esc 收起菜单。', () =>
+    <DocumentActionsMenu>
+      <button type="button" role="menuitem" onClick={() => void copyText(plain.content)}><Copy size={15} strokeWidth={1.75} />复制正文</button>
+      <DocumentOriginalButton attachment={plain} inMenu />
+    </DocumentActionsMenu>),
   DocumentAttachmentCard: entry('节点文档卡片', group, '在节点内阅读两页 PDF，尝试翻页、标注或移除附件。', () =>
     <NativeFile format="pdf">{file => <Again label="重新添加附件">{close => <div className="w-full" style={{ height: '78vh' }}>
       <DocumentAttachmentCard nodeId={nodeId} attachment={file} onRemove={close} fill /></div>}</Again>}</NativeFile>),

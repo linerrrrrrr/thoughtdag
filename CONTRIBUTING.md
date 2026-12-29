@@ -44,7 +44,9 @@ npm run check:changed -- --base origin/main
 
 To supply paths directly, list them after `--`. Git detection includes both sides of renames. Use `--all` for all planned local checks. Browser checks and standalone `npm run smoke` use isolated storage. Set `CHROME_PATH` to select Chromium.
 
-Prose changes skip application checks. Changes to `DESIGN.md` still run the design contract. Product changes keep lint, the production build, storage, backup, undo, deletion, context, geometry and drafts. The build already validates all four design registries. Only changes to a checker or its integration run the corresponding missing-registration tests.
+For tests on the shared browser server, the planner follows direct and transitive `.mjs` imports under `scripts/fixtures/` with literal relative paths. Register computed paths, custom servers and standalone command inputs in `scripts/acceptance-plan.mjs` and verify the local and CI plans.
+
+Prose changes skip application checks. Changes to `DESIGN.md` verify static bindings, both themes in a browser and visible spacing. Product changes keep lint, the production build, storage, backup, undo, deletion, context, geometry and drafts. The build validates typography, cursors, settings spacing, page hierarchy and control structure. Only changes to a checker or its integration run the corresponding missing-registration tests.
 
 The [planner](scripts/acceptance-plan.mjs) adds affected suites, removes checks already included by a suite and preserves different storage backends and host environments. Test rule changes with `npm run test:acceptance`. GitHub selects library, local file and cross-platform rendering checks on pull requests and main pushes. Document and Office integration run on relevant pull requests and manual dispatch. Affected pull requests retain the 21-run comparison of canvas panning and return to editing against the base. Manual Acceptance runs select every feature group. Desktop releases always check rendering across hosts.
 
@@ -62,13 +64,15 @@ After pulling changes or when ready to use local edits, quit the app completely,
 
 Run `npm run storybook` and edit the product component, stylesheet or desktop status page. The open specimen updates automatically. The workbench syncs its catalog on startup, during development and when building. Newly discovered public components have a source card with a link to the product page until a dedicated specimen is available.
 
-In the local workbench, open **Canvas files** from the full canvas or its component card to organize sample documents and open their directory in the system file manager. The two examples have separate workspaces under `local-data/storybook/workspaces/`. A static host needs a local file service for disk operations. Run `npm run test:storybook-page` to check both entry points.
+In the local workbench, open **Canvas files** from the full canvas or its component card to organize sample documents and open their directory in the system file manager. The examples keep separate sample data. The panel shows each path. New named folders appear under `local-data/storybook/Canvas Files/`. A static host needs a local file service for disk operations.
+
+Run `npm run test:storybook-page` to check both entry points. The test defaults to port 6007. If you started the workbench with `npm run storybook`, set `STORYBOOK_URL` to the address it printed, normally `http://127.0.0.1:6006`.
 
 Product nodes at the same revision, data, theme, viewport, typography settings and camera zoom should agree in layout, color and geometry. The workbench inspector and native window decorations have their own controls. Product styles enter through `src/index.css` and canvas examples share the application's viewport and typography logic.
 
 Install the desktop dependencies with `npm ci --prefix desktop`. Start `npm run storybook`, `npm run dev` and `npm run preview` from the same checkout. Run `npm run test:render-parity` to compare a read-only fixture across those three hosts and an isolated Electron renderer launched by the test. Set `STORYBOOK_URL`, `APP_URL` and `PREVIEW_URL` for custom ports. On headless Linux use `xvfb-run -a npm run test:render-parity`.
 
-The default web preview and the desktop renderer in the comparison test check all build inputs and outputs on startup and rebuild when stale. Custom preview directories are verified against their build mode and base path. Desktop packages copy the current build manifest. The comparison runs in pull requests and before a desktop release.
+The default web preview and the desktop renderer in the comparison test check all build inputs and outputs on startup and rebuild when stale. Custom preview directories are verified against their build mode and base path. Desktop packages copy the current build manifest. The comparison runs on affected pull requests and pushes to main, on manual Acceptance runs and before a desktop release.
 
 ### Validate an optimization
 

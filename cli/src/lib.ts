@@ -29,6 +29,7 @@
 
 import { promises as fsp, createReadStream, createWriteStream } from 'node:fs';
 import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import os from 'node:os';
 import * as zlib from 'node:zlib';
@@ -80,11 +81,12 @@ interface CacheIndex { version: number; sessions: Record<string, Record<string, 
 /** verbatim text per turn: q = what was asked, a = what was answered, m = what the
  *  node's materials say (extracted text, head only). Search runs over this. */
 interface TextTurn { q: string; a: string; m?: string }
-/** manifest of the text lines: source key → number of turns present */
-interface TextIndex { version: number; sessions: Record<string, number> }
+/** Source key → number of turns present. Older manifests omit the runner summary. */
+interface TextIndex { version: number; sessions: Record<string, number>; runners?: FactSession['runner'][] }
 interface TextLine extends TextTurn { k: string; i: number }
 
-const INDEX_VERSION = 16; // Canvas turns now retain their own searchable text.
+// v16 encoded Windows path separators in artifact IDs and missed subagent directories.
+const INDEX_VERSION = 17;
 const EXCERPT = 200;
 
 const HOME = process.env.THOUGHTDAG_HOME ?? path.join(os.homedir(), '.thoughtdag');
@@ -219,12 +221,18 @@ async function workspaceOf(dir: string): Promise<string> {
 
 const strongest = (a: Op | undefined, b: Op): Op => (a === 'edit' || a === 'write') ? a : b;
 
+// realpath and path.relative return native separators. Artifact IDs use forward slashes.
+const slashPath = (p: string) => p.split(path.sep).join('/');
+async function canonicalFileUri(p: string, memo?: Map<string, string>): Promise<string> {
+  return fileUri(slashPath(await canonicalPath(p, memo)));
+}
+
 /** An artifact id with its real filesystem spelling: file:// ids go through
  *  realpath (symlinks, /var → /private/var); web and paper ids are already
  *  canonical. */
 async function canonicalArtifact(id: string, memo: Map<string, string>): Promise<string> {
   const p = filePathOf(id);
-  return p ? fileUri(await canonicalPath(p, memo)) : id;
+  return p ? canonicalFileUri(p, memo) : id;
 }
 
 /** The name a paragraph would use for this artifact. */
@@ -240,7 +248,7 @@ async function displayOf(id: string, names: Record<string, string> = {}): Promis
   const p = filePathOf(id);
   if (!p) return names[id] ? `${names[id]}  (${id})` : id;
   const rel = path.relative(await realOr(process.cwd()), await realOr(p));
-  return rel.startsWith('..') || path.isAbsolute(rel) ? p : rel;
+  return rel.startsWith('..') || path.isAbsolute(rel) ? p : slashPath(rel);
 }
 const clipLine = (s: string, max: number): string => { const l = s.trim(); return l.length > max ? `${l.slice(0, max)}…` : l; };
 
@@ -322,7 +330,7 @@ async function eventsOf(file: string, sourceId?: string): Promise<Projected | nu
   for await (const line of lines) collector.feedLine(line);
   const s = collector.finish();
   if (!s) return null;
-  const subagent = 'subagent' in s ? !!s.subagent : runner === 'claude-code' && /\/subagents\//.test(file);
+  const subagent = 'subagent' in s ? !!s.subagent : runner === 'claude-code' && file.split(path.sep).includes('subagents');
   const cwd = ('cwd' in s && s.cwd) ? s.cwd : undefined;
   const session: ProjectableSession = {
     runner, nativeId: s.sessionId, title: s.title, file, ...(sourceId ? { sourceId } : {}), schema: MANIFESTS[runner].schema,
@@ -570,9 +578,24 @@ async function waitForLock(maxMs = 20_000): Promise<boolean> {
   const t0 = Date.now();
   while (Date.now() - t0 < maxMs) {
     try { await fsp.access(LOCK_FILE); } catch { return true; }
-    await new Promise((r) => setTimeout(r, 150));
+    await delay(150);
   }
   return false;
+}
+
+// A Windows reader can briefly prevent atomic replacement. Keep the old file intact.
+async function replacePrivate(tmp: string, file: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await fsp.rename(tmp, file); }
+    catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (process.platform !== 'win32' || attempt >= 5 || !['EBUSY', 'EACCES', 'EPERM'].includes(code ?? '')) {
+        await fsp.rm(tmp, { force: true }).catch(() => undefined);
+        throw err;
+      }
+      await delay(20 * (attempt + 1));
+    }
+  }
 }
 
 /** Private by construction: the directory is 0700, every file 0600, and
@@ -583,7 +606,7 @@ async function writePrivate(file: string, data: unknown): Promise<void> {
   const tmp = tmpFor(file);
   await fsp.writeFile(tmp, JSON.stringify(data), { mode: 0o600 });
   await fsp.chmod(tmp, 0o600).catch(() => undefined);
-  await fsp.rename(tmp, file);
+  await replacePrivate(tmp, file);
 }
 
 const loadFacts = async (): Promise<FactIndex> => {
@@ -623,7 +646,7 @@ async function rewriteTextLines(replaced: Map<string, Record<string, TextTurn>>,
   }
   await new Promise<void>((res, rej) => out.end((e?: Error | null) => (e ? rej(e) : res())));
   await fsp.chmod(tmp, 0o600).catch(() => undefined);
-  await fsp.rename(tmp, TEXT_LINES);
+  await replacePrivate(tmp, TEXT_LINES);
 }
 
 async function buildIndex(full: boolean, canvasDir?: string): Promise<BuildReport> {
@@ -695,9 +718,12 @@ async function buildIndexLocked(full: boolean, t0: number): Promise<BuildReport>
     Object.assign(facts.names, r.names);
     parsed++;
   }
+  const runners = new Set<FactSession['runner']>();
   for (const key of Object.keys(facts.sessions)) {
     if (!seen.has(key)) { delete facts.sessions[key]; delete cache.sessions[key]; delete text.sessions[key]; removedKeys.add(key); removed++; }
+    else if (text.sessions[key] > 0) runners.add(facts.sessions[key].runner);
   }
+  text.runners = [...runners].sort();
   for (const key of Object.keys(facts.skipped)) if (!seen.has(key)) delete facts.skipped[key];
   facts.builtAt = new Date().toISOString();
   await writePrivate(FACT_FILE, facts);
@@ -793,13 +819,13 @@ async function resolveQuery(facts: FactIndex, rawArg: string, all: boolean): Pro
   if (abs) {
     const typed = fileUri(abs);
     if (ids.has(typed)) return { path: typed, candidates: [typed], elsewhere: 0 };
-    const real = fileUri(await canonicalPath(abs));
+    const real = await canonicalFileUri(abs);
     if (ids.has(real)) return { path: real, candidates: [real], elsewhere: 0 };
   }
   const needle = arg.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
   const files = [...ids].flatMap((id) => { const p = filePathOf(id); return p ? [{ id, p }] : []; });
   const bySuffix = files.filter(({ p }) => p === needle || p.endsWith(`/${needle}`));
-  const ws = (await workspaceOf(process.cwd())).replace(/\\/g, '/');
+  const ws = slashPath(await workspaceOf(process.cwd()));
   const inside = all ? bySuffix : bySuffix.filter(({ p }) => p.startsWith(`${ws}/`));
   if (inside.length === 1) return { path: inside[0].id, candidates: [inside[0].p], elsewhere: bySuffix.length - inside.length };
   return { path: null, candidates: inside.map((x) => x.p).sort(), elsewhere: bySuffix.length - inside.length };
@@ -1269,13 +1295,14 @@ interface LabelStatus { running: boolean; done: number; total: number; labeled: 
 const labelStatus: LabelStatus = { running: false, done: 0, total: 0, labeled: 0, errors: 0, startedAt: null, finishedAt: null, lastError: null, stopRequested: false };
 
 /** The topic table with counts and the labelling job's state. */
-async function topicsJson(): Promise<{ topics: (Topic & { count: number })[]; labeled: number; turns: number; status: LabelStatus }> {
+async function topicsJson(): Promise<{ topics: (Topic & { count: number })[]; labeled: number; turns: number; runners?: FactSession['runner'][]; status: LabelStatus }> {
   const tf = await loadTopics();
   const text = await loadText();
   const turns = Object.values(text.sessions).reduce((n, c) => n + c, 0);
   const counts = new Map<string, number>();
   for (const per of Object.values(tf.labels)) for (const [id, p] of Object.entries(per)) if (p >= 0.6) counts.set(id, (counts.get(id) ?? 0) + 1);
-  return { topics: tf.topics.map((t) => ({ ...t, count: counts.get(t.id) ?? 0 })), labeled: Object.keys(tf.labels).length, turns, status: { ...labelStatus } };
+  return { topics: tf.topics.map((t) => ({ ...t, count: counts.get(t.id) ?? 0 })), labeled: Object.keys(tf.labels).length, turns,
+    ...(text.runners && { runners: text.runners }), status: { ...labelStatus } };
 }
 
 /** Replace the topic table; labels of removed topics go, the rest stay. */
@@ -1442,7 +1469,7 @@ async function withDossiers<T>(fn: (df: DossiersFile) => T): Promise<T> {
   const run = async (): Promise<T> => {
     let release: (() => Promise<void>) | null = null;
     const deadline = Date.now() + DOSSIERS_LOCK_WAIT_MS;
-    while (!(release = await acquireLock(DOSSIERS_LOCK, 30_000)) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 60));
+    while (!(release = await acquireLock(DOSSIERS_LOCK, 30_000)) && Date.now() < deadline) await delay(60);
     // past the deadline the write goes ahead unlocked: losing it would be worse than the race it guards against
     try {
       const df = await loadDossiers();

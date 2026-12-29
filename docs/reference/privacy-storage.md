@@ -4,6 +4,8 @@
 
 When running from a source checkout, the canvas catalog, nodes, edges, attachment records, and application settings default to the SQLite database at `local-data/data/thoughtdag.sqlite`. The checkout's local browser and Electron entry points share this database. Separate checkouts retain independent libraries. Git ignores `local-data/`. A static web deployment uses browser IndexedDB. Optional folder backup writes `.thoughtdag.json` files.
 
+Personal canvas backups include reading records, which may contain selected text, passage locations, reading counts and pointer dwell times. Read-only shares omit these records. Pausing a material stops recording and keeps its existing records. Clearing the records leaves the original file and annotations intact.
+
 Local installations can select a data root explicitly with an absolute `THOUGHTDAG_HOME` and `THOUGHTDAG_DISK_STORAGE=1`. Existing custom directories retain file storage compatibility. Local addresses and ports that use the same data directory share canvases, attachments, and settings.
 
 To migrate an existing installation into its checkout, close the instances using the old directory and run `node scripts/migrate-project-data.mjs "<old data root>" "<checkout>/local-data/data"`. Migrate each library into its own checkout. For a complete backup, close the app and copy the entire `local-data/data/` directory, including the database, files and bindings.

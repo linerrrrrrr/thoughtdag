@@ -5,7 +5,7 @@ import { createFunctionProfiles } from '../src/lib/function-profiles.ts';
 import { functionSourceStamp, type CanvasFunctionDocument } from '../src/lib/function-preferences.ts';
 
 const profile = createFunctionProfiles({ bodySize: 16, controlSize: 14, metaSize: 12, density: .75,
-  selectedStroke: 2.5, edgeStrokeMinZoom: .32, edgeHitBase: 20, edgeHitMinimum: 14,
+  selectedStroke: 2.5, edgeHitBase: 20, edgeHitMinimum: 14,
   edgeOrderMinZoom: .6, summaryMinZoom: .32 }).edgeStroke;
 
 test('the apply boundary merges only the current function into the latest document', () => {

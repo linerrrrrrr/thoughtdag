@@ -3,7 +3,7 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  padding-block: var(--spacing-related);
+  padding-block: calc(var(--spacing-related) / var(--node-prose-ratio, 1));
 }
 .runnable-details-content {
   flex: 1 1 auto;
@@ -21,7 +21,7 @@
   min-height: 0;
   overflow: hidden;
 }
-.runnable-workspace-toolbar, .runnable-panel-heading, .runnable-output-heading, .runnable-actions {
+.runnable-workspace-toolbar, .runnable-panel-heading, .runnable-output-heading {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -70,42 +70,35 @@
 .runnable-output-html :is(td, th) { padding: var(--spacing-control-gap) var(--spacing-related); border: 1px solid var(--color-line); }
 .runnable-run-directory { flex: none; margin-top: var(--spacing-control-gap); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .runnable-history { display: inline-flex; align-items: center; gap: var(--spacing-control-gap); min-width: 0; max-width: 100%; margin-inline-start: auto; }
-.runnable-history select { max-width: 16em; min-width: 0; background: var(--color-card); color: var(--color-ink-muted); }
+.runnable-history select { max-width: 16em; }
 .runnable-workspace-footer { flex: none; padding-top: var(--spacing-related); }
-.runnable-actions { min-height: var(--spacing-control-size); }
-.runnable-button, .runnable-icon-button {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-control-gap);
-  min-height: var(--spacing-control-size);
-  padding-inline: var(--spacing-related);
-  border-radius: var(--radius-control);
-  color: var(--color-ink-muted);
-  font-size: var(--text-control);
-  line-height: var(--text-control--line-height);
-}
-.runnable-icon-button { width: var(--spacing-control-size); padding: 0; }
-.runnable-button:hover, .runnable-icon-button:hover { background: var(--color-wash); color: var(--color-ink); }
-.runnable-button:focus-visible, .runnable-icon-button:focus-visible { outline: 2px solid var(--color-accent); }
-.runnable-primary { background: var(--color-action); color: white; }
-.runnable-primary:hover { background: var(--color-action-strong); color: white; }
-.runnable-button:disabled { opacity: .5; }
+.runnable-actions { justify-content: flex-start; }
 .runnable-hint { margin-top: var(--spacing-control-gap); overflow-wrap: anywhere; }
+.runnable-workspace > [inert] { opacity: .35; }
 .runnable-environment-panel {
   position: absolute;
-  inset: 0;
+  inset: 0 0 auto;
+  max-height: 100%;
   z-index: 5;
+  display: flex;
+  flex-direction: column;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: var(--spacing-related);
+  padding: var(--spacing-surface-inset);
   border: 1px solid var(--color-line);
   border-radius: var(--radius-content);
   background: var(--color-card);
+  box-shadow: var(--shadow-md);
 }
-.runnable-panel-heading { justify-content: space-between; margin-bottom: var(--spacing-related); }
+.runnable-panel-heading { flex: none; justify-content: space-between; }
+.runnable-environment-body { flex: 0 1 auto; overflow: auto; overscroll-behavior: contain; min-height: 6em; }
+.runnable-session-row, .runnable-session-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-control-gap); }
+.runnable-session-row { justify-content: space-between; margin-top: var(--spacing-section-gap); }
+.runnable-session-address { min-width: 0; overflow-wrap: anywhere; }
+.runnable-session-choice { margin-top: var(--spacing-section-gap); }
+.runnable-session-choice p + p, .runnable-session-choice button { margin-top: var(--spacing-control-gap); }
+.runnable-session-tools { border-top: 1px solid var(--color-line); padding-top: var(--spacing-related); margin-top: var(--spacing-related); }
 .runnable-field { display: flex; flex-direction: column; gap: var(--spacing-control-gap); margin-block: var(--spacing-related); min-width: 0; }
 .runnable-field :is(input, select) { width: 100%; min-width: 0; }
-.runnable-environment-panel > p { margin-block: var(--spacing-control-gap); overflow-wrap: anywhere; }
-.runnable-environment-panel > .editor-actions { margin-top: var(--spacing-section-gap); }
+.runnable-environment-panel > p, .runnable-environment-body > p { margin-block: var(--spacing-control-gap); overflow-wrap: anywhere; }
+.runnable-environment-panel > .editor-actions { flex: none; flex-wrap: wrap; margin-top: var(--spacing-related); }

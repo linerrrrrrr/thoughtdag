@@ -7,6 +7,9 @@
 @import "./design-system/typography-surfaces.css";
 @import "./design-system/collection-page.css";
 @import "./design-system/editors.css";
+@import "./design-system/controls.css";
+@import "./design-system/disclosures.css";
+@import "./design-system/scrims.css";
 @import "../runtime/design-system/cursors.css";
 
 /* Multi-selection has one screen-space drag surface and resize boundary;
@@ -21,6 +24,14 @@
   pointer-events: none !important;
 }
 
+/* Resolve the length once at the card, before a nested size container
+   (header, metadata or editor) can change what 100cqw refers to. */
+@property --selected-shell {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 1px;
+}
+
 /* Keep the entire stroke outside the rounded shell so positioned content
    cannot cover its inner half. The outline does not change node geometry.
    During a range gesture only the provisional hits own a selection outline.
@@ -29,9 +40,70 @@
 .react-flow:not([data-previewing-selection]) .react-flow__node > :is(.node-selected, .glyph-selected, [data-topic-selected]):not(.node-drop-target, .beacon-node),
 .react-flow:not([data-previewing-selection]) .react-flow__node:is(.selected, .frame-in-marquee) > [data-frame-node] {
   --selection-pixel: var(--frame-selection-pixel, calc(1px / var(--tdag-zoom, 1)));
+  --node-selection-stroke: calc(1.5 * var(--selection-pixel));
+  --active-node-shadow: var(--selection-shadow, none);
   border-color: transparent;
-  outline: calc(1.5 * var(--selection-pixel)) solid var(--color-accent);
+  outline: var(--node-selection-stroke) solid var(--color-accent);
   outline-offset: var(--node-selection-offset, 0px);
+
+  /* A transparent layout border exposes the card color around darker bands.
+     Carry each fill to the outline, without changing the boxes or hit areas. */
+  &:is(.conversation-node, [data-node-overview-kind='start'], [data-node-overview-kind='thought']):not([data-connection-layout='dock']) {
+    --shell-pixel: calc(1px * var(--reading-divider-sample, 1));
+    /* Compact names have no query container. Full and summary shells can
+       measure both snapped borders from the saved width and content width. */
+    --selected-shell: max(var(--shell-pixel), round(down, var(--node-shell-stroke, 1px), var(--shell-pixel)));
+    &.conversation-node::before,
+    &.conversation-node > :is(.conversation-node-content, .node-input-region) {
+      --selected-shell: clamp(var(--shell-pixel), (var(--node-shell-width, 520px) - 100cqw) / 2, max(1px, var(--node-shell-stroke, 1px)));
+    }
+
+    /* Full cards scale the column. Overviews scale its children separately.
+       Keep the clip against the shared edge of any fixed input region. */
+    & > .conversation-node-content {
+      --band-edge: calc(var(--selected-shell) / var(--node-interior-scale));
+      --edge: calc(-1 * var(--band-edge));
+      /* Only change the default paint clip. The column owns scrolling. */
+      --node-column-clip: visible;
+      clip-path: inset(var(--edge) var(--edge) 0);
+    }
+    &[data-node-overview-surface] > .conversation-node-content { --edge: calc(-1 * var(--selected-shell)); }
+    &[data-connection-layout='top'] > .conversation-node-content { clip-path: inset(0 var(--edge)); }
+    &[data-connection-layout='sidebar'] > .conversation-node-content { clip-path: inset(var(--edge) var(--edge) 0 0); }
+    & .thought-node-header { box-shadow: 0 0 0 var(--band-edge) var(--color-reading-head); }
+    & :is(.node-metadata, .node-highlights, .node-summary-heading, .todo-bar) {
+      box-shadow: calc(-1 * var(--band-edge)) 0 var(--color-reading-meta), var(--band-edge) 0 var(--color-reading-meta);
+    }
+    /* The task scrollport clips its bars. Leave room for their paint while
+       preserving the content width, including at the split layout threshold. */
+    & .todo-body {
+      position: relative;
+      margin-inline: calc(-1 * var(--band-edge));
+      padding-inline: var(--band-edge);
+    }
+    & .node-summary-preview { overflow: clip; overflow-clip-margin: 1px; }
+    & > .node-input-region {
+      --node-inner-radius: max(0px, var(--node-outer-radius) - var(--selected-shell));
+      box-shadow: 0 0 0 var(--selected-shell) var(--node-input-fill);
+    }
+  }
+
+  /* The start rail and the outline share a curve except on detached docks.
+     Center a shell-height content box so the browser's snapped top/bottom
+     borders grow into the outline. End the strip at the horizontal tangents. */
+  &:is(.root-node, [data-node-overview-kind='start']):not([data-connection-layout='dock'])::before {
+    --rail-width: max(var(--selected-shell), var(--start-rail-width, 3px));
+    --rail-radius: calc(var(--node-outer-radius) + 1px);
+    box-sizing: content-box;
+    inset: 0 auto 0 calc(-1px - var(--selected-shell));
+    margin-block: auto;
+    width: calc(var(--node-outer-radius) - var(--rail-width));
+    height: calc(100% + 2 * var(--selected-shell));
+    border: min(1px, var(--node-selection-stroke)) solid var(--color-accent);
+    border-right: 0;
+    border-left-width: calc(var(--rail-width) + 1px);
+    border-radius: var(--rail-radius) 0 0 var(--rail-radius);
+  }
 }
 
 /* Runtime activity stays readable on the canvas and in both reading views. */
@@ -86,6 +158,7 @@
 [data-approval-card][data-question-kind='confirm'] {
   --color-accent: var(--color-warning);
   --color-action: var(--color-approval-action);
+  --action-ink: var(--color-approval-ink);
   --color-action-strong: color-mix(in srgb, var(--color-approval-action) 88%, var(--color-approval-ink));
 }
 
@@ -99,11 +172,20 @@
      loaded above; CJK falls back to PingFang. */
   --font-sans: 'Inter Variable', 'Noto Sans SC', -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono Variable', 'SF Mono', 'PingFang SC', monospace;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
 
   /* Shared type roles. Rem units respect the reader's browser font setting.
      Canvas overview styles compensate these roles for zoom separately. */
   --text-meta: 0.75rem;
   --text-meta--line-height: 1.5;
+  /* Compact annotation values in the shared name and summary form. */
+  --text-metadata-value: 0.8125rem;
+  --text-metadata-value--line-height: 1.5;
+  /* Compact action groups keep full-sized hit areas. */
+  --text-inline-action: 0.75rem;
+  --text-inline-action--line-height: 1.5;
   --text-control: 0.875rem;
   --text-control--line-height: 1.5;
   --text-body: 1rem;
@@ -138,9 +220,16 @@
   --spacing-surface-inset: 16px;
   --spacing-toolbar-inset: 8px;
   --spacing-control-gap: 4px;
+  --spacing-tight: 6px;
   --spacing-section-gap: 12px;
   --spacing-related: 8px;
   --spacing-control-size: 32px;
+  --spacing-control-icon: 16px;
+  --spacing-inline-icon: 14px;
+  /* Painted height of a small action, independent of its hit area. */
+  --spacing-inline-action-height: 20px;
+  /* Adjacent hit areas in a small inline action group. */
+  --spacing-inline-action-hit-gap: 2px;
   --overview-control-min-size: 24px;
   --overview-icon-min-size: 12px;
   --overview-icon-size: 16px;
@@ -149,6 +238,7 @@
   --port-hit-width: 28px;
   --overview-port-hit-width: 48px;
 
+  --radius-circle: 50%;
   --radius-port: 2px;
   --radius-tag: 4px;
   --radius-control: 6px;
@@ -167,18 +257,27 @@
   --radius-3xl: 14px;
   --radius-4xl: 14px;
 
-  /* Only overlays need elevation. Canvas objects use their outline. */
+  /* Overlay shadows are independent of the canvas card shadow. */
   --shadow-sm: 0 1px 3px rgb(24 35 52 / 0.06);
   --shadow-md: 0 3px 10px rgb(24 35 52 / 0.08);
   --shadow-lg: 0 8px 24px rgb(24 35 52 / 0.12);
   --shadow-xl: 0 8px 24px rgb(24 35 52 / 0.12);
   --shadow-2xl: 0 8px 24px rgb(24 35 52 / 0.12);
 
+  --color-white: #FFFFFF;
   --color-surface: #F4F5F7;      /* app / canvas background        */
   --color-card: #FFFFFF;         /* node cards, panels             */
   --color-wash: #EBEEF3;         /* secondary fills, hovers        */
+  --color-panel-head: #E8EDF4;   /* fixed controls above a page    */
+  --color-panel-page: #F7F8FB;   /* material pages and tool footers */
+  --color-reading-head: #D4DFED; /* conversation and reader headers */
+  --color-reading-meta: #E7EDF5; /* names, summaries and highlights */
+  --color-field: #ECF0F6;        /* inset controls and settings overview */
+  --color-settings-nav: #E4E6ED;
+  --color-divider: #DFE4EC;      /* internal rules, not outer edges */
   --color-line: #CDD3DD;         /* borders                        */
   --color-line-strong: #939FAF;  /* emphasized borders             */
+  --color-scrim: rgb(32 38 50 / 30%);
   --color-ink: #202632;          /* primary text                   */
   --color-ink-muted: #515E70;    /* secondary text                 */
   --color-ink-faint: #5D6B82;    /* readable hints on card and wash */
@@ -215,13 +314,26 @@
 
 :root {
   color-scheme: light;
+  --panel-edge: var(--color-line-strong);
+  --panel-hover: color-mix(in srgb, var(--color-ink) 8%, transparent);
+  --panel-selection: color-mix(in srgb, var(--color-accent) 16%, var(--color-card));
+  --panel-selection-ink: var(--color-accent-strong);
   /* Keep the original-document highlight bridge in sync with Markdown. */
   --color-amber-100: var(--color-highlight);
   --color-amber-800: var(--color-highlight-ink);
   --ruler-track-color: color-mix(in srgb, var(--color-line) 80%, var(--color-surface));
-  --ruler-chapter-color: #3267C8;
+  /* Keep chapter numbers legible even where the two grid strokes meet. */
+  --ruler-chapter-color: #375075;
   --ruler-section-color: var(--color-ink-faint);
   --ruler-highlight-color: #846300;
+  --ruler-chapter-track: #E2E8EF;
+  --ruler-highlight-track: #E8E7E2;
+  --ruler-curve-band: #286EAC;
+  --ruler-curve-ink: #C56019;
+  /* The comparison canvas can switch themes independently of its controls. */
+  --ruler-sample-surface: light-dark(#F4F5F7, #171B22);
+  --ruler-sample-track: light-dark(#E2E8EF, #334256);
+  --ruler-sample-ink: light-dark(#375075, #86B3FF);
   --ui-scale: 0.75;
   --ui-zoom: calc(var(--ui-scale) * var(--app-zoom, 1));
   --ui-vw: calc(1vw / var(--ui-zoom));
@@ -242,13 +354,25 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --ruler-chapter-color: #75A5FF;
+  --ruler-chapter-color: #86B3FF;
   --ruler-highlight-color: var(--color-trace);
+  --ruler-chapter-track: #334256;
+  --ruler-highlight-track: #484332;
+  --ruler-curve-band: #78BAFF;
+  --ruler-curve-ink: #FFA765;
   --color-surface: #171B22;
   --color-card: #222833;
   --color-wash: #2B3240;
+  --color-panel-head: #2D3645;
+  --color-panel-page: #1B212B;
+  --color-reading-head: #3E4D64;
+  --color-reading-meta: #303C4E;
+  --color-field: #171D26;
+  --color-settings-nav: var(--color-field);
+  --color-divider: #363F4F;
   --color-line: #465164;
   --color-line-strong: #728098;
+  --color-scrim: rgb(0 0 0 / 73%);
   --color-ink: #E9EDF4;
   --color-ink-muted: #BAC3D2;
   --color-ink-faint: #A1AFC1;
@@ -353,6 +477,15 @@ code, pre {
   pointer-events: none;
 }
 .canvas-header-actions > * { pointer-events: auto; }
+/* Lift only the fixed tools above dark node bodies. Menus, selection
+   toolbars and the minimap keep their own surfaces. */
+:root[data-theme='dark'] :is(.canvas-header .canvas-toolbar, .canvas-palette, [data-canvas-controls] .react-flow__controls) {
+  --toolbar-surface: var(--color-panel-head);
+  --toolbar-hover: var(--panel-hover);
+}
+:root[data-theme='dark'] .canvas-header .canvas-toolbar {
+  --toolbar-active-ink: var(--color-accent-strong);
+}
 .canvas-toolbar {
   display: flex;
   align-items: center;
@@ -361,7 +494,7 @@ code, pre {
   padding: var(--spacing-toolbar-inset);
   border: 1px solid var(--color-line);
   border-radius: var(--radius-overlay);
-  background: var(--color-card);
+  background: var(--toolbar-surface, var(--color-card));
   max-width: 100%;
 }
 .canvas-toolbar > * { flex-shrink: 0; }
@@ -372,8 +505,7 @@ code, pre {
   border-radius: var(--radius-toolbar);
   white-space: nowrap;
 }
-/* Space communicates groups; quiet controls share the toolbar's outer surface. */
-.canvas-toolbar-main { gap: var(--spacing-surface-inset); }
+/* Keep the same interval between adjacent controls across group boundaries. */
 .canvas-toolbar-group { display: flex; align-items: center; gap: var(--spacing-control-gap); }
 .canvas-toolbar-group:empty { display: none; }
 /* Destructive object actions share theme-aware feedback across cards and menus.
@@ -393,7 +525,7 @@ code, pre {
   flex-shrink: 0;
   width: var(--spacing-control-size);
   height: var(--spacing-control-size);
-  gap: 4px;
+  gap: var(--spacing-control-gap);
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
@@ -402,13 +534,24 @@ code, pre {
   line-height: var(--text-control--line-height);
   transition: color 0.15s, background-color 0.15s;
 }
-.canvas-toolbar-button:hover:not(:disabled) { background: var(--color-wash); color: var(--color-ink); }
+.canvas-toolbar-button:hover:not(:disabled) { background: var(--toolbar-hover, var(--color-wash)); color: var(--color-ink); }
 .canvas-toolbar-button:is([aria-expanded="true"], [aria-pressed="true"], [data-active="true"]),
-.canvas-toolbar-button:is([aria-expanded="true"], [aria-pressed="true"], [data-active="true"]):hover:not(:disabled) { background: color-mix(in srgb, var(--color-accent) 9%, transparent); color: var(--color-accent); }
+.canvas-toolbar-button:is([aria-expanded="true"], [aria-pressed="true"], [data-active="true"]):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-accent) 9%, transparent);
+  color: var(--toolbar-active-ink, var(--color-accent));
+}
 .canvas-toolbar-button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .canvas-toolbar-button:disabled { opacity: 0.3; }
-.canvas-toolbar-button.canvas-toolbar-icon { width: auto; padding-inline: 8px; }
-.canvas-toolbar-button.canvas-project-button { width: auto; padding-inline: 12px; gap: var(--spacing-related); color: var(--color-ink); font-size: var(--text-control); }
+.canvas-toolbar-button.canvas-toolbar-icon { width: auto; padding-inline: var(--spacing-related); }
+.canvas-toolbar-button.canvas-project-button { color: var(--color-ink); }
+/* The trailing chevron already contributes whitespace inside its viewBox. */
+.canvas-toolbar-button.canvas-project-button,
+.canvas-header [data-model-picker-trigger] {
+  width: auto;
+  padding-inline: var(--spacing-related) var(--spacing-control-gap);
+  gap: var(--spacing-control-gap);
+  border: 0;
+}
 .canvas-toolbar-button.canvas-session-button { width: auto; padding-inline: 8px; gap: var(--spacing-control-gap); color: var(--color-ink-faint); }
 /* A saved setting has a quiet marker; only an open card fills its trigger. */
 .canvas-toolbar-button[data-setting-active] { position: relative; }
@@ -424,19 +567,18 @@ code, pre {
   pointer-events: none;
 }
 /* Shared chrome already establishes the boundary; nested outlines add noise. */
-.canvas-header [data-model-picker-trigger] { border-color: transparent; }
 .canvas-header [data-model-picker-trigger]:not([data-apikey-entry]) { background: transparent; }
-.canvas-header [data-model-picker-trigger]:not([data-apikey-entry]):hover { background: var(--color-wash); }
+.canvas-header [data-model-picker-trigger]:not([data-apikey-entry]):hover { background: var(--toolbar-hover, var(--color-wash)); }
 .canvas-header :is([data-model-picker-trigger], [data-agent-cwd], [data-agent-permission-chip])[aria-expanded="true"],
 .canvas-header :is([data-model-picker-trigger], [data-agent-cwd], [data-agent-permission-chip])[aria-expanded="true"]:hover {
   background: color-mix(in srgb, var(--color-accent) 9%, transparent);
-  color: var(--color-accent);
+  color: var(--toolbar-active-ink, var(--color-accent));
 }
 .canvas-header :is(.canvas-toolbar-button, [data-model-picker-trigger], [data-agent-cwd], [data-agent-permission-chip])[aria-expanded="true"] > .lucide { color: inherit; }
 .canvas-header [data-model-picker-trigger]:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .selection-target-toolbar { position: relative; z-index: 6; width: max-content; border-radius: var(--radius-toolbar); pointer-events: auto; }
 .selection-target-toolbar[data-selection-target-docked] { position: absolute; max-width: calc(100% - 2 * var(--spacing-canvas-inset)); }
-[data-canvas-workspace]:has(.react-flow[data-drawing-marquee]) [data-picked-selection] { visibility: hidden; }
+[data-drawing-marquee] [data-picked-selection] { visibility: hidden; }
 .selection-target-toolbar .canvas-toolbar-button { width: auto; padding-inline: var(--spacing-related); gap: var(--spacing-related); white-space: nowrap; }
 .canvas-toolbar-overflow, .canvas-toolbar-minimal-menu { display: none; }
 .canvas-header:not([data-toolbar-density="full"]) .canvas-project-button { max-width: 140px; }
@@ -449,7 +591,6 @@ code, pre {
 .canvas-header:is([data-toolbar-density="overflow"], [data-toolbar-density="minimal"]) .canvas-toolbar-overflow { display: block; }
 .canvas-header:is([data-toolbar-density="overflow"], [data-toolbar-density="minimal"]) .canvas-project-button { max-width: 110px; }
 .canvas-header[data-toolbar-density="minimal"] { column-gap: 8px; flex-wrap: wrap; }
-.canvas-header:is([data-toolbar-density="overflow"], [data-toolbar-density="minimal"]) .canvas-toolbar-main { gap: 8px; }
 /* The triggers collapse, but their open cards must stay mounted and visible. */
 .canvas-header[data-toolbar-density="minimal"] .canvas-toolbar-context { display: contents; }
 .canvas-header[data-toolbar-density="minimal"] .canvas-project-button { width: 32px; padding-inline: 0; justify-content: center; }
@@ -482,12 +623,43 @@ code, pre {
   border: 1px solid var(--color-line);
   border-radius: var(--radius-panel);
   overflow: hidden;
+  box-shadow: var(--shadow-lg);
 }
 .canvas-tool-menu {
   z-index: 30;
   overflow-y: auto;
   overscroll-behavior: contain;
-  box-shadow: var(--shadow-lg);
+}
+/* Let one header and a quiet action row frame the tools over dense text. */
+[data-selection-properties] > header,
+.canvas-layout-header,
+.canvas-files-heading,
+.canvas-files-location,
+[data-task-monitor-panel] > header,
+[data-chat-heading] {
+  background: var(--color-panel-head);
+  border-color: var(--color-divider);
+
+  & button:enabled:hover { background-color: var(--panel-hover); }
+}
+[data-task-monitor-panel] > header { padding-block: var(--spacing-control-gap); }
+[data-chat-heading] {
+  border-start-start-radius: calc(var(--radius-panel) - 1px);
+  border-start-end-radius: calc(var(--radius-panel) - 1px);
+}
+[data-selection-section] > footer,
+.canvas-layout-footer,
+.canvas-files-panel > footer,
+.edge-inspector-footer {
+  background: var(--color-panel-page);
+  border-color: var(--color-divider);
+}
+[data-selection-properties-scroll] :is(.border-t, .border-b).border-line {
+  border-color: var(--color-divider);
+}
+[data-node-format-geometry] [data-editor-frame='field'] button:enabled:hover {
+  color: var(--color-accent-strong);
+  background: var(--panel-hover);
 }
 .canvas-tool-panel[data-project-menu] {
   width: 400px;
@@ -505,8 +677,6 @@ code, pre {
 .canvas-palette {
   position: absolute;
   left: var(--spacing-canvas-inset);
-  top: 38%;
-  transform: translateY(-50%);
   z-index: 10;
   flex-direction: column;
   flex-wrap: nowrap;
@@ -515,17 +685,17 @@ code, pre {
   width: var(--spacing-control-size);
   height: var(--spacing-control-size);
 }
+:root[data-theme='dark'] .canvas-palette > button:not(.canvas-toolbar-button):enabled:hover {
+  background: var(--toolbar-hover);
+}
 /* The disclosure mark sits outside the centered node icon's layout box. */
 .canvas-palette [data-creation-trigger] { position: relative; }
 .canvas-palette [data-creation-trigger] .lucide-chevron-right { position: absolute; right: -2px; }
 .canvas-palette [data-creation-trigger][aria-expanded="true"] .lucide-chevron-right { transform: rotate(90deg); }
 .canvas-palette [data-creation-menu] {
-  position: absolute;
-  left: calc(100% + var(--spacing-related));
-  bottom: 0;
+  /* Stay in the same focus and hover group, outside either toolbar's scroll area. */
+  position: fixed;
   width: 240px;
-  max-width: calc(100 * var(--ui-vw) - 100% - 2 * var(--spacing-canvas-inset) - var(--spacing-related));
-  max-height: calc(62 * var(--ui-dvh) - var(--spacing-canvas-inset));
   padding: var(--spacing-control-gap);
 }
 .canvas-palette [data-creation-menu] button {
@@ -544,57 +714,38 @@ code, pre {
 .canvas-palette [data-creation-menu] button:hover { background: var(--color-wash); }
 .canvas-palette [data-creation-menu] button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 .canvas-palette [role="separator"] { margin-block: var(--spacing-control-gap); border-top: 1px solid var(--color-line); }
-.canvas-palette[data-landing] [data-creation-menu] {
-  bottom: auto;
-  top: 50%;
-  transform: translateY(-50%);
-}
+.canvas-palette[data-landing] { top: 0; bottom: 24%; height: max-content; margin-block: auto; }
 .canvas-timeline {
-  /* The rail begins after the centered palette and the gap below it. */
-  --palette-rows: 7;
-  --palette-offset: calc(((var(--spacing-control-size) + var(--spacing-control-gap)) * var(--palette-rows) - var(--spacing-control-gap)) / 2 + var(--spacing-toolbar-inset) + var(--spacing-surface-inset));
-  --controls-height: calc(5 * var(--spacing-control-size) + 4 * var(--spacing-control-gap) + 2 * var(--spacing-toolbar-inset) + 2px);
+  /* Standalone surfaces have no adjacent tools. Mounted controls place
+     the rail in the actual space between the palette and navigation. */
   left: var(--spacing-canvas-inset);
-  top: calc(38% + var(--palette-offset));
-  max-height: max(0px, calc(62% - var(--palette-offset) - var(--controls-height) - var(--spacing-canvas-inset)));
+  top: var(--spacing-canvas-inset);
+  max-height: calc(100% - 2 * var(--spacing-canvas-inset));
 }
 .canvas-timeline > button { flex-shrink: 0; }
+.canvas-timeline[data-compact] { width: var(--spacing-control-size); }
+.canvas-timeline[data-compact] > button {
+  margin: 0;
+  color: var(--color-ink-muted);
+  background-color: var(--toolbar-surface, var(--color-card));
+  border: 1px solid var(--color-line);
+}
+.canvas-timeline[data-compact] > button:hover { color: var(--color-accent); background-color: var(--panel-hover); }
+.canvas-timeline[data-compact] [data-timeline-entries] { display: none; }
+[data-continue-pill][data-compact] { aspect-ratio: 1; padding: 0; }
+[data-continue-pill][data-compact] > span { position: absolute; visibility: hidden; pointer-events: none; }
+.canvas-palette:has([data-creation-menu]) { z-index: 31; }
+.canvas-palette:not([data-landing]) {
+  left: var(--palette-left, var(--spacing-canvas-inset));
+  top: var(--palette-top, 38%);
+}
 @container canvas-workspace (height < 587px) {
-  .canvas-palette:not([data-landing]) { display: grid; grid-template-columns: repeat(4, var(--spacing-control-size)); }
-  .canvas-palette:not([data-landing]) [data-creation-menu] { bottom: auto; top: 0; }
-  .canvas-timeline { --palette-rows: 2; }
+  .canvas-palette:not([data-landing]) { display: grid; grid-template-columns: repeat(3, var(--spacing-control-size)); }
 }
-/* Keep the full label column when there is too little room beside the palette. */
-@container canvas-workspace (width < 270px) or ((height < 587px) and (width < 408px)) {
-  .canvas-palette[data-content-palette] [data-creation-menu] {
-    top: calc(100% + var(--spacing-related));
-    bottom: auto;
-    transform: none;
-    left: 0;
-    max-width: calc(100 * var(--ui-vw) - 2 * var(--spacing-canvas-inset));
-    max-height: calc(62 * var(--ui-dvh) - 50% - var(--spacing-related) - var(--spacing-canvas-inset));
-  }
-}
-/* A wrapped header leaves too little height to stack the palette and zoom controls. */
 @container canvas-workspace (width < 300px) and (height < 440px) {
-  .canvas-palette {
-    --controls-clearance: calc(var(--spacing-control-size) + 2 * var(--spacing-toolbar-inset) + 2px + var(--spacing-related));
-    top: auto;
-    bottom: var(--spacing-related);
-    left: calc(var(--spacing-canvas-inset) + var(--controls-clearance));
-    transform: none;
-  }
+  .canvas-palette[data-landing] { top: auto; bottom: var(--spacing-related); }
   .canvas-palette:not([data-landing]) {
-    grid-template-columns: repeat(3, var(--spacing-control-size));
-    padding-block: var(--spacing-control-gap);
-  }
-  .canvas-palette [data-creation-trigger="document"] { grid-column: 1; }
-  .canvas-palette:has([data-creation-menu]) { z-index: 31; }
-  .canvas-palette[data-content-palette] [data-creation-menu] {
-    top: auto;
-    bottom: calc(100% + var(--spacing-related));
-    left: calc(-1 * var(--controls-clearance));
-    max-height: calc(100 * var(--ui-dvh) - 100% - 2 * var(--spacing-canvas-inset) - var(--spacing-related));
+    padding: var(--spacing-control-gap);
   }
 }
 
@@ -602,12 +753,20 @@ code, pre {
   background: var(--color-surface) !important;
 }
 
+.canvas-palette:not([data-landing]), .react-flow__controls {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--spacing-control-gap);
+}
+.canvas-palette > button:focus-visible,
+.react-flow .react-flow__controls-button:focus-visible { outline-offset: -2px; }
+
 .react-flow__controls {
   --xy-controls-button-background-color: transparent;
-  --xy-controls-button-background-color-hover: var(--color-wash);
+  --xy-controls-button-background-color-hover: var(--toolbar-hover, var(--color-wash));
   --xy-controls-button-color: var(--color-ink-muted);
   --xy-controls-button-color-hover: var(--color-ink);
-  background: var(--color-card) !important;
+  background: var(--toolbar-surface, var(--color-card)) !important;
   border: 1px solid var(--color-line) !important;
   border-radius: var(--radius-overlay) !important;
   box-shadow: none !important;
@@ -619,6 +778,7 @@ code, pre {
 }
 
 .react-flow .react-flow__controls-button {
+  flex-shrink: 0;
   width: var(--spacing-control-size);
   height: var(--spacing-control-size);
   padding: var(--spacing-toolbar-inset);
@@ -640,6 +800,7 @@ code, pre {
 }
 
 .react-flow__minimap {
+  --minimap-hover-scale: 1.85;
   background: var(--color-card) !important;
   border: 1px solid var(--color-line) !important;
   border-radius: calc(var(--radius-overlay) * var(--ui-zoom)) !important;
@@ -654,19 +815,13 @@ code, pre {
   transform-origin: bottom right;
 }
 .react-flow__minimap:hover {
-  transform: scale(1.85);
+  transform: scale(var(--minimap-hover-scale));
   border-color: var(--color-line-strong) !important;
 }
 .react-flow__minimap-svg { display: block; background: var(--color-card); }
-/* Leave room for the zoom controls even in a magnified narrow window. */
-@container canvas-workspace (width < 300px) {
-  .react-flow__minimap {
-    max-width: calc(100% - 100px * var(--ui-zoom));
-    height: auto !important;
-  }
-  .react-flow__minimap-svg { width: 100%; height: auto; aspect-ratio: 10 / 7; }
-  .react-flow__minimap:hover { transform: none; }
-}
+.react-flow__minimap[data-fit] { height: auto !important; }
+.react-flow__minimap[data-fit] .react-flow__minimap-svg { width: 100%; height: auto; aspect-ratio: 10 / 7; }
+.react-flow__minimap[data-static]:hover { transform: none; }
 
 /* Scrollbar */
 ::-webkit-scrollbar { width: 5px; }
@@ -689,7 +844,7 @@ code, pre {
 /* Selection highlight */
 ::selection { background: color-mix(in srgb, var(--color-accent) 22%, transparent); }
 input, textarea, [contenteditable='true'] { caret-color: var(--color-accent); }
-.shape-circle { border-radius: 50%; }
+.shape-circle { border-radius: var(--radius-circle); }
 
 /* Shared keyboard focus for actions and disclosures. Registered text fields
    get their single focus boundary from design-system/editors.css. */
@@ -705,13 +860,6 @@ input:where(:not([data-editor])):focus-visible,
 textarea:where(:not([data-editor])):focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
-}
-
-/* Borderless composer fields borrow the full padded container's focus cue. */
-:is(input, textarea):where(:not([data-editor]))[class*='outline-none']:focus-visible { outline: none; }
-:is(div, form):has(> :is(input, textarea):where(:not([data-editor]))[class*='outline-none'][class*='bg-transparent']:focus-visible) {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
 }
 
 /* Animations */
@@ -736,14 +884,57 @@ textarea:where(:not([data-editor])):focus-visible {
 
 .loading-border { animation: pulse-border 1.5s ease-in-out infinite; }
 
-/* One continuous outline: the start rail is the card's own left border,
-   so the rail and the outer corners are drawn as one shape.
-   No transforms on hover: ports and edges share the same coordinates. */
+/* The canvas and the settings samples resolve the same shadow presets. */
+:root {
+  --canvas-shadow-light-rgb: 24 35 52;
+  --canvas-shadow-dark-rgb: 0 0 0;
+  --document-shadow-factor: 1.25;
+}
+:root, [data-node-shadow] {
+  --node-shadow-y: 2px;
+  --node-shadow-blur: 6px;
+  --node-shadow-opacity-light: 9%;
+  --node-shadow-opacity-dark: 32%;
+  --node-shadow-color: light-dark(rgb(var(--canvas-shadow-light-rgb) / var(--node-shadow-opacity-light)), rgb(var(--canvas-shadow-dark-rgb) / var(--node-shadow-opacity-dark)));
+  --document-node-shadow: 0 calc(var(--node-shadow-y) * var(--document-shadow-factor))
+    calc(var(--node-shadow-blur) * var(--document-shadow-factor))
+    light-dark(
+      rgb(var(--canvas-shadow-light-rgb) / calc(var(--node-shadow-opacity-light) * var(--document-shadow-factor))),
+      rgb(var(--canvas-shadow-dark-rgb) / calc(var(--node-shadow-opacity-dark) * var(--document-shadow-factor)))
+    );
+}
+/* Uniform presets reset the file override even in nested settings samples. */
+[data-node-shadow='soft'], [data-node-shadow='floating'] {
+  --document-node-shadow: initial;
+}
+[data-node-shadow='floating'] {
+  --node-shadow-y: 8px;
+  --node-shadow-blur: 22px;
+  --node-shadow-opacity-light: 18%;
+  --node-shadow-opacity-dark: 55%;
+}
+:root, [data-selection-shadow] { --selection-shadow: none; }
+[data-selection-shadow='glow'] {
+  --selection-shadow: 0 0 12px 3px color-mix(in srgb, var(--color-accent) 38%, transparent);
+}
+
+/* Selection follows the outline, including provisional marquee hits. A detached
+   input and its card inherit it separately so their transparent gap stays clear. */
+:where(.thought-node, .content-card, .mind-map-topic, .react-flow__node > [data-node-overview-surface], [data-shadow-face]):not([data-connection-layout='dock']),
+[data-connection-layout='dock'] > :is(.node-input-region, .conversation-node-content, [data-glyph-node]) {
+  --resting-shadow: 0 calc(var(--node-shadow-y) / var(--node-shadow-scale, 1))
+    calc(var(--node-shadow-blur) / var(--node-shadow-scale, 1)) var(--node-shadow-color);
+  box-shadow: var(--active-node-shadow, var(--resting-shadow));
+  &:is(.material-file, [data-shadow-face='file']) {
+    box-shadow: var(--active-node-shadow, var(--document-node-shadow, var(--resting-shadow)));
+  }
+}
+
+/* No transforms on hover: ports and edges share the same coordinates. */
 .thought-node {
   background: var(--color-card);
   border: 1px solid var(--color-line);
   border-radius: var(--radius-node);
-  box-shadow: none;
   transition: border-color 0.16s ease;
   /* Keep ports and their enlarged hit areas outside the card visible. */
   position: relative;
@@ -776,12 +967,12 @@ textarea:where(:not([data-editor])):focus-visible {
    its actions still fit at the minimum node height. */
 [data-material-short] .material-header { padding-block: 2px; }
 [data-material-short] .material-header .material-node-name { display: block; flex-shrink: 1; white-space: nowrap; text-overflow: ellipsis; }
-[data-material-short] .material-content { padding-top: 4px; }
+[data-material-short] .material-content { padding-top: calc(4px / var(--node-prose-ratio, 1)); }
 [data-material-short] .material-file-row.material-file-header { gap: 6px; margin-bottom: 4px; padding-bottom: 4px; }
 [data-material-short] .file-identity { flex-basis: 32px; min-height: 28px; }
 [data-material-short] .file-identity > span { display: none; }
 [data-material-short] :is(.material-file-name, .material-link-title) { -webkit-line-clamp: 1; }
-[data-material-short] .material-editor { gap: 4px; }
+[data-material-short] .material-editor { gap: calc(4px / var(--node-prose-ratio, 1)); }
 [data-material-short] .material-upload { margin-top: 0; padding-block: 4px; }
 [data-material-tight] .material-file-details { display: flex; align-items: center; gap: 4px; }
 [data-material-tight] .material-file-meta { margin-top: 0; }
@@ -942,9 +1133,22 @@ body.tdag-connecting, body.tdag-connecting * {
   user-select: none;
 }
 
-/* Full cards keep canvas-space geometry. Reduced shells and their entire
-   interface composition share NodeOverview.css's screen-space scale. */
-.thought-node.root-node { border-left: 3px solid var(--color-accent); }
+/* Starts can change when rewiring. Paint above positioned reading sections
+   and below ports and resize controls without taking width from the text. */
+.thought-node.root-node:not([data-connection-layout='dock']) { border-left-color: var(--color-accent); }
+:is(.thought-node.root-node, [data-node-overview-kind='start'])::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  inset: calc(-1 * var(--node-shell-stroke, 1px));
+  /* Zero-width adjoining sides taper the rail instead of cutting it diagonally. */
+  border: 0;
+  border-left: var(--start-rail-width, 3px) solid var(--color-accent);
+  border-left-style: inherit;
+  border-radius: inherit;
+}
+
 /* a plaque whose ladder text runs past the node's layout footprint ends in a fade */
 [data-plaque-line][data-clipped] {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
@@ -954,7 +1158,10 @@ body.tdag-connecting, body.tdag-connecting * {
 /* Explicit short hints share the application's control and surface tokens. */
 .tdag-tooltip {
   position: fixed;
-  z-index: 120;
+  /* Above modal actions, including the exit and document dialogs. */
+  z-index: 190;
+  /* Size before positioning so the anchor's distance to the right edge cannot force extra lines. */
+  width: max-content;
   max-width: min(340px, calc(100 * var(--ui-vw) - 24px));
   background: var(--color-card);
   color: var(--color-ink-muted);
@@ -965,9 +1172,16 @@ body.tdag-connecting, body.tdag-connecting * {
   border-radius: var(--radius-control);
   pointer-events: none;
   box-shadow: var(--shadow-md);
+  /* The hover bounds must match the first frame even with reduced motion. */
+  transition-property: none;
   animation: fadeIn 0.12s ease;
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+.tdag-tooltip[data-scrollable] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
 }
 
 /* Unbroken long tokens (URLs, DOIs, hashes) must wrap instead of escaping
@@ -1028,18 +1242,24 @@ body.tdag-connecting, body.tdag-connecting * {
 }
 @keyframes tdag-flow { to { stroke-dashoffset: calc(-31px * var(--edge-stroke-scale)); } }
 @media (prefers-reduced-motion: reduce) {
+  /* A tiny nonzero duration creates a transition on every element whose
+     default transition-property is all. Read the new layout immediately. */
   *, *::before, *::after {
-    animation-duration: 0.01ms !important;
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
   .tdag-flow-ov { animation: none; display: none; }
-  /* Even a 0.01ms transition on 'all' delays DOM measurements by a frame.
-     Keep the projected card, port bounds and SVG paths in the same layout. */
-  .react-flow__viewport, .react-flow__viewport *,
-  .react-flow__viewport *::before, .react-flow__viewport *::after { transition-duration: 0s !important; }
-  /* Appending a paragraph changes the previous one's bottom margin. Include
-     that space when the live timeline scrolls to the new end. */
-  .agent-activity[data-running] .activity-scroll .markdown-body p { transition-duration: 0s !important; }
+}
+
+/* The overview host owns navigation. Keep only read-only status and search
+   from the standalone share viewer's toolbar. */
+[data-overview-preview] [data-top-toolbar] > :not([data-viewer-badge]):not([data-search-entry]) {
+  display: none;
+}
+[data-overview-preview] .canvas-header {
+  justify-content: flex-end;
 }

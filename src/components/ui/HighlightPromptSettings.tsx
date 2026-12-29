@@ -53,10 +53,12 @@ export default function HighlightPromptSettings() {
     <div className="editor-actions">
       <span className="editor-hint" role="status">{dirty ? t('highlight.promptUnsaved')
         : saved === DEFAULT_HIGHLIGHT_PROMPT ? t('highlight.promptDefault') : t('highlight.promptCustom')}</span>
-      <button type="button" data-editor-action="cancel" data-highlight-prompt-reset disabled={text === DEFAULT_HIGHLIGHT_PROMPT}
+      <button type="button" data-button="quiet" data-highlight-prompt-reset disabled={text === DEFAULT_HIGHLIGHT_PROMPT}
         onClick={() => { change(DEFAULT_HIGHLIGHT_PROMPT); field.current?.focus(); }}>{t('highlight.promptReset')}</button>
-      <button type="button" data-editor-action="cancel" disabled={!dirty} onClick={finish}>{t('common.cancel')}</button>
-      <button type="button" data-editor-action="save" disabled={!dirty} onClick={save}>{t('common.save')}</button>
+      <div data-action-pair>
+        <button type="button" data-editor-action="cancel" disabled={!dirty} onClick={finish}>{t('common.cancel')}</button>
+        <button type="button" data-editor-action="save" disabled={!dirty} onClick={save}>{t('common.save')}</button>
+      </div>
     </div>
     {failed && <p className="editor-error" role="alert">{t('storage.writeFailed')}</p>}
   </section>;

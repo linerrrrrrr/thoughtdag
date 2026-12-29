@@ -7,6 +7,7 @@ import { normalizeConversationGraph } from './normalize-graph';
 import { buildCanvasBackup, downloadFile, importNativeCanvas, type CanvasImportResult } from './export';
 import { confirmSensitiveHits, scanNodes, type SensitiveHit } from './sensitive-scan';
 import { toast } from './ui-store';
+import { portableJson } from './portable-json';
 
 export async function importLibraryCanvas(file: File, folderId: string | null): Promise<CanvasImportResult> {
   if (!/\.json$/i.test(file.name)) {
@@ -94,8 +95,7 @@ export async function exportProjectFolder(folderId: string): Promise<boolean> {
   if (!folder) throw new Error(t('library.actionFailed'));
   // Capture the live graph and its identity together. Switching or typing during
   // compression cannot mix two canvases or omit the last debounced edit.
-  const { nodes, edges, events, lastNodeNumber } = useStore.getState();
-  const live = { nodes, edges, events, lastNodeNumber };
+  const live = useStore.getState();
   const entries = folderArchiveEntries(projects.filter(project => project.folderId === folderId));
   const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
@@ -105,8 +105,8 @@ export async function exportProjectFolder(folderId: string): Promise<boolean> {
   for (const { project, filename } of entries) {
     const graph = project.id === activeId ? live : await readStoredCanvas(project.id);
     const payload = await buildCanvasBackup(project, graph);
-    if (hits.length < 20) hits.push(...scanNodes(payload.nodes).slice(0, 20 - hits.length));
-    root.file(filename, JSON.stringify(payload));
+    if (hits.length < 20) hits.push(...scanNodes(payload.nodes, payload).slice(0, 20 - hits.length));
+    root.file(filename, portableJson(payload));
   }
   if (!await confirmSensitiveHits(hits)) return false;
   const file = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });

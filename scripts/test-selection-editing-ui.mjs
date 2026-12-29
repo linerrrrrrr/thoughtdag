@@ -233,7 +233,7 @@ try {
 
   await page.setViewportSize({ width: 390, height: 844 });
   await openSettingsSection(page, 'general');
-  await page.getByRole('button', { name: 'English', exact: true }).click();
+  await page.locator('[data-menu-language]').getByRole('button', { name: 'English', exact: true }).click();
   await page.keyboard.press('Escape');
   await page.locator('[data-selection-region-resume]').press('Enter');
   await page.locator('[data-selection-target="nodes"]').click();

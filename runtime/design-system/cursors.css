@@ -25,6 +25,7 @@ pre[tabindex], [data-cursor="text"], [data-markdown-edit-surface] > .material-co
 [data-cursor="resize-diagonal"] { cursor: nwse-resize; }
 [data-cursor="resize-antidiagonal"] { cursor: nesw-resize; }
 [data-cursor="zoom-in"] { cursor: zoom-in; }
+[data-cursor]:is(:disabled, [aria-disabled="true"]):where(:not([data-cursor="unavailable"])) { cursor: default; }
 [data-cursor="unavailable"], .when-unavailable:disabled { cursor: not-allowed; }
 
 /* Canvas and the controls rendered by React Flow. Saved node geometry is
@@ -36,10 +37,10 @@ pre[tabindex], [data-cursor="text"], [data-markdown-edit-surface] > .material-co
 .react-flow__node.draggable .drag-handle,
 .react-flow .react-flow__pane.draggable,
 .react-flow .react-flow__nodesselection-rect { cursor: grab; }
-.react-flow__node .drag-handle :where(.nodrag:not(.react-flow__handle, .react-flow__resize-control)) { cursor: default; }
-.react-flow__node .drag-handle :is(button:not([data-cursor]), a[href], select) { cursor: pointer; }
-.react-flow__node .drag-handle :is(input, textarea, [contenteditable="true"]) { cursor: text; }
-.react-flow__node .drag-handle :is(button:disabled, [aria-disabled="true"]) { cursor: default; }
+/* Leave native controls and explicit roles to their own rules, even when
+   nodrag is on the control itself rather than a wrapper. */
+:where(.react-flow__node .drag-handle) .nodrag:where(:not(.react-flow__handle, .react-flow__resize-control,
+  [data-cursor], button, a[href], select, input, textarea, summary, [contenteditable="true"], [role])) { cursor: default; }
 .react-flow .react-flow__pane.selection,
 .react-flow .react-flow__handle.connectionindicator { cursor: crosshair; }
 .react-flow .react-flow__pane.dragging { cursor: grabbing; }
@@ -55,16 +56,14 @@ pre[tabindex], [data-cursor="text"], [data-markdown-edit-surface] > .material-co
 body[data-palette-dragging], body[data-palette-dragging] *,
 body[data-minimap-dragging], body[data-minimap-dragging] * { cursor: grabbing !important; }
 
-/* Each library surface publishes its own gesture without changing the other
-   surface's cursor. */
-.canvas-library-nav[data-library-dragging], .canvas-library-nav[data-library-dragging] *,
-.canvas-library-main[data-library-dragging], .canvas-library-main[data-library-dragging] * { cursor: grabbing !important; }
+/* Each sorting surface owns its gesture, including nested and adjacent lists. */
+[data-magnetic-dragging], [data-magnetic-dragging] * { cursor: grabbing !important; }
 .canvas-library-page[data-library-resizing], .canvas-library-page[data-library-resizing] *,
 .canvas-library-page[data-library-resizing] + .canvas-library-side-dismiss { cursor: ew-resize !important; }
 
 .selection-move-surface { cursor: grab; }
 .selection-move-surface.is-moving,
-.react-flow:has(.react-flow__pane.dragging) :is(.selection-move-surface, .selection-region-hit) { cursor: grabbing; }
+.react-flow .react-flow__pane.dragging :is(.selection-move-surface, .selection-region-hit) { cursor: grabbing; }
 .react-flow__resize-control.left, .react-flow__resize-control.right,
 .node-resize-width, .selection-resize-width { cursor: ew-resize; }
 .react-flow__resize-control.top, .react-flow__resize-control.bottom,
@@ -84,11 +83,20 @@ body.tdag-connecting .overview-ruler .overview-ruler-mark.connectingfrom { curso
 .conversation-divider[data-adjustable] { cursor: row-resize; }
 .conversation-split--dragging, .conversation-split--dragging * { cursor: row-resize !important; }
 .pdf-document-region-layer { cursor: crosshair; }
-[data-highlighter-active], [data-highlighter-active] * { cursor: crosshair !important; }
-html[data-side-chat-picking] :is([data-highlight-turn], [data-reader-highlight-content],
-  [data-document-rich-body], [data-pdf-fallback-text], .material-preview .markdown-body, [data-link-text],
-  [data-reader-body] > .text-body, .runnable-stdout, .runnable-code, .tdag-textlayer span),
-html[data-side-chat-picking] [data-highlighter-active] * { cursor: text !important; }
+.pdf-document-region-layer[aria-busy="true"] { cursor: progress; }
+[data-region-handle="move"] { cursor: grab; }
+[data-region-drag="move"] { cursor: grabbing; }
+[data-region-handle="n"], [data-region-handle="s"], [data-region-drag="n"], [data-region-drag="s"] { cursor: ns-resize; }
+[data-region-handle="w"], [data-region-handle="e"], [data-region-drag="w"], [data-region-drag="e"] { cursor: ew-resize; }
+[data-region-handle="nw"], [data-region-handle="se"], [data-region-drag="nw"], [data-region-drag="se"] { cursor: nwse-resize; }
+[data-region-handle="ne"], [data-region-handle="sw"], [data-region-drag="ne"], [data-region-drag="sw"] { cursor: nesw-resize; }
+[data-region-drag] [data-region-handle] { cursor: inherit; }
+/* The 13 x 23 dashed box has white tips above and below. HTML
+   materials embed the html[data-tdag-pen] part of this rule in each frame. */
+[data-highlighter-active], [data-highlighter-active] *,
+html[data-tdag-pen], html[data-tdag-pen] * {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='25' viewBox='0 0 13 25' shape-rendering='crispEdges'%3E%3Cpath stroke='white' d='M.5 0V25M12.5 0V25M3.5 0V3M6.5 0V3M9.5 0V3M3.5 22V25M6.5 22V25M9.5 22V25'/%3E%3Cpath stroke='black' stroke-dasharray='2 1' d='M.5 1V24M12.5 1V24M3.5 1V3M6.5 1V3M9.5 1V3M3.5 22V24M6.5 22V24M9.5 22V24'/%3E%3C/svg%3E") 6 12, crosshair !important;
+}
 
 /* Specialized actions and their availability states. */
 .canvas-layout-choice input[data-connection-layout-choice], .canvas-layout-choice span,
@@ -105,5 +113,5 @@ html[data-side-chat-picking] [data-highlighter-active] * { cursor: text !importa
 .canvas-toolbar-button:disabled, .node-ask-send:disabled { cursor: not-allowed; }
 
 /* The exported viewer embeds this sheet; its camera owns the pan gesture. */
-[data-type-surface="offline-viewer"] #viewport.panning,
-[data-type-surface="offline-viewer"] #viewport.panning * { cursor: grabbing; }
+[data-type-surface="offline-viewer"] [data-export-panning],
+[data-type-surface="offline-viewer"] [data-export-panning] * { cursor: grabbing !important; }

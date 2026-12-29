@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { expectCursor } from './fixtures/cursor.mjs';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { assertControlLayout } from './fixtures/control-layout.mjs';
+import { assertVisualGap, visualGap } from './fixtures/visual-spacing.mjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 
 const deletePromptLabel = '删除提示词';
@@ -47,6 +49,7 @@ try {
     localStorage.setItem('thoughtdag.tutorialDone', '1');
   });
   const url = server.resolvedUrls.local[0];
+  await checkQueueLayers(browser, url);
   const hydrated = () => page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__projects?.getState().activeId,
     undefined, { timeout: 90000 });
   await page.goto(url, { waitUntil: 'domcontentloaded' });
@@ -106,6 +109,7 @@ try {
     const [entry] = Object.values(window.__store.getState().queueEntries);
     return [entry.state.document.id, entry.dock.anchor.side, Object.keys(window.__store.getState().queueEntries).length];
   });
+  const list = queue.locator('.prompt-queue-list');
   const initialQueue = await queueLocation();
   const [queueId] = initialQueue;
   assert.deepEqual(initialQueue, [queueId, 'bottom', 1], 'Dragging from a side proxy opens a bottom dock');
@@ -262,17 +266,32 @@ try {
     status: document.querySelector('[data-prompt-status]')?.textContent, pageCursor: document.body.className,
     queues: Object.values(window.__store.getState().queueEntries).map(entry => entry.state.document.detached),
     drafts: window.__store.getState().nodes.map(node => node.data.initialDraftText) }));
-  await drag(rows.nth(1).locator('.prompt-queue-grip'), ...blank, async () => {
+  const grip = rows.nth(1).locator('.prompt-queue-grip');
+  await expectCursor(list, 'native');
+  await expectCursor(rows.nth(1), 'text');
+  await expectCursor(grip, 'draggable');
+  await drag(grip, ...blank, async () => {
     await page.locator('[data-prompt-drag-preview]').waitFor({ timeout: 3500 }).catch(async error => {
       throw new Error(`Drag preview did not render: ${JSON.stringify(await detachDiagnostic())}. ${error.message}`);
     });
+    const ghost = page.locator('[data-prompt-drag-preview] [data-prompt-row]');
+    assert.ok(await ghost.evaluate(row => {
+      const preview = row.closest('[data-prompt-drag-preview]');
+      return !preview.closest('.react-flow__node') && getComputedStyle(preview).pointerEvents === 'none';
+    }), 'Only the inert drag preview leaves the owner layer');
+    await expectCursor(list, 'dragging');
+    await expectCursor(queue.locator('[data-prompt-placeholder] .prompt-queue-grip'), 'dragging');
+    await expectCursor(ghost, 'neutral');
+    await expectCursor(ghost.locator('.prompt-queue-grip'), 'neutral');
   });
+  await expectCursor(list, 'native');
   await page.waitForFunction(() => window.__store.getState().nodes.some(node => node.data.initialDraftText === '拖出后仍未发送' && !node.data.isLoading),
     undefined, { timeout: 7000 }).catch(async error => {
     const diagnostic = await detachDiagnostic();
     throw new Error(`Detach did not create an unsent node: ${JSON.stringify(diagnostic)}. ${error.message}`);
   });
   assert.equal(await rows.count(), 2);
+  assert.equal(await page.locator('[data-prompt-drag-preview]').count(), 0);
   await page.evaluate(() => window.__store.getState().undo());
   await body.nth(2).waitFor();
   assert.equal(await body.nth(1).inputValue(), '拖出后仍未发送');
@@ -300,6 +319,11 @@ try {
     return Object.values(queue.document.attempts).filter(attempt => attempt.phase === 'accepted').length === 2
       && queue.runtime.enabled === false && queue.runtime.run?.status === 'failed';
   });
+  assert.ok(await queue.evaluate((element, original) => {
+    const [entry] = Object.values(window.__store.getState().queueEntries);
+    const owner = entry.state.document.ownerNodeId;
+    return owner !== original && element.closest('.react-flow__node')?.dataset.id === owner;
+  }, hostId), 'Remaining rows share the new conversation node after a queue advances');
   await page.evaluate(() => window.__store.getState().undo());
   await page.evaluate(() => window.__store.getState().redo());
   assert.equal(apiCalls.length, 3);
@@ -358,6 +382,140 @@ try {
     await server?.close();
   } finally {
     await rm(directory, { recursive: true, force: true });
+  }
+}
+
+async function checkQueueLayers(browser, url) {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 760 }, reducedMotion: 'reduce' });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/api/**', route => route.fulfill({ json: { models: [], providers: [], sessions: [], topics: [] } }));
+  await page.addInitScript(() => {
+    localStorage.setItem('thoughtdag.seeded', 'yes');
+    localStorage.setItem('thoughtdag.tutorialDone', '1');
+  });
+  const ready = () => page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__projects?.getState().activeId);
+  const queue = page.locator('[data-queue-owner="owner"]');
+  const field = queue.locator('textarea').first();
+  const action = async name => {
+    await page.locator('[data-selection-layers]').click();
+    await page.locator(`[data-layer-action="${name}"]`).click();
+  };
+  const expectLayer = async (front, dimmed = false) => {
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const actual = await queue.evaluate(element => {
+      const owner = document.querySelector('.react-flow__node[data-id="owner"]');
+      const wire = document.querySelector('.prompt-queue-wire path');
+      const hit = (x, y) => {
+        const top = document.elementFromPoint(x, y);
+        return top.closest('[data-queue-owner]') ? 'queue' : top.closest('.react-flow__node')?.dataset.id;
+      };
+      const center = selector => {
+        const box = element.querySelector(selector).getBoundingClientRect();
+        return hit(box.x + box.width / 2, box.y + box.height / 2);
+      };
+      const card = owner.getBoundingClientRect();
+      const point = wire.getPointAtLength(wire.getTotalLength() / 2).matrixTransform(wire.getScreenCTM());
+      return {
+        card: hit(card.x + card.width / 2, card.bottom - 20),
+        row: center('textarea'), rail: center('.prompt-queue-add'), throughWire: hit(point.x, point.y),
+        shared: [element, wire].every(part => part.closest('.react-flow__node') === owner),
+        dimmed: Number(getComputedStyle(owner).opacity) < 1,
+      };
+    });
+    assert.deepEqual(actual, { card: front ? 'owner' : 'cover', row: front ? 'queue' : 'cover',
+      rail: front ? 'queue' : 'cover', throughWire: 'cover', shared: true, dimmed });
+  };
+  try {
+    await page.goto(url + '?lang=zh', { waitUntil: 'domcontentloaded' });
+    await ready();
+    const queueId = await page.evaluate(async () => {
+      const { ensurePromptQueue } = await import('/src/store/prompt-queues.ts');
+      const { useAppearance } = await import('/src/lib/appearance.ts');
+      useAppearance.getState().setLighting('dark', { persist: false });
+      const ui = window.__ui.getState();
+      ui.setTutorialOpen(false);
+      ui.setReleaseNotesOpen(false);
+      ui.setCanvasDetail('full');
+      const nodes = ['owner', 'cover'].map((id, index) => ({
+        id, type: 'thought', dragHandle: '.drag-handle', position: { x: -80 + index * 150, y: 50 + index * 190 },
+        width: 520, height: 260, data: { question: index ? '前景节点' : '有消息队列的节点',
+          response: '回答内容。'.repeat(120), responses: ['回答内容。'.repeat(120)], responseIndex: 0, isLoading: false, isCollapsed: false,
+          highlights: [], attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [], roleMode: 'inherit' },
+      }));
+      window.__store.setState({ nodes, edges: [], history: [{ nodes, edges: [] }], historyIndex: 0 });
+      const id = ensurePromptQueue(window.__projects.getState().activeId, 'owner', { nodeId: 'owner', side: 'bottom', offsetY: 0 },
+        { ...nodes[0].position, width: 520, height: 260 });
+      window.__store.getState().setSelectedNodeId('cover');
+      return id;
+    });
+    assert.ok(queueId, 'Layer fixture needs a queue');
+    await field.waitFor();
+    await page.evaluate(() => window.__rf.setViewport({ x: 200, y: 90, zoom: .75 }));
+    if (process.env.TD_PROMPT_QUEUE_LAYER_SCREENSHOT) await page.screenshot({ path: process.env.TD_PROMPT_QUEUE_LAYER_SCREENSHOT });
+    await expectLayer(false, true);
+    const port = page.locator('.react-flow__node[data-id="cover"] [data-connection-side="bottom"][data-connection-role="source"]');
+    const target = await field.boundingBox();
+    await port.hover();
+    await page.mouse.down();
+    await page.mouse.move(target.x + 16, target.y + target.height / 2, { steps: 8 });
+    await page.locator('body.tdag-connecting').waitFor();
+    await page.mouse.up();
+    assert.deepEqual(await page.evaluate(() => [window.__store.getState().nodes.length, window.__store.getState().edges.length]),
+      [2, 0], 'Dropping a connection on an exposed queue row does not change the graph');
+    await page.evaluate(() => {
+      window.__store.getState().setSelectedNodeId('owner');
+      window.__canvasEditing.getState().requestProperties();
+    });
+    await expectLayer(false);
+    await action('front');
+    await expectLayer(true);
+    await field.fill('保留草稿');
+    await queue.locator('.prompt-queue-add').click();
+    await action('back');
+    await expectLayer(false);
+    await page.evaluate(() => window.__store.getState().undo());
+    await expectLayer(true);
+    await page.evaluate(() => window.__store.getState().redo());
+    await expectLayer(false);
+    assert.equal(await field.inputValue(), '保留草稿');
+    assert.equal(await page.evaluate(async () => {
+      const { buildCanvasHtml } = await import('/src/lib/canvas-html.ts');
+      const { nodes, edges } = window.__store.getState();
+      const html = await buildCanvasHtml('Queue layers', nodes, edges);
+      return html.includes('保留草稿') || html.includes('data-queue-owner="owner"');
+    }), false, 'Capturing the node for read-only HTML excludes its queue and draft');
+    await page.evaluate(async () => (await import('/src/lib/persistence.ts')).flushPendingWrites());
+    await page.goto(url + '?lang=en', { waitUntil: 'domcontentloaded' });
+    await ready();
+    await field.waitFor();
+    await page.evaluate(async () => {
+      const { useAppearance } = await import('/src/lib/appearance.ts');
+      useAppearance.getState().setLighting('light', { persist: false });
+      window.__store.getState().setSelectedNodeId(null);
+      await window.__rf.setViewport({ x: 210, y: 85, zoom: 1 });
+    });
+    await page.locator('[data-search-entry]:visible').click();
+    await page.locator('[data-search-input]').fill('前景节点');
+    await page.locator('[data-search-result="cover"] [aria-selected="true"]').waitFor();
+    // Keyboard choices update immediately. Dimming belongs to the canvas and
+    // follows the last input, even while a queued draft is mounted.
+    await page.locator('[data-searching] .react-flow__node.search-hit[data-id="cover"]').waitFor();
+    await expectLayer(false, true);
+    assert.equal(await field.inputValue(), '保留草稿');
+    const hide = hidden => page.evaluate(hidden => window.__store.setState(state => ({
+      nodes: state.nodes.map(node => node.id === 'owner' ? { ...node, hidden } : node),
+    })), hidden);
+    await hide(true);
+    await queue.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.prompt-queue-wire').count(), 0);
+    await hide(false);
+    await expectLayer(false, true);
+    assert.equal(await field.inputValue(), '保留草稿');
+    assert.deepEqual(errors, []);
+    console.log('PASS queue, rail and wire share owner stacking, focus and search dimming across layer edits, undo/redo and reload');
+  } finally {
+    await page.close();
   }
 }
 
@@ -440,7 +598,8 @@ async function checkBottomDock(page, host, hostId, queue, rows, body, drag) {
 }
 
 async function checkLateGuidance(browser, url, cwd) {
-  const page = await browser.newPage({ viewport: { width: 1700, height: 940 } });
+  // Keep the default 800px card and the entire right-hand queue in view at 100%.
+  const page = await browser.newPage({ viewport: { width: 1920, height: 940 } });
   let nativeRequest, request, receipt, acknowledge;
   let queryCount = 0;
   const pageErrors = [];
@@ -549,6 +708,12 @@ async function checkLateGuidance(browser, url, cwd) {
       const gap = boxes[1].top - boxes[0].bottom;
       assert.ok(gap > 0 && Math.abs(boxes[2].top - boxes[1].bottom - gap) < .5, surface + ' separates each guidance bubble equally');
       assert.ok(boxes.every(box => Math.abs(box.right - boxes[0].right) < .5), surface + ' aligns guidance with the original question');
+      const scale = await messages.first().evaluate(el =>
+        el.currentCSSZoom * (el.closest('.react-flow__node') ? window.__rf.getZoom() : 1));
+      for (let i = 1; i < boxes.length; i++) {
+        const painted = await visualGap(messages.nth(i - 1), messages.nth(i), { scale, minChannelDelta: 5 });
+        assertVisualGap(surface + ' guidance bubble ' + i, painted, 8, 1);
+      }
     }
     assert.deepEqual(pageErrors, []);
     console.log('PASS guidance receipt after project switch, stable run identity, newer draft retained, aligned and separated guidance bubbles');

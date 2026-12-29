@@ -1,3 +1,5 @@
+import { SUMMARY_MIN_ZOOM } from './canvas-typography';
+
 /** Numeric samples and CSS formulas share one definition. CSS evaluates the
  * local column, border and zoom after layout, including in exported canvases. */
 interface DimensionMath<T> {
@@ -12,7 +14,6 @@ interface DimensionMath<T> {
 }
 
 const cornerRatio = 0.06;
-export const EDGE_STROKE_MIN_ZOOM = .32;
 export const EDGE_ORDER_MIN_ZOOM = .6;
 export const SELECTED_EDGE_WIDTH = 2.5;
 const defaultEdgeHitWidth = 20;
@@ -25,7 +26,6 @@ function dimensionRules<T>(math: DimensionMath<T>) {
       max(minimum, min(maximum, roundUp(divide(width, scalar(32)), step))),
     outerRadius: (shortSide: T, limit: T) => min(limit, multiply(shortSide, cornerRatio)),
     innerRadius: (radius: T, stroke: T, scale: T) => max(zeroLength, divide(subtract(radius, stroke), scale)),
-    edgeStroke: (zoom: T) => max(scalar(1), divide(scalar(EDGE_STROKE_MIN_ZOOM), zoom)),
     edgeLabel: (zoom: T) => divide(scalar(1), max(scalar(1), zoom)),
     edgeOrder: (zoom: T) => divide(scalar(1), max(scalar(EDGE_ORDER_MIN_ZOOM), zoom)),
   };
@@ -45,7 +45,7 @@ const css = dimensionRules<string>({
 
 export const projectLength = (worldLength: number, zoom: number) => worldLength * zoom;
 
-/** Only highlight ticks follow the selected edge's zoom floor. Hit minima are in screen pixels. */
+/** Painted dimensions are in canvas units. Only hit minima are in screen pixels. */
 export const rulerGeometry = {
   inset: 8, axisOffset: 18, tickWidth: 20, tickHeight: 1, highlightHeight: SELECTED_EDGE_WIDTH, trackWidth: 2,
   hitWidth: 16, hitHeight: 14,
@@ -70,32 +70,55 @@ export const nodeHorizontalInset = (logicalWidth: number, minimum = 8, step = 4,
   numbers.inset(logicalWidth, minimum, step, maximum);
 export const nodeOuterRadius = (shortSide: number, limit = 14) => numbers.outerRadius(shortSide, limit);
 export const nodeInnerRadius = numbers.innerRadius;
-export const edgeStrokeScale = numbers.edgeStroke;
 export const edgeLabelScale = numbers.edgeLabel;
 export const edgeOrderScale = numbers.edgeOrder;
 export const edgeHitWidth = (zoom: number, base = defaultEdgeHitWidth) => Math.max(base, minimumEdgeHitWidth / zoom);
+
+/** Project a reading divider into its paint surface, independently of routes,
+ * hit targets and the saved card outline. CSS owns theme ink and UI density.
+ * The overview's geometry already compensates for its camera range. */
+export function readingRuleStyles(zoom: number, conversationScale: number) {
+  const readingZoom = zoom * conversationScale;
+  // Dividers belong to the live header and disclosure rows, outside delayed prose.
+  const pixel = 1 / Math.max(SUMMARY_MIN_ZOOM, readingZoom);
+  const weight = Math.min(8 / 7, Math.max(6 / 7, zoom ** .2));
+  // Limit the ink, not the sampling span. At map scale a narrow gradient can
+  // otherwise fall entirely between two rows of display pixels.
+  return {
+    '--canvas-conversation-pixel': pixel + 'px',
+    '--canvas-conversation-divider': pixel * weight,
+    '--canvas-conversation-sample': 1 / readingZoom,
+    '--canvas-summary-divider': weight,
+    '--canvas-summary-sample': Math.max(1, SUMMARY_MIN_ZOOM / zoom),
+  };
+}
+
 export const SHAPE_EDGE_HIT = 10;
 export const SHAPE_CORNER_HIT = 16;
 export const RESIZE_HIT_SIZE = 32;
 
 const camera = 'var(--tdag-zoom, 1)';
-const strokeScale = `var(--function-edge-stroke, ${css.edgeStroke(camera)})`;
-// A 2-unit contour and a saved 3-unit branch share one scale at every zoom.
-// Keep a half-pixel minimum on the line so curves remain continuous in overview.
-export const topicStrokeScale = `calc(clamp(0.5, 0.6 * sqrt(${camera}), 0.6) / (3 * ${camera}))`;
+// Let the viewport project strokes once. Only an explicit user curve compensates zoom.
+const strokeScale = 'var(--function-edge-stroke, 1)';
+// Project a 2-unit contour and a saved 3-unit branch to 0.4√z and 0.6√z
+// screen pixels. Both track the camera without changing ports or hit areas.
+export const topicStrokeScale = `calc(0.6 * sqrt(${camera}) / (3 * ${camera}))`;
 export const branchStrokeScale = {
   normal: `var(--function-edge-stroke, ${topicStrokeScale})`,
   emphasized: `var(--function-edge-stroke, calc(5 / ${SELECTED_EDGE_WIDTH} * ${topicStrokeScale}))`,
 };
 const interior = 'var(--node-interior-scale, 1)';
+const layoutInset = (width: string) =>
+  css.inset(width, 'var(--spacing-toolbar-inset)', 'var(--spacing-control-gap)', 'var(--spacing-surface-inset)');
 export const shellDimensionStyles = {
-  '--node-inset': css.inset('var(--node-layout-width)', 'var(--spacing-toolbar-inset)', 'var(--spacing-control-gap)', 'var(--spacing-surface-inset)'),
+  '--node-inset': layoutInset('var(--node-layout-width)'),
+  '--node-reading-inset': layoutInset('var(--node-reading-width)'),
   '--node-outer-radius': css.outerRadius('var(--node-short-side, 240px)', 'var(--radius-node)'),
   '--node-inner-radius': css.innerRadius('var(--node-outer-radius)', 'var(--node-shell-stroke, 1px)', interior),
 };
 export const dockDimensionStyles = {
   '--dock-radius': css.outerRadius('max(0px, var(--node-content-column))', 'var(--node-outer-radius, var(--radius-node))'),
-  '--node-inner-radius': css.innerRadius('var(--dock-radius)', 'calc(1px * var(--dock-scale, 1))', interior),
+  '--dock-inner-radius': css.innerRadius('var(--dock-radius)', 'calc(1px * var(--dock-scale, 1))', interior),
 };
 export const edgeDimensionStyles = {
   '--edge-stroke-scale': strokeScale,

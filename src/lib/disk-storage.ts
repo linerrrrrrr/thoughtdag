@@ -21,6 +21,13 @@ export class BrowserImportChoiceRequired extends Error {}
 class CanvasWriteConflict extends Error {}
 
 let locator: Locator | null = null;
+// The preview runs in a separate window realm. It must never initialize a
+// disk locator or fall through to the origin's IndexedDB.
+let previewRecords: Map<IDBValidKey, unknown> | undefined;
+export function initializePreviewStorage() {
+  if (locator || !window.frameElement?.hasAttribute('data-visual-frame')) throw new Error('Expected an isolated preview frame');
+  previewRecords = new Map();
+}
 let vaultFileEnsureSupported = false;
 let vaultBinaryIoSupported = false;
 export function diskStorageNamespace(): string {
@@ -275,6 +282,11 @@ export async function saveEditedCanvas(key: string, value: unknown): Promise<voi
 /** Apply a change to the latest index even when another entrance to this
  * data root has a write in flight. The updater must be safe to retry. */
 export async function updateStoredValue<T>(key: string, apply: (current: T | undefined) => T): Promise<T> {
+  if (previewRecords) {
+    const updated = apply(structuredClone(previewRecords.get(key)) as T | undefined);
+    previewRecords.set(key, structuredClone(updated));
+    return updated;
+  }
   if (!locator) {
     let updated!: T;
     await browserUpdate<T>(key, current => (updated = apply(current)));
@@ -296,6 +308,7 @@ export async function updateStoredValue<T>(key: string, apply: (current: T | und
 }
 
 export async function get<T = unknown>(key: IDBValidKey): Promise<T | undefined> {
+  if (previewRecords) return structuredClone(previewRecords.get(key)) as T | undefined;
   if (!locator || (typeof key === 'string' && BROWSER_ONLY_KEYS.has(key))) return browserGet<T>(key);
   if (typeof key !== 'string') throw new Error('Unsupported storage key');
   // Attachment readers handle read errors locally. Only write failures can leave edits unsaved.
@@ -303,6 +316,7 @@ export async function get<T = unknown>(key: IDBValidKey): Promise<T | undefined>
 }
 
 export async function set(key: IDBValidKey, value: unknown): Promise<void> {
+  if (previewRecords) { previewRecords.set(key, structuredClone(value)); return; }
   if (!locator || (typeof key === 'string' && BROWSER_ONLY_KEYS.has(key))) return browserSet(key, value);
   if (typeof key !== 'string') throw new Error('Unsupported storage key');
   let encoded: string;
@@ -312,12 +326,14 @@ export async function set(key: IDBValidKey, value: unknown): Promise<void> {
 }
 
 export async function del(key: IDBValidKey): Promise<void> {
+  if (previewRecords) { previewRecords.delete(key); return; }
   if (!locator || (typeof key === 'string' && BROWSER_ONLY_KEYS.has(key))) return browserDel(key);
   if (typeof key !== 'string') throw new Error('Unsupported storage key');
   return queueWrite('kv', key, 'delete');
 }
 
 export async function keys(): Promise<IDBValidKey[]> {
+  if (previewRecords) return [...previewRecords.keys()];
   if (!locator) return (await browserKeys()).filter((key) => !PRIVATE_KEYS.has(String(key)));
   const result = await request({ op: 'keys', namespace: locator.namespace, space: 'kv' });
   if (!Array.isArray(result.keys) || !result.keys.every((key) => typeof key === 'string')) throw new Error('Invalid storage response');
@@ -369,9 +385,9 @@ function auditAttachments(values: Map<string, unknown>): void {
       const attachments = (node as { data?: { attachments?: unknown[] } })?.data?.attachments;
       if (!Array.isArray(attachments)) continue;
       for (const item of attachments) {
-        const att = item as { id?: string; contentVaultId?: string; contentInVault?: boolean; editedDocxRevision?: string; pdfFileRevision?: string };
+        const att = item as { id?: string; contentVaultId?: string; videoChunks?: string[]; contentInVault?: boolean; editedDocxRevision?: string; pdfFileRevision?: string };
         const vaultId = att?.contentVaultId ?? att?.id;
-        if (att?.contentInVault && (!vaultId || !values.has(`att-content:${vaultId}`))) throw new Error('An attachment source is missing');
+        if (att?.contentInVault && (att.videoChunks ?? [vaultId]).some(id => !id || !values.has(`att-content:${id}`))) throw new Error('An attachment source is missing');
         if (att?.editedDocxRevision && !values.has(`att-docx-revision:${att.editedDocxRevision}`)) throw new Error('A saved document revision is missing');
         if (att?.pdfFileRevision && !values.has(`att-pdf-revision:${att.pdfFileRevision}`)) throw new Error('A saved PDF revision is missing');
       }

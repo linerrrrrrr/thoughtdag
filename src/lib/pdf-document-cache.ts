@@ -4,7 +4,7 @@ import type { MessageKey } from '../i18n';
 import { decodeBytes, loadNodePdfFile, nodeFileVaultKey } from './attachment-vault';
 import { vaultBinaryAddress } from './disk-storage';
 import { LARGE_PDF_BYTES, queueLargePdf } from './large-pdf-jobs';
-import { readPdfVaultBytes } from './pdf-file-background';
+import { detachPdfInk, indexPdfHighlights, readPdfVaultBytes } from './pdf-file-background';
 import { blockWindowUnload, exitReviewRequested } from './window-exit';
 
 type Pdfjs = typeof import('pdfjs-dist');
@@ -14,6 +14,7 @@ export interface CachedPdfPage {
   width: number;
   pixelRatio: number;
   ratio: number;
+  pageSize: { width: number; height: number };
   canvas: HTMLCanvasElement;
   text?: { layer: HTMLElement; hasText: boolean };
 }
@@ -21,6 +22,7 @@ export interface CachedPdfPage {
 export interface PdfDocumentResource {
   key: string;
   document?: PDFDocumentProxy;
+  imported?: Attachment['pdfAnnotations'];
   pdfjs?: Pdfjs;
   promise: Promise<{ doc: PDFDocumentProxy; pdfjs: Pdfjs }>;
   task?: PdfTask;
@@ -37,6 +39,7 @@ export interface PdfDocumentResource {
   pageRatios: Map<number, number>;
   widths: Map<'compact' | 'reader', number>;
   canvasScroll?: { top: number; left: number };
+  canvasZoom?: number;
 }
 
 const RETAIN_MS = 30_000;
@@ -117,7 +120,7 @@ export function beginPdfDocumentSave(resource: PdfDocumentResource, doc: PdfSave
 }
 
 /** Both readers paint the current canvas marks separately from the PDF pages. */
-export async function readPdfPageBytes(attachment: Attachment): Promise<Uint8Array> {
+export async function readOriginalPdfBytes(attachment: Attachment): Promise<Uint8Array> {
   const key = nodeFileVaultKey(attachment);
   const address = key && attachment.size >= LARGE_PDF_BYTES ? vaultBinaryAddress(key) : null;
   let bytes: Uint8Array;
@@ -127,9 +130,24 @@ export async function readPdfPageBytes(attachment: Attachment): Promise<Uint8Arr
     if (!content) throw new Error('PDF source missing');
     bytes = decodeBytes(content);
   }
-  if (!attachment.pdfSavedAnnotations?.length) return bytes;
+  return bytes;
+}
+
+export async function readPdfPageBytes(attachment: Attachment, resource?: PdfDocumentResource): Promise<Uint8Array> {
+  const bytes = await readOriginalPdfBytes(attachment);
+  let saved = attachment.pdfSavedAnnotations;
+  if (resource && !attachment.pdfHighlightsIndexed && !saved?.some(mark => mark.native)) {
+    const marks = await indexPdfHighlights(new Blob([new Uint8Array(bytes)]), undefined, saved).catch(() => undefined);
+    const native = marks?.filter(mark => mark.native);
+    if (native?.length) {
+      resource.imported = native;
+      saved = [...native, ...(saved ?? [])];
+    }
+  }
+  if (!saved?.length) return bytes;
+  if (saved.length > 64 || bytes.length >= LARGE_PDF_BYTES) return detachPdfInk(bytes, saved);
   const { canvasPdfPages } = await import('./pdf-annotations');
-  return canvasPdfPages(bytes, attachment.pdfSavedAnnotations);
+  return canvasPdfPages(bytes, saved);
 }
 
 function matches(resource: PdfDocumentResource, attachment: Attachment) {
@@ -177,7 +195,7 @@ export function acquirePdfDocument(key: string, attachment: Attachment, retry = 
     const entry = resource;
     const load = async () => {
       if (entry.disposed) throw new Error('PDF resource released');
-      const [pdfjs, bytes] = await Promise.all([loadPdfjs(), readPdfPageBytes(attachment)]);
+      const [pdfjs, bytes] = await Promise.all([loadPdfjs(), readPdfPageBytes(attachment, entry)]);
       if (entry.disposed) throw new Error('PDF resource released');
       entry.task = pdfjs.getDocument({ data: bytes });
       const doc = await entry.task.promise;

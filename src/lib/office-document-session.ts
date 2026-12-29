@@ -55,6 +55,7 @@ export interface OfficeDocumentSession {
   ackLatestRevision?: string;
   statusTimer?: ReturnType<typeof setTimeout>;
   nativeSaveFailed?: string;
+  saveFailed?: boolean;
   revoked?: boolean;
   sourceCheck?: Promise<void>;
   sourceCandidate?: Attachment;
@@ -520,6 +521,7 @@ export function startOfficeSession(session: OfficeDocumentSession, suppliedRemot
   const generation = ++session.generation;
   const attachment = session.attachment;
   session.status = 'loading';
+  session.saveFailed = false;
   session.error = undefined;
   clearTimeout(session.readyTimer);
   emit();
@@ -592,7 +594,7 @@ export function startOfficeSession(session: OfficeDocumentSession, suppliedRemot
         onRequestSave: () => {
           if (!current() || session.readOnly || !session.owner || session.closing) return;
           void saveOfficeSession(session).catch(error => {
-            if (current()) { session.error = error; emit(); }
+            if (current()) { session.saveFailed = true; session.error = error; emit(); }
           });
         },
       });
@@ -617,7 +619,12 @@ export function startOfficeSession(session: OfficeDocumentSession, suppliedRemot
       }
       emit();
     }
-  }).finally(() => { if (session.starting === task) session.starting = undefined; });
+  }).finally(() => {
+    if (session.starting !== task) return;
+    session.starting = undefined;
+    // A synchronous ready or recovery event can precede completion of startup.
+    if (session.status !== 'loading') emit();
+  });
   session.starting = task;
   return task;
 }
@@ -650,6 +657,7 @@ function pollOfficeStatus(session: OfficeDocumentSession, generation: number) {
         try { await saveOfficeSession(session, true, status.explicitSaveRevision); }
         catch (error) {
           session.nativeSaveFailed = status.explicitSaveRevision;
+          session.saveFailed = true;
           session.error = error;
         }
       } else if (status.hasDraft && !session.pendingInput && !session.conflict) {
@@ -689,6 +697,7 @@ export async function saveOfficeSession(session: OfficeDocumentSession, allowDet
   clearTimeout(session.readingTimer);
   session.readingTimer = undefined;
   session.saving = true;
+  session.saveFailed = false;
   emit();
   try {
     if (session.ackRevision && session.ackBaseRevision) {
@@ -750,6 +759,7 @@ export async function saveOfficeSession(session: OfficeDocumentSession, allowDet
     session.error = undefined;
     session.nativeSaveFailed = undefined;
   } catch (error) {
+    session.saveFailed = true;
     session.error = error;
     throw error;
   } finally {
@@ -764,13 +774,14 @@ export async function exportOfficeSession(session: OfficeDocumentSession) {
   if (session.saving) return;
   const source = session.attachment;
   let content: string;
-  if (session.recovery && !session.remote) content = (await requestSnapshot(session.recovery, false)).content;
+  // A download needs the bytes only. It must not issue a revision for acknowledgement.
+  if (session.recovery && !session.remote) content = (await requestSnapshot(session.recovery, false, undefined, 'reading')).content;
   else if (session.dirty) {
     if (!session.remote || session.status !== 'ready') throw new OfficeDocumentError(409, 'editor-unavailable');
     await waitForSentInput(session);
     content = session.instance?.exportLocalCopy
       ? await session.instance.exportLocalCopy()
-      : (await captureDocument(session, session.remote)).content;
+      : (await captureDocument(session, session.remote, 'reading')).content;
   } else content = await loadDocumentContent(source);
   if (!content) throw new Error('Document bytes are unavailable');
   const url = URL.createObjectURL(new Blob([decodeBytes(content)], { type: sourceMime(source) }));
@@ -871,6 +882,18 @@ export function resetOfficeViews() {
   emit();
 }
 
+export function officeStatusLabel(session: OfficeDocumentSession, reading = false) {
+  if (session.closing) return 'officeDocument.closing';
+  if (session.saving) return 'officeDocument.saving';
+  if (session.conflict) return 'officeDocument.changed';
+  if (session.reopening || session.status === 'loading') return 'officeDocument.loading';
+  if (session.status === 'error') return session.dirty ? 'officeDocument.disconnected' : 'officeDocument.failedStart';
+  if (session.pendingInput) return 'officeDocument.sending';
+  if (session.saveFailed) return 'officeDocument.unsaved';
+  if (session.dirty || session.ackRevision) return reading ? 'officeDocument.readingDraft' : 'officeDocument.draft';
+  return session.status === 'ready' ? 'officeDocument.saved' : 'officeDocument.reading';
+}
+
 export const pendingOfficeSessions = () => [...sessions.values()].filter(session => !session.readOnly
   && (session.dirty || session.pendingInput || session.saving || session.ackRevision || session.closing));
 
@@ -885,10 +908,18 @@ type CloseDecision = 'save' | 'discard' | 'cancel';
 let review: { session: OfficeDocumentSession; decide: (choice: CloseDecision) => void } | undefined;
 export const officeCloseReview = () => review;
 
+// Only one file can occupy the confirmation layer. Its reservation starts
+// before the remote status check, before the confirmation is visible.
+export function canRequestOfficeClose(session: OfficeDocumentSession): boolean {
+  if (review || session.saving || session.starting || session.status === 'loading') return false;
+  for (const current of sessions.values()) if (current.closing) return false;
+  return true;
+}
+
 /** Keep the frame and its undo stack alive until the host has retired the
  * exact reviewed revisions. A stale callback must never revive a discard. */
 export async function requestOfficeClose(session: OfficeDocumentSession): Promise<boolean> {
-  if (review || session.saving || session.closing || session.starting) return false;
+  if (!canRequestOfficeClose(session)) return false;
   if (session.readOnly) {
     hideOfficeSession(session);
     destroyNative(session);
@@ -935,7 +966,7 @@ export async function requestOfficeClose(session: OfficeDocumentSession): Promis
     destroyNative(session);
     Object.assign(session, {
       recovery: undefined, dirty: false, pendingInput: false, conflict: false, recoveredDraft: false,
-      epoch: 0, ackRevision: undefined, ackBaseRevision: undefined, nativeSaveFailed: undefined, error: undefined,
+      epoch: 0, ackRevision: undefined, ackBaseRevision: undefined, nativeSaveFailed: undefined, saveFailed: false, error: undefined,
     });
     const current = currentAttachment(session);
     if (current) session.attachment = current;

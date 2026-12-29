@@ -1,4 +1,5 @@
 // Arrangement and partition regression using an isolated browser context.
+import { clickNodeAction } from './fixtures/node-header-actions.mjs';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -467,7 +468,7 @@ try {
   });
   await page.waitForTimeout(300);
   await page.locator('.react-flow__node[data-id="arrange-a"] .drag-handle').first().click({ position: { x: 120, y: 28 } });
-  await page.locator('.react-flow__node[data-id="arrange-a"] [data-node-details]').click();
+  await clickNodeAction(page.locator('.react-flow__node[data-id="arrange-a"]'), '[data-node-details]');
   await page.locator('[data-focus-panel]').waitFor();
   assert.equal(await page.evaluate(() => window.__ui.getState().panelNodeId), 'arrange-a');
   assert.deepEqual([...(await page.evaluate(() => window.__store.getState().selectedNodeIds))].sort(), ['arrange-a']);
@@ -496,7 +497,8 @@ try {
   await closeMenus();
   assert.equal(await page.locator('[data-selection-group], [data-group-action]').count(), 0);
   await openSettingsSection(page, 'general');
-  await page.getByRole('button', { name: 'English', exact: true }).click();
+  await page.locator('[data-menu-language]').getByRole('button', { name: 'English', exact: true }).click();
+  await openSettingsSection(page, 'visual');
   await page.locator('[data-appearance-lighting]').getByRole('button', { name: 'Dark', exact: true }).click();
   await closeMenus();
   // Restoring the format card after a temporary tool mounts it folded.
@@ -507,7 +509,8 @@ try {
   await page.screenshot({ path: `${outputDir}/dark.png` });
   await closeMenus();
   await openSettingsSection(page, 'general');
-  await page.getByRole('button', { name: '中文', exact: true }).click();
+  await page.locator('[data-menu-language]').getByRole('button', { name: '中文', exact: true }).click();
+  await openSettingsSection(page, 'visual');
   await page.locator('[data-appearance-lighting]').getByRole('button', { name: '亮', exact: true }).click();
   await closeMenus();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -532,7 +535,7 @@ try {
     await page.locator('.react-flow__node[data-id="arrange-a"] .drag-handle').first().click({ position: { x: 120, y: 28 } });
     await expandFormat();
     await page.locator('[data-node-format-close]').click();
-    await page.locator('.react-flow__node[data-id="arrange-a"] [data-node-details]').click();
+    await clickNodeAction(page.locator('.react-flow__node[data-id="arrange-a"]'), '[data-node-details]');
     const readingPanel = page.locator('[data-focus-panel]');
     if (width >= panelThreshold) {
       await readingPanel.waitFor();

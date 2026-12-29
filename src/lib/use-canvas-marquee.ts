@@ -25,7 +25,9 @@ function beginMarquee(flow: Flow, pane: HTMLElement, root: HTMLElement, start: P
   box.className = 'react-flow__selection react-flow__container';
   box.style.width = box.style.height = '0';
   pane.append(box);
-  root.setAttribute('data-drawing-marquee', '');
+  // The toolbar and the viewport are siblings in the same workspace.
+  const scope = root.closest('[data-canvas-workspace]') ?? root;
+  scope.setAttribute('data-drawing-marquee', '');
   const measure = (point: Point) => {
     const screen = { x: Math.min(start.x, point.x), y: Math.min(start.y, point.y),
       width: Math.abs(point.x - start.x), height: Math.abs(point.y - start.y) };
@@ -38,7 +40,7 @@ function beginMarquee(flow: Flow, pane: HTMLElement, root: HTMLElement, start: P
   const clear = () => {
     preview.clear();
     box.remove();
-    root.removeAttribute('data-drawing-marquee');
+    scope.removeAttribute('data-drawing-marquee');
   };
   return {
     box,

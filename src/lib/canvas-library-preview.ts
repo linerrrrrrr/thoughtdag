@@ -16,6 +16,8 @@ export interface PreviewCard {
 
 export interface CanvasLibraryPreview {
   count: number;
+  edgeCount: number;
+  frameCount: number;
   cards: PreviewCard[];
   wires: { id: string; path: string; relation: EdgeRelation }[];
 }
@@ -31,7 +33,8 @@ export function canvasLibraryPreview(nodes: ThoughtNode[], edges: ThoughtEdge[])
   const savedNodes = nodes.filter(node => node?.data && typeof node.id === 'string');
   const graphEdges = edges.filter(edge => edge && typeof edge.source === 'string' && typeof edge.target === 'string');
   const count = savedNodes.reduce((total, node) => total + Number(!isFrameNode(node)), 0);
-  if (!savedNodes.length) return { count, cards: [], wires: [] };
+  const counts = { count, edgeCount: graphEdges.length, frameCount: savedNodes.length - count };
+  if (!savedNodes.length) return { ...counts, cards: [], wires: [] };
 
   const drawnEdges = sample(graphEdges, 96);
   const chosen = new Set(sample(savedNodes, 96).map(node => node.id));
@@ -51,7 +54,7 @@ export function canvasLibraryPreview(nodes: ThoughtNode[], edges: ThoughtEdge[])
     right = Math.max(right, box.x + box.width);
     bottom = Math.max(bottom, box.y + box.height);
   }
-  if (!byId.size || !Number.isFinite(right - left) || !Number.isFinite(bottom - top)) return { count, cards: [], wires: [] };
+  if (!byId.size || !Number.isFinite(right - left) || !Number.isFinite(bottom - top)) return { ...counts, cards: [], wires: [] };
   const scale = Math.min(200 / Math.max(1, right - left), 92 / Math.max(1, bottom - top), 0.24);
   const dx = (220 - (right - left) * scale) / 2, dy = (112 - (bottom - top) * scale) / 2;
   const x = (v: number) => round((v - left) * scale + dx);
@@ -78,5 +81,5 @@ export function canvasLibraryPreview(nodes: ThoughtNode[], edges: ThoughtEdge[])
     const controls = anchors.axis === 'horizontal' ? `${mx} ${sy} ${mx} ${ty}` : `${sx} ${my} ${tx} ${my}`;
     wires.push({ id: edge.id, path: `M${sx} ${sy}C${controls} ${tx} ${ty}`, relation: edgeRelation(edge) });
   }
-  return { count, cards: [...frames, ...cards], wires };
+  return { ...counts, cards: [...frames, ...cards], wires };
 }

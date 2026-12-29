@@ -60,10 +60,12 @@ try {
   graph.edges[1].target = 'first';
   assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work' }, 'a converted ancestor must not survive via native history');
   graph.nodes.push({ id: 'notes', data: { stepKind: 'markdown', question: '# Source\nOnly this chapter.' } });
-  for (const source of ['next', 'first']) {
-    graph.edges[1] = { source, target: 'notes', data: { isBidirectional: true } };
+  for (const target of [next, original]) {
+    target.data.graphReferenceIds = ['root'];
+    graph.edges[1] = { source: target.id, target: 'notes', data: { isAssociation: true } };
     assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work' },
-      'A reverse input at the target or its ancestor requires newly compiled context');
+      'A graph reference on this turn or an ancestor requires freshly compiled context');
+    delete target.data.graphReferenceIds;
   }
   graph.edges[1] = { source: 'notes', target: 'first', data: { isCrossLink: true, chapterHandle: 'ruler/chapter//question/source' } };
   assert.deepEqual(await harnessOutbound('next', 'harness/agent'), { cwd: 'D:/work' },

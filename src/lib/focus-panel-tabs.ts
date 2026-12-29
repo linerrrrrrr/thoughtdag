@@ -3,10 +3,15 @@ export type FocusPanelTab = typeof focusPanelTabs[number];
 
 /** Native button activation works in both the application and the offline reader. */
 export function handleFocusPanelTabKey(event: KeyboardEvent) {
+  handlePairedTabKey(event, '[data-focus-tab]');
+}
+
+export function handlePairedTabKey(event: KeyboardEvent, selector: string) {
   if (event.isComposing || event.keyCode === 229 || !(event.target instanceof HTMLButtonElement)) return;
   const tab = event.target;
-  if (!tab.hasAttribute('data-focus-tab')) return;
-  const tabs = tab.parentElement!.querySelectorAll<HTMLButtonElement>('[data-focus-tab]');
+  if (!tab.matches(selector)) return;
+  const tabs = tab.parentElement!.querySelectorAll<HTMLButtonElement>(selector);
+  if (tabs.length !== 2) return;
   let next: HTMLButtonElement;
   switch (event.key) {
     case 'Home': next = tabs[0]; break;

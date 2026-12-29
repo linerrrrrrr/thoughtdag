@@ -18,6 +18,7 @@ import { MessageCopyButton, ResponseVersions } from '../../../src/components/ui/
 import WaitingPill from '../../../src/components/ui/WaitingPill';
 import ReasoningDisclosure from '../../../src/components/ui/ReasoningDisclosure';
 import ToolProgressLine from '../../../src/components/ui/ToolProgressLine';
+import AnswerProgress from '../../../src/components/ui/AnswerProgress';
 import HighlighterButton from '../../../src/components/ui/HighlighterButton';
 import Toaster from '../../../src/components/ui/Toaster';
 import LadderJobCard from '../../../src/components/ui/LadderJobCard';
@@ -83,6 +84,9 @@ export function Copy() {
   return <div className="flex items-center gap-2"><p className="text-body">{sampleNode.data.response}</p><MessageCopyButton kind="response" text={sampleNode.data.response} /></div>;
 }
 export function Reasoning() { return <ReasoningDisclosure text="先比较收藏时间与实际阅读的时间，再检查两者之间的间隔。" />; }
+export function AnswerProgressExample() {
+  return <AnswerProgress data={{ toolProgress: { name: 'web_search', query: '周末客流' }, reasoning: '核对两个观察点的记录时间。' }} />;
+}
 export function Progress() {
   const [name, setName] = useState('web_search');
   return <><ToolProgressLine progress={{ name, query: '阅读习惯的研究方法' }} />
@@ -104,9 +108,9 @@ export function Mention() {
     track('@', 1);
   }, [anchorRef, track]);
   return <div className="relative mt-40"><MentionSurface m={mentions} text={text} setText={setText} />
-    <textarea ref={bindAnchor} aria-label="引用画布节点" className="w-full rounded-control border border-line p-2 text-control"
+    <textarea ref={bindAnchor} {...mentions.inputProps} aria-label="引用画布节点" data-editor="field" className="w-full"
       value={text} onChange={event => { setText(event.target.value); track(event.target.value, event.target.selectionStart); }}
-      onKeyDown={event => { invokeKey(event); }} /></div>;
+      onKeyDown={event => { invokeKey(event, text, setText); }} /></div>;
 }
 export function Hits() {
   const [hits, setHits] = useState<WhyFindHit[]>([]);

@@ -75,7 +75,7 @@ contextBridge.exposeInMainWorld('desktopNavigation', {
 // with a run id at once; the run's events arrive through onEvent tagged
 // with that id, ending with `run_end`.
 contextBridge.exposeInMainWorld('desktopAgents', {
-  capabilities: { nativePicker: true },
+  capabilities: { nativePicker: true, copilot: true },
   available: () => ipcRenderer.invoke('agents:available'),
   models: (runtime) => ipcRenderer.invoke('agents:models', runtime),
   codexUsage: () => ipcRenderer.invoke('agents:codex-usage'),

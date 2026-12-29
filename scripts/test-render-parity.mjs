@@ -260,8 +260,8 @@ async function snapshot(page, lighting, zoom) {
         nodeWidth: shellRect.width, border: parseFloat(shellStyle.borderRightWidth),
         corner: parseFloat(shellStyle.borderTopRightRadius), answerFont: parseFloat(bodyStyle.fontSize),
         answerLine: parseFloat(bodyStyle.lineHeight), questionFont: parseFloat(getComputedStyle(question).fontSize),
-        answerWidth: answer.getBoundingClientRect().width, rulerGap: axisX - shellRect.right,
-        rulerCenterError: tick.left + tick.width / 2 - axisX,
+        answerWidth: answer.getBoundingClientRect().width, rulerGap: axisX - axis.width / 2 - shellRect.right,
+        rulerTip: tick.right - shellRect.right,
         trackWidth: axis.width, tickWidth: tick.width, tickHeight: tick.height,
         interfaceScale: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')),
         conversationScale: parseFloat(shellStyle.getPropertyValue('--canvas-conversation-scale')),
@@ -368,8 +368,10 @@ try {
       }
       for (const zoom of [1, .215]) {
         const ref = await rendererSnapshot('Workbench', story, lighting, zoom);
-        const tickHeight = lighting === 'dark' ? 3 * Math.max(.5, zoom) : 2.5 * Math.max(.32, zoom);
-        for (const [name, expected] of Object.entries({ rulerGap: 18 * zoom, rulerCenterError: 0, tickWidth: 20 * zoom, tickHeight, trackWidth: 2 * zoom })) {
+        const tickHeight = (lighting === 'dark' ? 3 * Math.max(.5, zoom) : 2.5 * zoom) * 1.04 * .6;
+        const trackWidth = (17 * 8 / 12 + 1 + 12 * .45) * zoom;
+        const rulerTip = 10 * zoom + trackWidth;
+        for (const [name, expected] of Object.entries({ rulerGap: 10 * zoom, rulerTip, tickWidth: 15 * zoom, tickHeight, trackWidth })) {
           assert.ok(Math.abs(ref.metrics[name] - expected) < .08, `Workbench ruler ${name} at ${zoom}×: ${ref.metrics[name]}`);
         }
         assert.ok(Math.abs(ref.metrics.conversationScale - (lighting === 'dark' ? 18 / 16 : 1)) < .001,

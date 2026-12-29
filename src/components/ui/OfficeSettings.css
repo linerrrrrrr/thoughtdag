@@ -1,0 +1,94 @@
+.office-settings-page .settings-page-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-related);
+  padding-block: 19px;
+}
+.office-settings-title {
+  display: flex;
+  align-items: center;
+  line-height: 1;
+}
+.office-settings-title [data-tooltip-toggle] { margin-block: -9px; }
+.office-modes {
+  border-radius: var(--radius-content);
+  border: 1px solid var(--color-divider);
+  overflow: clip;
+}
+.office-settings-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--spacing-related) var(--spacing-section-gap);
+  overflow-wrap: anywhere;
+}
+.office-settings-row:has(> svg) { grid-template-columns: auto minmax(0, 1fr) auto; }
+.office-settings-row > svg { color: var(--color-ink-muted); }
+.office-modes .office-settings-row { padding: 18px; }
+.office-modes [data-selected] { background: var(--color-panel-page); }
+.office-modes .office-settings-row + .office-settings-row { border-top: 1px solid var(--color-divider); }
+.office-modes .settings-field-title, .office-file-details .settings-field-title { font-weight: var(--font-weight-semibold); }
+.office-current, .office-file-details, .office-file-details [data-warning] {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-control-gap);
+}
+.office-current { color: var(--color-success); }
+.office-current[data-available="false"], .office-file-details [data-warning] { color: var(--color-warning); }
+.office-file-details { display: flex; gap: var(--spacing-control-gap) var(--spacing-section-gap); color: var(--color-ink-muted); }
+.office-file-details [data-warning]::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+[data-office-file] > svg {
+  width: 36px;
+  height: 40px;
+  padding: var(--spacing-related);
+  background: var(--color-material-file-wash);
+  color: var(--color-material-file-ink);
+  border-radius: var(--radius-control);
+}
+.office-disclosure {
+  display: flex;
+  min-height: var(--spacing-control-size);
+  margin-block: calc((1em - var(--spacing-control-size)) / 2);
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  text-align: start;
+  gap: var(--spacing-related);
+  line-height: 1;
+}
+.office-disclosure svg { flex-shrink: 0; color: var(--color-ink-muted); }
+.office-disclosure:hover { color: var(--color-accent); }
+.office-disclosure:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+.office-instructions {
+  overflow-wrap: anywhere;
+  padding: var(--spacing-section-gap);
+  background: var(--color-panel-page);
+  border-radius: var(--radius-control);
+  color: var(--color-ink-muted);
+}
+.office-instructions > p + p { margin-block-start: var(--spacing-related); }
+.office-settings-page [data-action-group] { flex-wrap: wrap; }
+.office-settings-page .settings-page-footer { flex: none; }
+.office-settings-page .settings-page-footer span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@container workspace-settings (max-width: 780px) {
+  .office-settings-page .settings-page-heading {
+    justify-content: end;
+    padding: var(--spacing-control-gap) var(--settings-inset);
+    background: transparent;
+    border: none;
+  }
+  .office-settings-page .settings-page-heading h3 { display: none; }
+  .office-settings-page .settings-page-scroll { padding-top: var(--spacing-related); }
+}
+@container settings-fields (max-width: 500px) {
+  .office-settings-row { grid-template-columns: minmax(0, 1fr); }
+  .office-settings-row:has(> svg) { grid-template-columns: auto minmax(0, 1fr); }
+  .office-settings-row > :last-child { grid-column: 1 / -1; justify-self: start; justify-content: start; }
+  .office-modes .office-settings-row { padding: var(--spacing-section-gap); }
+}
+@container workspace-settings (max-width: 420px) {
+  .office-settings-page .settings-page-footer:has(> svg) { grid-template-columns: auto minmax(0, 1fr); }
+  .office-settings-page [data-office-return] { grid-column: 1 / -1; }
+}

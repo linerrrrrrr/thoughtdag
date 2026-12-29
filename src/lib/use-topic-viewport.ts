@@ -5,6 +5,7 @@ import { useStore } from '../store';
 import { useCanvasGeometry } from './canvas-geometry-session';
 import { nodeRect, nodesRect } from './frames';
 import { useTopicEdit } from './mind-map';
+import { useTopicBodyEdit } from './mind-map-editing';
 import { foldedMindMapIds, mindMapBranchIds } from './mind-map-layout';
 import { screenZoom, uiToScreen } from './ui-scale';
 import { canvasToolViewport } from './use-canvas-panel-position';
@@ -17,21 +18,22 @@ export function useTopicViewport(canvasRef: RefObject<HTMLDivElement | null>,
   const { id: editingTopic, fitRoot } = useTopicEdit();
   useLayoutEffect(() => {
     const id = fitRoot?.id ?? editingTopic ?? inspectedTopic;
-    if (!id) return;
+    if (!id || (!fitRoot && useTopicEdit.getState().placed === id)) return;
     const flow = rfInstance.current, canvas = canvasRef.current;
     if (!flow || !canvas) return;
     const reveal = () => {
+      if (!fitRoot && useTopicBodyEdit.getState().session) return;
       const graph = useStore.getState();
       const topic = graph.nodes.find(n => n.id === id && n.data.mindMap);
       if (fitRoot) useTopicEdit.setState({ fitRoot: null });
-      if (!topic && editingTopic) useTopicEdit.setState({ id: null });
+      if (!topic && editingTopic) useTopicEdit.setState({ id: null, placed: undefined });
       if (!topic || document.body.classList.contains('tdag-connecting')
         || topic.dragging || useCanvasGeometry.getState().session) return;
       const pane = canvas.getBoundingClientRect();
-      const panel = document.querySelector<HTMLElement>('[data-selection-properties]');
+      const panel = document.querySelector<HTMLElement>('[data-selection-properties], [data-research-panel]');
       const view = panel ? canvasToolViewport(canvas, panel) : { x: 0, y: 0, width: pane.width, height: pane.height };
       const left = Math.max(view.x, uiToScreen(90)), top = Math.max(view.y, uiToScreen(142));
-      // Leave room to start another branch from the exposed side port.
+      // Reserve space for the selected topic and its actions.
       const right = view.x + view.width - Math.min(view.width * 0.2, uiToScreen(panel ? 128 : 48));
       const bottom = view.y + view.height - uiToScreen(60);
       if (right <= left || bottom <= top) return;

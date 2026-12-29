@@ -1,0 +1,41 @@
+.reader-document-column { display: contents; }
+.reader-document-column:has(> [data-reader-ruler]) {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  background: var(--color-surface);
+}
+.reader-ruler {
+  position: relative;
+  flex: none;
+  width: 24px;
+  margin-block: 10px;
+}
+.reader-ruler::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  inset-block: 0;
+  width: 1px;
+  background: var(--color-line);
+}
+.reader-ruler button {
+  position: absolute;
+  inset-inline: 0;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-control);
+}
+.reader-ruler button::before {
+  content: "";
+  height: min(1.5px, 75%);
+  width: 17px;
+  border-radius: var(--radius-control);
+  background: var(--color-accent);
+}
+.reader-ruler button[data-kind="section"]::before { width: 11px; }
+.reader-ruler button[data-kind="highlight"]::before { background: var(--ruler-highlight-color); width: 13px; }
+.reader-ruler button[aria-haspopup]::before { box-shadow: 0 -3px 0 color-mix(in srgb, currentColor 28%, transparent); }
+.reader-ruler button:is(:hover, :focus-visible, [aria-expanded="true"]) { background: var(--color-wash); z-index: 1; }

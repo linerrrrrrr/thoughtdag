@@ -82,7 +82,7 @@ async function checkChineseComposerRow(composer) {
   const toggle = row.locator(bubbleAction);
   assert.equal(await toggle.getAttribute('aria-label'), '显示为聊天气泡');
   assert.equal((await toggle.innerText()).trim(), '', 'Only the bubble icon is painted in the action row');
-  for (const [index, caption] of ['API · 本地', 'Agent 执行', '默认模型'].entries()) {
+  for (const [index, caption] of ['Chat', 'Agent', 'default'].entries()) {
     const label = row.locator(picker[index]).getByText(caption, { exact: true });
     assert.ok(await label.isVisible(), `${caption} is visible`);
     assert.ok(await label.evaluate(element => {

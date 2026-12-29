@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useState, type ComponentType } from 'react';
 import type { Example } from '../example-types';
+import { ReactFlow } from '@xyflow/react';
+import TodoNode from '../../src/components/TodoNode';
+import type { ThoughtNode } from '../../src/types';
 import { CodexVisual } from '../../src/components/CodexVisual';
 import { ConversationLink } from '../../src/components/ConversationLink';
 import ConversationSplit from '../../src/components/ConversationSplit';
@@ -24,6 +27,9 @@ import { beginTask } from '../../src/store/running-tasks';
 import type { Attachment } from '../../src/types';
 import { focusExamples } from './content/focus';
 import { documentExamples } from './content/documents';
+import { researchExamples } from './content/research';
+import { readingExamples } from './content/reading';
+import { videoExamples } from './content/video';
 import Offline from './content/offline';
 import { createPreviewAgentBridge } from './controls/fixtures';
 import { Again, answer, entry, html, makeExampleGraph, nodeId, OpenChild, paragraph, plain, question, ReadingSurface, useNode, webPage } from './content/fixtures';
@@ -61,7 +67,7 @@ function Reader() {
     useStore.setState(s => ({
       nodes: s.nodes.map(n => {
         if (n.id === nodeId) return {...n, data: {...n.data, stepKind: 'file',
-          attachments: [{ ...webPage, extractedText: paragraph, digest: '### 观察方法\n\n午后河岸的树荫更连续。(p.1)', digestBy: '本地示例' }, plain]}};
+          attachments: [{ ...webPage, extractedText: paragraph }, plain]}};
         if (n.id === 'walk-source-1') return {...n, data: {...n.data, stepKind: 'file', attachments: [plain]}};
         return n;
       }),
@@ -189,8 +195,25 @@ const visual = '<body style="font:16px system-ui;padding:16px"><details><summary
 function example(title: string, group: string, description: string, render: ComponentType): Example {
   return { title, group, description, render };
 }
+const todoTypes = { thought: TodoNode };
+function TodoExample({ overview = false }: { overview?: boolean }) {
+  const node = useNode();
+  useLayoutEffect(() => {
+    useStore.setState(state => ({ nodes: state.nodes.map(n => n.id !== nodeId ? n : {
+      ...n, data: { ...n.data, stepKind: 'todo', detailLevel: overview ? 'summary' : 'full', todo: {
+        revision: 1, groups: [{ id: 'route', title: '街区调查', items: [{ id: 'river', title: '记录河岸步行路线', done: false }] }],
+        turns: [{ id: 'walk', index: 0, versions: [{ id: 'v1', question, answer, model: 'example-chat', files: [], parents: [] }] }],
+      } },
+    }) }));
+  }, [overview]);
+  const display: ThoughtNode = { ...node, position: { x: 15, y: 15 }, width: 620, height: 430 };
+  return <div style={{ height: 480 }}><ReactFlow<ThoughtNode> nodes={[{ ...display, type: 'thought' }]}
+    nodeTypes={todoTypes} nodesDraggable={false} zoomOnScroll={false} /></div>;
+}
 const primary: Record<string, Example> = {
-  ...focusExamples, ...documentExamples,
+  TodoBody: entry('待办节点', reading, '在待办节点中展开对话和清单。', TodoExample),
+  TodoOverview: entry('待办概览', reading, '查看清单进度和下一项任务。', () => <TodoExample overview />),
+  ...focusExamples, ...documentExamples, ...readingExamples, ...videoExamples, ...researchExamples,
   CodexVisual: entry('回答中的交互预览', reading, '在回答内展开示例路线，体验沙盒文档的独立交互。', () => <CodexVisual path="walking.html" title="路线观察" html={visual} />),
   ConversationLink: entry('对话内文件链接', reading, '点击查看样例文件，或用右键打开链接操作菜单。', ReaderLink),
   ConversationSplit: entry('问答分隔与拖动', reading, '拖动问题和回答之间的分隔线，改变两段内容的可见高度。', Split),
@@ -267,14 +290,18 @@ function part(key: string, title: string, description: string, selector?: string
 }
 export const contentExamples: Record<string, Example> = {
   ...primary,
+  ReferencePicker: part('TodoBody', '引用文件', '在资料区查看对话可用的文件。', '[data-file-picker]'),
+  TodoModel: part('TodoBody', '待办对话模型', '查看当前待办对话的模型。'),
+  TurnEditor: part('TodoBody', '待办对话编辑', '从已保存的对话进入编辑。', '[data-edit-question]'),
+  TodoEntry: part('TodoBody', '待办对话轮次', '查看该轮问题和回答。'),
   ConversationLinkMenu: entry('对话链接右键菜单', reading, '打开本地文件预览、复制链接或定位到文件所在位置。', () =>
     <OpenChild selector="[data-local-path]" contextMenu><ReaderLink /></OpenChild>),
   FocusMoreMenu: part('FocusPanel', '节点详情更多菜单', '查看节点操作，复制或导出本轮对话。', '[data-export-omit="edit"] button[aria-expanded]'),
   MaterialSwitcherMenu: part('MaterialReader', '阅读器材料切换菜单', '选择另一份材料，阅读器的标题和正文会同步切换。', '[data-reader-material-picker] > button'),
-  ReaderThreadRail: part('MaterialReader', '材料关联讨论栏', '阅读来自该材料的提问，收起后可以用底部讨论标签重新打开。', '[data-grown-chips] button[data-export-reading-label]'),
-  ReaderSelectionActions: entry('选中文字后的提问栏', reading, '选区已就绪，可以输入追问，或将选中文字摘录为画布上的 Markdown 节点。', SelectedPassage),
+  ReaderThreadRail: part('MaterialReader', '材料关联讨论栏', '从讨论列表中打开已有对话，查看关联回答。', '[data-grown-chips] button[data-export-reading-label]'),
+  ReaderSelectionActions: entry('选文摘录', reading, '将选中文字摘录为画布上的 Markdown 节点。', SelectedPassage),
   MaterialClipRegion: part('MaterialReader', '材料区域截取', '在原文上按住鼠标并拖出矩形，松开完成摘录。', '[data-reader-clip-toggle]'),
-  ReaderClipFlight: entry('摘录飞向画布的动画', reading, '从选区操作栏摘录为 Markdown 节点，观察摘录飞向画布。再选一段文字可以重试。', SelectedPassage),
+  ReaderClipFlight: entry('摘录飞向画布的动画', reading, '点「摘到画布」，观察摘录飞向画布。再选一段文字可以重试。', SelectedPassage),
   FilePreview: part('ConversationLink', '文件链接预览窗', '浏览链接指向的本地示例并关闭预览。', '[data-local-path]'),
   ResizableConversation: part('ConversationSplit', '问答阅读分隔线', '拖动或用键盘调整问题与回答的阅读比例。'),
   PageFrame: part('HtmlMaterialView', '网页材料页面框', '在独立的文档页面里滚动和选取文字。'),
@@ -287,12 +314,11 @@ export const contentExamples: Record<string, Example> = {
   Paragraph: entry('带交互预览的回答段落', reading, '阅读正文并展开段落中嵌入的路线说明。', VisualParagraph),
   Pre: entry('Markdown 预格式块', reading, '查看代码与流程图使用的两种预格式内容。', md(blocks + '\n\n' + chart)),
   Table: entry('Markdown 表格', reading, '对照每条路线的长度和遮荫记录。', md('| 路线 | 长度 | 遮荫 |\n| --- | ---: | --- |\n| 河岸 | 180 m | 连续 |\n| 市集 | 120 m | 间断 |')),
-  DigestBody: part('MaterialReader', '材料导读与页码引用', '点击导读中的页码标签，回到原文的位置。', 'button[aria-pressed]', '导读'),
   ImageFigure: entry('阅读器图片画幅', reading, '在阅读器中查看原图，调整缩放或框选局部。', ImageReader),
   ReaderOverlay: part('MaterialReader', '材料阅读面板', '切换原文与文本视图，在面板中滚动阅读。'),
   Output: part('NotebookCells', '笔记本执行结果', '对照代码单元和本地文件保存的输出值。'),
-  PdfComment: part('PdfDocumentView', 'PDF 批注编辑器', '修改已有批注，保存或取消编辑。', '[data-pdf-comment-pin]'),
-  PdfOriginalPage: part('PdfDocumentView', 'PDF 原始页面', '阅读原生分页文本，并点开现有批注。'),
+  PdfComment: part('PdfDocumentView', 'PDF 批注编辑器', '选择评论工具，点击高亮文字查看或编辑评论。', '[data-pdf-mode="comment"]'),
+  PdfOriginalPage: part('PdfDocumentView', 'PDF 原始页面', '阅读原生分页文本，切换评论模式查看批注。'),
   PdfPageSurface: part('PdfDocumentView', 'PDF 页面图像与文本层', '选取页面文字，或使用高亮工具标记原文。'),
   ProjectUuid: part('ProjectSwitcher', '画布唯一标识', '点项目名称下方的 UUID，复制画布标识。', '[data-project-switcher] button'),
   AttachmentHost: part('SentQuestionAttachments', '打开附件', '从已发送的问题查看附件。', '[data-attachment-open]'),

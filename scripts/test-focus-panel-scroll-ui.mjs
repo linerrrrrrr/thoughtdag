@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { assertVisibleFocus } from './fixtures/control-layout.mjs';
+import { assertVisualGap, visualGap } from './fixtures/visual-spacing.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -250,6 +252,88 @@ const fixedPointerRegression = async () => {
   check('A small manual upward wheel during generation suspends following before the next chunk');
 };
 
+const handoffRegression = async () => {
+  await seed(shortQuestion, shortAnswer);
+  const record = question().locator('[data-handoff-line]');
+  const tools = record.locator('[data-handoff-toggle]');
+  const thinking = record.locator('[data-handoff-think-toggle]');
+  const tip = page.locator('.tdag-tooltip');
+  const hint = '后续提问不会带入工具记录，也不会附加其中的文件名或路径。';
+  const steps = ['first', 'second'].map(id => ({ id, name: 'tool: Read', type: 'text/plain', content: 'result' }));
+  assert.equal(await record.count(), 0);
+  await patch({ attachments: steps, excludedAttachmentIds: ['first', 'second'], reasonings: ['First', 'Second'],
+    responses: [shortAnswer, 'Second version'] });
+  await waitLayout();
+  assert.ok(!(await record.innerText()).includes(hint));
+  const scale = await record.evaluate(el => el.currentCSSZoom);
+  const row = record.locator('.handoff-row').first();
+  const buttons = await visualGap(tools, thinking, { scale });
+  const label = await visualGap(row.locator('svg'), row.locator('.handoff-label span').first(), { axis: 'x', scale });
+  assertVisualGap('Space between the two handoff buttons', buttons, 4, 2);
+  assertVisualGap('Tool icon to label', label, 10, 2);
+  const resting = await tools.boundingBox();
+  assert.ok(resting.height / scale >= 31);
+  await tools.hover();
+  await tip.waitFor();
+  assert.equal(await tip.innerText(), hint);
+  const box = await tip.boundingBox();
+  assert.ok(box.y + box.height <= resting.y, 'The tool hint leaves the thinking control visible');
+  await thinking.hover();
+  await page.getByRole('tooltip').filter({ hasText: '不会带入当前回答版本的思考内容' }).waitFor();
+  await page.mouse.move(10, 10);
+  await tip.waitFor({ state: 'hidden' });
+  await thinking.focus();
+  await page.keyboard.press('Shift+Tab');
+  await tip.waitFor();
+  assert.equal(await tip.innerText(), hint);
+  assert.equal(await tools.evaluate(el => el.matches(':focus-visible')), true);
+  await page.keyboard.press('Tab');
+  await page.getByRole('tooltip').filter({ hasText: '思考内容' }).waitFor();
+  await page.keyboard.press('Space');
+  await tip.waitFor({ state: 'hidden' });
+  assert.equal(await thinking.getAttribute('aria-pressed'), 'true');
+  assert.equal(await tools.getAttribute('aria-pressed'), 'false');
+  await tools.click();
+  assert.equal(await tools.getAttribute('aria-pressed'), 'true');
+  near((await tools.boundingBox()).width, resting.width, 'Toggle labels keep the same hit area');
+  await page.evaluate(() => window.__store.getState().undo());
+  assert.equal(await tools.getAttribute('aria-pressed'), 'false');
+  assert.equal(await thinking.getAttribute('aria-pressed'), 'true');
+  await page.evaluate(() => window.__store.getState().undo());
+  assert.equal(await thinking.getAttribute('aria-pressed'), 'false');
+  await page.evaluate(() => window.__store.getState().redo());
+  await page.evaluate(id => window.__store.getState().navigateVersion(id, 'next'), id);
+  assert.equal(await thinking.getAttribute('aria-pressed'), 'false');
+  await thinking.click();
+  await page.evaluate(id => window.__store.getState().deleteVersion(id, 0), id);
+  assert.deepEqual((await state()).reasoningForwarded, [true]);
+  await page.evaluate(() => window.__ui.getState().setExplicitContextOnly(true));
+  assert.ok(await tools.isDisabled() && await thinking.isDisabled());
+  assert.equal(await thinking.getAttribute('aria-pressed'), 'false');
+  await page.evaluate(() => window.__ui.getState().setExplicitContextOnly(false));
+  assert.equal(await thinking.getAttribute('aria-pressed'), 'true');
+  await patch({ excludedAttachmentIds: ['first'] });
+  assert.equal(await tools.getAttribute('aria-pressed'), 'mixed');
+  await tools.click();
+  assert.equal(await tools.getAttribute('aria-pressed'), 'true');
+  await patch({ attachments: [], reasonings: undefined, reasoningTokens: [1324] });
+  assert.equal(await tools.count(), 0);
+  assert.ok(await thinking.isDisabled());
+  const disabledBox = await thinking.boundingBox();
+  near(disabledBox.width, resting.width, 'The dashed border keeps the same button width');
+  assert.equal(await thinking.evaluate(el => getComputedStyle(el).borderTopStyle), 'dashed');
+  await thinking.hover();
+  await page.getByRole('tooltip').filter({ hasText: '没有可传递的文字' }).waitFor();
+  assert.ok(!(await record.innerText()).includes('没有可传递的文字'));
+  await page.mouse.move(10, 10);
+  await tip.waitFor({ state: 'hidden' });
+  await patch({ agentActivities: [[{ id: 'summary', kind: 'reasoning', text: 'Public summary', status: 'completed', startedAt: 0 }]] });
+  assert.ok(await thinking.isEnabled());
+  assert.notEqual(await thinking.evaluate(el => getComputedStyle(el).borderTopStyle), 'dashed');
+  assert.match(await record.innerText(), /思考摘要/);
+  check('Handoff hints, independent toggles, undo, versions and count-only imports');
+};
+
 const sessionScrollRegression = async () => {
   await seed(longQuestion, longAnswer);
   await patch({
@@ -319,6 +403,7 @@ try {
     await writeFile(resultsPath, JSON.stringify({ checks, measurements, errors, writes }, null, 2));
     console.log(`${checks.length} fixed-pointer scroll checks passed.`);
   } else {
+  await handoffRegression();
   await seed(shortQuestion, shortAnswer);
   const compact = await layout();
   near(compact.panelTop, 0, 'The short-details frame touches the canvas top edge');
@@ -552,6 +637,19 @@ try {
   assert.ok(narrow.q.content > wide.q.content, JSON.stringify({ wide, narrow }));
   near(narrow.panelHeight, narrow.viewportHeight, 'A narrow panel preserves the full-height frame');
   await checkTabLayout('Narrow panel');
+  const excerpt = '提前约40分钟，已核对 2 次。';
+  const entry = { id: 'source', kind: 'turn', runner: 'fixture-tool', text: excerpt, tokens: 21 };
+  const recallEnabled = await page.evaluate(() => window.__ui.getState().recallEnabled);
+  await page.evaluate(() => window.__ui.setState({ recallEnabled: true }));
+  await patch({ recallItems: [{ ...entry, at: '2026-12-10T23:30:00-08:00' }, { ...entry, id: 'undated' }] });
+  await tab('materials').click();
+  const tags = panel().locator('[data-recall-section] [data-recall-source-tag]');
+  await tags.first().waitFor();
+  assert.deepEqual(await tags.allTextContents(), ['fixture-tool · 2026 年 12 月 10 日', 'fixture-tool']);
+  assert.equal(await tags.first().locator('time').getAttribute('datetime'), '2026-12-10');
+  assert.equal(await materials.getByText(excerpt, { exact: true }).first().textContent(), excerpt);
+  assert.ok(await materials.locator('[data-recall-source]').evaluateAll(rows => rows.every(row => row.scrollWidth <= row.clientWidth + 1)));
+  await tab('conversation').click();
   await page.evaluate(async () => {
     (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark');
     (await window.__importLive('/src/i18n/index.ts')).useI18n.getState().setLang('en');
@@ -561,6 +659,10 @@ try {
   await page.screenshot({ path: `${output}/narrow-dark-panel.png` });
   await panel().getByRole('tab', { name: 'Materials' }).click();
   await panel().getByRole('tabpanel', { name: 'Materials' }).getByText('No attachments.', { exact: true }).waitFor();
+  assert.equal(await tags.first().textContent(), 'fixture-tool · Dec 10, 2026');
+  await patch({ recallItems: undefined });
+  await page.evaluate(recallEnabled => window.__ui.setState({ recallEnabled }), recallEnabled);
+  check('Narrow materials preserve mixed source text, localize recorded days and omit missing dates');
   await panel().getByRole('tab', { name: 'Conversation' }).click();
   check('Changing panel width refreshes wrapped-content height without exceeding the viewport');
 
@@ -568,15 +670,82 @@ try {
   await seed(longQuestion, longAnswer);
   await panel().locator('[data-node-metadata-toggle]').click();
   await panel().locator('[data-node-summary-input]').fill('低窗口内保存的摘要草稿。\n'.repeat(10));
-  await panel().locator('[data-node-metadata-save]').scrollIntoViewIfNeeded();
+  // The footer follows the fields at every width. Tab must reveal it inside the prelude.
+  await panel().locator('[data-node-summary-input]').evaluate(el => el.scrollIntoView({ block: 'end' }));
   await waitLayout();
+  const summaryEnd = await panel().locator('.focus-panel-prelude').evaluate(el => {
+    const rect = el.getBoundingClientRect(), field = el.querySelector('[data-node-summary-input]').getBoundingClientRect();
+    return { scroll: el.scrollTop, bottom: rect.bottom, fieldBottom: field.bottom };
+  });
+  assert.ok(summaryEnd.scroll > 0 && summaryEnd.fieldBottom <= summaryEnd.bottom + 1, JSON.stringify(summaryEnd));
+  near((await scrolls()).page.top, 0, 'Revealing the last line of the summary scrolls only the metadata');
+  const footer = panel().locator('[data-node-metadata] [data-action-group="inline"]');
+  const actions = footer.locator('button:enabled');
+  const enabled = await actions.count();
+  assert.ok(enabled >= 2);
+  for (let i = 0; i < enabled; i++) {
+    await page.keyboard.press('Tab');
+    await waitLayout();
+    await assertVisibleFocus(actions.nth(i), 'Low panel metadata action ' + i, { paintedOutline: true });
+  }
+  assert.ok(await panel().locator('[data-node-metadata-save]').evaluate(el => document.activeElement === el));
   const smallMetadata = await panel().locator('.focus-panel-prelude').evaluate(el => {
     const rect = el.getBoundingClientRect(), save = el.querySelector('[data-node-metadata-save]').getBoundingClientRect();
     return { top: rect.top, bottom: rect.bottom, saveTop: save.top, saveBottom: save.bottom, scroll: el.scrollTop };
   });
-  assert.ok(smallMetadata.scroll > 0 && smallMetadata.saveTop >= smallMetadata.top - 1 && smallMetadata.saveBottom <= smallMetadata.bottom + 1, JSON.stringify(smallMetadata));
+  assert.ok(smallMetadata.scroll > summaryEnd.scroll && smallMetadata.saveTop >= smallMetadata.top - 1
+    && smallMetadata.saveBottom <= smallMetadata.bottom + 1, JSON.stringify(smallMetadata));
   near((await scrolls()).page.top, 0, 'Revealing metadata Save cannot scroll the fixed outer container');
   await checkTabLayout('Expanded metadata in a low viewport');
+  await setScrolls({ question: 17, answer: 36 });
+  // Track actual glyphs in both scrollports independently of the app's bookmark.
+  const verifyResize = async heights => {
+    const saved = await scrolls();
+    assert.ok(saved.question.top > 0 && saved.answer.top > 0);
+    const lines = await panel().evaluateHandle(el => ['question', 'answer'].map(which => {
+      const view = el.querySelector('[data-conversation-split-' + which + ']');
+      const text = view.querySelector(which === 'question' ? '[data-conversation-user-message]' : '.focus-assistant-message');
+      const box = view.getBoundingClientRect(), body = text.getBoundingClientRect();
+      const caret = document.caretPositionFromPoint(Math.max(box.left, body.left) + 12, Math.max(box.top, body.top) + 12);
+      const node = caret?.offsetNode;
+      if (!(node instanceof Text) || !text.contains(node) || !node.length) throw new Error('Missing text in ' + which);
+      const range = document.createRange(), start = Math.min(caret.offset, node.length - 1);
+      range.setStart(node, start);
+      range.setEnd(node, start + 1);
+      const rect = range.getBoundingClientRect();
+      return { which, view, range, ratio: (rect.top + rect.height / 2 - box.top) / box.height };
+    }));
+    for (const height of heights) {
+      await page.setViewportSize({ width: 1200, height });
+      await waitLayout();
+      const save = panel().locator('[data-node-metadata-save]');
+      await assertVisibleFocus(save, 'Panel action after resizing to ' + height, { paintedOutline: true });
+      assert.ok(await save.evaluate(control => {
+        const viewport = control.closest('[data-disclosure-viewport]').getBoundingClientRect();
+        const button = control.getBoundingClientRect();
+        return document.activeElement === control && button.top >= viewport.top - 1 && button.bottom <= viewport.bottom + 1;
+      }), 'Keep a previously focused Save visible through height changes');
+      const current = await scrolls();
+      near(current.page.top, 0, 'Resizing must only scroll the prelude');
+      const offsets = await lines.evaluate(entries => entries.map(({ which, view, range, ratio }) => {
+        const rect = range.getBoundingClientRect(), box = view.getBoundingClientRect();
+        return { which, height: rect.height, delta: rect.top + rect.height / 2 - box.top - ratio * box.height };
+      }));
+      for (const line of offsets) {
+        assert.ok(line.height > 0);
+        near(line.delta, 0, line.which + ' must keep the same line at ' + height, 1.5);
+        if (height === 420) near(current[line.which].top, saved[line.which].top, line.which + ' must not drift after a round trip');
+      }
+    }
+    await lines.dispose();
+  };
+  await verifyResize([310, 660, 286, 420, 310, 660, 286, 420]);
+  await wheel(question(), 236);
+  await wheel(answer(), 375);
+  const moved = await scrolls();
+  assert.ok(moved.question.top > 100 && moved.answer.top > 200, 'A new wheel gesture takes precedence over previous lines');
+  await verifyResize([660, 286, 420]);
+  check('Resizing preserves both reading lines and an already focused action, including after new wheel gestures');
   await panel().locator('[data-node-metadata-cancel]').click();
   const inspectAttachments = Array.from({ length: 8 }, (_, i) => ({
     id: `inspect-${i}`, name: `inspection-${i}.txt`, type: 'text/plain', size: 12, content: `Evidence ${i}`,

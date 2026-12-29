@@ -1,16 +1,18 @@
-import { useState, useRef, useEffect, useLayoutEffect, useContext, type CSSProperties } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useContext } from 'react';
+import { flushSync } from 'react-dom';
 import { conclusionOf } from '../lib/turn-insight';
 import { codexVisualCaption, isCodexVisualAnswer } from '../lib/codex-visuals';
 import { useReactFlow, type NodeProps } from '@xyflow/react';
 import { useBatchedNodeInternals } from '../lib/use-batched-node-internals';
-import { AlertTriangle, Archive, BookOpen, Brain, ChevronDown, ChevronRight, Ellipsis, Globe, Loader2, Minimize2, RefreshCw, Square, Trash2, Pencil } from 'lucide-react';
+import { AlertTriangle, Archive, BookOpen, Globe, Loader2, RefreshCw, Square, Pencil } from 'lucide-react';
 import 'katex/dist/katex.min.css';
 
 import type { ThoughtNode as ThoughtNodeType } from '../types';
 import { useStore } from '../store';
-import { confirmNodeDeletion } from '../lib/node-deletion';
-import { staleHiddenByJudge, currentStaleVerdict } from '../lib/stale-judge';
-import { setNodeDetail, useNodeDetail } from '../lib/node-detail';
+import { NodeHeaderActions, NodeHeaderFold } from './NodeHeaderControls';
+import { staleHiddenByJudge } from '../lib/stale-judge';
+import { useNodeDetail } from '../lib/node-detail';
+import { locateCanvasNode } from '../lib/canvas-node-navigation';
 import { isImeComposing, activeSummary, formatStamp } from '../utils';
 import { questionPresentation } from '../lib/question-presentation';
 import { clipboardFilePaste } from '../lib/clipboard-files';
@@ -20,16 +22,13 @@ import NodeHighlightsSection from './NodeHighlightsSection';
 import { useUiStore, toast } from '../lib/ui-store';
 import QuestionComposerBar from './QuestionComposerBar';
 import { focusComposerBackground } from '../lib/editor-focus';
-import ToolProgressLine from './ui/ToolProgressLine';
+import AnswerProgress from './ui/AnswerProgress';
 import { NodeExecutionBadge } from './ui/NodeExecutionPicker';
 import { AnswerMarkdown } from './Markdown';
 import { activeWebReferences } from '../lib/web-references';
 import NodeOverview from './NodeOverview';
 import OverviewRuler from './OverviewRuler';
 import NodeDetailsButton from './NodeDetailsButton';
-import NodeChatButton from './NodeChatButton';
-import SideChatMarks from './SideChatMarks';
-import NodeContextMenu from './NodeContextMenu';
 import { nodeShellMetrics } from '../lib/node-shell-metrics';
 import { dockDimensionStyles } from '../lib/canvas-dimensions';
 import { nodeHeaderFocusTarget } from '../lib/node-header-focus';
@@ -37,8 +36,10 @@ import NodeConnectionHandles from './NodeConnectionHandles';
 import NodeResizeControls from './NodeResizeControls';
 import { isConversationStart, isStructuralEdge } from '../lib/graph';
 import { getNodeDisplayName, getNodeNameSource } from '../lib/node-display-name';
-import { displayModelName } from '../lib/model-sources';
-import { useDraftModelUnavailable } from '../lib/use-models';
+import { headerModelParts } from '../lib/model-sources';
+import { effortName } from '../lib/agent-effort';
+import { connectionHint, joinParts } from '../lib/model-connections';
+import { getCachedModels, useDraftModelUnavailable } from '../lib/use-models';
 import NodeMetadataEditor from './NodeMetadataEditor';
 import NodeTokenUsage from './NodeTokenUsage';
 import NodeContextSources from './NodeContextSources';
@@ -59,12 +60,13 @@ import { shownGuidance } from '../lib/prompt-queue/canvas-data';
 import { animateQueuedNodeOpening, takeQueueOpening } from '../lib/prompt-queue/motion';
 import './ConversationNodeSplit.css';
 import { ApprovalCard } from './ui/ApprovalCard';
-import { AgentTrace } from './ui/AgentTrace';
 import { AgentActivityView, AnswerWorkSummary } from './ui/AgentActivityView';
 import { activeAgentActivity, originalQuestionBeforeInstructions } from '../lib/agent-activity';
-import { displayedAgentContinuation, isStoppedPlaceholder } from '../lib/node-execution';
+import { displayedAgentContinuation, isStoppedPlaceholder, recordedAnswerModel } from '../lib/node-execution';
 import { AgentRerunButton } from './ui/AgentRerunButton';
-import { MessageCopyButton, ResponseVersions } from './ui/ResponseActions';
+import { DeleteResponseVersion, MessageCopyButton, ResponseVersions } from './ui/ResponseActions';
+import { SideChatActions } from './side-chat/SideChatActions';
+import { SideChatSlot } from './side-chat/SideChatSlot';
 import { SquareTerminal } from 'lucide-react';
 import { useT, fmt } from '../i18n';
 import { isViewerMode } from '../lib/viewer';
@@ -74,16 +76,20 @@ import { useQuestionExecutionDraft } from '../lib/use-question-execution-draft';
 import { nodeDraftKey } from '../lib/node-draft-key';
 import { useProjects } from '../store/projects';
 import { condenseGuard } from '../lib/condense-guard';
-import { fitQuestionTextarea, measureConversationContentHeight, measureDraftCardHeight, recordedNodeWidth, registerNodeContentHeightMeasure } from '../lib/node-content-height';
+import { conversationMinHeight, fitQuestionTextarea, measureConversationContentHeight, measureDraftCardHeight, recordedNodeWidth, registerNodeContentHeightMeasure } from '../lib/node-content-height';
 import { useNodeShellSize } from '../lib/use-node-shell-size';
 import { ownsResizeMeasurement } from '../lib/canvas-geometry-session';
 import { useStableNodeViewHeight } from '../lib/use-stable-node-view-height';
 import { useStreamFollow } from '../lib/use-stream-follow';
 
+function headerModelHint(id: string, parts = headerModelParts(id), effort?: string) {
+  return joinParts([parts.source, parts.mode].filter(Boolean).join(' '), parts.name, effort,
+    connectionHint(id, getCachedModels()));
+}
+
 // Camera and resize controls change presentation, not the active editing task.
 const isGeometryControl = (target: EventTarget | null) => target instanceof Element
   && !!target.closest('.react-flow__resize-control, .react-flow__controls, [data-conversation-divider]');
-const stopMenuEvent = (event: React.SyntheticEvent) => event.stopPropagation();
 
 // Publish the cards measured in one frame together. A separate store write
 // per card would lay out the entire graph again for each new height.
@@ -125,13 +131,14 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const projectId = useProjects(state => state.activeId);
   const questionEditKey = nodeDraftKey('question-edit', projectId, id);
   const responseEditKey = nodeDraftKey('response-edit', projectId, id);
-  const streamRef = useStreamFollow(data.isLoading, responseEditKey);
   const [editValue, setEditValue] = useSessionDraft(questionEditKey, data.initialDraftText ?? data.question);
   const [editResponseValue, setEditResponseValue] = useSessionDraft(responseEditKey, data.response);
-  const [metadataEditing, setMetadataEditing] = useState(false);
+  // Opening the summary is a local edit, independent of the full reading height.
+  const [metadataOrigin, setMetadataOrigin] = useState<'overview' | 'full' | null>(null);
+  const metadataEditing = metadataOrigin !== null;
+  const [highlightsOpen, setHighlightsOpen] = useState(false);
+  const [workVersion, setWorkVersion] = useState<number | null>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
-  const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number } | null>(null);
-  const headerMenuButton = useRef<HTMLButtonElement>(null);
   const { width: configuredWidth, height: configuredHeight } = useNodeShellSize(id);
   const nodeRef = useRef<HTMLDivElement>(null);
   const questionTaRef = useRef<HTMLTextAreaElement>(null);
@@ -173,19 +180,47 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   // Detail and selection never own an editing session. Only active editors
   // pin the working card; an idle draft (including an unsent first question)
   // follows the shared zoom tier. Live approval cards stay visible.
-  const hasOpenQuestion = !!data.isLoading && (data.pendingApprovals ?? []).some((p) => !p.answered);
+  const pendingRequestId = data.isLoading ? data.pendingApprovals?.find(p => !p.answered)?.id : undefined;
+  const hasOpenQuestion = pendingRequestId != null;
+  const boundedRequest = hasOpenQuestion && configuredHeight != null;
+  const streamRef = useStreamFollow(data.isLoading && !hasOpenQuestion, responseEditKey);
+  useLayoutEffect(() => {
+    if (pendingRequestId == null) return;
+    // Reveal the request inside the answer, without moving the canvas or
+    // taking focus away from a draft. Streaming must not pull it offscreen.
+    const request = nodeRef.current?.querySelector<HTMLElement>(`[data-approval-card="${CSS.escape(pendingRequestId)}"]`);
+    const column = request?.closest<HTMLElement>('[data-continuous-reading]');
+    const pane = column ?? request?.closest<HTMLElement>('[data-conversation-split-answer]');
+    if (!request || !pane) return;
+    const bounds = pane.getBoundingClientRect();
+    if (bounds.height) pane.scrollTop += (request.getBoundingClientRect().top - bounds.top) * pane.offsetHeight / bounds.height;
+    // The shared scroller becomes a clipped split again after the decision.
+    if (column) return () => { column.scrollTop = 0; };
+  }, [pendingRequestId, boundedRequest]);
   const protectWorkingCard = questionEditActive || editingResponseHere || metadataEditing || modelMenuOpen
     || hasOpenQuestion;
   const isCollapsed = data.isCollapsed && !fullDetail && !protectWorkingCard;
   const zoomedOut = mapMode && !protectWorkingCard;
   const overview = zoomedOut || isCollapsed;
-  const fitContentHeight = data.fitContentHeight === true && configuredHeight == null;
+  const metadataOnly = metadataOrigin === 'overview' && !hasOpenQuestion && !questionEditActive && !editingResponseHere;
+  const reading = !overview && !metadataOnly;
+  const workOpen = workVersion !== null && workVersion === data.responseIndex && !data.isLoading && reading;
+  if (workVersion !== null && !workOpen) setWorkVersion(null);
+  if (highlightsOpen && !reading) setHighlightsOpen(false);
+  const fitContentHeight = reading && data.fitContentHeight === true && configuredHeight == null;
   // In fit mode metadata and highlights both participate in the natural
   // height. Only replacing the question or answer needs a reading snapshot.
-  const viewHeight = useStableNodeViewHeight(nodeRef, !overview && configuredHeight == null,
+  const viewHeight = useStableNodeViewHeight(nodeRef, reading && configuredHeight == null,
     [id, data.question, editingQuestionHere ? editValue : bubbleText, !editingQuestionHere && draftBubble, data.response, data.responseIndex, data.isLoading, overview, connectionLayout, fitContentHeight,
       data.attachments?.length], configuredWidth,
-    !!((metadataEditing && !fitContentHeight) || questionEditActive || editingResponseHere), fitContentHeight);
+    !!((metadataEditing && !fitContentHeight) || questionEditActive || editingResponseHere), fitContentHeight,
+    { open: highlightsOpen || workOpen, measured: height });
+  const disclosure = (open: boolean, change: () => void) => ({
+    open, toggle: () => {
+      if (!open && !fitContentHeight) viewHeight.capture();
+      change();
+    },
+  });
   // Glyph tier: the node collapses to one seal — the thinking's skeleton
   const glyphTier = zoomTier === 'glyph' && zoomedOut;
   // Handles move to hug the seal at glyph tier — tell React Flow to re-measure
@@ -223,7 +258,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       // the largest limit observed for this content and width so collapsing
       // highlights, reasoning or activity cannot permanently shrink the card.
       const ceiling = contentCeiling.current!;
-      ceiling.height = Math.max(ceiling.height, 240, measured);
+      ceiling.height = Math.max(ceiling.height, conversationMinHeight, measured);
       return ceiling.height;
     };
     let frame: number | undefined;
@@ -251,8 +286,6 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   }, [id, data.question, data.response, data.responseIndex, data.isLoading, awaiting, draftBubble, editingQuestionHere, editingResponseHere, metadataEditing, zoomedOut, isCollapsed, configuredWidth, configuredHeight, connectionLayout]);
   // Upstream changed since this answer was written (see recomputeStaleness)
   const isStale = useStore((s) => s.staleIds.includes(id) && !staleHiddenByJudge(s, id));
-  const staleVerdict = useStore((s) => currentStaleVerdict(s, id));
-  const staleTitle = staleVerdict ? fmt(t('node.staleJudged'), { p: staleVerdict.p.toFixed(2) }) : t('node.staleTitle');
   // Lit while its condense-dialog segment row is hovered — the list points,
   // the canvas answers.
   const condenseLit = useUiStore((s) => s.condenseHighlightIds.includes(id));
@@ -302,7 +335,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const highlighter = useTextHighlighter({
     nodeId: id,
     scopeKey: conversationHighlightScope(id, data),
-    enabled: canHighlightConversation(data) && !zoomedOut && !isCollapsed,
+    enabled: canHighlightConversation(data) && reading,
     surfaceRef: nodeRef,
   });
 
@@ -311,6 +344,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
     if (isViewerMode) return;
     // Editing mid-generation is ambiguous by design: stop first, then edit.
     if (data.isLoading) { toast('info', t('question.lockedWhileGenerating')); return; }
+    viewHeight.capture();
     setEditValue(useUiStore.getState().drafts[questionEditKey] ?? data.initialDraftText ?? data.question);
     setEditing(id, true);
   };
@@ -318,6 +352,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   // The footer opens the editor. Double-click stays available for selecting a word in the answer.
   const startEditResponse = () => {
     if (isViewerMode) return;
+    viewHeight.capture();
     setResponseReadingHeight(nodeRef.current?.querySelector('[data-conversation-split-answer]')?.clientHeight ?? 0);
     const draft = useUiStore.getState().drafts[responseEditKey] ?? data.response;
     setEditResponseValue(draft);
@@ -395,11 +430,10 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const handleCitationClick = (event: React.MouseEvent) => {
     if (highlighter.active || window.getSelection()?.toString()) return;
     const target = (event.target as HTMLElement).closest?.('[data-node-cite]')?.getAttribute('data-node-cite');
-    const cited = target ? rf.getNode(target) : undefined;
-    if (!target || !cited) return;
+    if (!target || !rf.getNode(target)) return;
     event.stopPropagation();
     setSelectedNodeId(target);
-    rf.setCenter(cited.position.x + 260, cited.position.y + 110, { zoom: rf.getZoom(), duration: 300 });
+    void locateCanvasNode(rf, target, { duration: 300 });
   };
   // The canvas overview leads with a name; summaries are quiet close-range previews.
   const generatedSummary = activeSummary(data);
@@ -413,13 +447,17 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const nodeName = getNodeDisplayName(namingData, nameFallback);
   const nodeNameSource = getNodeNameSource(namingData, nameFallback);
   // Version navigation changes the displayed author. A pin describes the next generation.
-  const generatedModel = !data.isLoading ? data.generatedBy?.[data.responseIndex] : undefined;
+  const recorded = recordedAnswerModel(data);
   const references = activeWebReferences(data);
-  const headerModel = data.isLoading || (!data.response && !data.responses.length) ? data.model : generatedModel;
-  const authorLabel = headerModel && displayModelName(headerModel);
-  const shortAuthorLabel = headerModel && displayModelName(headerModel, headerModel.split('/').pop());
-  const modelHint = generatedModel && data.model && generatedModel !== data.model
-    ? `${authorLabel}\n${fmt(t('node.pinnedModel'), { m: displayModelName(data.model) })}` : authorLabel;
+  const live = data.isLoading ? data.liveGeneration : undefined;
+  const headerModel = live?.model ?? (data.isLoading || (!data.response && !data.responses.length) ? data.model : recorded?.model);
+  const author = headerModel ? headerModelParts(headerModel) : undefined;
+  const level = live?.effort ?? recorded?.effort;
+  const effort = level && effortName(level);
+  const sourceLabel = author && headerModel ? headerModelHint(headerModel, author, effort) : undefined;
+  const differentPin = recorded && recorded.model !== data.model ? data.model : undefined;
+  const modelHint = differentPin
+    ? `${sourceLabel}\n${fmt(t('node.pinnedModel'), { m: headerModelHint(differentPin) })}` : sourceLabel;
   const takeawayType = data.summaryTypes?.[data.responseIndex] ?? undefined;
   const takeawayConfidence = data.summaryTypeConfidences?.[data.responseIndex] ?? undefined;
   const conclusive = data.summaryConclusiveness?.[data.responseIndex] ?? undefined;
@@ -452,36 +490,49 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
     const input = questionTaRef.current;
     const card = nodeRef.current;
     if (!input || !card) return;
-    const fit = () => {
+    const measure = () => {
       const multiline = fitQuestionTextarea(input);
-      setDraftCardHeight(multiline && hasQuestionDraft && configuredHeight != null
-        ? measureDraftCardHeight(card) : 0);
+      return multiline && hasQuestionDraft && configuredHeight != null ? measureDraftCardHeight(card) : 0;
     };
-    fit();
+    let measured = measure();
+    setDraftCardHeight(measured);
     // Zoom and manual width changes can rewrap the same draft without an input event.
     const column = input.closest<HTMLElement>('.conversation-node-content');
     if (!column) return;
     let width = column.clientWidth;
-    const observer = new ResizeObserver(() => {
-      if (column.clientWidth === width) return;
-      width = column.clientWidth;
-      fit();
-    });
+    const refit = () => {
+      const nextWidth = column.clientWidth;
+      if (nextWidth === width) return;
+      width = nextWidth;
+      const next = measure();
+      if (next === measured) return;
+      measured = next;
+      flushSync(() => setDraftCardHeight(next));
+    };
+    const observer = new ResizeObserver(refit);
     observer.observe(column);
-    return () => observer.disconnect();
+    // A wrapped draft can grow past the saved height. Its menu measures the
+    // trigger in requestAnimationFrame, before ResizeObserver is delivered.
+    // Only an open composer needs the earlier measurement on a scale change.
+    const canvas = modelMenuOpen && card.closest<HTMLElement>('.react-flow');
+    const beforeMenu = canvas ? new MutationObserver(refit) : undefined;
+    if (canvas) beforeMenu?.observe(canvas, { attributes: true, attributeFilter: ['style'] });
+    return () => { observer.disconnect(); beforeMenu?.disconnect(); };
   }, [editValue, editingQuestionHere, overview, splitEnabled, hasQuestionDraft, configuredHeight, configuredWidth,
-    connectionLayout, data.attachments?.length]);
+    connectionLayout, data.attachments?.length, modelMenuOpen]);
   const writingQuestion = editingQuestionHere && hasQuestionDraft;
   const extendedHeight = writingQuestion && configuredHeight != null && draftCardHeight > configuredHeight
     ? draftCardHeight : undefined;
   const heldHeight = writingQuestion && !metadataEditing ? undefined : viewHeight.height;
-  const fixedHeight = overview ? data.overviewResizeHeight : extendedHeight ?? configuredHeight ?? heldHeight;
+  // Keep fixed cards within their saved bounds while a decision is pending.
+  // One scrollable column reserves the minimum working space on short cards.
+  const fixedHeight = overview ? data.overviewResizeHeight : metadataOnly || hasOpenQuestion ? undefined : extendedHeight ?? configuredHeight ?? heldHeight;
   const bubbleButton = editingQuestionHere && <QuestionBubbleButton nodeId={id} editButton={questionEditButtonRef}
     label={t('question.showBubble')} revealFullCard={mapMode || (data.isCollapsed && !fullDetail)} />;
   const questionInput = editingQuestionHere && (
     <div className="question-composer-content nodrag nopan nowheel" data-cursor="text">
       <QuestionAttachments nodeId={id} />
-      <textarea
+      <textarea data-editor="embedded"
         value={editValue}
         onChange={(e) => setEditValue(e.target.value)}
         onPaste={(event) => {
@@ -501,24 +552,28 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       />
     </div>
   );
-  const toggleBody = () => zoomedOut ? setNodeDetail(id, 'full') : fullDetail ? setNodeDetail(id, 'summary') : toggleCollapse(id);
-  const canDelete = !isViewerMode;
+  // Read the live fold state on every activation, including several clicks
+  // before the next paint. A temporary editor can only return to its overview.
+  const temporaryDetail = protectWorkingCard && (mapMode || (!fullDetail && data.isCollapsed));
+  const toggleBody = hasOpenQuestion ? undefined : () => toggleCollapse(id, {
+    tier: zoomTier, collapsed: temporaryDetail ? true : undefined,
+  });
   const responseActions = !!data.response && !data.isLoading && !editingResponseHere && !isAwaitingAsk && !data.generationFailed;
   const responseFailure = !!data.generationFailed && !data.isLoading;
   const responseFooter = editingResponseHere || responseActions || responseFailure;
   // Keep the panes mounted so a short disclosure never loses drafts or
   // scroll positions. A hidden action must not remain in the tab order.
   const [bodyObscured, setBodyObscured] = useState(false);
-  const checkBody = !overview && fixedHeight != null && (metadataEditing || (splitEnabled && editingQuestionHere));
+  const checkBody = reading && fixedHeight != null && (metadataEditing || highlightsOpen);
   useLayoutEffect(() => {
     const body = checkBody && nodeRef.current?.querySelector<HTMLElement>('[data-thought-body]');
     if (!body) return;
     const split = body.querySelector<HTMLElement>('[data-conversation-split]');
     const highlights = nodeRef.current?.querySelector('[data-node-highlights]');
     const measure = () => {
-      const expanded = metadataEditing || !!highlights?.querySelector('[aria-expanded="true"][data-highlight-disclosure]');
-      const clipped = body.scrollHeight > body.clientHeight + 1 || (split ?? body).clientHeight < parseFloat(getComputedStyle(body).lineHeight);
-      setBodyObscured(expanded && clipped);
+      const line = parseFloat(getComputedStyle(body).lineHeight);
+      const clipped = body.scrollHeight > body.clientHeight + 1 || (split ?? body).clientHeight < line;
+      setBodyObscured(clipped);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -526,38 +581,27 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
     if (split) observer.observe(split);
     if (highlights) observer.observe(highlights);
     return () => observer.disconnect();
-  }, [checkBody, metadataEditing, splitEnabled, editingQuestionHere, responseFooter]);
+  }, [checkBody, metadataEditing, highlightsOpen, splitEnabled, editingQuestionHere, responseFooter]);
   const hideBody = checkBody && bodyObscured;
-  const toggleHeaderMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation();
-    const rect = event.currentTarget.getBoundingClientRect();
-    setHeaderMenu(current => current ? null : { x: rect.left, y: rect.bottom });
-  };
 
   return (
     <div
       ref={nodeRef}
       data-cursor="inherit" data-type-surface="canvas-geometry"
-      style={{ ...nodeShellMetrics(width, height), width: configuredWidth ?? 520, height: fixedHeight }}
-      data-thought-natural-height={overview || extendedHeight != null || undefined}
+      style={{ ...nodeShellMetrics(width, height), ...(connectionLayout === 'dock' && dockDimensionStyles),
+        width: configuredWidth ?? 520, height: fixedHeight, minHeight: hasOpenQuestion ? configuredHeight : undefined }}
+      data-thought-natural-height={!reading || hasOpenQuestion || extendedHeight != null || undefined}
+      data-metadata-only={metadataOnly || undefined}
       data-connection-layout={connectionLayout}
       data-node-detail-level={overview ? (glyphTier ? 'compact' : 'summary') : 'full'}
       data-node-overview-surface={overview ? (glyphTier ? 'compact' : 'summary') : undefined}
       data-overview-sized={overview && data.overviewResizeHeight !== undefined || undefined}
       data-node-overview-kind={overview ? (isStart ? 'start' : 'thought') : undefined}
-      data-node-stale={isStale || undefined}
       data-node-detail-locked={data.detailLevel || undefined}
-      data-thought-resized={fixedHeight != null || undefined}
+      data-thought-resized={fixedHeight != null || boundedRequest || undefined}
+      data-short-reading={reading && !hasOpenQuestion && configuredHeight != null && configuredHeight < conversationMinHeight || undefined}
       data-fit-content-height={fitContentHeight || undefined}
       data-awaiting-ask={isAwaitingAsk || undefined}
-      onPointerDownCapture={event => {
-        // Keep conversation buttons under the pointer until click capture freezes the height.
-        if (event.target instanceof Element && event.target.closest('[data-thought-body] button')) return;
-        viewHeight.capture();
-      }}
-      onKeyDownCapture={event => { if (event.key === 'Enter' || event.key === ' ') viewHeight.capture(); }}
-      onClickCapture={viewHeight.capture}
-      onDoubleClickCapture={viewHeight.capture}
       onBlurCapture={event => {
         // CSS hides the old trigger before focusout. Leave ordinary tabbing and
         // pointer dismissal alone; only a displaced header action needs recovery.
@@ -584,36 +628,26 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setIsDropTarget(true); }}
       onDragLeave={() => setIsDropTarget(false)}
     >
-      {!isViewerMode && <NodeResizeControls id={id} selected={isSelected} overview={overview} />}
-      {data.focusRole === 'down' && !glyphTier && (
-        // Context Focus: floating corner tag — the card may have no meta
-        // row yet (unanswered follow-up), so it cannot live there
-        <span className="absolute -top-2.5 right-4 z-10 text-control text-accent-strong bg-card border border-line rounded-tag px-2 py-px whitespace-nowrap" data-focus-down data-type-surface="node-badge">
-          {t('focus.downstream')}
-        </span>
+      {!isViewerMode && !metadataOnly && <NodeResizeControls id={id} selected={isSelected} overview={overview} />}
+      {isSelected && (
+        <div className="node-border-labels" data-type-surface="node-badge">
+          <NodeContextSources nodeId={id} nodeNumber={glyphTier ? undefined : data.nodeNumber} />
+        </div>
       )}
       <NodeConnectionHandles id={id} large={overview} queueEntry={data.isLoading && !data.stepKind && !data.digestOf} />
-      {headerMenu && <NodeContextMenu {...headerMenu} nodeId={id} onClose={() => setHeaderMenu(null)}
-        header={{ trigger: headerMenuButton, card: nodeRef, collapsed: !!(zoomedOut || isCollapsed), toggleBody, canDelete }} />}
-      <OverviewRuler id={id} data={data} textSurface={overview ? undefined : 'conversation'} />
-      {!overview && !isCollapsed && !!data.sideChats?.length && <SideChatMarks nodeId={id} chats={data.sideChats} />}
+      {!isViewerMode && !overview && !metadataOnly && !data.archived && !highlighter.active && <SideChatSlot id={id} />}
+      {!metadataOnly && <OverviewRuler id={id} data={data} reduced={overview ? (glyphTier ? 'compact' : 'summary') : undefined} textSurface={overview ? undefined : 'conversation'} />}
       {connectionLayout && <NodeInputRegion nodeId={id} compact={overview} />}
 
-      {/* Keep one cue when the overview has no replay button. */}
-      {isStale && overview && (glyphTier || data.isLoading) && (
-        <span className="pointer-events-none absolute top-0 right-3 -translate-y-1/2 size-2 rounded-full bg-warning z-10" role="img" aria-label={t('node.staleBadge')} data-stale-dot data-type-surface="node-badge" />
-      )}
       {glyphTier ? (
         <div
           className="drag-handle w-full"
           data-glyph-node
-          style={connectionLayout === 'dock' ? dockDimensionStyles as CSSProperties : undefined}
           data-node-details-header
-          data-node-stale={isStale || undefined}
         >
           <NodeOverview
             name={nodeName}
-            action={<>{!!data.sideChats?.length && <NodeChatButton nodeId={id} chats={data.sideChats} />}<NodeDetailsButton nodeId={id} /></>}
+            action={<NodeDetailsButton nodeId={id} />}
             source={nodeNameSource}
             compact
             variant={isStart ? 'start' : 'thought'}
@@ -621,93 +655,38 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           />
         </div>
       ) : (
-      <div className="conversation-node-content" data-type-surface="conversation"
-        style={connectionLayout === 'dock' ? dockDimensionStyles as CSSProperties : undefined}>
+      <div className="conversation-node-content" data-type-surface="conversation" data-disclosure-viewport>
       {/* Header */}
       <div data-node-details-header data-type-surface="overview" className="thought-node-header shrink-0 border-b border-line drag-handle">
         <div className="node-header-main">
-          <div className="node-header-identity">
-            <button data-node-header-fold onClick={toggleBody}
-              aria-label={t(zoomedOut || isCollapsed ? 'node.expandCard' : 'node.collapseCard')} className={`nodrag nopan rounded-control w-7 h-7 flex items-center justify-center transition-colors text-body font-bold ${
-                isStart || isCollapsed ? 'text-accent bg-accent/10 hover:bg-accent/15'
-                  : 'text-ink-faint hover:bg-wash'
-              }`}>
-              {zoomedOut || isCollapsed ? <ChevronRight size={18} strokeWidth={1.75} /> : <ChevronDown size={18} strokeWidth={1.75} />}
-            </button>
-          </div>
-          <div className="node-header-author">
-            <NodeExecutionBadge data={data} />
-            {headerModel && <span className="text-meta text-ink-faint" aria-hidden="true">/</span>}
-            {headerModel && <span className="text-meta font-mono text-ink truncate" data-tooltip={modelHint}
-              data-tooltip-overflow={modelHint === shortAuthorLabel || undefined}>
-              {shortAuthorLabel}
+          {/* A press dismissing an editor can already reveal the overview before click. */}
+          <NodeHeaderFold key={temporaryDetail ? 'temporary' : 'body'}
+            collapsed={overview} accent={!!(isStart || isCollapsed)} toggle={toggleBody} />
+          <div className="node-header-author" data-tooltip={modelHint} data-long-effort={effort && effort.length > 6 || undefined}>
+            <NodeExecutionBadge data={data} parts={author} />
+            {author && <span className="text-meta text-ink-muted" aria-hidden="true">·</span>}
+            {author && <span className="text-meta font-mono font-medium text-ink flex items-center min-w-0 gap-1.5" data-node-header-model>
+              <span className="truncate">{author.shortName}</span>
+              {effort && <span className="shrink-0 font-sans text-ink-muted" data-node-header-effort>· {effort}</span>}
             </span>}
           </div>
           {stopped && !overview && (
             <span className="text-meta text-ink-muted shrink-0" data-node-generation-stopped>{t('node.generationStopped')}</span>
           )}
           <NodeTokenUsage data={data} />
-          <div className="node-header-actions nodrag nopan">
-            <button ref={headerMenuButton} type="button" data-node-header-menu data-export-omit="node-menu"
-              aria-label={t('toolbar.more')} aria-expanded={!!headerMenu}
-              onPointerDown={stopMenuEvent} onMouseDown={stopMenuEvent} onFocus={stopMenuEvent}
-              onDoubleClick={stopMenuEvent} onKeyDown={stopMenuEvent} onKeyUp={stopMenuEvent} onClick={toggleHeaderMenu}
-              className="rounded-control w-7 h-7 items-center justify-center text-ink-muted hover:bg-wash">
-              <Ellipsis size={16} strokeWidth={1.75} />
-            </button>
-            {!!data.sideChats?.length && <NodeChatButton nodeId={id} chats={data.sideChats} />}
-            <NodeDetailsButton nodeId={id} />
+          <NodeHeaderActions id={id} card={nodeRef} collapsed={!!(zoomedOut || isCollapsed)} toggleBody={toggleBody}>
             {data.isLoading && (
               <button
                 data-node-header-stop data-export-omit="run" onClick={(e) => { e.stopPropagation(); stopGeneration(id); }}
                 aria-label={t('actions.stop')}
-                className="text-white bg-danger-action hover:bg-danger-action-strong rounded-control w-7 h-7 flex items-center justify-center transition-colors"
+                data-button="danger" data-icon-only className="transition-colors"
               >
                 <Square size={10} strokeWidth={1.75} fill="currentColor" />
               </button>
             )}
-            {canDelete && (
-              <button type="button" data-node-header-delete onPointerDown={stopMenuEvent} onMouseDown={stopMenuEvent} onFocus={stopMenuEvent}
-                onClick={event => { event.stopPropagation(); void confirmNodeDeletion({ nodeIds: [id] }); }}
-                className="rounded-control w-7 h-7 flex items-center justify-center transition-colors object-action-danger" data-icon-only aria-label={t('actions.deleteNode')}>
-                <Trash2 size={16} strokeWidth={1.75} />
-              </button>
-            )}
-          </div>
+          </NodeHeaderActions>
         </div>
         <div className="node-header-status">
-          {!connectionLayout && <NodeContextSources nodeId={id} />}
-          {data.condensedFrom && data.condensedFrom.length > 0 && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                // provenance travels by chip, context by wires: highlight the
-                // original run and glide the viewport onto it
-                const src = useStore.getState().nodes.filter((n) => data.condensedFrom!.includes(n.id));
-                if (src.length === 0) return;
-                useUiStore.getState().setCondenseHighlightIds(data.condensedFrom!);
-                const xs = src.map((n) => n.position.x), ys = src.map((n) => n.position.y);
-                rf.fitBounds({ x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) + 520 - Math.min(...xs), height: Math.max(...ys) + 240 - Math.min(...ys) }, { duration: 350, padding: 0.2 });
-                window.setTimeout(() => useUiStore.getState().setCondenseHighlightIds([]), 2600);
-              }}
-
-              data-condensed-from
-              className="nodrag nopan text-control bg-accent/10 text-accent-strong hover:bg-accent/20 px-1.5 py-0.5 rounded-tag flex items-center gap-1 font-medium transition-colors"
-            >
-              <Minimize2 size={11} strokeWidth={1.75} /> {fmt(t('node.condensedFrom'), { n: String(data.condensedFrom.length) })}
-            </button>
-          )}
-          {isStale && !data.isLoading && (
-            <button
-              onClick={(e) => { e.stopPropagation(); if (!isViewerMode) void rerunNode(id); }}
-
-              data-stale-badge
-              aria-description={isViewerMode ? undefined : staleTitle}
-              className="nodrag nopan text-control text-ink-muted hover:bg-warning-wash focus-visible:bg-warning-wash px-1.5 py-0.5 rounded-tag flex items-center gap-1 transition-colors"
-            >
-              <RefreshCw className="text-warning" size={11} strokeWidth={1.75} /> {t('node.staleBadge')}
-            </button>
-          )}
           {data.archived && (
             <span className="text-control bg-warning-wash text-warning px-1.5 py-0.5 rounded-tag flex items-center gap-1 font-medium" data-tooltip={t('archive.badgeTitle')}>
               <Archive size={11} strokeWidth={1.75} /> {t('archive.badge')}
@@ -718,15 +697,19 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
 
       <NodeMetadataEditor id={id} data={data} name={nodeNameSource}
         preview={versionSummary ?? (data.importSource ? conclusionOf(previewText) : previewText)}
-        overview={zoomedOut || isCollapsed} open={metadataEditing} onOpenChange={setMetadataEditing} />
+        overview={overview} open={metadataEditing} onOpenChange={open => {
+          if (open && !fitContentHeight) viewHeight.capture();
+          setMetadataOrigin(open ? overview ? 'overview' : 'full' : null);
+        }} />
 
-      {!isCollapsed && !zoomedOut && (hasConversationHighlightText(data) || highlights.length > 0) && (
+      {reading && (hasConversationHighlightText(data) || highlights.length > 0) && (
         <NodeHighlightsSection nodeId={id} highlights={highlights} highlightMode={data.highlightMode}
+          disclosure={disclosure(highlightsOpen, () => setHighlightsOpen(value => !value))}
           highlighter={highlighter} canHighlight={canHighlightConversation(data)} />
       )}
 
-      {!isCollapsed && !zoomedOut && (
-        <div className={`p-surface-inset min-h-0 ${splitEnabled ? 'conversation-node-split-body' : 'conversation-question-body'} nodrag nopan${hideBody ? ' invisible' : ''}`}
+      {reading && (
+        <div className={`min-h-0 ${splitEnabled ? 'conversation-node-split-body' : 'conversation-question-body'} nodrag nopan${hideBody ? ' invisible' : ''}`}
           inert={hideBody} data-thought-body data-conversation-split-body={splitEnabled || undefined}
           data-sized-question={sizedQuestion || undefined}
           data-has-response-footer={responseFooter || undefined}
@@ -743,6 +726,8 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           <MarkdownViewportAnchor root={nodeRef} reading="[data-conversation-answer]" editor="[data-canvas-response-editor]"
             editing={!!editingResponseHere} streaming={data.isLoading} source={editingResponseHere ? editResponseValue : data.response} />
           <ConversationSplit nodeId={id} surface="node" enabled={splitEnabled} questionEditing={editingQuestionHere}
+            readingMode={boundedRequest ? 'continuous'
+              : fixedHeight != null && !data.isLoading && !editingResponseHere && !editingQuestionHere ? 'adaptive' : 'split'}
             hasBranches={hasBranches}
             answerEditor={editingResponseHere ? { ref: responseEditorRef, onBlur: responseDismiss.onBlur,
               readingHeight: fixedHeight != null ? responseReadingHeight : undefined } : undefined} question={<>
@@ -754,7 +739,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
               onFocusCapture={event => {
                 if (awaiting && !questionEditActive && !event.target.closest('[data-node-execution-picker], [data-node-model-picker]')) setEditing(id, true);
               }}
-              className="node-question-composer question-composer">
+              data-editor-frame="composer" className="node-question-composer question-composer">
               {splitEnabled ? <div className="question-composer-viewport nowheel">{questionInput}</div> : questionInput}
               <QuestionComposerBar nodeId={id} surface="canvas" canResend={canResend}
                 bubble={bubbleButton}
@@ -780,7 +765,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
             highlights={highlights} penActive={highlighter.active} base={data.agentSession?.cwd ?? data.importSource?.cwd} />}
 
           </>} questionActions={!editingQuestionHere && (
-            <div className="conversation-question-actions flex shrink-0 flex-wrap items-center justify-end gap-0.5 text-ink-muted">
+            <div className="conversation-question-actions flex shrink-0 flex-wrap items-center justify-end text-ink-muted">
               {!isViewerMode && <button ref={questionEditButtonRef} type="button" onClick={handleDoubleClickQuestion}
                 aria-label={t(hasQuestionDraft || executionDraft.pending ? 'edit.resumeDraft' : 'actions.editQuestion')}
                 disabled={data.isLoading} data-edit-question data-export-omit="edit"
@@ -791,52 +776,22 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
             </div>
           )} answer={<>
           {!data.isLoading && splitEnabled && <AnswerWorkSummary key={`${id}:${data.responseIndex}`} data={data} compact editing={editingResponseHere}
+            disclosure={disclosure(workOpen, () => setWorkVersion(value => value === data.responseIndex ? null : data.responseIndex))}
             penActive={highlighter.active} />}
           {data.isLoading && !!data.pendingApprovals?.length && (
-            <div className="flex flex-col gap-1.5">
+            <div className="conversation-approvals">
               {data.pendingApprovals.map((req) => <ApprovalCard key={req.id} nodeId={id} request={req} compact />)}
             </div>
           )}
           {isAwaitingAsk ? null : data.isLoading ? (
             activity.length > 0 ? (
               <AgentActivityView entries={activity} running compact base={data.agentSession?.cwd ?? data.importSource?.cwd} answerData={data} />
-            ) : data.agentTrace && data.agentTrace.length > 0 && (!data.response || data.restreaming) ? (
-              // An agent's steps and, between them, the model's thinking: the
-              // trace alone reads as a tool log; the thinking says what it is
-              // for. Live tail only — the whole text opens on the finished node.
-              <div className="flex flex-col gap-1.5">
-                <AgentTrace entries={data.agentTrace} compact />
-                {data.reasoning && (
-                  <div className="px-3 py-2 bg-wash/70 rounded-content max-h-[96px] overflow-hidden flex flex-col justify-end" data-node-reasoning-live>
-                    <div className="flex items-center gap-1 text-control text-ink-faint mb-0.5"><Brain size={13} strokeWidth={1.75} aria-hidden />{t('node.reasoningLive')}</div>
-                    <div className="text-body text-ink-muted italic whitespace-pre-wrap break-words">
-                      {data.reasoning.length > 200 ? '…' + data.reasoning.slice(-200) : data.reasoning}
-                    </div>
-                  </div>
-                )}
-              </div>
             ) : data.response && !data.restreaming ? (
-              // The shared pane bounds the view; Markdown needs the full source.
-              <div ref={streamRef} data-conversation-answer aria-busy="true" onClick={handleCitationClick}
+              <div ref={streamRef} data-conversation-answer data-type-surface="node-prose" aria-busy="true" onClick={handleCitationClick}
                 data-cursor="text" className="conversation-answer markdown-body text-body text-ink nopan nodrag nowheel">
                 <AnswerMarkdown data={data} diagrams="placeholder" />
-                <span aria-hidden="true" className="inline-block w-2 h-4 bg-accent animate-pulse rounded-none ml-0.5 align-text-bottom" />
               </div>
-            ) : data.toolProgress || data.reasoning ? (
-              <div className="flex flex-col gap-1.5">
-                {data.toolProgress && <ToolProgressLine progress={data.toolProgress} />}
-                {data.reasoning && <div className="px-3 py-2.5 bg-wash/70 rounded-content max-h-[140px] overflow-hidden flex flex-col justify-end" data-node-reasoning-live>
-                  <div className="flex items-center gap-1 text-control text-ink-faint mb-1"><Brain size={13} strokeWidth={1.75} aria-hidden />{t('node.reasoningLive')}</div>
-                  <div className="text-body text-ink-muted italic whitespace-pre-wrap break-words">
-                    {data.reasoning.length > 300 ? '…' + data.reasoning.slice(-300) : data.reasoning}
-                  </div>
-                </div>}
-              </div>
-            ) : (
-              <div className="flex items-center gap-2 text-body text-ink-muted">
-                <Loader2 size={14} className="animate-spin text-accent" aria-hidden /> {t('common.thinking')}
-              </div>
-            )
+            ) : <AnswerProgress data={data} compact />
           ) : editingResponseHere ? (
             <textarea
               value={editResponseValue}
@@ -851,7 +806,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
             <div
               data-highlight-turn="response"
               onClick={handleCitationClick}
-              data-conversation-answer
+              data-conversation-answer data-type-surface="node-prose"
               data-highlighter-active={highlighter.active || undefined}
               data-cursor="text" className={`conversation-answer markdown-body text-body text-ink ${!splitEnabled && fixedHeight == null ? 'max-h-[400px] overflow-y-auto' : ''} nopan nodrag nowheel`}
             >
@@ -880,22 +835,29 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           </>} />
 
           {editingResponseHere && (
-            <div ref={responseActionsRef} data-node-response-footer data-export-omit="edit" onBlur={responseDismiss.onBlur} className="editor-actions nowheel mt-2">
+            <div ref={responseActionsRef} data-node-response-footer data-export-omit="edit" onBlur={responseDismiss.onBlur} className="editor-actions conversation-editor-actions nowheel">
               <span className="editor-hint">Markdown</span>
-              <button onClick={cancelResponseEdit} data-editor-action="cancel">{t('common.cancel')}</button>
-              <button onClick={handleResponseEditSubmit} data-editor-action="save">{t('common.save')}</button>
+              <div data-action-pair>
+                <button onClick={cancelResponseEdit} data-editor-action="cancel">{t('common.cancel')}</button>
+                <button onClick={handleResponseEditSubmit} data-editor-action="save">{t('common.save')}</button>
+              </div>
             </div>
           )}
 
           {/* Keep actions for the displayed version below both scrolling panes. */}
           {responseActions && (
-            <div className="conversation-actions nowheel flex flex-wrap items-center gap-0.5 text-ink-faint" data-node-response-footer>
+            <div className="conversation-actions nowheel flex flex-wrap items-center text-ink-faint" data-node-response-footer>
               {!isViewerMode && (
                 <button
+                  type="button"
                   data-export-omit="run" onClick={(e) => { e.stopPropagation(); void rerunNode(id); }}
-                  className="rounded-control w-6 h-6 flex items-center justify-center transition-colors hover:text-accent hover:bg-wash"
+                  className={`rounded-control w-6 h-6 flex items-center justify-center transition-colors ${isStale
+                    ? 'response-context-status text-meta text-warning hover:bg-warning-wash focus-visible:bg-warning-wash'
+                    : 'hover:text-accent hover:bg-wash'}`}
                   aria-label={t('common.regenerate')}
+                  data-tooltip={isStale ? `${t('common.regenerate')}\n${t('node.regenerateContextHint')}` : undefined}
                 >
+                  {isStale && <span data-context-changed>{t('node.upstreamChanged')}</span>}
                   <RefreshCw size={14} strokeWidth={1.75} />
                 </button>
               )}
@@ -911,6 +873,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
                   <Pencil size={13} strokeWidth={1.75} />
                 </button>
               )}
+              {hasMultipleVersions && <DeleteResponseVersion nodeId={id} index={data.responseIndex} />}
               <AgentRerunButton nodeId={id} data={data} />
               {data.focusRole === 'ctx' && (
                 <span className="w-[7px] h-[7px] rounded-full bg-accent inline-block ml-1 shrink-0" role="img" aria-label={t('focus.inContext')} data-tooltip={t('focus.inContext')} data-focus-dot />
@@ -937,17 +900,18 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
                 </span>
               )}
               {data.generatedAts?.[data.responseIndex] && (
-                <span className="text-meta text-ink-faint font-mono ml-1 shrink-0"  data-generated-at>
+                <span className="text-meta text-ink-faint font-mono ml-1 shrink-0" data-generated-at>
                   {formatStamp(data.generatedAts[data.responseIndex]!)}
                 </span>
               )}
-              {hasMultipleVersions && <ResponseVersions nodeId={id} index={data.responseIndex} count={data.responses.length} />}
+              {hasMultipleVersions && <ResponseVersions nodeId={id} index={data.responseIndex} count={data.responses.length} allowDelete={false} />}
+              {!isViewerMode && !data.archived && !emptyStop && <SideChatActions id={id} />}
             </div>
           )}
 
           {/* Failure status; the question composer owns sending again. */}
           {responseFailure && (
-            <div className="nowheel mt-2 flex flex-wrap items-center gap-2 text-control text-danger bg-danger-wash border border-danger/25 rounded-content px-3 py-2" data-node-response-footer>
+            <div className="conversation-failure nowheel text-control text-danger bg-danger-wash border border-danger/25 rounded-content" data-node-response-footer>
               <AlertTriangle size={14} strokeWidth={1.75} className="shrink-0" />
               {t('common.generationFailed')}
               {hasMultipleVersions && <ResponseVersions nodeId={id} index={data.responseIndex} count={data.responses.length} allowDelete={false} />}

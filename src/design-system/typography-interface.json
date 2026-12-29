@@ -1,7 +1,15 @@
 {
   "boundaries": {
-    "src/components/SideChat.tsx": {
-      "[data-side-chat=pick]": "portal"
+    "src/components/side-chat/SideChatSelection.tsx": {
+      "[data-side-pick]": "portal",
+      "[data-side-ask]": "portal"
+    },
+    "src/components/TopicBodyTools.tsx": { "[data-topic-tools]": "reading" },
+    "src/components/TopicBody.tsx": {
+      "[data-topic-office-stage]": "native-document",
+      "[data-topic-pdf]": "native-document",
+      "[data-topic-flow]": "native-document",
+      "[data-topic-body-editor]": "native-document"
     },
     "src/components/prompt-queue/PromptQueueDragPreview.tsx": {
       "[data-prompt-drag-preview]": "prompt-queue-drag"
@@ -13,6 +21,7 @@
       "body": "screen"
     },
     "src/App.tsx": {
+      "[data-edge-context-menu]": "portal",
       ".viewer-error-symbol": "entry-display"
     },
     "src/components/AttachmentMenu.tsx": {
@@ -43,6 +52,15 @@
       ".file-preview-backdrop": "portal",
       "[data-file-menu]": "portal"
     },
+    "src/components/DocumentActionsMenu.tsx": {
+      "[data-document-actions-menu]": "portal"
+    },
+    "src/components/TodoRowActions.tsx": {
+      "[data-todo-row-menu]": "portal"
+    },
+    "src/components/ReadingTools.tsx": {
+      "[data-reading-menu]": "portal"
+    },
     "src/components/DocumentEditPreview.tsx": {
       ".docx-edit-preview-body": "native-document"
     },
@@ -50,6 +68,12 @@
       "[data-office-status]": "portal",
       ".office-document-actions": "portal",
       "[data-office-host]": "native-document"
+    },
+    "src/components/StructureManager.tsx": {
+      "[data-structure-manager]": "portal"
+    },
+    "src/components/structure/SourceContent.tsx": {
+      ".st-paper-content": "native-document"
     },
     "src/components/DocumentRichBody.tsx": {
       "[data-document-rich-body]": "native-document"
@@ -68,7 +92,8 @@
       "[data-diagram]": "native-document"
     },
     "src/components/MaterialReader.tsx": {
-      "[data-material-reader]": "reading"
+      "[data-material-reader]": "reading",
+      "[data-reader-resize-overlay]": "portal"
     },
     "src/components/NodeContextMenu.tsx": {
       "[data-selection-menu]": "portal"
@@ -82,10 +107,18 @@
     "src/components/ReaderHighlightMenu.tsx": {
       "[data-reader-highlight-menu]": "portal"
     },
+    "src/components/HighlightBranchLink.tsx": {
+      "[data-highlight-branch-picker]": "portal"
+    },
+    "src/components/PdfLayerPicker.tsx": {
+      ".pdf-layer-picker": "portal"
+    },
     "src/components/PdfDocumentView.tsx": {
       ".pdf-page-viewport": "native-document",
       "[data-pdf-save]": "portal",
       ".pdf-document-toolbar": "portal",
+      ".pdf-clip-toolbar": "portal",
+      ".pdf-document-comment": "portal",
       "[data-pdf-save-status]": "portal",
       ".tdag-textlayer": "native-document"
     },
@@ -126,8 +159,14 @@
     "src/components/ui/BackupDialog.tsx": {
       "[data-backup-dialog]": "portal"
     },
+    "src/components/ui/CodexApprovalCard.tsx": { "[data-approval-menu]": "portal" },
     "src/components/ui/CondenseDialog.tsx": {
       "[data-condense-dialog]": "portal"
+    },
+    "src/components/ui/OverviewCanvasViewer.tsx": { "[data-visual-frame]": "native-document" },
+    "src/components/ui/VisualWorkspace.tsx": {
+      "[data-visual-workspace]": "portal",
+      "[data-visual-frame]": "native-document"
     },
     "src/components/ui/GlobalTooltip.tsx": {
       ".tdag-tooltip": "portal"
@@ -141,6 +180,7 @@
     "src/components/ui/MemoryManagerModal.tsx": {
       "[data-memory-manager]": "portal"
     },
+    "src/components/ui/ConnectionMenu.tsx": { "[data-connection-menu]": "portal" },
     "src/components/ui/ModelPicker.tsx": {
       "[data-model-picker-panel=default]": "portal"
     },

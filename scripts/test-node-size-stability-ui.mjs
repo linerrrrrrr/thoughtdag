@@ -90,6 +90,22 @@ try {
     throw error;
   }
 
+  const defaultWidth = await page.evaluate(async () => {
+    const { buildQuestionDraft } = await import('/src/lib/question-draft.ts');
+    return buildQuestionDraft({ nodes: [] }, {}, 'fresh').node.width;
+  });
+  assert.equal(defaultWidth, 800);
+  await seed({ width: defaultWidth, response: '汉'.repeat(45) });
+  assert.equal((await node().boundingBox()).width, 800);
+  const lineCount = await node().locator('[data-conversation-answer] p').evaluate(async paragraph => {
+    await document.fonts.ready;
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    return new Set([...range.getClientRects()].map(r => r.top)).size;
+  });
+  assert.equal(lineCount, 1, '45 Han characters fit on one answer line at the fixed default width');
+  console.log('PASS 800-wide question at 100% zoom');
+
   for (const height of [700, undefined, 240]) {
     await seed({ height, question: '问题。'.repeat(40), response: '回答的长正文。'.repeat(240) });
     await openAndClose(`metadata ${height ?? 'automatic'}`, '[data-node-metadata-toggle]', '[data-node-metadata-cancel]');
@@ -221,7 +237,7 @@ try {
           const separate = title.right <= tools.left || (el.hasAttribute('data-file-header') && title.bottom <= tools.top);
           return separate && actions.scrollWidth <= actions.clientWidth && tools.bottom <= el.getBoundingClientRect().bottom;
         }), kind + ' header leaves room for its actions');
-        await header.locator('[data-open-export-reader]').click({ trial: true });
+        await header.locator('[data-node-header-menu]').click({ trial: true });
       }
     }
     const body = node().locator('[data-content-body]').first();

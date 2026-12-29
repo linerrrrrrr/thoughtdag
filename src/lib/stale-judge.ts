@@ -1,9 +1,9 @@
-// "Upstream changed", judged. The fingerprint says an answer was written
+// The fingerprint says an answer was written
 // against upstream content that has since changed; it cannot say whether
 // the change matters. With a judge, each newly stale node is compared
 // against what it read at generation time (a per-upstream-node record of
 // hash and opening text) and the judge answers one question: does the
-// change bear on this answer? Below the bar the amber badge stays off and
+// change bear on this answer? Below the bar the replay control stays neutral and
 // the stale mark stays out of the context. Without a judge, or when the
 // node predates the record, the fingerprint's verdict stands.
 import { useStore } from '../store';
@@ -23,12 +23,6 @@ export const staleHiddenByJudge = (s: Pick<StaleState, 'staleFps' | 'staleVerdic
 
 /** The stale nodes the UI shows and the context marks: the fingerprint's set minus the judge's dismissals. */
 export const shownStaleIds = (s: StaleState): string[] => s.staleIds.filter((id) => !staleHiddenByJudge(s, id));
-
-/** The current verdict for a node, when it matches the staleness being shown. */
-export const currentStaleVerdict = (s: Pick<StaleState, 'staleFps' | 'staleVerdicts'>, id: string): StaleVerdict | undefined => {
-  const v = s.staleVerdicts[id];
-  return v && v.fp === s.staleFps[id] ? v : undefined;
-};
 
 const BATCH = 8;
 let running = false;

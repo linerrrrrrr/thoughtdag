@@ -67,7 +67,7 @@ The flow is: **choose a connection → authorize or enter a key → fetch models
 ## Continue
 
 1. Load the example canvas or ask your first real question.
-2. Open the [interface overview](/guides/interface-overview) to learn the toolbar, nodes, wires, and floating panel.
+2. Open the [interface overview](/guides/interface-overview) to learn the toolbar, nodes, wires, and details panel.
 
 **[Browse all guides by interface area →](/guides/)**
 

@@ -71,6 +71,22 @@ function topicIndex(nodes: readonly ThoughtNode[]) {
   return topics;
 }
 
+/** Visit each connected tree once, including descendants hidden by folding.
+ * Single topics already have the right footprint for canvas layout. */
+export function* mindMapTrees(nodes: readonly ThoughtNode[], edges: readonly ThoughtEdge[]) {
+  const topics = topicIndex(nodes);
+  if (!topics.size) return;
+  const { parent, children } = treeIndex(edges, topics);
+  for (const root of children.keys()) {
+    if (parent.has(root)) continue;
+    const tree = [topics.get(root)!];
+    for (const node of tree) {
+      for (const id of children.get(node.id) ?? []) tree.push(topics.get(id)!);
+    }
+    yield tree;
+  }
+}
+
 /** A folded topic stays visible. Components with no root are ignored so a
  * corrupt cycle cannot permanently hide a whole map. */
 export function foldedMindMapIds(nodes: readonly ThoughtNode[], edges: readonly ThoughtEdge[]): Set<string> {

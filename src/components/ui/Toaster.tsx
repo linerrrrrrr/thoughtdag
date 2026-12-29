@@ -1,3 +1,6 @@
+import { useLayoutEffect, useRef } from 'react';
+import { followFeedback } from '../../lib/feedback-placement';
+import LadderJobCard from './LadderJobCard';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { useT } from '../../i18n';
 import { useUiStore, type ToastItem } from '../../lib/ui-store';
@@ -19,42 +22,50 @@ export default function Toaster() {
   const jobShowing = useUiStore((s) => !!s.ladderJob);
   const toasts = useUiStore((s) => s.toasts);
   const dismissToast = useUiStore((s) => s.dismissToast);
+  const readingNode = useUiStore((s) => s.panelOpen && !s.attachmentTarget ? s.panelNodeId : null);
 
-  if (toasts.length === 0) return null;
+  const stack = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (stack.current) return followFeedback(stack.current);
+  }, [toasts, jobShowing, readingNode]);
+  if (!toasts.length && !jobShowing) return null;
 
   return (
-    <div className={`fixed ${jobShowing ? 'bottom-[104px]' : 'bottom-4'} right-4 z-[90] flex flex-col gap-2 max-w-[380px]`} data-toaster>
-      {toasts.map((t) => {
-        const Icon = KIND_ICONS[t.kind];
-        return (
-          <div
-            key={t.id}
-            className={`flex items-start gap-2.5 border rounded-overlay shadow-lg px-4 py-3 animate-fade-in ${KIND_STYLES[t.kind]}`}
-          >
-            <Icon size={16} strokeWidth={1.75} className="shrink-0 mt-0.5" />
-            {/* message owns the full row; the action drops below it — a long
-                action label once crushed the message to two chars a line */}
-            <div className="flex-1 min-w-0">
-              <p className="text-control break-words">{t.message}</p>
-              {t.action && (
-                <button
-                  onClick={() => { t.action!.run(); dismissToast(t.id); }}
-                  className="mt-2 text-control font-medium bg-accent/10 text-accent-strong hover:bg-accent/20 px-2.5 py-1 rounded-tag transition-colors"
-                >
-                  {t.action.label}
-                </button>
-              )}
-            </div>
-            <button
-              aria-label={translate('toast.dismiss')}
-              onClick={() => dismissToast(t.id)}
-              className="shrink-0 opacity-50 hover:opacity-100 transition-opacity"
+    <div ref={stack} data-feedback-stack>
+      {toasts.length > 0 && <div data-toaster>
+        {toasts.map((t) => {
+          const Icon = KIND_ICONS[t.kind];
+          return (
+            <div
+              key={t.id} role={t.kind === 'error' ? 'alert' : 'status'}
+              className={`flex items-start gap-2.5 border rounded-overlay shadow-lg px-4 py-3 animate-fade-in ${KIND_STYLES[t.kind]}`}
             >
-              <X size={14} strokeWidth={1.75} />
-            </button>
-          </div>
-        );
-      })}
+              <Icon size={16} strokeWidth={1.75} className="shrink-0 mt-0.5" />
+              {/* message owns the full row; the action drops below it — a long
+                  action label once crushed the message to two chars a line */}
+              <div className="flex-1 min-w-0">
+                <p className="text-control break-words">{t.message}</p>
+                {t.action && (
+                  <button
+                    onClick={() => { t.action!.run(); dismissToast(t.id); }}
+                    data-button="secondary" className="mt-2"
+                  >
+                    {t.action.label}
+                  </button>
+                )}
+              </div>
+              <button
+                aria-label={translate('toast.dismiss')}
+                onClick={() => dismissToast(t.id)}
+                data-button="quiet" data-icon-only className="-my-1 -me-2"
+              >
+                <X size={14} strokeWidth={1.75} />
+              </button>
+            </div>
+          );
+        })}
+      </div>}
+      <LadderJobCard />
     </div>
   );
 }

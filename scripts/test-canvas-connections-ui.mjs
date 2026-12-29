@@ -130,7 +130,7 @@ const assertNaturalS = (edge) => {
   assert.deepEqual(edge.hits, [], `${edge.id} must clear visible node bodies`);
 };
 const labelInput = async () => page.locator('[data-selection-properties] input[data-edge-label]');
-const allPurposes = ['association', 'reference', 'continue', 'bidirectional'];
+const allPurposes = ['association', 'reference', 'continue'];
 const purposes = () => page.locator('[data-connection-relation]').evaluateAll(options => options.map(option => option.value));
 try {
   await page.goto(appUrl, { waitUntil: 'networkidle' });
@@ -265,23 +265,9 @@ try {
   assert.equal(await association.locator('[data-edge-direction]').count(), 0);
   assert.equal(await association.locator('.react-flow__edge-path').evaluate(path => getComputedStyle(path).strokeDasharray), '2px, 5px');
   await page.screenshot({ path: `${outputDir}/edge-inspector-simple.png` });
-  await inspector.locator('[data-edge-relation="bidirectional"]').check();
-  const twoWay = (await storedGraph()).edges.find(e => e.id === 'edge-b-c');
-  assert.equal(twoWay.data.isBidirectional, true);
-  assert.ok(!twoWay.data.isAssociation && !twoWay.data.isCrossLink);
-  const forward = await upstreamPayload('c');
-  assert.match(forward, /RESPONSE_b/);
-  assert.match(forward, /RESPONSE_a/);
-  assert.match(await upstreamPayload('b'), /RESPONSE_c/);
-  const twoWayLine = page.locator('[data-graph-edge="edge-b-c"][data-edge-purpose="bidirectional"]');
-  assert.equal(await twoWayLine.locator('.react-flow__edge-path').evaluate(path => getComputedStyle(path).strokeDasharray), 'none');
-  assert.equal(await twoWayLine.locator('[data-edge-direction], [marker-start], [marker-end]').count(), 0);
-  assert.deepEqual(await inspector.locator('.edge-inspector-endpoint-label').allTextContents(), ['节点', '节点']);
-  await page.screenshot({ path: `${outputDir}/edge-inspector-bidirectional.png` });
-  await undo();
-  assert.equal(await inspector.locator('[data-edge-relation="association"]').isChecked(), true);
+  assert.equal(await inspector.locator('[data-edge-relation="bidirectional"]').count(), 0);
   assert.doesNotMatch(await upstreamPayload('b'), /RESPONSE_c/);
-  check('two-way context passes both ways on a solid line without arrows and reverts to a visual link in one undo');
+  check('conversation wires cannot offer two-way context');
   await closeInspector();
   await undo();
   assert.equal(await upstreamPayload('c'), payload);
@@ -381,7 +367,7 @@ try {
   });
   await inspector.waitFor();
   assert.equal(await inspector.locator('[data-edge-relation="continue"]').isDisabled(), true);
-  assert.equal(await inspector.locator('[data-edge-relation="bidirectional"]').isEnabled(), true);
+  assert.equal(await inspector.locator('[data-edge-relation="bidirectional"]').count(), 0);
   check('structural cycle conversion is disabled');
   await fixture();
   await page.evaluate(() => {
@@ -390,18 +376,18 @@ try {
   });
   await page.locator('[data-batch-edge-inspector-fields]').waitFor();
   assert.deepEqual(await purposes(), allPurposes);
-  await page.locator('[data-batch-edge-relation="bidirectional"]').check();
-  assert.ok((await storedGraph()).edges.every(edge => edge.data.isBidirectional));
+  await page.locator('[data-batch-edge-relation="association"]').check();
+  assert.ok((await storedGraph()).edges.every(edge => edge.data.isAssociation));
   assert.equal(await page.locator('[data-edge-direction]').count(), 0);
-  assert.match(await upstreamPayload('a'), /RESPONSE_c/);
+  assert.doesNotMatch(await upstreamPayload('c'), /RESPONSE_a/);
   await undo();
-  assert.ok((await storedGraph()).edges.every(edge => !edge.data.isBidirectional));
-  assert.doesNotMatch(await upstreamPayload('a'), /RESPONSE_c/);
-  check('batch editing can enable two-way context and undo the entire batch');
+  assert.ok((await storedGraph()).edges.every(edge => !edge.data.isAssociation));
+  assert.match(await upstreamPayload('c'), /RESPONSE_a/);
+  check('batch editing offers only ordinary purposes and undo restores the entire batch');
 
   await fixture();
   await page.evaluate(() => window.__store.setState(state => ({
-    nodes: state.nodes.map(n => n.id === 'c' ? n : { ...n, data: { ...n.data, stepKind: 'markdown' } }),
+    nodes: state.nodes.map(n => n.id === 'c' ? n : { ...n, data: { ...n.data, stepKind: 'markdown', mindMap: { color: '#123456' } } }),
     edges: state.edges.map(e => e.id === 'edge-a-b' ? { ...e, data: { mindMap: true, isAssociation: true } } : e),
   })));
   await openEdge('edge-a-b', false);
@@ -412,6 +398,11 @@ try {
   const branch = (await storedGraph()).edges.find(edge => edge.id === 'edge-a-b');
   assert.ok(branch.data.mindMap && branch.data.route === 'orthogonal' && branch.data.label === '导图分支');
   check('mind map branches lock the purpose to two-way context and allow routing and labels');
+  assert.equal((await storedGraph()).edges.some(e => e.id === 'edge-b-c'), false);
+  await fixture();
+  await page.evaluate(() => window.__store.setState(state => ({
+    nodes: state.nodes.map(n => n.id === 'c' ? n : { ...n, data: { ...n.data, stepKind: 'markdown' } }),
+  })));
 
   await openEdge('edge-b-c', false);
   assert.deepEqual(await purposes(), allPurposes);
@@ -421,15 +412,12 @@ try {
   assert.doesNotMatch(await upstreamPayload('c'), /QUESTION_a|ATTACHMENT_a/);
   await inspector.locator('[data-edge-relation="association"]').check();
   assert.doesNotMatch(await upstreamPayload('c'), /QUESTION_[ab]|ATTACHMENT_[ab]/);
-  await inspector.locator('[data-edge-relation="bidirectional"]').check();
-  assert.match(await upstreamPayload('c'), /QUESTION_a/);
-  assert.match(await upstreamPayload('a'), /RESPONSE_c/);
-  assert.equal(await page.locator('[data-edge-direction="edge-b-c"]').count(), 0);
+  assert.equal(await inspector.locator('[data-edge-relation="bidirectional"]').count(), 0);
   await inspector.locator('[data-edge-relation="continue"]').check();
   assert.equal(await page.locator('[data-edge-direction="edge-b-c"][data-edge-end="target"]').count(), 1);
   assert.match(await upstreamPayload('c'), /QUESTION_a/);
   assert.doesNotMatch(await upstreamPayload('a'), /RESPONSE_c/);
-  check('material links support all four purposes without changing the internal mind map hierarchy');
+  check('ordinary material links retain association, reference and continuation');
 
   await fixture();
   await openEdge('edge-a-b');

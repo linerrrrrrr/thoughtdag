@@ -173,6 +173,19 @@ try {
     if (side === 'bottom' && !layout) {
       await page.waitForTimeout(600);
       await source.hover();
+      // The first press clears the draft selection. Its click cannot also
+      // count toward a shortcut, even when the next press follows immediately.
+      const current = () => page.evaluate(() => {
+        const { nodes, edges, selectedNodeId } = window.__store.getState();
+        return { nodes: nodes.map(node => node.id), edges: edges.map(edge => edge.id), selectedNodeId };
+      });
+      const initial = await current();
+      assert.equal(initial.selectedNodeId, initial.nodes[1]);
+      await port.dblclick();
+      const dismissed = await current();
+      assert.notEqual(dismissed.selectedNodeId, initial.selectedNodeId);
+      assert.deepEqual(dismissed.nodes, initial.nodes, 'Dismissing a selection must not extend a branch');
+      assert.deepEqual(dismissed.edges, initial.edges);
       await port.dblclick();
       await page.waitForFunction(() => window.__rf.getEdges().length === 2);
       const gap = await page.evaluate(() => {
@@ -213,8 +226,8 @@ try {
   await continuation.waitFor({ state: 'detached' });
   await page.mouse.dblclick(500, 500);
   await continuation.waitFor();
-  assert.equal(await page.evaluate(() => window.__store.getState().nodes.at(-1).width), 660,
-    'A blank question averages all offscreen turns and excludes the visible material');
+  assert.equal(await page.evaluate(() => window.__store.getState().nodes.at(-1).width), 800,
+    'A blank question keeps its default width regardless of the other turns and material');
   assert.equal(await page.evaluate(() => window.__store.getState().edges.length), 0);
   checks.push('mixed kinds and offscreen widths');
   console.log(`PASS ${checks.at(-1)}`);

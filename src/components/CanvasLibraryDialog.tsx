@@ -82,9 +82,9 @@ export default function CanvasLibraryDialog({ action, onClose, onFolderCreated, 
   }
 
   return (
-    <div data-library-dialog-backdrop className="canvas-library-dialog-backdrop is-action">
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} data-library-dialog={action.type}
-        onBlur={renameDismiss.onBlur} className="w-full max-w-sm max-h-full overflow-y-auto rounded-panel border border-line bg-card shadow-lg p-4 text-control text-ink">
+    <div data-library-dialog-backdrop data-scrim="surface" data-scrim-light="cool" className="canvas-library-dialog-backdrop is-action">
+      <div ref={ref} role="dialog" tabIndex={-1} data-dialog-layout="flow" aria-modal="true" aria-labelledby={titleId} data-library-dialog={action.type}
+        onBlur={renameDismiss.onBlur} className="w-full max-w-sm rounded-panel border border-line bg-card shadow-lg p-4 text-control text-ink">
         <header className="flex items-center justify-between gap-3 mb-3">
           <h2 id={titleId} className="text-heading font-semibold">{title}</h2>
           <button type="button" className="canvas-library-icon-button" disabled={busy} aria-label={t('common.close')}
@@ -103,10 +103,10 @@ export default function CanvasLibraryDialog({ action, onClose, onFolderCreated, 
             {action.type === 'new-canvas' && <p className="mt-1 text-control text-ink-muted">
               {fmt(t('library.destination'), { name: folder?.name ?? t('library.unfiled') })}
             </p>}
-            <div className="flex justify-end gap-2 mt-4">
-              <button type="button" className="canvas-library-button" onClick={cancel} disabled={busy}>{t('common.cancel')}</button>
+            <div data-action-group="form" className="mt-4">
+              <button type="button" data-button="quiet" onClick={cancel} disabled={busy}>{t('common.cancel')}</button>
               <button type="submit" data-library-create disabled={(!name.trim() && !renaming) || busy}
-                className="rounded-control px-3 py-1.5 bg-action text-white disabled:opacity-50">{t(renaming ? 'common.save' : 'library.create')}</button>
+                data-button="primary">{t(renaming ? 'common.save' : 'library.create')}</button>
             </div>
           </form>
         )}
@@ -114,7 +114,7 @@ export default function CanvasLibraryDialog({ action, onClose, onFolderCreated, 
           <>
             <p className="text-ink-muted mb-2 break-words">{project?.name}</p>
             {[...folders, { id: '', name: t('library.unfiled') }].map(item => (
-              <button className="canvas-library-nav-row" type="button" key={item.id}
+              <button className="canvas-library-nav-row" type="button" key={item.id} data-tooltip={item.name} data-tooltip-overflow
                 disabled={!project || busy || item.id === (project.folderId ?? '')} data-library-move-to={item.id} onClick={() => void apply(item.id || null)}>
                 {item.id ? <Folder size={16} /> : <Inbox size={16} />}
                 <span className="truncate">{item.name}</span>
@@ -135,10 +135,10 @@ export default function CanvasLibraryDialog({ action, onClose, onFolderCreated, 
                 </li>
               ))}
             </ul>
-            <div className="flex justify-end gap-2">
-              <button type="button" className="canvas-library-button" onClick={onClose} disabled={busy}>{t('common.cancel')}</button>
+            <div data-action-group="form">
+              <button type="button" data-button="quiet" onClick={onClose} disabled={busy}>{t('common.cancel')}</button>
               <button type="button" data-library-download disabled={busy || !folder} onClick={() => void apply()}
-                className="flex items-center gap-2 rounded-control bg-action px-3 py-1.5 text-white disabled:opacity-50">
+                data-button="primary">
                 <FileDown size={15} />{t('library.downloadZip')}
               </button>
             </div>

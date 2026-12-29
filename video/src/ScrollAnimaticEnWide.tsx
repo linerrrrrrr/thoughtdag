@@ -833,8 +833,8 @@ const SourcesScene: React.FC = () => {
         y={365}
         width={420}
         tone="purple"
-        label="Ask from a passage"
-        title="What does this highlighted claim mean?"
+        label="Clipped passage"
+        title="The effect depends on the conditions."
         chip="p. 12"
       />
       <NodeCard
@@ -844,8 +844,8 @@ const SourcesScene: React.FC = () => {
         y={675}
         width={420}
         tone="green"
-        label="Ask from an image"
-        title="What does this clustered region show?"
+        label="Clipped figure"
+        title="Two groups appear in this region."
         chip="image region"
       />
       <NodeCard

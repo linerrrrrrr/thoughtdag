@@ -28,10 +28,11 @@ await context.addInitScript(() => {
 
 const heading = page.locator('[data-reader-heading]');
 const body = page.locator('[data-reader-body]');
-const footer = page.locator('[data-reader-question-bar]');
+const footer = page.locator('[data-reader-follow-up-bar]');
 const rail = page.locator('[data-reader-rail]');
-const ask = heading.locator('[data-reader-compose-toggle]');
-const draft = footer.locator('[data-reader-wholeask]');
+const materialAsk = heading.locator('[data-reader-compose-toggle]');
+const followUp = rail.locator('[data-reader-compose-toggle]');
+const draft = footer.locator('textarea');
 const screenshot = async (name, target = page.locator('[data-material-reader]')) => {
   if (output) await target.screenshot({ path: `${output}/${name}.png` });
 };
@@ -61,12 +62,16 @@ async function checkDockFrames(viewer = page, left = 'docked', right = true) {
   if (details) near(details.x + details.width, viewport.width, 'Details reach the right window edge');
   for (const [frame, present, side] of [[leftFrame, left, 'Right'], [rightFrame, right, 'Left']]) {
     if (!present) continue;
-    const plain = await frame.evaluate((el, side) => {
+    const { plain, edgeColor, strong } = await frame.evaluate((el, side) => {
       const css = getComputedStyle(el);
-      return css.borderRadius === '0px' && css.boxShadow === 'none' && css['border' + side + 'Style'] === 'solid'
+      const plain = css.borderRadius === '0px' && css.boxShadow === 'none' && css['border' + side + 'Style'] === 'solid'
         && ['Top', 'Bottom', side === 'Right' ? 'Left' : 'Right'].every(edge => parseFloat(css['border' + edge + 'Width']) === 0);
+      const color = document.createElement('span').style;
+      color.color = css.getPropertyValue('--color-line-strong').trim();
+      return { plain, edgeColor: css['border' + side + 'Color'], strong: color.color };
     }, side);
     assert.ok(plain, 'Each square column has one canvas-facing divider');
+    assert.equal(edgeColor, strong, 'The canvas divider uses the full strong line color');
   }
   const header = await viewer.locator('[data-canvas-header]').boundingBox();
   near(header.x - canvas.x, canvas.x + canvas.width - header.x - header.width, 'The toolbar insets are relative to the center column');
@@ -113,6 +118,11 @@ try {
     await page.evaluate(async lang => {
       const { buildExampleGraph } = await import('/src/lib/example-graph.ts');
       const graph = buildExampleGraph(lang);
+      // Reproduce a saved canvas with both a legacy digest node and an attachment copy.
+      const source = graph.nodes.find(node => node.id === 'ex-brief').data.attachments[0];
+      if (graph.nodes.some(node => node.data.digestOf)) throw new Error('New examples should contain only normal discussions');
+      graph.nodes.find(node => node.id === 'ex-brief-digest').data.digestOf = source.id;
+      graph.nodes.find(node => node.id === 'ex-brief').data.attachments = [{ ...source, digest: 'Saved legacy content' }];
       window.__store.setState({ ...graph, selectedNodeId: null, selectedNodeIds: [] });
       const ui = window.__ui.getState();
       ui.setTutorialOpen(false);
@@ -124,6 +134,7 @@ try {
     }, lang);
     const pdf = body.locator('[data-pdf-page] canvas').first();
     await pdf.waitFor();
+    assert.equal(await heading.locator('[data-reader-expand], [data-reader-dock]').count(), 0, 'PDF pages omit manual expansion');
     await page.evaluate(() => document.fonts.ready);
     await page.evaluate(() => {
       window.__ui.getState().setPanelWidth(520);
@@ -167,9 +178,23 @@ try {
     assert.ok(Math.abs(resetLeft.details.width - afterRight.details.width) <= 1, 'Resetting the material keeps the details width');
     await page.locator('[data-node-details-close]').click();
     await checkDockFrames(page, 'docked', false);
+    const divider = page.locator('[data-reader-resize]');
+    const grip = await divider.boundingBox();
+    await page.mouse.move(grip.x + grip.width / 2, grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grip.x - 68, grip.height / 2, { steps: 4 });
+    await page.locator('[data-reader-resize-overlay]').waitFor();
+    await page.setViewportSize({ width: 670, height: 900 });
+    await divider.waitFor({ state: 'detached' });
+    await page.mouse.up();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const restored = await checkDockFrames(page, 'docked', false);
+    assert.ok(Math.abs(restored.material.width - initial.material.width) <= 1, 'Removing the divider cancels an unfinished drag');
+    assert.equal(await page.locator('[data-reader-resize-overlay]').count(), 0, 'Returning to columns restores normal hit targets');
     await screenshot(`${lang}-original`);
     assert.equal(await footer.count(), 0, 'The resting reader reserves no footer');
-    assert.ok(await ask.isVisible());
+    assert.equal(await materialAsk.count(), 0, 'Materials have no whole-document question action');
+    assert.equal(await heading.getByRole('button', { name: /导读|digest/i }).count(), 0, 'Legacy nodes do not add a digest tab');
     assert.ok(await heading.locator('[data-reader-related-toggle]').isVisible());
     assert.ok(await heading.locator('[data-reader-locate-source]').isVisible());
     await page.evaluate(() => window.__ui.getState().setReaderWidth(1108));
@@ -177,60 +202,65 @@ try {
     await relatedToggle.click();
     const relatedQuestion = heading.locator('[data-grown-chips] [data-export-reading-label]').first();
     await relatedQuestion.waitFor();
+    assert.equal(await heading.locator('[data-grown-chips] [data-export-reading-label]').count(), 1, 'Legacy digests are not questions');
     assert.ok(await relatedQuestion.evaluate(button => {
       const { x, y, width, height } = button.getBoundingClientRect();
       return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
     }), 'A question in the open menu receives pointer input above the native PDF toolbar');
     await relatedToggle.click();
-    await ask.click();
-    await draft.waitFor();
+    assert.equal(await heading.locator('[data-grown-chips]').isVisible(), false);
     // Wait for the bitmap page to refit after the dock resize.
     await page.waitForFunction(() => {
       const reader = document.querySelector('[data-reader-docked]');
       const paper = reader.querySelector('[data-pdf-page]').getBoundingClientRect();
-      const composer = reader.querySelector('[data-reader-question-bar] .reader-question-composer').getBoundingClientRect();
-      return paper.width > 500 && Math.abs(paper.width - composer.width) < 1;
+      return paper.width > 500;
     });
     const edge = async locator => (await locator.boundingBox()).x;
     const paperEdge = await edge(body.locator('[data-pdf-page]').first());
-    for (const item of [body.locator('[data-pdf-mode="read"]'), footer.locator('.reader-question-composer')]) {
-      assert.ok(Math.abs(await edge(item) - paperEdge) < 1, 'Align document tools and question editor to the page');
-    }
+    assert.ok(Math.abs(await edge(body.locator('[data-pdf-mode="read"]')) - paperEdge) < 1, 'Align document tools to the page');
     assert.ok(await edge(heading.locator('.reader-heading-identity')) < paperEdge, 'Window header uses the full dock');
     const tabs = await heading.locator('.reader-heading-views').boundingBox();
     const closeButton = await heading.locator('[data-material-reader-close]').boundingBox();
     assert.ok(Math.abs(tabs.y + tabs.height / 2 - closeButton.y - closeButton.height / 2) < 1, 'Wide dock header occupies one row');
     await page.evaluate(() => window.__ui.getState().setReaderWidth(380));
     await checkWidth(heading, 'Narrow dock header');
+    const name = lang === 'zh' ? '正文' : 'Body';
+    await heading.getByRole('button', { name, exact: true }).click();
+    await body.getByText('Why Saved Articles', { exact: false }).first().waitFor();
+    assert.equal(await heading.locator('[data-reader-expand], [data-reader-dock]').count(), 0, 'PDF text keeps the same window controls');
+    assert.doesNotMatch(await body.innerText(), /tdag-page/);
+    assert.equal(await materialAsk.count(), 0);
+    await heading.locator('[data-document-more]').click();
+    const menu = page.locator('[data-document-actions-menu]');
+    assert.equal(await menu.getByRole('menuitem').count(), 3, 'The PDF body groups copy, download, and recognition');
+    assert.equal(await menu.locator('[data-reader-copy-body]').count(), 1);
+    assert.equal(await menu.locator('[data-document-original]').count(), 1);
+    const recognize = menu.getByRole('menuitem', {
+      name: lang === 'zh' ? '重新识别并替换正文' : 'Recognize again and replace body', exact: true,
+    });
+    assert.ok(await recognize.isDisabled(), 'Recognition stays unavailable without a vision model');
+    assert.ok(await recognize.evaluate(el => el.scrollWidth <= el.clientWidth && getComputedStyle(el).cursor !== 'pointer'));
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+    await checkWidth(body, name);
+    await screenshot(`${lang}-${name}`);
+    await relatedToggle.click();
+    await relatedQuestion.click();
+    await rail.waitFor();
+    assert.equal(await footer.count(), 0, 'The thread also starts with a quiet reading area');
+    assert.equal(await materialAsk.count(), 0, 'Opening history must not bring back Ask');
+    await followUp.click();
+    assert.equal(await footer.locator('textarea').count(), 1, 'A thread has one question editor');
     await checkWidth(footer, 'Narrow dock footer');
     const question = lang === 'zh' ? '保存文章时，怎样迈出阅读的第一步？' : 'How can I start reading an article when I save it?';
     await draft.blur();
     await footer.locator('.reader-question-composer').click({ position: { x: 4, y: 10 } });
     assert.ok(await draft.evaluate(el => el === document.activeElement));
     await page.keyboard.insertText(question);
-    for (const [name, content] of lang === 'zh'
-      ? [['正文', 'Why Saved Articles'], ['导读', '收藏']]
-      : [['Body', 'Why Saved Articles'], ['Digest', 'saved articles']]) {
-      await heading.getByRole('button', { name, exact: true }).click();
-      await body.getByText(content, { exact: false }).first().waitFor();
-      await ask.click();
-      assert.equal(await draft.inputValue(), question);
-      if (name === '正文' || name === 'Body') {
-        assert.doesNotMatch(await body.innerText(), /tdag-page/);
-      } else {
-        const pageLinks = body.locator('[data-digest-page]');
-        assert.ok(await pageLinks.count() > 0);
-        assert.ok(await pageLinks.evaluateAll(links => links.every(link => link.closest('p') && link.parentElement.textContent.length > link.textContent.length)));
-      }
-      await checkWidth(body, name);
-      await screenshot(`${lang}-${name}`);
-    }
-    await relatedToggle.click();
-    await relatedQuestion.click();
-    await rail.waitFor();
-    assert.equal(await footer.count(), 0, 'The thread also starts with a quiet reading area');
-    await rail.locator('[data-reader-compose-toggle]').click();
-    assert.equal(await footer.locator('textarea').count(), 1, 'A thread has one question editor');
+    await draft.press('Escape');
+    await footer.waitFor({ state: 'detached' });
+    await followUp.click();
+    assert.equal(await draft.inputValue(), question, 'A thread retains its follow-up draft');
     await checkWidth(rail, 'Docked question thread');
     await screenshot(`${lang}-thread`);
     // A narrow window automatically switches to the full-screen reader.
@@ -256,6 +286,7 @@ try {
     await page.setViewportSize({ width: 800, height: 640 });
     await page.evaluate(() => window.__ui.getState().setReaderNodeId('ex-brief'));
     await checkDockFrames(page, 'strip', true);
+    assert.equal(await page.locator('[data-reader-strip] [data-reader-expand]').count(), 0);
     await page.locator('[data-reader-strip-expand]').click();
     await checkDockFrames(page, 'docked', false);
     assert.equal(await page.evaluate(() => window.__store.getState().selectedNodeId), 'ex-chain1');
@@ -263,6 +294,9 @@ try {
 
     await page.evaluate(() => window.__ui.getState().setReaderNodeId('ex-note'));
     const markdownSurface = page.locator('[data-reader-body][data-markdown-edit-surface]');
+    await markdownSurface.waitFor();
+    assert.equal(await heading.locator('[data-reader-expand], [data-reader-dock]').count(), 0, 'Markdown has no expansion control');
+    assert.equal(await materialAsk.count(), 0, 'Markdown reading has no whole-node question action');
     await markdownSurface.click();
     const markdownInput = body.locator('[data-reader-markdown-editor] textarea');
     const initialText = await markdownInput.inputValue();
@@ -309,6 +343,18 @@ try {
       }, fitted * ratio);
     }
   };
+  const expandImage = async viewer => {
+    await viewer.locator('[data-reader-docked] [data-reader-expand]').click();
+    await viewer.locator('[data-material-reader] [role="dialog"] [data-reader-image]').waitFor();
+  };
+  await expandImage(page);
+  await page.evaluate(() => window.__ui.getState().setReaderNodeId('ex-chain1', { conversationTurn: 'response' }));
+  await page.locator('[data-reader-docked] [data-reader-body]').waitFor();
+  assert.equal(await heading.locator('[data-reader-expand], [data-reader-dock]').count(), 0);
+  assert.equal(await page.evaluate(() => window.__ui.getState().readerMode), 'full', 'Reading an answer preserves the image preference');
+  await page.evaluate(() => window.__ui.getState().setReaderNodeId('ex-brief'));
+  await heading.locator('[data-reader-dock]').click();
+  await checkDockFrames(page);
   await testZoom(page);
   const html = await page.evaluate(async () => {
     const { buildCanvasHtml } = await import('/src/lib/canvas-html.ts');
@@ -318,9 +364,13 @@ try {
   await offline.setViewportSize({ width: 1440, height: 900 });
   await offline.setContent(html);
   await checkDockFrames(offline);
+  await expandImage(offline);
+  await offline.locator('[data-reader-dock]').click();
+  await checkDockFrames(offline);
   await testZoom(offline);
   await offline.setViewportSize({ width: 800, height: 640 });
   await checkDockFrames(offline, 'strip', true);
+  assert.ok(await offline.locator('[data-reader-strip] [data-reader-expand]').isVisible());
   await offline.locator('[data-reader-strip-expand]').click();
   await checkDockFrames(offline, 'docked', false);
   await offline.locator('[data-material-reader-close]').click();

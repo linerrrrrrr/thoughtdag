@@ -1,5 +1,8 @@
 import type { ThoughtData, ThoughtNode } from '../types';
 
+// Restored cards can be shorter than the current manual minimum.
+export const conversationMinHeight = 240;
+
 type ContentHeightMeasure = (width?: number) => number | undefined;
 
 /** Read the numeric dimensions used by older nodes' React Flow styles. */
@@ -88,15 +91,18 @@ export function measureConversationContentHeight(root: HTMLElement | null, width
   if (!root?.isConnected || root.dataset.nodeDetailLevel !== 'full') return;
   const changeWidth = width !== undefined && Number.isFinite(width) && width > 0 && Math.abs(root.offsetWidth - width) > 1;
   const previousWidth = root.style.width;
+  const legacyHeight = root.hasAttribute('data-short-reading') ? root.style.height : undefined;
   // Graph dimensions use the standard logical type size even when the current
   // viewport, including a restored viewport on first mount, reflows the text.
   // Restore both inputs before paint and the next resize observer delivery.
   root.dataset.measureContentHeight = '';
   try {
     if (changeWidth) root.style.width = `${width}px`;
+    if (legacyHeight !== undefined) root.style.height = `${conversationMinHeight}px`;
     return readConversationContentHeight(root);
   } finally {
     if (changeWidth) root.style.width = previousWidth;
+    if (legacyHeight !== undefined) root.style.height = legacyHeight;
     delete root.dataset.measureContentHeight;
   }
 }

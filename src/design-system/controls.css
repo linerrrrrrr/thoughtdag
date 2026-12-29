@@ -1,0 +1,291 @@
+/* Native controls keep their owners' events, form semantics and tab order.
+   A group controls density and wrapping. An action controls emphasis. */
+:root {
+  --context-menu-inset: var(--spacing-related);
+  --inline-action-overhang: calc(var(--spacing-control-gap) - var(--spacing-inline-action-hit-gap));
+  --inline-action-inset: calc((var(--spacing-control-size) - var(--spacing-inline-action-height)) / 2);
+  --inline-action-clearance: max(0px, var(--spacing-related) - var(--inline-action-inset));
+}
+
+@layer components {
+  [data-harness-view-switch] {
+    background-color: var(--color-card);
+    border-radius: var(--radius-control);
+    block-size: var(--spacing-control-size);
+    padding: 2px;
+  }
+
+  :is([data-button], [data-editor-action]) {
+    --button-fill: transparent;
+    background-color: var(--button-fill);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: var(--spacing-control-size);
+    min-inline-size: var(--spacing-control-size);
+    max-inline-size: 100%;
+    flex: none;
+    padding: var(--spacing-control-gap) var(--spacing-section-gap);
+    gap: var(--spacing-control-gap);
+    border-radius: var(--radius-control);
+    font-size: var(--text-control);
+    line-height: var(--text-control--line-height);
+    font-weight: var(--font-weight-normal);
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  :is([data-button], [data-editor-action]) > svg { flex: none; }
+  :is([data-button], [data-editor-action]):disabled { opacity: .5; }
+  /* Keep the translated label in layout and in the accessible name. */
+  :is([data-button], [data-editor-action])[aria-busy='true']:has(> [data-button-progress]) {
+    position: relative;
+  }
+  [aria-busy='true'] > [data-button-progress] {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    pointer-events: none;
+  }
+  [aria-busy='true']:has(> [data-button-progress]) > [data-button-label] { opacity: 0; }
+  [data-button='primary'], [data-editor-action='save'] {
+    color: var(--action-ink, var(--color-white));
+    --button-fill: var(--color-action);
+  }
+  [data-button='primary']:enabled:hover, [data-editor-action='save']:enabled:hover {
+    --button-fill: var(--color-action-strong);
+  }
+  [data-button='danger'] { color: var(--color-white); --button-fill: var(--color-danger-action); }
+  [data-button='danger']:enabled:hover { --button-fill: var(--color-danger-action-strong); }
+  [data-button='secondary'] {
+    border: 1px solid var(--color-line);
+    color: var(--color-ink);
+    --button-fill: var(--color-card);
+  }
+  [data-button='quiet'], [data-editor-action='cancel'] { color: var(--color-ink-muted); }
+  :is([data-button='quiet'], [data-button='secondary'], [data-editor-action='cancel']):enabled:hover {
+    color: var(--color-ink);
+    --button-fill: var(--color-wash);
+  }
+  [data-button][data-icon-only] {
+    inline-size: var(--spacing-control-size);
+    block-size: var(--spacing-control-size);
+    padding: 0;
+  }
+  [data-button][data-icon-only] > svg { width: var(--spacing-control-icon); height: var(--spacing-control-icon); }
+
+  /* Persistent choices keep their selected paint on hover. */
+  [data-button='quiet'][aria-pressed='true'],
+  [data-button='quiet'][aria-pressed='true']:enabled:hover {
+    color: var(--panel-selection-ink);
+    --button-fill: var(--panel-selection);
+  }
+  [data-segment] { color: var(--color-ink-muted); }
+  [data-segment]:enabled:not([aria-disabled='true'], [aria-pressed='true']):hover { background-color: var(--color-wash); }
+  [data-segment][aria-pressed='true'] { background-color: var(--color-action); color: var(--color-white); }
+  [data-segment]:is(:disabled, [aria-disabled='true']) { opacity: .5; }
+
+  /* Reserve the space on every input device. Only a local row with a
+     precise hover pointer may defer the paint of its secondary actions. */
+  @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+    [data-action-scope]:not(:hover, :focus-within) > [data-reveal-action]:not([aria-expanded='true']) {
+      opacity: 0;
+    }
+  }
+
+  /* Move auxiliary actions or hints to a separate line before breaking a
+     final pair. With less space than the pair itself, keep each action usable. */
+  .editor-actions, [data-action-group], [data-action-pair] {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    min-inline-size: 0;
+    flex-shrink: 0;
+    gap: var(--action-gap, var(--spacing-related));
+  }
+  :is([data-action-group], .editor-actions) > :is(.editor-hint, span):not([role='status']):empty { display: none; }
+  /* Keep an empty live region mounted for the first announcement, outside
+     flex layout so it cannot move the actions or leave an extra gap. */
+  :is([data-action-group], .editor-actions) > [role='status']:empty {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  /* A status with its own compact representation spends only the space
+     left by the final pair. An empty status must not reserve a gap. */
+  :is(.editor-actions, [data-action-group]):has(> [data-action-status] + :last-child) { column-gap: 0; }
+  [data-action-status] {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    overflow: clip;
+    container-type: inline-size;
+  }
+  [data-action-pair] {
+    flex: 0 1 max-content;
+    max-inline-size: 100%;
+  }
+  [data-action-group='tool'] { --action-gap: var(--spacing-control-gap); }
+  [data-action-group='tool'] [data-button='quiet']:not([data-icon-only]) { padding-inline: var(--spacing-related); }
+  [data-action-group='dialog'] [data-button]:not([data-icon-only]) {
+    padding: var(--spacing-related) var(--spacing-surface-inset);
+  }
+
+  /* Transient messages and a running job have one viewport budget. */
+  [data-feedback-stack] {
+    position: fixed;
+    z-index: 90;
+    inset-inline-end: var(--spacing-canvas-inset);
+    bottom: var(--spacing-canvas-inset);
+    max-inline-size: min(380px, calc(100 * var(--ui-vw) - 2 * var(--spacing-canvas-inset)));
+    overflow-wrap: anywhere;
+    align-items: flex-end;
+    pointer-events: none;
+  }
+  [data-feedback-stack], [data-toaster] {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-related);
+  }
+  [data-toaster] { max-inline-size: 100%; }
+  [data-feedback-stack] > * { flex: none; pointer-events: auto; }
+  [data-feedback-above] { top: var(--spacing-canvas-inset); bottom: auto; }
+  [data-feedback-scroll] { overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; }
+
+  [data-context-menu] {
+    position: fixed;
+    max-inline-size: calc(100 * var(--ui-vw) - 2 * var(--context-menu-inset));
+    max-block-size: min(var(--menu-available-height, calc(100 * var(--ui-dvh))), calc(100 * var(--ui-dvh) - 2 * var(--context-menu-inset)));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    padding-block: var(--spacing-control-gap);
+    background: var(--color-card);
+    color: var(--color-ink);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-overlay);
+    box-shadow: var(--shadow-lg);
+    font-size: var(--text-control);
+    line-height: var(--text-control--line-height);
+  }
+  [data-context-menu] > button { min-block-size: var(--spacing-control-size); }
+  [data-context-menu] > button > svg { flex: none; }
+
+  /* A short dialog has one scroll surface. A long list scrolls before
+     the header or footer. If even one row will not fit, scroll the shell. */
+  [data-dialog-layout] {
+    min-inline-size: 0;
+    min-block-size: 0;
+    max-block-size: min(100%, calc(100 * var(--ui-dvh) - 2 * var(--spacing-surface-inset)));
+    overflow-anchor: none;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+  }
+  [data-dialog-layout='split'] {
+    display: flex;
+    flex-direction: column;
+  }
+  [data-dialog-layout='split'] > :not([data-dialog-body]) { flex: none; }
+  [data-dialog-body] {
+    flex: auto;
+    min-block-size: max(var(--spacing-control-size), 2lh);
+    overflow-anchor: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  [data-dialog-scroll-all] > [data-dialog-body] {
+    flex: none;
+    overflow: visible;
+  }
+
+  /* The last fill aligns to the field edge. Reserve the transparent
+     overhang at the host boundary, including near canvas ports. */
+  [data-action-group='inline'] {
+    margin-inline-end: calc(-1 * var(--inline-action-overhang));
+    --action-gap: var(--spacing-inline-action-hit-gap);
+  }
+  [data-action-group='inline'] :is([data-button], [data-editor-action]) {
+    --action-side: var(--inline-action-overhang);
+    --action-start: var(--action-side);
+    --action-padding: var(--spacing-section-gap);
+    position: relative;
+    isolation: isolate;
+    padding-block: 0;
+    padding-inline: calc(var(--action-start) + var(--action-padding)) calc(var(--action-side) + var(--action-padding));
+    background-color: transparent;
+    font-size: var(--text-inline-action);
+    line-height: var(--text-inline-action--line-height);
+    font-weight: var(--font-weight-medium);
+  }
+  /* Share a center and a height for the face and the focus ring. Snapping
+     two opposing edges separately can move the face at fractional zoom. */
+  [data-action-group='inline'] :is([data-button], [data-editor-action])::after,
+  [data-action-group='inline'] button:focus-visible::before {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    inset-block: 50% auto;
+    block-size: calc(100% - 2 * var(--inline-action-inset));
+    translate: 0 -50%;
+    border-radius: var(--radius-tag);
+  }
+  /* Clip both sides together without touching the native hit area. */
+  [data-action-group='inline'] :is([data-button], [data-editor-action])::after {
+    inset-inline: 0;
+    clip-path: inset(0 var(--action-side) 0 var(--action-start) round var(--radius-tag));
+    background-color: var(--button-fill);
+    z-index: -1;
+  }
+  /* Extend the icon target away from its neighbour. */
+  [data-action-group='inline'] [data-button][data-icon-only] {
+    --action-start: calc(var(--spacing-control-size) - var(--spacing-inline-action-height) - var(--action-side));
+    --action-padding: 0px;
+  }
+  [data-action-group='inline'] [data-icon-only][data-button] > svg {
+    width: var(--spacing-inline-icon);
+    height: var(--spacing-inline-icon);
+  }
+  /* Align the label by its baseline side in a box the height of the fill.
+     Keep its center tied to the target center at all canvas scales. */
+  [data-action-group='inline'] button > [data-button-label] {
+    position: relative;
+    pointer-events: none;
+    align-self: end;
+    inset-block-end: calc(var(--spacing-control-size) / 2);
+    block-size: var(--spacing-inline-action-height);
+    translate: 0 50%;
+    align-content: center;
+    text-box: trim-both cap alphabetic;
+  }
+  [data-action-group='inline'] :is([data-editor-action='cancel'], [data-button='quiet']:not([data-icon-only])) {
+    --action-side: 0px;
+    --action-padding: var(--spacing-control-gap);
+  }
+  [data-action-group='inline'] :is([data-button='quiet'], [data-editor-action='cancel']):enabled:hover {
+    --button-fill: var(--panel-hover);
+  }
+}
+
+[data-dialog-body]:focus-visible,
+[data-context-menu] button:focus-visible,
+[data-action-group='tool'] button:focus-visible,
+.editor-actions:not([data-action-group='inline']) button:focus-visible { outline-offset: -2px; }
+:is([data-button='primary'], [data-button='danger'], [data-editor-action='save']):focus-visible {
+  outline-color: var(--action-ink, var(--color-white));
+  outline-offset: -3px;
+}
+
+/* A segmented track clips any outer outline at both ends. */
+[data-segment]:focus-visible { outline-offset: -3px; }
+[data-segment][aria-pressed='true']:focus-visible { outline-color: var(--color-white); }
+
+/* The ring follows the painted boundary and stays inside the footer. */
+[data-action-group='inline'] button:focus-visible { outline: none; }
+[data-action-group='inline'] button:focus-visible::before {
+  inset-inline: var(--action-start) var(--action-side);
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}

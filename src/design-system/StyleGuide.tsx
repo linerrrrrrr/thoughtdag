@@ -1,7 +1,13 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { AlignHorizontalJustifyStart, BookOpen, Check, ChevronDown, Copy, LoaderCircle, MoreHorizontal, Pencil, RotateCcw, Settings2, Trash2, Wrench } from 'lucide-react';
+import { AlignHorizontalJustifyStart, Check, ChevronDown, ChevronRight, Copy, Highlighter, LoaderCircle, MoreHorizontal, Pencil, RotateCcw, Settings2, Trash2, Wrench } from 'lucide-react';
+import { NodeMenuIcon } from './NodeMenuIcon';
 
+import { en } from '../i18n/en';
+import { zh } from '../i18n/zh';
+import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
+import { MetadataFields } from './MetadataFields';
 import { nodeShellMetrics } from '../lib/node-shell-metrics';
+import { nodeTokenBarStyle } from '../lib/node-token-bar';
 import { focusComposerBackground } from '../lib/editor-focus';
 
 type Language = 'zh' | 'en';
@@ -16,7 +22,7 @@ const wording = {
   surfaceNote: ['共享字号、内边距和圆角；阅读区、工具区各自保留内容结构。预览宽度不超过当前可用空间。', 'Shared typography, insets, and radii with surface-specific structure. Preview width is capped by available space.'],
   tools: ['工具卡片', 'Tool card'], conversation: ['完整问答卡', 'Conversation card'], reader: ['详情阅读', 'Reading panel'], editing: ['文本与状态', 'Text and states'],
   more: ['更多', 'More'], format: ['对象格式', 'Object format'], appearance: ['显示密度', 'Display density'],
-  full: ['完整', 'Full'], summary: ['简略', 'Summary'], compact: ['极简', 'Compact'],
+  full: ['完整', 'Full'], summary: ['摘要', 'Summary'], compact: ['简略', 'Compact'],
   selectedObject: ['已选中 1 个节点', '1 node selected'], dimensions: ['尺寸', 'Dimensions'],
   widthField: ['宽度', 'Width'], heightField: ['高度', 'Height'], arrange: ['排列', 'Arrange'],
   align: ['左对齐', 'Align left'], preview: ['预览', 'Preview'], apply: ['应用', 'Apply'],
@@ -24,7 +30,7 @@ const wording = {
   sampleApplied: ['已在样张中应用。', 'Applied within this specimen.'],
   samplePreview: ['当前样张预览已更新。', 'The specimen preview is updated.'],
   titleSample: ['让同一套设计规则覆盖每一处工作界面', 'One design language across every working surface'],
-  name: ['名称与摘要', 'Name and summary'],
+  name: ['名称与摘要', 'Name and summary'], highlights: ['高亮', 'Highlights'],
   question: ['怎样让工具栏、画布节点和详情阅读区保持一致，又保留各自的阅读密度？', 'How can toolbars, canvas nodes, and reading panels stay consistent while retaining the density each task needs?'],
   answerIntro: ['同一语义角色使用同一组字号、行高和字重。工具区优先便于扫读，问答正文留出稳定的阅读节奏。', 'Use the same size, line height, and weight for the same semantic role. Tools support scanning; conversation text keeps a steady reading rhythm.'],
   answerHeading: ['从用途选择样式', 'Choose styles by purpose'],
@@ -32,7 +38,7 @@ const wording = {
   answerBody: ['正文', 'Body text'], answerBodyDetail: ['中英文与长名称自然换行，代码在自身区域滚动。', 'Readable prose and long names, with code scrolling within its own area.'],
   answerSurface: ['容器', 'Surfaces'], answerSurfaceDetail: ['复用语义内边距与圆角，避免重复包裹。', 'Shared semantic insets and corners without repeated wrappers.'],
   bodyTokenDetail: ['负责正文，', ' governs prose; '], insetTokenDetail: ['负责内容边距。', ' governs content insets.'],
-  example: ['示例内容', 'Sample content'], executionSource: ['API 聊天', 'API chat'],
+  example: ['示例内容', 'Sample content'], executionSource: ['Chat', 'Chat'],
   read: ['阅读', 'Read'], copy: ['复制', 'Copy'], revise: ['修订', 'Revise'],
   sampleAction: ['已触发样张动作；没有写入画布。', 'Specimen action triggered; no canvas data was written.'],
   editorKind: ['编辑用途', 'Editor role'], editorState: ['字段状态', 'Field state'],
@@ -55,6 +61,8 @@ type Translate = (key: CopyKey) => string;
 
 const typeRoles: { role: string; className: string; purpose: CopyPair; weight?: number }[] = [
   { role: 'meta', className: 'text-meta', purpose: ['时间、计数与补充信息', 'Timestamps, counts, supporting information'] },
+  { role: 'metadata-value', className: 'text-metadata-value', purpose: ['顶栏型号与计数、节点名称与摘要的输入值', 'Header model and counts, node name and summary field values'] },
+  { role: 'inline-action', className: 'text-inline-action', weight: 500, purpose: ['名称与摘要等紧凑操作组中的小号按钮', 'Small buttons in compact action groups'] },
   { role: 'control', className: 'text-control', purpose: ['按钮、菜单与表单标签', 'Buttons, menus, field labels'] },
   { role: 'body', className: 'text-body', purpose: ['问题、回答与长文', 'Questions, answers, and prose'] },
   { role: 'title', className: 'text-title', purpose: ['面板与卡片标题', 'Panel and card titles'], weight: 600 },
@@ -63,10 +71,8 @@ const typeRoles: { role: string; className: string; purpose: CopyPair; weight?: 
   { role: 'page', className: 'text-page', purpose: ['页面标题', 'Page title'], weight: 600 },
 ];
 const colors = ['surface', 'card', 'wash', 'line', 'ink', 'ink-muted', 'ink-faint', 'accent', 'action', 'material-markdown', 'material-file-wash', 'danger'];
-const spaces = ['control-gap', 'related', 'toolbar-inset', 'section-gap', 'surface-inset', 'canvas-inset', 'control-size'];
+const spaces = ['inline-action-hit-gap', 'control-gap', 'tight', 'related', 'inline-icon', 'control-icon', 'toolbar-inset', 'section-gap', 'surface-inset', 'canvas-inset', 'inline-action-height', 'control-size'];
 const radii = ['port', 'tag', 'control', 'content', 'node', 'overlay', 'panel', 'toolbar'];
-const plainAction = 'min-h-8 px-2.5 rounded-control text-control text-ink-muted hover:bg-wash flex items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 when-unavailable';
-const primaryAction = 'min-h-8 px-3 rounded-control text-control bg-action text-white hover:bg-action-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-40 when-unavailable';
 
 function Choice({ label, name, value, options, onChange }: { label: string; name: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) {
   return <fieldset className="canvas-layout-field ds-choice" data-choice={name}>
@@ -122,14 +128,14 @@ function ToolSpecimen({ t }: { t: Translate }) {
         {mode === 'more' ? <Choice label={t('appearance')} name="sample-density" value={density} onChange={setDensity} options={['full', 'summary', 'compact'].map(value => ({ value, label: t(value as CopyKey) }))} /> : <fieldset className="canvas-layout-field">
           <legend>{t('dimensions')}</legend>
           <div className="ds-dimensions">
-            <label>{t('widthField')}<input type="number" min="1" defaultValue="520" aria-label={t('widthField')} /></label>
-            <label>{t('heightField')}<input type="number" min="1" defaultValue="320" aria-label={t('heightField')} /></label>
+            <label>{t('widthField')}<input data-editor="field" type="number" min="1" defaultValue="520" aria-label={t('widthField')} /></label>
+            <label>{t('heightField')}<input data-editor="field" type="number" min="1" defaultValue="320" aria-label={t('heightField')} /></label>
           </div>
         </fieldset>}
-        <fieldset className="canvas-layout-field"><legend>{t('arrange')}</legend><button type="button" className={plainAction} onClick={() => setNotice('sampleAction')}><AlignHorizontalJustifyStart aria-hidden="true" />{t('align')}</button></fieldset>
+        <fieldset className="canvas-layout-field"><legend>{t('arrange')}</legend><button type="button" data-button="quiet" onClick={() => setNotice('sampleAction')}><AlignHorizontalJustifyStart aria-hidden="true" />{t('align')}</button></fieldset>
         <p className="ds-caption">{t('sampleSettings')}</p>
       </div>
-      <footer className="ds-tool-footer"><button type="button" className={plainAction} onClick={() => setNotice('samplePreview')}>{t('preview')}</button><button type="button" className={primaryAction} onClick={() => setNotice('sampleApplied')}>{t('apply')}</button></footer>
+      <footer className="ds-tool-footer" data-action-group="tool"><button type="button" data-button="quiet" onClick={() => setNotice('samplePreview')}>{t('preview')}</button><button type="button" data-button="primary" onClick={() => setNotice('sampleApplied')}>{t('apply')}</button></footer>
     </section>
     <p role="status" className="ds-notice">{notice ? t(notice) : '\u00a0'}</p>
   </div>;
@@ -138,12 +144,25 @@ function ToolSpecimen({ t }: { t: Translate }) {
 function AnswerActions({ t }: { t: Translate }) {
   const [notice, setNotice] = useState(false);
   return <><div className="conversation-actions ds-action-row">
-    <button type="button" className={plainAction} onClick={() => setNotice(true)}><Copy aria-hidden="true" />{t('copy')}</button>
-    <button type="button" className={plainAction} onClick={() => setNotice(true)}><Pencil aria-hidden="true" />{t('revise')}</button>
+    <button type="button" data-button="quiet" onClick={() => setNotice(true)}><Copy aria-hidden="true" />{t('copy')}</button>
+    <button type="button" data-button="quiet" onClick={() => setNotice(true)}><Pencil aria-hidden="true" />{t('revise')}</button>
   </div><p className="ds-notice" role="status">{notice ? t('sampleAction') : '\u00a0'}</p></>;
 }
 
-function ConversationSpecimen({ t }: { t: Translate }) {
+function ConversationSpecimen({ t, language }: { t: Translate; language: Language }) {
+  const labels = language === 'zh' ? zh : en;
+  const editorId = useId(), listId = useId();
+  const editor = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [highlights, setHighlights] = useState(false);
+  const [mode, setMode] = useState('highlight.modeRead');
+  const [saved, setSaved] = useState({ title: '', summary: '' });
+  const [draft, setDraft] = useState(saved);
+  const discard = () => { setDraft(saved); setOpen(false); };
+  const dismiss = useInlineEditDismiss({ ref: editor, active: open, restoreFocusRef: trigger,
+    onOutside: () => setOpen(false), onCancel: discard });
+  const changed = saved.title !== draft.title || saved.summary !== draft.summary;
   const shell = useRef<HTMLElement>(null);
   useEffect(() => {
     const card = shell.current;
@@ -159,29 +178,67 @@ function ConversationSpecimen({ t }: { t: Translate }) {
     return () => observer.disconnect();
   }, []);
   return <article ref={shell} className="thought-node conversation-node" data-type-surface="canvas-geometry" data-node-detail-level="full" data-specimen="conversation" aria-label={t('conversation')}>
-    <div className="conversation-node-content" data-type-surface="conversation">
+    <div className="conversation-node-content" data-type-surface="conversation" data-disclosure-viewport>
       <header className="thought-node-header border-b border-line">
         <div className="node-header-main">
           <div className="node-header-identity">
             <span className="ds-node-icon" data-node-header-fold><ChevronDown aria-hidden="true" /></span>
           </div>
           <div className="node-header-author">
-            <span className="text-meta text-ink-muted shrink-0">{t('executionSource')}</span>
-            <span className="text-meta text-ink-faint" aria-hidden="true">/</span>
-            <span className="text-meta font-mono text-ink truncate">model-a</span>
+            <span className="shrink-0 text-ink" data-execution-mode="chat">{t('executionSource')}</span>
+            <span className="text-meta text-ink-muted" aria-hidden="true">·</span>
+            <span className="text-meta font-mono font-medium text-ink flex items-center min-w-0 gap-1.5" data-node-header-model>
+              <span className="truncate">deepseek-v4-pro</span>
+              <span className="shrink-0 font-sans text-ink-muted" data-node-header-effort>· High</span>
+            </span>
           </div>
           <span className="node-token-usage">
-            <span className="node-token-heading"><span className="node-token-total">≈ 1,280 tokens</span><span className="node-tool-marks"><Wrench aria-hidden="true" />2</span></span>
-            <span aria-hidden="true" className="node-token-bar ds-token-composition" />
+            <span className="node-token-heading">
+              <span className="node-token-total">≈ <span className="node-token-amount">1,280</span> tokens</span>
+              <span className="node-tool-marks"><Wrench aria-hidden="true" />2</span>
+            </span>
+            <span aria-hidden="true" className="node-token-bar" style={nodeTokenBarStyle([
+              { key: 'question', value: 256 }, { key: 'answer', value: 576 },
+              { key: 'tool', value: 192 }, { key: 'think', value: 256 },
+            ])} />
           </span>
           <div className="node-header-actions">
-            <span className="ds-node-icon"><BookOpen aria-hidden="true" /></span>
+            <span className="ds-node-icon" data-node-header-menu><NodeMenuIcon /></span>
             <span className="ds-node-icon" data-node-header-delete><Trash2 aria-hidden="true" /></span>
-            <span className="ds-node-icon" data-node-header-menu><MoreHorizontal aria-hidden="true" /></span>
           </div>
         </div>
       </header>
-      <div className="node-metadata"><div className="node-metadata-toggle"><ChevronDown aria-hidden="true" /><span>{t('name')}</span></div><h4 className="ds-node-name">{t('titleSample')}</h4></div>
+      <div ref={editor} className={`node-metadata node-metadata--canvas${open ? ' node-metadata--editing' : ''}`}
+        data-disclosure-layout={open ? 'form' : undefined} onBlur={dismiss.onBlur}>
+        <button type="button" ref={trigger} data-disclosure="section" className="node-metadata-toggle"
+          aria-expanded={open} aria-controls={open ? editorId : undefined} onClick={() => setOpen(!open)}>
+          <ChevronRight data-disclosure-indicator aria-hidden />
+          <span data-disclosure-label>{labels['node.metadata']}</span>
+          {!open && changed && <span data-disclosure-meta>{labels['node.metadataDraft']}</span>}
+        </button>
+        {open && <MetadataFields editorId={editorId} t={key => labels[key]}
+          title={draft.title} summary={draft.summary} canGenerate
+          writeTitle={title => setDraft({ ...draft, title })} writeSummary={summary => setDraft({ ...draft, summary })}
+          generate={() => setDraft({ title: t('answerHeading'), summary: t('answerIntro') })}
+          cancel={discard} save={() => { setSaved(draft); setOpen(false); }} />}
+      </div>
+      <div className="node-highlights">
+        <div data-disclosure-row className="node-highlights-header">
+          <button type="button" data-disclosure="section" className="node-metadata-toggle"
+            aria-expanded={highlights} aria-controls={listId} onClick={() => setHighlights(!highlights)}>
+            <ChevronRight data-disclosure-indicator aria-hidden />
+            <span data-disclosure-label>{labels['highlight.title']}</span>
+          </button>
+          <span className="inline-grid place-items-center w-8 h-8 text-ink-muted"><Highlighter aria-hidden /></span>
+        </div>
+        <div className="node-highlights-content" id={listId} hidden={!highlights}>
+          <div className="node-highlight-modes" data-action-group="tool">
+            {(['highlight.modeRead', 'highlight.modeTag', 'highlight.modeFilter'] as const).map(key =>
+              <button key={key} type="button" data-button="quiet" aria-pressed={key === mode}
+                onClick={() => setMode(key)}>{labels[key]}</button>)}
+          </div>
+        </div>
+      </div>
       <div data-thought-body>
         <div className="conversation-question"><Prose text={t('question')} className="conversation-user-message" /></div>
         <AnswerProse t={t} className="conversation-answer" />
@@ -211,17 +268,17 @@ function EditingSpecimen({ t }: { t: Translate }) {
   const [selected, setSelected] = useState(true);
   const [action, setAction] = useState(false);
   const sample = {
-    id, 'data-sample-input': true, value: draft, placeholder: t('textareaPlaceholder'),
+    'data-sample-input': true, value: draft, placeholder: t('textareaPlaceholder'),
     readOnly: state === 'readonly', disabled: state === 'disabled',
     'aria-describedby': `${id}-hint${error ? ` ${id}-error` : ''}`, 'aria-invalid': error || undefined,
   };
   const changeDraft = (value: string) => { setDraft(value); setError(false); };
   return <div className="ds-editor" data-specimen="editing">
     <div className="ds-editor-options">
-      <label>{t('editorKind')}<select value={kind} onChange={event => setKind(event.target.value)}>
+      <label>{t('editorKind')}<select data-editor="field" value={kind} onChange={event => setKind(event.target.value)}>
         {(['field', 'body', 'prose', 'composer'] as const).map(role => <option key={role} value={role}>{t(role)}</option>)}
       </select></label>
-      <label>{t('editorState')}<select value={state} onChange={event => setState(event.target.value)}>
+      <label>{t('editorState')}<select data-editor="field" value={state} onChange={event => setState(event.target.value)}>
         {(['writable', 'readonly', 'disabled'] as const).map(item => <option key={item} value={item}>{t(item)}</option>)}
       </select></label>
     </div>
@@ -230,21 +287,30 @@ function EditingSpecimen({ t }: { t: Translate }) {
       data-cursor={kind === 'composer' && state === 'writable' ? 'text' : 'native'}
       onMouseDown={kind === 'composer' ? focusComposerBackground : undefined}>
       {kind === 'field'
-        ? <input {...sample} data-editor="field" className="w-full" onChange={event => changeDraft(event.target.value)} />
-        : <textarea {...sample} data-editor={kind === 'composer' ? 'embedded' : kind}
+        ? <input id={id} {...sample} data-editor="field" className="w-full" onChange={event => changeDraft(event.target.value)} />
+        : <textarea id={id} {...sample} data-editor={kind === 'composer' ? 'embedded' : kind === 'prose' ? 'prose' : 'body'}
             data-editor-border={kind === 'body' ? 'line' : kind === 'prose' ? 'none' : undefined}
             rows={4} onChange={event => changeDraft(event.target.value)} />}
     </div>
     <p className="editor-hint" id={`${id}-hint`}>{t('textareaHint')}</p>
     {error && <p className="editor-error" role="alert" id={`${id}-error`}>{t('error')}</p>}
-    <div className="editor-actions"><button type="button" data-editor-action="save" data-sample-preview onClick={() => { setError(!draft.trim()); if (draft.trim()) setPreview(draft); }}>{t('render')}</button><button type="button" data-editor-action="cancel" onClick={() => { setDraft(''); setPreview(''); setError(false); }}><RotateCcw aria-hidden="true" />{t('reset')}</button></div>
+    <div data-action-group="form">
+      <button type="button" data-button="quiet" onClick={() => { setDraft(''); setPreview(''); setError(false); }}>
+        <RotateCcw aria-hidden />{t('reset')}
+      </button>
+      <button type="button" data-button="primary" data-sample-preview
+        onClick={() => { setError(!draft.trim()); if (draft.trim()) setPreview(draft); }}>{t('render')}</button>
+    </div>
     <div className="ds-input-preview" aria-live="polite">{preview ? <Prose text={preview} /> : <p className="ds-caption">{t('empty')}</p>}</div>
     <fieldset className="canvas-layout-field ds-state-field"><legend>{t('stateLabel')}</legend><div className="ds-action-row">
-      <button type="button" className={plainAction} onClick={() => setAction(true)}>{t('normal')}</button>
+      <button type="button" data-button="quiet" onClick={() => setAction(true)}>{t('normal')}</button>
       <button type="button" className="canvas-toolbar-button canvas-toolbar-icon" aria-pressed={selected} onClick={() => setSelected(value => !value)}><Check aria-hidden="true" />{t('active')}</button>
-      <button type="button" className={plainAction} disabled>{t('disabled')}</button>
-      <button type="button" className={plainAction} disabled aria-busy="true"><LoaderCircle aria-hidden="true" />{t('busy')}</button>
-      <button type="button" className={`${plainAction} text-danger`} onClick={() => setAction(true)}><Trash2 aria-hidden="true" />{t('danger')}</button>
+      <button type="button" data-button="quiet" disabled>{t('disabled')}</button>
+      <button type="button" data-button="quiet" disabled aria-busy="true">
+        <span data-button-label>{t('busy')}</span>
+        <LoaderCircle size={16} aria-hidden="true" data-button-progress className="motion-safe:animate-spin" />
+      </button>
+      <button type="button" data-button="quiet" className="object-action-danger" onClick={() => setAction(true)}><Trash2 aria-hidden="true" />{t('danger')}</button>
     </div></fieldset>
     <p className="ds-notice" role="status">{action ? t('sampleAction') : '\u00a0'}</p>
   </div>;
@@ -269,7 +335,7 @@ export function StyleGuide() {
     </div>
     <section className="ds-section" aria-labelledby="surfaces-title"><h2 id="surfaces-title">{t('surfaces')}</h2><p className="ds-section-note">{t('surfaceNote')}</p><div className="ds-specimens">
       <Sample name="tools" title={t('tools')}><ToolSpecimen t={t} /></Sample>
-      <Sample name="conversation" title={t('conversation')}><ConversationSpecimen t={t} /></Sample>
+      <Sample name="conversation" title={t('conversation')}><ConversationSpecimen t={t} language={language} /></Sample>
       <Sample name="reader" title={t('reader')}><ReaderSpecimen t={t} /></Sample>
       <Sample name="editing" title={t('editing')}><EditingSpecimen t={t} /></Sample>
     </div></section>

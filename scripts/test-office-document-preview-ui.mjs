@@ -163,6 +163,14 @@ try {
   assert.equal(first.offscreen, 0);
   assert.ok(first.colors.some(color => color.blue > 30 && color.yellow > 100 && color.red > 30));
   check('Styled native page pixels, table rules and highlight backgrounds survive in a visible PDF page');
+  const navigation = preview.locator('[data-pdf-page-tools]');
+  assert.equal(await navigation.count(), 1);
+  assert.equal(await preview.locator('.pdf-document-page-label').count(), 0);
+  await navigation.locator('[data-page-next]').click();
+  assert.equal(await navigation.locator('[data-page-jump]').inputValue(), '2');
+  await navigation.locator('[data-page-prev]').click();
+  assert.equal(await page.evaluate(() => window.previewFixture.opened), 0);
+  check('Read-only Office pages share a single navigation bar and never activate the editor during page changes');
   await preview.locator('[data-anchor-bubble="anchored-question"]').waitFor();
   await preview.locator('[data-page="1"] .tdag-textlayer span').filter({ hasText: 'ORIGINAL styled heading' }).first().dblclick();
   assert.equal(await page.evaluate(() => window.previewFixture.opened), 0);
@@ -182,6 +190,7 @@ try {
   await preview.locator('.pdf-page-viewport').evaluate(view => { view.scrollTop = view.scrollHeight; });
   await page.waitForFunction(() => document.querySelector('[data-page="24"] .tdag-textlayer')?.textContent.includes('ORIGINAL styled heading 24'));
   await page.waitForFunction(() => !document.querySelector('[data-page="17"] canvas'));
+  await page.waitForFunction(() => document.querySelector('[data-page-jump]')?.value === '24');
   assert.equal((await visibleWindow()).offscreen, 0);
   check('Scrolling to page 24 retains only pages intersecting the real viewport');
   const handledBefore = await page.evaluate(() => window.previewFixture.handled.length);
@@ -218,6 +227,9 @@ try {
   assert.ok(report.requests.every(request => request.path.endsWith('/preview') || (request.path.endsWith('/sessions') && request.method === 'POST')));
   check('Canonical byte replacement preserves the pending landing until its exact new PDF moves the passage to page 21');
   await page.evaluate(() => window.previewFixture.showCard());
+  await navigation.locator('[data-page-jump]').dblclick();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => window.previewFixture.opened), 0, 'Editing a page number does not open the native editor');
   await preview.locator('[data-page="21"] .tdag-textlayer span').filter({ hasText: 'Revision destination passage.' }).dblclick();
   assert.equal(await page.evaluate(() => window.previewFixture.opened), 1);
   check('Double-click keeps the document editing entry available above the read-only PDF child');

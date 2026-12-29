@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, Brain, Check, ChevronDown, ChevronRight, CirclePause, FileDiff, Globe, Images, ListTodo, Loader2, MessageSquare, SquareTerminal, Users, Wrench, X } from 'lucide-react';
+import { Brain, Check, ChevronDown, ChevronRight, CirclePause, FileDiff, Globe, Images, ListTodo, Loader2, MessageSquare, SquareTerminal, Users, Wrench, X } from 'lucide-react';
 import type { AgentActivityEntry, Highlight, ThoughtData } from '../../types';
 import { fmt, useT } from '../../i18n';
 import { AnswerMarkdown, Markdown } from '../Markdown';
@@ -8,6 +8,7 @@ import { localPathHref } from '../../lib/local-target';
 import { activeAgentActivity } from '../../lib/agent-activity';
 import { activityRows, mediaRole } from '../../lib/activity-media';
 import { activitySummary } from '../../lib/activity-summary';
+import { NodePulseIcon } from '../../lib/ui-icons';
 import { ActivityMedia } from './ActivityMedia';
 import { canonicalQuestionPassages, instructionId } from '../../lib/question-passages';
 import { conversationHighlights, visibleHighlights } from '../../lib/highlight-match';
@@ -16,7 +17,8 @@ import ReasoningDisclosure from './ReasoningDisclosure';
 import './AgentActivityView.css';
 
 /** The first line of a completed answer belongs to the selected version. */
-export function AnswerWorkSummary({ data, compact, editing, penActive }: {
+export function AnswerWorkSummary({ data, compact, editing, penActive, disclosure }: {
+  disclosure?: { open: boolean; toggle: () => void };
   data: ThoughtData; compact?: boolean; editing?: boolean; penActive?: boolean;
 }) {
   const t = useT();
@@ -24,18 +26,19 @@ export function AnswerWorkSummary({ data, compact, editing, penActive }: {
   const duration = validDurationMs(data.responseDurationsMs?.[data.responseIndex]) ?? recordedTurnDurationMs(entries);
   const durationLabel = duration === undefined ? undefined : formatAnswerDuration(duration, t);
   if (entries.some(entry => entry.kind !== 'message')) {
-    return <AgentActivityView entries={entries} compact={compact} durationLabel={durationLabel} failed={data.generationFailed}
+    return <AgentActivityView entries={entries} compact={compact} durationLabel={durationLabel} failed={data.generationFailed} disclosure={disclosure}
       base={data.agentSession?.cwd ?? data.importSource?.cwd} answerData={data} penActive={penActive} />;
   }
   if (editing) return null;
   const reasoning = data.reasonings?.[data.responseIndex];
-  if (reasoning) return <ReasoningDisclosure text={reasoning} durationLabel={durationLabel} />;
+  if (reasoning) return <ReasoningDisclosure text={reasoning} durationLabel={durationLabel} disclosure={disclosure} />;
   return durationLabel ? <p className="answer-duration" data-answer-duration>{durationLabel}</p> : null;
 }
 
 // The ordered runtime transcript is a reading surface, separate from the
 // answer used as context. Finished runs keep their process behind a disclosure.
-export function AgentActivityView({ entries, running = false, compact = false, base, failed: runFailed = false, penActive, answerData, durationLabel }: {
+export function AgentActivityView({ entries, running = false, compact = false, base, failed: runFailed = false, penActive, answerData, durationLabel, disclosure }: {
+  disclosure?: { open: boolean; toggle: () => void };
   entries: AgentActivityEntry[]; running?: boolean; compact?: boolean; base?: string; failed?: boolean;
   penActive?: boolean; answerData?: ThoughtData; durationLabel?: string;
 }) {
@@ -44,7 +47,7 @@ export function AgentActivityView({ entries, running = false, compact = false, b
   const [following, setFollowing] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
   const followRef = useRef(true);
-  const open = expanded ?? running;
+  const open = disclosure?.open ?? expanded ?? running;
   const rows = useMemo(() => activityRows(entries, running), [entries, running]);
   const shown = rows.map(row => row.entry);
   const instructions = shown.filter(entry => entry.kind === 'user');
@@ -81,17 +84,18 @@ export function AgentActivityView({ entries, running = false, compact = false, b
   return (
     <section className="agent-activity nopan nodrag nowheel min-w-0" data-agent-activity data-timed-answer={durationLabel ? true : undefined}
       data-running={running || undefined} data-ends-with-instruction={endsWithInstruction || undefined}>
-      <button type="button" className={durationLabel ? 'answer-duration' : 'activity-heading'} aria-expanded={open} data-activity-history onClick={(event) => { event.stopPropagation(); setExpanded(!open); }}>
+      <button type="button" className={durationLabel ? 'answer-duration' : 'activity-heading'} aria-expanded={open} data-activity-history
+        onClick={event => { event.stopPropagation(); if (disclosure) disclosure.toggle(); else setExpanded(value => !(value ?? running)); }}>
         {durationLabel ? <>
           <span data-answer-duration>{durationLabel}</span>
           {(failed || interrupted) && <span className="text-meta">{label}</span>}
         </> : <>
-          {running ? <Loader2 size={14} className="activity-spinner text-accent shrink-0" /> : <Activity size={14} className="shrink-0" />}
+          {running ? <Loader2 size={14} className="activity-spinner text-accent shrink-0" /> : <NodePulseIcon size={14} strokeWidth={1.75} className="shrink-0" />}
           <span>{label}</span>
           {!running && elapsedMs > 0 && <span className="text-meta text-ink-faint font-normal tabular-nums">{(elapsedMs / 1000).toFixed(elapsedMs < 10000 ? 1 : 0)} s</span>}
           <span className="text-meta text-ink-faint font-normal tabular-nums">{fmt(t('activity.events'), { count: shown.length })}</span>
         </>}
-        {open ? <ChevronDown size={13} aria-hidden className="shrink-0" /> : <ChevronRight size={13} aria-hidden className="shrink-0" />}
+        <ChevronRight size={13} aria-hidden data-disclosure-indicator />
       </button>
       {!open && running && latestNote?.text && <p className="activity-preview">{preview(latestNote.text)}</p>}
       {!open && visibleRows.length > 0 &&
@@ -154,7 +158,7 @@ const ActivityRow = memo(function ActivityRow({ entry, compact, base, questionHi
   const open = expanded ?? (isRunning && entry.kind !== 'reasoning');
   const Icon = role ? Images : entry.sourceType === 'webSearch' ? Globe : entry.kind === 'command' ? SquareTerminal
     : summary ? Users : entry.kind === 'reasoning' ? Brain : entry.kind === 'plan' ? ListTodo : entry.kind === 'file' ? FileDiff
-    : entry.kind === 'commentary' || entry.kind === 'message' ? MessageSquare : entry.kind === 'tool' ? Wrench : Activity;
+    : entry.kind === 'commentary' || entry.kind === 'message' ? MessageSquare : entry.kind === 'tool' ? Wrench : NodePulseIcon;
   const title = entry.title || (entry.sourceType === 'turn' ? t('activity.turn') : entry.sourceType === 'thread/tokenUsage/updated' ? t('activity.usage') : entry.sourceType === 'thread/status/changed' ? t('activity.session') : entry.sourceType === 'contextCompaction' ? t('activity.compaction') : entry.sourceType === 'autoApprovalReview' ? t('activity.review') : entry.kind === 'reasoning' ? t('activity.reasoning') : entry.kind === 'command' ? t('activity.command') : entry.kind === 'file' ? t('activity.file') : entry.kind === 'plan' ? t('activity.plan') : entry.kind === 'tool' ? t('activity.tool') : t('activity.event'));
   const status = isRunning ? t('activity.running') : entry.status === 'failed' ? t('activity.failed') : entry.status === 'interrupted' ? t('activity.interrupted') : t('activity.done');
   const hasDetails = entry.details != null && entry.details !== '';
@@ -177,14 +181,15 @@ const ActivityRow = memo(function ActivityRow({ entry, compact, base, questionHi
             {entry.text || (isRunning ? t('activity.working') : '')}
           </Markdown>}
         </div> : <>
-          <button type="button" className="activity-item-heading" aria-expanded={open} disabled={!hasBody} onClick={(event) => { event.stopPropagation(); setExpanded(!open); }}>
+          <button type="button" className="activity-item-heading" aria-expanded={open} disabled={!hasBody}
+            onClick={(event) => { event.stopPropagation(); setExpanded(value => !(value ?? (isRunning && entry.kind !== 'reasoning'))); }}>
             <span className="activity-item-title">{label}</span>
             {ran && entry.command ? <code className="activity-command-preview">{entry.command.length > 512 ? entry.command.slice(0, 512) + '…' : entry.command}</code> :
             <span className={`activity-status ${entry.status === 'failed' ? 'text-danger' : 'text-ink-faint'}`}>
               {isRunning ? <Loader2 size={12} className="activity-spinner" /> : entry.status === 'completed' ? <Check size={12} /> : entry.status === 'interrupted' ? <CirclePause size={12} /> : <X size={12} />}
               <span>{status}</span>
             </span>}
-            {hasBody && (open ? <ChevronDown size={12} className="shrink-0" /> : <ChevronRight size={12} className="shrink-0" />)}
+            {hasBody && <ChevronRight size={12} aria-hidden data-disclosure-indicator />}
           </button>
           {!open && note && <p className="activity-preview">{preview(note)}</p>}
           {!open && !ran && !summary?.subject && entry.command && <code className="activity-command-preview">{entry.command.length > 512 ? entry.command.slice(0, 512) + '…' : entry.command}</code>}

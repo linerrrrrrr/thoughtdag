@@ -64,7 +64,10 @@ async function actualPanel(factor) {
     await panel.locator('[data-conversation-split-question]').waitFor();
     await page.waitForTimeout(400);
     const sample = () => panel.evaluate(el => {
-      const item = selector => { const port = el.querySelector(selector); return { top: port.scrollTop, max: port.scrollHeight - port.clientHeight }; };
+      const item = selector => {
+        const port = el.querySelector(selector);
+        return { top: port.scrollTop, max: port.scrollHeight - port.clientHeight, pixelsPerUnit: port.currentCSSZoom * devicePixelRatio };
+      };
       const rect = el.getBoundingClientRect();
       return { question: item('[data-conversation-split-question]'), answer: item('[data-conversation-split-answer]'),
         outer: item('[data-conversation-scroll-page]'), shell: { top: rect.top, bottom: rect.bottom, viewport: innerHeight },
@@ -91,7 +94,11 @@ async function actualPanel(factor) {
       traces.push({ factor, pane: name, pointerMoves: 1, steps });
       verify(steps[0][name].max > 200, `${factor}/${name}: fixture genuinely overflows`, steps);
       verify(steps.every(step => step.outer.top === 0 && step.outer.max <= 1), `${factor}/${name}: outer container has no scrolling`, steps);
-      verify(steps.slice(0, 4).every(step => Math.abs(step[name].top - steps[0][name].top) <= 1 / factor),
+      // scrollTop is in local CSS units. The compositor rounds the first
+      // wheel position to a physical pixel after both UI and device zoom.
+      const drift = step => Math.abs(step[name].top - steps[0][name].top) * step[name].pixelsPerUnit;
+      verify(steps.slice(0, 4).every(step => drift(step) <= 1.001)
+        && steps.slice(2, 4).every(step => step[name].top === steps[1][name].top),
         `${factor}/${name}: repeated downward input stops at the true lower edge`, steps);
       verify(steps[4][name].top < steps[3][name].top - 30,
         `${factor}/${name}: the first reverse wheel responds immediately`, steps);

@@ -7,6 +7,7 @@ import { leaveRegionForObjectPick, useCanvasEditing } from '../lib/canvas-editin
 import { isViewerMode } from '../lib/viewer';
 import { useT } from '../i18n';
 import { canvasZoom } from '../lib/ui-scale';
+import { isOverviewRulerHandle } from '../lib/overview-ruler';
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { useStore } from '../store';
 import { useContextInspection } from '../lib/context-inspection';
@@ -95,8 +96,11 @@ export default function ThoughtEdgeView({
     ? branchStrokeScale[emphasized ? 'emphasized' : 'normal']
     : edgeDimensionStyles['--edge-stroke-scale'];
   const baseStrokeWidth = edgeStyle?.strokeWidth ?? 'var(--xy-edge-stroke-width, var(--xy-edge-stroke-width-default, 1))';
+  const branchColor = data?.mindMap && !selected && !data.focusRole ? edgeStyle?.stroke : undefined;
   const visibleEdgeStyle = {
     ...edgeStyle,
+    ...(isOverviewRulerHandle(sourceHandleId) && { strokeLinecap: 'butt' as const }),
+    ...(branchColor && { '--topic-color': branchColor, stroke: 'var(--topic-outline, var(--topic-color))' }),
     strokeWidth: `calc((${baseStrokeWidth}) * var(--edge-stroke-scale))`,
   };
 

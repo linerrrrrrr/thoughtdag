@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { useReactFlow, useStore as useFlowStore, ViewportPortal } from '@xyflow/react';
+import { createPortal } from 'react-dom';
+import { useReactFlow, useStore as useFlowStore } from '@xyflow/react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store';
 import { addPrompt, beginPromptEdit, deletePrompt, detachPrompt, hidePromptQueue, importPromptFiles, queueScope, reorderPrompts, setQueueEnabled, updatePrompt } from '../../store/prompt-queues';
@@ -23,6 +24,26 @@ export interface QueueReveal {
 }
 type Props = { canvas: RefObject<HTMLDivElement | null>; reveal: QueueReveal | null; revealedSequence: RefObject<number>; disabled: boolean; projectId: string | null };
 
+// React Flow can publish the node before mounting its wrapper on restore.
+// Watch only wrapper insertion, never viewport transforms or streamed text.
+function useQueueHost(ownerId: string, visible: boolean) {
+  const root = useFlowStore(flow => flow.domNode);
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const nodes = visible ? root?.querySelector('.react-flow__nodes') : null;
+    const bind = () => {
+      const node = nodes?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(ownerId)}"]`) ?? null;
+      setHost(node);
+      return node;
+    };
+    if (bind() || !nodes) return;
+    const observer = new MutationObserver(() => { if (bind()) observer.disconnect(); });
+    observer.observe(nodes, { childList: true });
+    return () => observer.disconnect();
+  }, [root, visible, ownerId]);
+  return visible && host?.dataset.id === ownerId && host.isConnected ? host : null;
+}
+
 export function CanvasPromptQueues({ canvas, reveal, revealedSequence, disabled, projectId }: Props) {
   const entries = useStore(store => store.queueEntries);
   const moving = useCanvasGeometry(state => state.session?.members);
@@ -33,11 +54,11 @@ export function CanvasPromptQueues({ canvas, reveal, revealedSequence, disabled,
     document.projectId === projectId && !dock.collapsed && document.order.length > 0);
   return <>
     <span className="prompt-queue-live" data-prompt-status data-type-surface="conversation" role="status" aria-live="polite">{message}</span>
-    {queues.length > 0 && <ViewportPortal><div data-prompt-queue-layer data-type-surface="canvas-geometry">{queues.map(entry => (
+    {queues.map(entry => (
       <CanvasPromptQueue key={projectId + ':' + entry.state.document.id} entry={entry} canvas={canvas} reveal={reveal}
         revealedSequence={revealedSequence} disabled={disabled} announce={setMessage}
         committedOwner={moving?.has(entry.state.document.ownerNodeId) ? committed?.get(entry.state.document.ownerNodeId) : undefined} />
-    ))}</div></ViewportPortal>}
+    ))}
   </>;
 }
 
@@ -53,7 +74,10 @@ export function CanvasPromptQueue({ entry, canvas, reveal, revealedSequence, dis
     const node = flow.nodeLookup.get(ownerId);
     return node && !node.hidden ? queueOwnerBounds(node, node.internals.positionAbsolute) : undefined;
   }));
-  const visible = !!bounds, width = bounds?.width;
+  // The node wrapper owns both DOM tie-breaking and focus/search opacity.
+  // Mount beside the card so its reading viewport cannot clip the dock.
+  const host = useQueueHost(ownerId, !!bounds);
+  const visible = !!host, width = bounds?.width;
   const t = useT();
   const root = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -128,7 +152,7 @@ export function CanvasPromptQueue({ entry, canvas, reveal, revealedSequence, dis
     if (next.railWidth <= 0 || next.railGap < 0) return;
     setMetrics(current => Object.keys(next).every(key => Math.abs(next[key as keyof typeof next] - current[key as keyof typeof next]) < .1) ? current : next);
   }, [rf]);
-  useLayoutEffect(measure, [measure, width, order, draftItems]);
+  useLayoutEffect(measure, [measure, visible, width, order, draftItems]);
 
   useLayoutEffect(() => {
     if (!reveal || reveal.queueId !== scope.queueId || revealedSequence.current >= reveal.sequence || !visible || !root.current) return;
@@ -147,14 +171,17 @@ export function CanvasPromptQueue({ entry, canvas, reveal, revealedSequence, dis
     return () => cancelAnimationFrame(frame);
   }, [canvas, reveal, revealedSequence, rf, scope.queueId, visible]);
 
-  if (!bounds || width === undefined) return null;
-  const source = queueSourcePoint(bounds, dock.anchor);
-  const previewDock = committedOwner && dock.anchor.side !== 'bottom'
-    ? { ...dock, rowOrigin: translateQueueWithOwner(dock.rowOrigin, committedOwner, bounds) } : dock;
-  const origin = resolveQueueOrigin(bounds, previewDock);
+  if (!bounds || !host || width === undefined) return null;
+  // The wrapper supplies the live translation. Saved side docks are relative
+  // to the committed position until a move or resize is applied.
+  const local = { x: 0, y: 0, width, height: bounds.height };
+  const localDock = dock.anchor.side === 'bottom' ? dock
+    : { ...dock, rowOrigin: translateQueueWithOwner(dock.rowOrigin, committedOwner ?? bounds, local) };
+  const source = queueSourcePoint(local, dock.anchor);
+  const origin = resolveQueueOrigin(local, localDock);
   const layout = queueLayout(origin, metrics.rowHeight, { rowWidth: width, ...metrics }, dock.anchor.side);
   const attachments = (id: string) => useStore.getState().queueEntries[scope.queueId]?.state.document.items[id]?.attachments;
-  return <>
+  return createPortal(<div data-prompt-queue-layer data-type-surface="canvas-geometry" data-export-omit>
     <svg className="prompt-queue-wire" aria-hidden="true">
       <path d={queueConnectorPath(source, layout.target, dock.anchor.side)} />
     </svg>
@@ -178,5 +205,5 @@ export function CanvasPromptQueue({ entry, canvas, reveal, revealedSequence, dis
     </div>
     <PromptQueueDragPreview preview={drag.dragPreview} item={items.find(item => item.id === drag.dragPreview?.itemId)}
       readingStyle={readingStyle} nodeWidth={width} />
-  </>;
+  </div>, host);
 }

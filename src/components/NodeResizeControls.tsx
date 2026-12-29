@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { useStore as useFlowStore, useStoreApi, useUpdateNodeInternals } from '@xyflow/react';
 import { useStore } from '../store';
 import { applyObjectSelection, toggleNodeSelection, useCanvasEditing } from '../lib/canvas-editing';
@@ -19,8 +19,9 @@ type Gesture = {
 
 const legacyDirection = (edge: ResizeEdge) => edge === 'right' ? 'width' : edge === 'bottom' ? 'height' : edge === 'bottom-right' ? 'both' : edge;
 
-export default function NodeResizeControls({ id, selected, overview = false, frame = false }: {
-  id: string; selected: boolean; overview?: boolean; frame?: boolean;
+export default function NodeResizeControls({ id, selected, overview = false, frame = false, onFitWidth, editorBoundary }: {
+  id: string; selected: boolean; overview?: boolean; frame?: boolean; onFitWidth?: () => void;
+  editorBoundary?: RefObject<HTMLDivElement | null>;
 }) {
   const t = useT();
   const flow = useStoreApi<ThoughtNode>();
@@ -29,6 +30,7 @@ export default function NodeResizeControls({ id, selected, overview = false, fra
   const multi = useStore(state => selected && state.selectedNodeIds.length > 1);
   const updateNodeInternals = useUpdateNodeInternals();
   const ref = useRef<HTMLDivElement>(null);
+  useImperativeHandle(editorBoundary, () => ref.current!, []);
   const gesture = useRef<Gesture | null>(null);
   const dragged = useRef(false);
   const firstClickDragged = useRef(false);
@@ -59,7 +61,7 @@ export default function NodeResizeControls({ id, selected, overview = false, fra
     dragged.current = false;
     const pointerId = event.pointerId;
     const pick = () => {
-      target.focus({ preventScroll: true });
+      if (!editorBoundary) target.focus({ preventScroll: true });
       if (!selected) {
         useCanvasEditing.getState().detachSelectionRegion();
         applyObjectSelection([id], []);
@@ -97,6 +99,12 @@ export default function NodeResizeControls({ id, selected, overview = false, fra
   const toggleFitHeight = () => {
     if (frame || gesture.current || unavailable || multi) return;
     const state = useStore.getState();
+    if (onFitWidth) {
+      if (state.nodes.find(node => node.id === id)?.data.mindMap?.canvasHeight) {
+        state.setSelectionGeometry([id], { autoHeight: true });
+      }
+      return;
+    }
     if (!overview) state.setSelectionGeometry([id], { heightPreset: 'toggleFit' });
     else if (state.nodes.find(node => node.id === id)?.data.overviewResizeHeight !== undefined) {
       state.pushHistory();
@@ -112,19 +120,21 @@ export default function NodeResizeControls({ id, selected, overview = false, fra
       data-cursor={edge === 'left' || edge === 'right' ? 'resize-width' : edge === 'top' || edge === 'bottom' ? 'resize-height'
         : edge === 'top-left' || edge === 'bottom-right' ? 'resize-diagonal' : 'resize-antidiagonal'}
       className="shape-resize-handle node-resize-handle react-flow__resize-control nodrag nopan" tabIndex={selected ? 0 : -1}
-      aria-label={edge === 'bottom' && !overview && !frame ? t('node.resizeHeight') : t(`resizeEdge.${edge}`)}
+      aria-label={edge === 'bottom' && !frame && !onFitWidth
+        ? t(overview ? 'node.resizeOverviewHeight' : 'node.resizeHeight') : t(`resizeEdge.${edge}`)}
       onPointerDown={event => start(event, edge)} onPointerMove={move}
       onPointerUp={event => release(event)} onPointerCancel={event => release(event, true)} onLostPointerCapture={event => release(event, true)}
       onClick={event => {
         event.stopPropagation();
-        if (edge !== 'bottom') return;
-        if (event.detail === 0) toggleFitHeight();
+        if (event.detail === 0 && edge === 'bottom') toggleFitHeight();
         if (event.detail === 1) firstClickDragged.current = dragged.current;
       }}
       onDoubleClick={event => {
         event.stopPropagation();
         // A browser may deliver a double click even if one press was a short drag.
-        if (edge === 'bottom' && !dragged.current && !firstClickDragged.current && !hasSelectionModifier(event)) toggleFitHeight();
+        if (dragged.current || firstClickDragged.current || hasSelectionModifier(event)) return;
+        if (edge === 'bottom') toggleFitHeight();
+        if (edge === 'left' || edge === 'right') onFitWidth?.();
       }}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;

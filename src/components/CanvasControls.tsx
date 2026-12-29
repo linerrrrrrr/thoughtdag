@@ -3,6 +3,7 @@ import { ControlButton, Controls, useStore as useFlowStore } from '@xyflow/react
 import { Hand } from 'lucide-react';
 import { useT } from '../i18n';
 import { holdCanvasDragCursor } from '../lib/canvas-drag-cursor';
+import { followCanvasTools } from '../lib/canvas-tool-layout';
 
 interface CanvasControlsProps {
   children?: ReactNode;
@@ -13,6 +14,9 @@ interface CanvasControlsProps {
 /** Keep the library's controls and names, without its native hover windows. */
 export default function CanvasControls({ children, leftDragPans, onTogglePan }: CanvasControlsProps) {
   const boundary = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (boundary.current) return followCanvasTools(boundary.current);
+  }, []);
   const t = useT();
   const panLabel = t('canvas.panWithLeftButton');
   const interactionLocked = useFlowStore(s => !(s.nodesDraggable || s.nodesConnectable || s.elementsSelectable));

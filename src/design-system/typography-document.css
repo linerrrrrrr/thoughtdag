@@ -7,3 +7,14 @@ html[data-type-surface="document-frame"] > body[data-fit-to-column] {
 .tdag-textlayer[data-type-surface="native-document"] span[role="presentation"] {
   font-size: var(--pdf-run-font-size);
 }
+
+.st-paper-content[data-type-surface="native-document"] .st-text-row {
+  font-size: calc(var(--text-body) * var(--st-source-scale));
+}
+.st-paper-content[data-type-surface="native-document"] .st-markdown {
+  zoom: var(--st-source-scale);
+}
+.st-paper-content[data-type-surface="native-document"] .st-text-row[data-heading=true] {
+  font-size: calc(var(--text-heading) * var(--st-source-scale));
+  font-weight: 600;
+}

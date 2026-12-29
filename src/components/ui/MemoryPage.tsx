@@ -2,15 +2,17 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, FileDown, ExternalLink, Loader2, RefreshCw, Sparkles, Tags } from 'lucide-react';
 import { contextSignal, usesMemory, usesRecall } from '../../lib/context-policy';
 import { useUiStore, toast } from '../../lib/ui-store';
+import { inVisualFrame } from '../../lib/visual-frame';
 import { useInlineEditDismiss } from '../../lib/use-inline-edit-dismiss';
 import { whyBridge, hasWhy } from '../../lib/why-bridge';
 import { docLines, lineNote, setDocText, migrateLegacyMemories, removeInbox, type ProfileKind, type LineNote } from '../../lib/profile';
 import { buildDossier, updateDossier, rebuildDossier, editDossierSection, dossierEmpty, SECTION_ORDER, SECTION_KEY, AUTO_MERGE_PENDING, type DossierSection } from '../../lib/dossier';
-import { openWhyLink } from '../../lib/source-navigation';
+import { openWhyLink, sourceName } from '../../lib/source-navigation';
 import { downloadFile } from '../../lib/export';
 import AgentMemoryFiles from './AgentMemoryFiles';
 import TopicsPanel from './TopicsPanel';
 import RecallResults from './RecallResults';
+import SettingsHelp from './SettingsHelp';
 import { useT, fmt } from '../../i18n';
 
 // The memory page: settings, you, projects, sources. "You" is two
@@ -26,22 +28,33 @@ const sourceBadgeClass = 'inline-flex max-w-full items-center gap-0.5 font-mono 
 const autoMerged = new Set<string>();
 const EVIDENCE_KEY = { stated: 'mp.evidenceStated', inferred: 'mp.evidenceInferred', manual: 'mp.evidenceManual', folded: 'mp.evidenceFolded' } as const satisfies Record<LineNote['evidence'], string>;
 
-function Toggle({ on, onChange, testId, labelledBy, disabled }: { disabled?: boolean; on: boolean; onChange: (v: boolean) => void; testId: string; labelledBy: string }) {
+function Toggle({ on, onChange, testId, labelledBy, describedBy, disabled }: {
+  disabled?: boolean; on: boolean; onChange: (v: boolean) => void; testId: string; labelledBy: string; describedBy: string;
+}) {
   return (
-    <button type="button" role="switch" disabled={disabled} aria-labelledby={labelledBy} aria-describedby={labelledBy + '-hint'} aria-checked={on} onClick={() => onChange(!on)} className={`relative w-9 h-5 rounded-control transition-colors shrink-0 disabled:opacity-50 ${on ? 'bg-accent' : 'bg-line-strong'}`} data-mp-toggle={testId}>
+    <button type="button" role="switch" disabled={disabled} aria-labelledby={labelledBy} aria-describedby={describedBy} aria-checked={on} onClick={() => onChange(!on)} className={`relative w-9 h-5 rounded-control transition-colors shrink-0 disabled:opacity-50 ${on ? 'bg-accent' : 'bg-line-strong'}`} data-mp-toggle={testId}>
       <span className={`absolute top-0.5 left-0.5 w-4 h-4 shape-circle bg-white transition-transform ${on ? 'translate-x-4' : ''}`} />
     </button>
   );
 }
 
-function Fold({ label, open, onToggle, children, testId }: { label: string; open: boolean; onToggle: () => void; children: React.ReactNode; testId?: string }) {
+function Fold({ label, detail, help, open, onToggle, children, testId }: {
+  label: string; detail: string; help?: React.ReactNode; open: boolean;
+  onToggle: () => void; children: React.ReactNode; testId: 'inbox' | 'sources';
+}) {
+  const Arrow = open ? ChevronDown : ChevronRight;
   return (
-    <div className="mt-2" data-mp-fold={testId}>
-      <button onClick={onToggle} className="flex items-center gap-1.5 text-control text-ink-muted hover:text-ink py-1">
-        {open ? <ChevronDown size={12} strokeWidth={1.75} className="text-ink-faint" /> : <ChevronRight size={12} strokeWidth={1.75} className="text-ink-faint" />}
-        {label}
-      </button>
-      {open && <div className="pl-4 pt-1">{children}</div>}
+    <div className="flex flex-col gap-related mt-related" data-mp-fold={testId}>
+      <div className="flex items-center gap-control-gap">
+        <button type="button" aria-expanded={open} onClick={onToggle}
+          className="flex min-h-control-size items-center gap-related text-left text-control font-semibold text-ink hover:text-accent-strong">
+          <Arrow size={13} strokeWidth={1.75} className="shrink-0 text-ink-faint" aria-hidden="true" />
+          <span>{label}</span>
+          <span className="text-meta font-normal text-ink-faint whitespace-nowrap">{detail}</span>
+        </button>
+        {help}
+      </div>
+      {open && children}
     </div>
   );
 }
@@ -69,7 +82,7 @@ function ProfileDrawer({ kind, onClose }: { kind: ProfileKind; onClose: () => vo
       </div>
       {editing ? (
         <div ref={editorRef} onBlur={onBlur}>
-          <textarea data-editor="body" data-editor-border="line" autoFocus value={text} onChange={(e) => { setText(e.target.value); useUiStore.getState().setDraft(draftKey, e.target.value, true); }} rows={Math.max(4, text.split('\n').length + 1)} className="w-full resize-y" data-mp-profile-text />
+          <textarea data-editor="body" data-editor-border="line" aria-label={t(kind === 'preferences' ? 'mp.preferences' : 'mp.identity')} autoFocus value={text} onChange={(e) => { setText(e.target.value); useUiStore.getState().setDraft(draftKey, e.target.value, true); }} rows={Math.max(4, text.split('\n').length + 1)} className="w-full resize-y" data-mp-profile-text />
           <p className="editor-hint mt-1">{t('mp.docHint')}</p>
           <div className="editor-actions justify-end mt-2">
             <button onClick={cancel} data-editor-action="cancel">{t('common.cancel')}</button>
@@ -167,8 +180,8 @@ function DossierDrawer({ topicId, name, onClose, onChanged, onOpened }: { topicI
         ) : (
           <>
             {built
-              ? <button onClick={() => void run('update')} disabled={!summary || (summary.newTurns === 0 && summary.pending === 0)} className="text-control px-2.5 py-1 rounded-control bg-action text-white disabled:opacity-40 flex items-center gap-1" data-mp-dossier-update><RefreshCw size={12} strokeWidth={1.75} /> {summary?.newTurns ? fmt(t('mp.updateN'), { n: summary.newTurns }) : t('mp.update')}</button>
-              : <button onClick={() => void run('build')} className="text-control px-2.5 py-1 rounded-control bg-action text-white flex items-center gap-1" data-mp-dossier-build><Sparkles size={12} strokeWidth={1.75} /> {t('mp.build')}</button>}
+              ? <button onClick={() => void run('update')} disabled={!summary || (summary.newTurns === 0 && summary.pending === 0)} data-button="primary" data-mp-dossier-update><RefreshCw size={12} strokeWidth={1.75} /> {summary?.newTurns ? fmt(t('mp.updateN'), { n: summary.newTurns }) : t('mp.update')}</button>
+              : <button onClick={() => void run('build')} data-button="primary" data-mp-dossier-build><Sparkles size={12} strokeWidth={1.75} /> {t('mp.build')}</button>}
             {built && <button onClick={() => void run('rebuild')} className="text-control px-2.5 py-1 rounded-control text-ink-muted hover:bg-wash">{t('mp.rebuild')}</button>}
           </>
         )}
@@ -180,17 +193,23 @@ function DossierDrawer({ topicId, name, onClose, onChanged, onOpened }: { topicI
           {SECTION_ORDER.map((sec) => {
             const lines = d?.sections[sec] ?? [];
             if (!lines.length && built && editSec !== sec) return (
-              <div key={sec} className="group"><div className="text-control font-semibold text-ink-faint tracking-wide flex items-center gap-2">{t(SECTION_KEY[sec])}<button onClick={() => startEdit(sec, '')} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-accent font-normal">{t('mp.edit')}</button></div><p className="text-control text-ink-faint italic">—</p></div>
+              <div key={sec}>
+                <div data-action-scope className="text-control font-semibold text-ink-faint tracking-wide flex items-center gap-2">
+                  {t(SECTION_KEY[sec])}
+                  <button data-reveal-action onClick={() => startEdit(sec, '')} className="text-accent font-normal">{t('mp.edit')}</button>
+                </div>
+                <p className="text-control text-ink-faint italic">—</p>
+              </div>
             );
             if (!lines.length && !built) return null;
             return (
-              <div key={sec} className="group" data-mp-dossier-section={sec}>
-                <div className="text-control font-semibold text-ink-faint tracking-wide flex items-center gap-2">{t(SECTION_KEY[sec])}
-                  {editSec !== sec && <button onClick={() => startEdit(sec, lines.map((l) => l.text).join('\n'))} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-accent font-normal">{t('mp.edit')}</button>}
+              <div key={sec} data-mp-dossier-section={sec}>
+                <div data-action-scope className="text-control font-semibold text-ink-faint tracking-wide flex items-center gap-2">{t(SECTION_KEY[sec])}
+                  {editSec !== sec && <button data-reveal-action onClick={() => startEdit(sec, lines.map((l) => l.text).join('\n'))} className="text-accent font-normal">{t('mp.edit')}</button>}
                 </div>
                 {editSec === sec ? (
                   <div ref={editorRef} onBlur={onEditBlur}>
-                    <textarea data-editor="body" data-editor-border="line" autoFocus value={editText} onChange={(e) => { setEditText(e.target.value); useUiStore.getState().setDraft(sectionDraftKey(sec), e.target.value, true); }} rows={Math.max(3, editText.split('\n').length + 1)} className="w-full resize-y" />
+                    <textarea data-editor="body" data-editor-border="line" aria-label={t(SECTION_KEY[sec])} autoFocus value={editText} onChange={(e) => { setEditText(e.target.value); useUiStore.getState().setDraft(sectionDraftKey(sec), e.target.value, true); }} rows={Math.max(3, editText.split('\n').length + 1)} className="w-full resize-y" />
                     <div className="editor-actions justify-end mt-1"><button onClick={cancelEdit} data-editor-action="cancel">{t('common.cancel')}</button><button onClick={() => void saveSection()} disabled={saving} data-editor-action="save">{t('mp.save')}</button></div>
                   </div>
                 ) : (
@@ -256,7 +275,6 @@ export default function MemoryPage({ query, onOpened, onConfigureJudge }: {
   const [topicsOpen, setTopicsOpen] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
-  const [memFiles, setMemFiles] = useState<number | null>(null);
   const canWhy = hasWhy();
   useEffect(() => { migrateLegacyMemories(); }, []);
   // one counter drives every reload (children ask for one after they change something)
@@ -284,16 +302,21 @@ export default function MemoryPage({ query, onOpened, onConfigureJudge }: {
     })();
     return () => { alive = false; };
   }, [tick, memoryEnabled]);
-  useEffect(() => {
-    if (!sourcesOpen || memFiles !== null) return;
-    whyBridge()?.memories().then((f) => setMemFiles(f.length)).catch(() => setMemFiles(0));
-  }, [sourcesOpen, memFiles]);
   const previews = useMemo(() => ({ preferences: docLines(profile.preferences), identity: docLines(profile.identity) }), [profile]);
   const fileTo = async (id: string, topicId: string) => {
     const b = whyBridge(); const item = inbox.find((i) => i.id === id); if (!b || !item) return;
     try { await b.dossierPending(topicId, { text: item.text, ...(item.from ? { from: item.from } : {}) }); removeInbox(id); toast('success', fmt(t('mp.filed'), { name: topicInfo?.topics.find((x) => x.id === topicId)?.name ?? '' })); void refresh(); } catch (e) { toast('error', msg(e)); }
   };
   const searching = query.trim().length >= 2;
+  const preferences = [
+    { key: 'explicit', label: t('mp.explicitOnly'), hint: t('mp.explicitOnlyHint'),
+      on: explicitOnly, onChange: setExplicitOnly },
+    { key: 'recall', label: t('mp.recallOn'), hint: t(canWhy ? 'mp.recallScope' : 'mp.recallOnHint'),
+      on: recallEnabled, onChange: setRecallEnabled, disabled: explicitOnly, sources: canWhy ? topicInfo?.runners : undefined },
+    { key: 'memory', label: t('mp.memoryOn'), hint: t('mp.memoryOnHint'),
+      on: memoryEnabled, onChange: setMemoryEnabled, disabled: explicitOnly },
+    { key: 'judge', label: t('settings.judge'), hint: t('mp.judgeRowHint') },
+  ];
 
   return (
     <div data-memory-page>
@@ -303,78 +326,94 @@ export default function MemoryPage({ query, onOpened, onConfigureJudge }: {
         <div className="max-w-[860px]">
           {/* settings */}
           <section className="mb-6" data-mp-section="settings">
-            <h4 className="text-title font-semibold uppercase tracking-wide text-ink-faint mb-1">{t('mp.settings')}</h4>
-            <div className="border-t border-line">
-              <div role="group" aria-labelledby={settingId + '-explicit'} data-memory-preference className="flex items-center gap-4 py-2.5 border-b border-line">
-                <div className="flex-1 min-w-0">
-                  <div id={settingId + '-explicit'} className="text-control text-ink font-medium">{t('mp.explicitOnly')}</div>
-                  <div id={settingId + '-explicit-hint'} className="text-control text-ink-faint">{t('mp.explicitOnlyHint')}</div>
-                </div>
-                <Toggle labelledBy={settingId + '-explicit'} on={explicitOnly} onChange={setExplicitOnly} testId="explicit" />
-              </div>
-              <div role="group" aria-labelledby={settingId + '-recall'} data-memory-preference className="flex items-center gap-4 py-2.5 border-b border-line">
-                <div className="flex-1 min-w-0">
-                  <div id={settingId + '-recall'} className="text-control text-ink font-medium">{t('mp.recallOn')}</div>
-                  <div id={settingId + '-recall-hint'} className="text-control text-ink-faint">{t('mp.recallOnHint')}</div>
-                </div>
-                <Toggle disabled={explicitOnly} labelledBy={settingId + '-recall'} on={recallEnabled} onChange={setRecallEnabled} testId="recall" />
-              </div>
-              <div role="group" aria-labelledby={settingId + '-memory'} data-memory-preference className="flex items-center gap-4 py-2.5 border-b border-line">
-                <div className="flex-1 min-w-0">
-                  <div id={settingId + '-memory'} className="text-control text-ink font-medium">{t('mp.memoryOn')}</div>
-                  <div id={settingId + '-memory-hint'} className="text-control text-ink-faint">{t('mp.memoryOnHint')}</div>
-                </div>
-                <Toggle disabled={explicitOnly} labelledBy={settingId + '-memory'} on={memoryEnabled} onChange={setMemoryEnabled} testId="memory" />
-              </div>
-              <div className="flex items-center gap-4 py-2.5 border-b border-line">
-                <div className="flex-1 min-w-0">
-                  <div className="text-control text-ink font-medium">{t('settings.judge')}</div>
-                  <div className="text-control text-ink-faint">{t('mp.judgeRowHint')}</div>
-                </div>
-                <button type="button" onClick={onConfigureJudge} className="text-control text-accent hover:underline" data-judge-configure>
-                  {t('mp.open')}
-                </button>
-              </div>
+            <h4 className="text-title font-semibold uppercase tracking-wide text-ink-faint mb-related">{t('mp.settings')}</h4>
+            <div className="overflow-hidden rounded-content border border-line bg-card divide-y divide-divider">
+              {preferences.map(({ key, label, hint, on, onChange, disabled, sources }) => {
+                if (key === 'judge' && inVisualFrame()) return null;
+                const id = settingId + '-' + key;
+                const hintId = id + '-hint';
+                return (
+                  <div key={key} role="group" aria-labelledby={id} data-memory-preference={key}
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-control-gap px-surface-inset py-related first:bg-panel-head">
+                    <div className="flex min-w-0 items-center gap-control-gap">
+                      <span id={id} className="text-control text-ink font-semibold wrap-anywhere">{label}</span>
+                      <SettingsHelp id={hintId} label={label} hint={hint} above />
+                    </div>
+                    {onChange ? (
+                      <Toggle labelledBy={id} describedBy={sources ? hintId + ' ' + id + '-sources' : hintId}
+                        disabled={disabled} on={on} onChange={onChange} testId={key} />
+                    ) : (
+                      <button type="button" onClick={onConfigureJudge} aria-describedby={hintId}
+                        className="text-control text-accent hover:underline whitespace-nowrap" data-judge-configure>
+                        {t('mp.open')}
+                      </button>
+                    )}
+                    {sources && (
+                      <div id={id + '-sources'} className="col-span-full flex flex-wrap items-baseline gap-x-related text-control text-ink-faint" data-recall-indexed-sources>
+                        {sources.length ? <>
+                          <span>{t('mp.indexedSources')}</span>
+                          <span className="text-ink-muted wrap-anywhere">{sources.map(sourceName).join(' · ')}</span>
+                        </> : t('mp.noIndexedSources')}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </section>
 
           {/* you */}
           <section className="mb-6" data-mp-section="you">
-            <h4 className="text-title font-semibold uppercase tracking-wide text-ink-faint mb-1">{t('mp.you')}</h4>
-            <div className="border-t border-line">
-              {(['preferences', 'identity'] as ProfileKind[]).map((k) => (
-                <button key={k} onClick={() => setOpenDoc(openDoc === k ? null : k)} className={`w-full grid grid-cols-[110px_minmax(0,1fr)_auto] gap-3 items-center py-2.5 border-b border-line text-left hover:bg-wash -mx-2 px-2 ${openDoc === k ? 'bg-wash' : ''}`} data-mp-doc={k}>
-                  <span className="text-control text-ink font-medium">{t(k === 'preferences' ? 'mp.preferences' : 'mp.identity')}</span>
-                  <span className="text-control text-ink-muted truncate">{previews[k].length ? previews[k].join(' · ') : t('mp.docEmpty')}</span>
-                  <span className="text-meta text-ink-faint whitespace-nowrap">{profile[k].updatedAt ? fmt(t('mp.updatedAt'), { d: day(profile[k].updatedAt) }) : ''}</span>
-                </button>
-              ))}
+            <h4 className="text-title font-semibold uppercase tracking-wide text-ink-faint mb-related">{t('mp.you')}</h4>
+            <div className="overflow-hidden rounded-content border border-line bg-card divide-y divide-divider">
+              {(['preferences', 'identity'] as ProfileKind[]).map((k) => {
+                const preview = previews[k].length ? previews[k].join(' · ') : t('mp.docEmpty');
+                const updatedAt = profile[k].updatedAt;
+                return (
+                  <button key={k} type="button" onClick={() => setOpenDoc(openDoc === k ? null : k)}
+                    data-mp-doc={k} aria-expanded={openDoc === k} data-tooltip={preview} data-tooltip-overflow
+                    className="w-full grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-related gap-y-control-gap px-surface-inset py-section-gap text-left hover:bg-wash aria-expanded:bg-wash focus-visible:-outline-offset-2">
+                    <span className="text-control text-ink font-semibold wrap-anywhere">{t(k === 'preferences' ? 'mp.preferences' : 'mp.identity')}</span>
+                    {updatedAt && <time dateTime={day(updatedAt)} className="text-meta text-ink-faint whitespace-nowrap">{fmt(t('mp.updatedAt'), { d: day(updatedAt) })}</time>}
+                    <span className="col-span-full text-control text-ink-muted truncate [&:lang(zh)]:[text-autospace:normal]">{preview}</span>
+                  </button>
+                );
+              })}
             </div>
             {openDoc && <ProfileDrawer kind={openDoc} onClose={() => setOpenDoc(null)} />}
           </section>
 
           {/* projects */}
           <section className="mb-6" data-mp-section="projects">
-            <div className="flex items-center gap-3 mb-1">
+            <div className="flex flex-wrap items-center gap-x-related gap-y-control-gap mb-related">
               <h4 className="text-title font-semibold uppercase tracking-wide text-ink-faint">{t('mp.projects')}</h4>
               <span className="flex-1" />
               {canWhy && topicInfo && topicInfo.topics.length > 0 && <span className="text-meta text-ink-faint" data-mp-label-state>{fmt(t('mp.labelState'), { n: topicInfo.labeled, m: topicInfo.turns })}{topicInfo.status.running ? ` · ${fmt(t('topics.running'), { a: topicInfo.status.done, b: topicInfo.status.total })}` : ''}</span>}
-              {canWhy && <button onClick={() => setTopicsOpen((v) => !v)} className="text-control text-ink-muted hover:text-ink flex items-center gap-1 px-2 py-1 rounded-control hover:bg-wash" data-mp-edit-topics><Tags size={12} strokeWidth={1.75} /> {t('mp.editTopics')}</button>}
+              {canWhy && <button type="button" aria-expanded={topicsOpen} onClick={() => setTopicsOpen((v) => !v)} className="text-control text-ink-muted hover:text-ink flex items-center gap-1 px-2 py-1 rounded-control hover:bg-wash" data-mp-edit-topics><Tags size={12} strokeWidth={1.75} /> {t('mp.editTopics')}</button>}
             </div>
             {!canWhy ? <p className="text-control text-ink-faint italic border-t border-line pt-2">{t('mp.needIndex')}</p> : (
               <>
-                {topicsOpen && <div className="border border-line rounded-content px-4 pb-3 mb-3 bg-surface"><TopicsPanel onOpened={onOpened} onChanged={refresh} /></div>}
-                <div className="border-t border-line">
-                  {dossiers === null ? <div className="py-3"><Loader2 size={14} className="animate-spin text-ink-faint" /></div>
-                    : dossiers.length === 0 ? <p className="text-control text-ink-faint italic py-2" data-mp-no-topics>{t('mp.noTopics')}</p>
+                {topicsOpen && <TopicsPanel onOpened={onOpened} onChanged={refresh} />}
+                <div className="@container overflow-hidden rounded-content border border-line bg-card divide-y divide-divider">
+                  {dossiers === null ? <div className="px-surface-inset py-section-gap"><Loader2 size={14} className="animate-spin text-ink-faint" /></div>
+                    : dossiers.length === 0 ? <p className="text-control text-ink-faint italic px-surface-inset py-section-gap" data-mp-no-topics>{t('mp.noTopics')}</p>
                       : dossiers.map((s) => (
-                        <button key={s.topicId} onClick={() => setOpenDossier(openDossier === s.topicId ? null : s.topicId)} className={`w-full grid grid-cols-[150px_minmax(0,1fr)_auto] gap-3 items-center py-2.5 border-b border-line text-left hover:bg-wash -mx-2 px-2 ${openDossier === s.topicId ? 'bg-wash' : ''}`} data-mp-project={s.topicId}>
-                          <span className="text-control text-ink font-medium truncate">{s.name}</span>
-                          <span className="text-control text-ink-muted truncate">{s.built ? s.lead : <span className="text-ink-faint italic">{t('mp.notBuilt')}{s.labeled ? ` · ${fmt(t('mp.labeledTurns'), { n: s.labeled })}` : ''}</span>}</span>
-                          <span className="text-meta text-ink-faint whitespace-nowrap flex items-center gap-1.5">
-                            {s.built && s.newTurns > 0 && <span className="px-1.5 py-px rounded-tag border border-warm/60 text-warm-ink bg-warm/10">{fmt(t('mp.newTurns'), { n: s.newTurns })}</span>}
-                            {s.pending > 0 && <span className="px-1.5 py-px rounded-tag border border-accent/40 text-accent bg-accent/10">{fmt(t('mp.pending'), { n: s.pending })}</span>}
-                            {s.built && fmt(t('mp.updatedAt'), { d: day(s.updatedAt) })}
+                        <button key={s.topicId} type="button" onClick={() => setOpenDossier(openDossier === s.topicId ? null : s.topicId)}
+                          data-mp-project={s.topicId} aria-expanded={openDossier === s.topicId}
+                          data-tooltip={s.built && s.lead ? `${s.name}\n${s.lead}` : s.name} data-tooltip-overflow
+                          className="w-full grid grid-cols-[minmax(0,1fr)] gap-y-control-gap px-surface-inset py-section-gap text-left hover:bg-wash aria-expanded:bg-wash focus-visible:-outline-offset-2">
+                          <span className="flex items-center gap-related @max-[440px]:grid @max-[440px]:grid-cols-[minmax(0,1fr)_auto] @max-[440px]:gap-1.5">
+                            <span className="text-control text-ink font-semibold truncate">{s.name}</span>
+                            {((s.built && s.newTurns > 0) || s.pending > 0) && (
+                              <span className="flex flex-wrap items-center gap-1.5 text-meta whitespace-nowrap @max-[440px]:row-start-2 @max-[440px]:col-span-full">
+                                {s.built && s.newTurns > 0 && <span className="px-1.5 py-px rounded-tag border border-warm/60 text-warm-ink bg-warm/10">{fmt(t('mp.newTurns'), { n: s.newTurns })}</span>}
+                                {s.pending > 0 && <span className="px-1.5 py-px rounded-tag border border-accent/40 text-accent-strong bg-accent/10">{fmt(t('mp.pending'), { n: s.pending })}</span>}
+                              </span>
+                            )}
+                            {s.built && s.updatedAt && <time dateTime={day(s.updatedAt)} className="ml-auto text-meta text-ink-faint whitespace-nowrap">{fmt(t('mp.updatedAt'), { d: day(s.updatedAt) })}</time>}
+                          </span>
+                          <span className="text-control text-ink-muted truncate [&:lang(zh)]:[text-autospace:normal]">
+                            {s.built ? s.lead : <span className="text-ink-faint italic">{t('mp.notBuilt')}{s.labeled ? ` · ${fmt(t('mp.labeledTurns'), { n: s.labeled })}` : ''}</span>}
                           </span>
                         </button>
                       ))}
@@ -383,21 +422,39 @@ export default function MemoryPage({ query, onOpened, onConfigureJudge }: {
               </>
             )}
             {inbox.length > 0 && (
-              <Fold label={fmt(t('mp.inbox'), { n: inbox.length })} open={inboxOpen} onToggle={() => setInboxOpen((v) => !v)} testId="inbox">
-                <div className="space-y-1.5">
-                  {inbox.map((i) => (
-                    <div key={i.id} className="flex items-center gap-2 text-control" data-mp-inbox-item>
-                      <span className="flex-1 min-w-0 text-ink truncate">{i.text}</span>
-                      <span className="text-meta text-ink-faint whitespace-nowrap">{i.from ? `${i.from} · ` : ''}{day(i.at)}</span>
-                      {canWhy && !!topicInfo?.topics.length && (
-                        <select defaultValue="" onChange={(e) => { if (e.target.value) void fileTo(i.id, e.target.value); }} className="text-control bg-wash border border-line rounded-control px-1.5 py-0.5" data-mp-inbox-file>
-                          <option value="">{t('mp.fileTo')}</option>
-                          {topicInfo.topics.map((tp) => <option key={tp.id} value={tp.id}>{tp.name}</option>)}
-                        </select>
-                      )}
-                      <button onClick={() => removeInbox(i.id)} aria-label={t('actions.deleteInboxItem')} className="text-control object-action-danger px-1.5 py-0.5 rounded-tag">{t('common.delete')}</button>
-                    </div>
-                  ))}
+              <Fold label={t('mp.inbox')} detail={fmt(t(inbox.length === 1 ? 'mp.inboxOne' : 'mp.inboxCount'), { n: inbox.length })}
+                open={inboxOpen} onToggle={() => setInboxOpen((v) => !v)} testId="inbox">
+                <div className="@container overflow-hidden rounded-content border border-line bg-card divide-y divide-divider">
+                  {inbox.map((item) => {
+                    const [title, ...body] = item.text.split(/\r?\n/);
+                    // Shorten the repeated importer prefix only for display. Filing keeps the recorded source.
+                    const source = item.from?.replace(/^codex · memory · Codex · /, 'Codex · ');
+                    return (
+                      <div key={item.id} className="grid grid-cols-[minmax(0,1fr)] gap-related px-surface-inset py-section-gap text-control" data-mp-inbox-item>
+                        <div className="grid gap-control-gap wrap-anywhere whitespace-pre-line [&:lang(zh)]:[text-autospace:normal]">
+                          <span className={body.length ? 'text-ink font-semibold' : 'text-ink'}>{title}</span>
+                          {body.length > 0 && <span className="text-ink-muted">{body.join('\n')}</span>}
+                        </div>
+                        <div className="flex items-center justify-between gap-related @max-[400px]:flex-col @max-[400px]:items-stretch">
+                          <div className="flex min-w-0 flex-wrap items-center gap-x-section-gap gap-y-control-gap text-meta text-ink-faint">
+                            {source && <span className="wrap-anywhere">{source}</span>}
+                            {item.at && <time className="whitespace-nowrap" dateTime={day(item.at)}>{day(item.at)}</time>}
+                          </div>
+                          <div className="flex shrink-0 items-center justify-end gap-related">
+                            {canWhy && !!topicInfo?.topics.length && (
+                              <select defaultValue="" aria-label={t('mp.fileTo')} onChange={(e) => { if (e.target.value) void fileTo(item.id, e.target.value); }}
+                                data-editor="field" className="max-w-40 @max-[400px]:max-w-none @max-[400px]:flex-1" data-mp-inbox-file>
+                                <option value="">{t('mp.fileTo')}</option>
+                                {topicInfo.topics.map((tp) => <option key={tp.id} value={tp.id}>{tp.name}</option>)}
+                              </select>
+                            )}
+                            <button type="button" onClick={() => removeInbox(item.id)} aria-label={t('actions.deleteInboxItem')}
+                              className="min-h-control-size object-action-danger px-related py-0.5 rounded-control">{t('common.delete')}</button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </Fold>
             )}
@@ -406,9 +463,15 @@ export default function MemoryPage({ query, onOpened, onConfigureJudge }: {
           {/* sources */}
           {canWhy && (
             <section className="mb-4" data-mp-section="sources">
-              <h4 className="text-title font-semibold uppercase tracking-wide text-ink-faint mb-1">{t('mp.sources')}</h4>
-              <Fold label={fmt(t('mp.sourcesN'), { n: 1 + (memFiles ?? 0) })} open={sourcesOpen} onToggle={() => setSourcesOpen((v) => !v)} testId="sources">
-                <div className="text-control text-ink-muted mb-3 flex items-center gap-3"><span className="text-ink font-medium">{t('mp.index')}</span><span>{topicInfo ? fmt(t('mp.indexLine'), { n: topicInfo.turns }) : '…'}</span></div>
+              <div className="flex flex-wrap items-center justify-between gap-related">
+                <h4 className="text-title font-semibold uppercase tracking-wide text-ink-faint">{t('mp.sources')}</h4>
+                <span className="flex items-center gap-related text-meta text-ink-faint" data-mp-index>
+                  <span>{t('mp.index')}</span>
+                  <span className="whitespace-nowrap">{topicInfo?.turns != null ? fmt(t('mp.indexLine'), { n: topicInfo.turns }) : '…'}</span>
+                </span>
+              </div>
+              <Fold label={t('memory.agentFiles')} detail={t('mp.readOnly')} open={sourcesOpen} onToggle={() => setSourcesOpen((v) => !v)} testId="sources"
+                help={<SettingsHelp id={settingId + '-source-help'} label={t('memory.agentFiles')} hint={t('memory.agentFilesHint')} above />}>
                 <AgentMemoryFiles />
               </Fold>
             </section>

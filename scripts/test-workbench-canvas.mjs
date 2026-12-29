@@ -71,10 +71,22 @@ try {
   await page.waitForFunction(previous => document.querySelector('.react-flow__viewport').getAttribute('style') !== previous, before);
 
   await open('NodeContextSources');
-  await page.locator('[data-context-sources-trigger]').click();
+  const reference = page.locator('.node-border-labels > .node-reference-label');
+  const number = reference.locator('[data-node-number]');
+  await number.waitFor();
+  assert.match(await number.innerText(), /^#[1-9]\d*$/);
+  const author = page.locator('.node-header-author');
+  assert.equal(await author.locator('[data-node-execution-kind]').textContent(), 'Codex Agent');
+  assert.equal(await author.locator('[data-node-header-effort]').textContent(), '· High');
+  await reference.locator('[data-context-sources-trigger]').click();
   await page.locator('[data-context-sources-popover]').waitFor();
   await page.keyboard.press('Escape');
   await page.locator('[data-context-sources-popover]').waitFor({ state: 'hidden' });
+
+  await open('ThoughtNodeHeader');
+  assert.equal(await author.locator('[data-node-execution-kind]').textContent(), 'Chat');
+  assert.equal(await author.locator('[data-node-header-model] .truncate').textContent(), 'deepseek-v4-pro');
+  assert.equal(await author.locator('[data-node-header-effort]').textContent(), '· High');
 
   await open('ExtractionEditor');
   const extracted = page.locator('[data-extraction-editor] textarea');
@@ -160,17 +172,20 @@ try {
   await ghost.waitFor();
   await page.keyboard.press('Escape');
   await ghost.waitFor({ state: 'hidden' });
-  const source = await page.locator('[data-content-palette] button').nth(1).boundingBox();
-  assert.ok(source, 'The note tool must be visible');
-  const count = await page.locator('.react-flow__node').count();
+  await page.locator('[data-creation-trigger="document"]').click();
+  const markdown = page.locator('[data-creation-menu="document"] [data-create-markdown]');
+  await markdown.hover();
+  const source = await markdown.boundingBox();
+  assert.ok(source, 'The Markdown menu item must be visible');
+  const count = await page.locator('.react-flow__node .material-markdown').count();
   const x = source.x + source.width / 2, y = source.y + source.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x + 75, y + 30, { steps: 5 });
+  await page.mouse.move(source.x + source.width + 75, y + 30, { steps: 5 });
   await ghost.waitFor();
   await page.mouse.up();
   await ghost.waitFor({ state: 'hidden' });
-  await page.waitForFunction(oldCount => document.querySelectorAll('.react-flow__node').length > oldCount, count);
+  await page.waitForFunction(oldCount => document.querySelectorAll('.react-flow__node .material-markdown').length > oldCount, count);
 
   assert.deepEqual(errors, [], 'Unexpected canvas runtime errors');
   assert.deepEqual(requests, [], 'Canvas samples should run entirely on their local fixtures');

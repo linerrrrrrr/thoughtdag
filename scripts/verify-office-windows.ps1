@@ -51,7 +51,7 @@ $report = [ordered]@{
             'Keep the network disconnected throughout all tests, including the first launch'
             'Create, open, read and edit a DOCX with Chinese IME, formulas, pictures and tables'
             'Check styles, pagination, headers, footers, comments, revisions and section management'
-            'Check highlights, citations, selection questions and extracted context'
+            'Check highlights, citations, excerpts and extracted context'
             'Save, exit fully, reopen and compare the DOCX and its history'
             'Interrupt an unsaved edit after a draft checkpoint and verify recovery and conflict handling'
         )
@@ -65,7 +65,7 @@ $report.manualChecks.required += @(
     'Create and import DOCX, XLSX and PPTX without provisioning any optional service'
     'Edit XLSX sheets, formulas, cached results, formatting and charts and verify after reopening'
     'Edit PPTX slides, text, pictures, charts and notes and verify after reopening'
-    'Check concurrent sessions, shared files, reader transitions and quoted selections'
+    'Check concurrent sessions, shared files and reader transitions'
     'Test cancel, discard, write failure, retry, explicit save, export and crash recovery in each format'
     'Verify that app startup and document use do not install or start any external service'
 )

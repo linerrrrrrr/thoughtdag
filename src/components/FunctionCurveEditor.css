@@ -282,7 +282,6 @@
 .function-curve-editor__feedback .editor-error + .editor-hint { margin-block-start: var(--settings-space-hint); }
 .function-curve-editor__feedback .editor-error[hidden] + .editor-hint { margin-block-start: 0; }
 .function-curve-editor .editor-actions { margin-inline-start: auto; max-width: 100%; flex-shrink: 1; }
-.function-curve-editor .editor-actions button { min-height: var(--spacing-control-size); }
 .function-curve-editor button:disabled { opacity: .5; }
 .function-curve-editor button:focus-visible,
 .function-curve-editor input:focus-visible,

@@ -105,10 +105,10 @@ export default function WhatsNewDialog() {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] bg-black/25 flex items-center justify-center animate-fade-in p-6">
+    <div data-scrim="viewport" data-scrim-light="neutral" className="fixed inset-0 z-[100] flex items-center justify-center animate-fade-in p-6">
       <div
-        ref={layerRef} aria-modal="true" tabIndex={-1}
-        className="bg-card border border-line rounded-panel shadow-lg w-[680px] max-w-full max-h-[calc(85*var(--ui-vh))] overflow-y-auto"
+        ref={layerRef} aria-modal="true" data-dialog-layout="split" tabIndex={-1}
+        className="bg-card border border-line rounded-panel shadow-lg w-[680px] max-w-full max-h-[min(100%,calc(85*var(--ui-vh)))]"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-labelledby="whats-new-title"
@@ -119,11 +119,11 @@ export default function WhatsNewDialog() {
           <h2 id="whats-new-title" className="text-section font-semibold text-ink mt-0.5">{fmt(t('whatsNew.title'), { v: appVersion ?? '' })}</h2>
           {entries.length > 1 && <p className="text-control text-ink-faint mt-1">{t('whatsNew.multi')}</p>}
         </div>
-        <ol className="px-6 divide-y divide-line">
+        <ol data-dialog-body tabIndex={0} data-cursor="neutral" aria-labelledby="whats-new-title" className="px-6 divide-y divide-line">
           {entries.map((entry) => (
             <li key={entry.version} className="py-4" data-release={entry.version}>
               {entries.length > 1 && (
-                <div className="flex items-baseline gap-2.5 mb-1.5">
+                <div className="flex flex-wrap items-baseline gap-2.5 mb-1.5">
                   <span className="text-title font-semibold text-ink tabular-nums">v{entry.version}</span>
                   <span className="text-meta text-ink-faint tabular-nums">{entry.date}</span>
                 </div>
@@ -134,8 +134,8 @@ export default function WhatsNewDialog() {
             </li>
           ))}
         </ol>
-        <div className="sticky bottom-0 bg-card px-6 py-4 border-t border-line flex items-center justify-between gap-4">
-          <div className="min-w-0 text-control text-ink-muted flex items-center gap-2 flex-wrap">
+        <div data-action-group="dialog" className="px-6 py-4 border-t border-line">
+          <div className="me-auto flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-control text-ink-muted">
             <button
               onClick={() => { close(); useUiStore.getState().setReleaseNotesOpen(true); }}
               className="text-ink-muted hover:text-ink hover:underline transition-colors"
@@ -143,16 +143,16 @@ export default function WhatsNewDialog() {
             >
               {t('whatsNew.seeAll')}
             </button>
-            <span className="text-ink-faint" aria-hidden>｜</span>
+
             {/* the one ask, at the one moment it fits: a person who just read what the update brought */}
-            <a href={REPO_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-accent hover:underline whitespace-nowrap" data-whats-new-star>
+            <a href={REPO_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-accent hover:underline" data-whats-new-star>
               <Star size={14} strokeWidth={1.75} aria-hidden="true" /><span>{t('whatsNew.starLink')}？</span>
             </a>
           </div>
           <button
             ref={okRef}
             onClick={close}
-            className="text-control text-white px-4 py-2 rounded-control bg-action hover:bg-action-strong transition-colors"
+            data-button="primary"
           >
             {t('whatsNew.ok')}
           </button>

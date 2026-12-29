@@ -13,8 +13,9 @@ import { DOCX_MIME_TYPE } from './document-copy';
 import { officeFormat, officeMime } from './office-formats';
 import { storeVaultFile, supportsVaultBinaryIO } from './disk-storage';
 import { LARGE_PDF_BYTES, queueLargePdf } from './large-pdf-jobs';
-import { extractPdfInBackground } from './pdf-file-background';
+import { extractPdfInBackground, indexPdfHighlights } from './pdf-file-background';
 import { isHtmlFile } from './html-file';
+import { videoType } from './video';
 export { HTML_EXTENSIONS, isHtmlFile } from './html-file';
 
 // last-resort readable copy when the HTML extraction pipeline itself fails
@@ -37,7 +38,7 @@ const OFFICE_EXPORT_HINT = /\.(ppt|key|odp|doc|rtf|odt|xls|numbers|ods)$/i;
 
 // accept attribute for <input type="file"> — keep in sync with TEXT_EXTENSIONS
 export const FILE_INPUT_ACCEPT =
-  'image/*,.pdf,.docx,.xlsx,.pptx,.ipynb,.txt,.md,.js,.ts,.tsx,.jsx,.py,.json,.csv,.yaml,.yml,.toml,.sh,.c,.cpp,.h,.java,.rs,.go,.rb,.swift,.css,.html,.htm,.xhtml,.xhtm,.xml,.sql';
+  'image/*,video/*,.mp4,.webm,.m4v,.mov,.ogv,.mkv,.pdf,.docx,.xlsx,.pptx,.ipynb,.txt,.md,.js,.ts,.tsx,.jsx,.py,.json,.csv,.yaml,.yml,.toml,.sh,.c,.cpp,.h,.java,.rs,.go,.rb,.swift,.css,.html,.htm,.xhtml,.xhtm,.xml,.sql';
 export const attachmentFileAccept = () => hasCanvasFileHost() ? undefined : FILE_INPUT_ACCEPT;
 
 // Identity of an attachment's content — used to dedup the same file uploaded
@@ -68,6 +69,9 @@ export function readFileToAttachment(file: File, id = generateId()): Promise<Att
         });
       };
       reader.readAsDataURL(file);
+    } else if (videoType(file)) {
+      void file.arrayBuffer().then(bytes => resolve({ id, name: file.name, type: videoType(file), size: file.size,
+        addedAt, opaqueFile: true, content: encodeBytes(new Uint8Array(bytes)) })).catch(reject);
     } else if (isPDF) {
       const reader = new FileReader();
       reader.onerror = () => reject(reader.error);
@@ -194,7 +198,7 @@ async function processLargePdf(file: File, cb: ProcessFileCallbacks, id?: string
       if (!cb.signal?.aborted) toast('error', `${file.name}: ${t('attach.readFailed')}`);
       return;
     }
-    let result: { text: string; numPages: number } | undefined;
+    let result: Awaited<ReturnType<typeof extractPdfInBackground>> | undefined;
     try {
       cb.progress?.({ phase: 'extracting', done: 0, total: 0 });
       result = await extractPdfInBackground(file, (done, total) => cb.progress?.({ phase: 'extracting', done, total }), cb.signal);
@@ -202,7 +206,7 @@ async function processLargePdf(file: File, cb: ProcessFileCallbacks, id?: string
       if (cb.signal?.aborted) return;
       toast('info', `${file.name}: ${t('content.pdfExtractFailed')}`);
     }
-    if (cb.add({ ...light, isExtracting: !!result }) === false) return;
+    if (cb.add({ ...light, pdfAnnotations: result?.marks, pdfSavedAnnotations: result?.marks, pdfHighlightsIndexed: result?.marks && true, isExtracting: !!result }) === false) return;
     cb.update(attachmentId, result ? {
       extractedText: result.text, numPages: result.numPages,
       renderMode: result.numPages > PDF_VISION_PAGE_THRESHOLD ? 'text-only' : 'full', isExtracting: false,
@@ -216,6 +220,16 @@ async function processLargePdf(file: File, cb: ProcessFileCallbacks, id?: string
  * PDFs run server-side extraction and deliver the result via `update`.
  */
 export async function processFile(file: File, cb: ProcessFileCallbacks, id?: string): Promise<void> {
+  if (videoType(file)) {
+    try {
+      const { storeVideo } = await import('./video-storage');
+      const saved = await storeVideo(file, id ?? generateId(), cb.signal);
+      if (!cb.signal?.aborted) cb.add(saved);
+    } catch {
+      if (!cb.signal?.aborted) toast('error', file.name + ': ' + t('attach.readFailed'));
+    }
+    return;
+  }
   if (OFFICE_EXPORT_HINT.test(file.name) && !hasCanvasFileHost()) {
     toast('info', `${file.name}: ${t('content.officeExportHint')}`);
     return;
@@ -281,8 +295,10 @@ export async function processFile(file: File, cb: ProcessFileCallbacks, id?: str
   // The original PDF bytes go straight to the vault — the store only ever
   // sees the lightened attachment. Extraction below keeps using the local
   // `att.content` closure value.
-  const light = await internAttachment(att);
-  if (cb.add({ ...light, isExtracting: true }) === false) return;
+  const [light, marks] = await Promise.all([
+    internAttachment(att), indexPdfHighlights(file, cb.signal).catch(() => undefined),
+  ]);
+  if (cb.signal?.aborted || cb.add({ ...light, pdfAnnotations: marks, pdfSavedAnnotations: marks, pdfHighlightsIndexed: marks && true, isExtracting: true }) === false) return;
   try {
     const data = await extractPdf(att.content);
     // A proxy whose pdfjs is broken answers 200 with an all-empty result

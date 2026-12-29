@@ -1,3 +1,16 @@
+/* Keep this default below local exceptions, including permission option
+   labels. Adding a more specific specimen must not change other fields. */
+.settings-page .canvas-layout-field:where(:not(.settings-inline-choices)) legend,
+.settings-page :where(.settings-field-section > h4, .settings-field-section > p,
+  .settings-field-title, .settings-field-hint, .settings-field-status,
+  .settings-api-heading h4, .agent-copy > span, .agent-effort-note,
+  .canvas-routing-toggle label, .canvas-routing-toggle label + p,
+  .canvas-routing-value > label[for], .property-overview-map__heading h3, .routing-intro p,
+  [data-rule-sample^="settings-"] .property-preview-interface-entry > *) {
+  text-box: trim-both cap alphabetic;
+  padding-block: .1em;
+}
+
 .settings-field-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, min(46%, 20rem));
@@ -25,8 +38,22 @@
 .settings-field-status { color: var(--color-ink-muted); }
 .settings-field-hint { margin-block-start: var(--settings-space-hint); }
 .settings-field-caption { margin-block-end: var(--settings-space-heading); }
-.settings-page .canvas-routing-toggle label + p { margin-block-start: var(--settings-space-hint); }
+.settings-page [data-editor] + .settings-field-hint,
+.settings-page .office-settings-title + .settings-field-hint,
+[data-agent-notifications] .settings-field-row:has(button) + .settings-field-hint {
+  margin-block-start: var(--settings-space-field-hint);
+}
+.settings-page .settings-field-title + .settings-field-hint,
+[data-agent-notifications] .settings-field-row:not(:has(button)) + .settings-field-hint {
+  margin-block-start: var(--settings-space-text-hint);
+}
+.settings-page .canvas-routing-toggle label + p { margin-block-start: var(--settings-space-switch-hint); }
 .settings-field-status { text-align: end; }
+.settings-field-row:has(.settings-field-status) { min-height: 0; }
+[data-picker-caps] .settings-field-row:has(.settings-field-status) {
+  min-height: var(--spacing-control-size);
+  row-gap: var(--settings-space-text-heading);
+}
 .settings-field-control { width: 100%; min-width: 0; }
 
 .settings-field-section {
@@ -35,13 +62,38 @@
 }
 
 .settings-field-section > * + * { margin-block-start: var(--settings-space-row); }
-.settings-field-section > :is(h4, .settings-api-heading) + * { margin-block-start: var(--settings-space-heading); }
+/* A border, a line of copy and a described switch have different visible edges. */
+.settings-field-section > p + *,
+.settings-field-section > * + p,
+.settings-field-section > :has(> .settings-field-hint:last-child) + .editor-actions,
+.settings-field-section > :has(> .settings-field-hint:last-child) + .office-modes,
+.settings-field-section > .canvas-routing-toggle + :has(> [data-picker-memory]) {
+  margin-block-start: var(--settings-space-mixed-row);
+}
+.settings-field-section > [data-connection-layout-settings],
+.settings-field-section > [data-connection-layout-settings] + * {
+  margin-block-start: var(--settings-space-switch-control);
+}
+.settings-field-section > .settings-field-row:has(.settings-field-hint) + .settings-field-row:has(.settings-field-hint) {
+  margin-block-start: var(--settings-space-text-row);
+}
+.settings-field-section > .canvas-routing-toggle + .canvas-routing-toggle {
+  margin-block-start: var(--settings-space-switch-row);
+}
+.settings-field-section > .settings-api-heading + * { margin-block-start: var(--settings-space-heading); }
+.settings-field-section > h4 + * { margin-block-start: var(--settings-space-field-heading); }
+.settings-field-section > h4 + p { margin-block-start: var(--settings-space-text-heading); }
+.settings-field-section > h4 + .canvas-routing-toggle { margin-block-start: var(--settings-space-switch-heading); }
 
 .settings-field-section + .settings-field-section,
 .workspace-settings .settings-section-divider {
   margin-block-start: calc(var(--settings-space-section) / 2);
-  border-top: 1px solid var(--color-line);
+  border-top: 1px solid var(--color-divider);
   padding-block-start: calc(var(--settings-space-section) / 2);
+}
+.settings-field-section + .settings-field-section:has(> h4:first-child),
+[data-picker-caps] + .settings-field-section {
+  padding-block-start: var(--settings-space-section-heading);
 }
 
 .settings-appearance-choice {
@@ -51,6 +103,29 @@
 
 .settings-appearance-choice button { min-height: var(--spacing-control-size); }
 .settings-appearance-choice button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+/* Only the segmented group or the stepper owns the fill. Reset stays separate. */
+.settings-appearance-choice:has(> button[aria-pressed]),
+.settings-appearance-choice > [role="group"],
+[data-appearance-zoom] .settings-appearance-choice > div {
+  border-color: var(--color-divider);
+  background: var(--color-field);
+}
+.settings-appearance-choice button[aria-pressed] {
+  border-color: var(--color-divider);
+}
+.settings-appearance-choice button[aria-pressed="false"]:hover {
+  color: var(--color-ink);
+  background: var(--panel-hover);
+}
+.settings-appearance-choice button[aria-pressed="true"] {
+  background: var(--panel-selection);
+  color: var(--panel-selection-ink);
+}
+[data-appearance-zoom] output { border-color: var(--color-divider); }
+[data-appearance-zoom] .settings-appearance-choice > div button:enabled:hover {
+  background: var(--panel-hover);
+  color: var(--color-accent-strong);
+}
 .settings-paper-sample,
 .settings-theme-sample {
   position: relative;
@@ -87,6 +162,11 @@
                     linear-gradient(to bottom, var(--color-line-strong) 1px, transparent 1px);
 }
 .settings-page .canvas-routing-switch { flex: none; }
+.settings-page .canvas-routing-toggle label { display: block; }
+/* The switch paints a 20px track inside a 32px button. */
+.settings-page .canvas-routing-switch,
+.settings-page .canvas-routing-toggle button[data-tooltip-toggle] { margin-block: -6px; }
+.settings-page .canvas-routing-value > label[for] { margin-block-end: var(--settings-space-heading); }
 
 .settings-inline-choices legend {
   float: inline-start;
@@ -105,10 +185,57 @@
   margin: 0 0 0 auto;
 }
 
+[data-ruler-appearance] .settings-field-row { grid-template-columns: minmax(0, 1fr); }
+.settings-choice-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-control-gap);
+  overflow-wrap: anywhere;
+}
+.settings-choice-title button { flex-shrink: 0; }
+.settings-choice-title > span { min-width: 0; }
 [data-node-preferences] [data-connection-layout-settings] { row-gap: var(--settings-space-row); }
-.settings-page .canvas-layout-field legend { margin-bottom: var(--settings-space-heading); }
+:is([data-node-preferences], [data-visual-preferences]) .settings-appearance-choice[role="group"] { width: 100%; }
+:is([data-node-preferences], [data-visual-preferences]) .settings-appearance-choice button { overflow-wrap: anywhere; }
+.settings-shadow-sample {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-related);
+  width: 100%;
+  height: 44px;
+}
+.settings-shadow-sample > span {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid var(--color-line);
+  background: var(--color-card);
+  color: var(--color-ink-muted);
+}
+.settings-shadow-sample [data-shadow-face="selected"] {
+  --active-node-shadow: var(--selection-shadow);
+  border-color: transparent;
+  outline: 1.5px solid var(--color-accent);
+}
+.settings-ruler-sample { max-width: 100%; }
+@container settings-fields (width < 38rem) {
+  [data-node-preferences] [data-ruler-appearance] .settings-appearance-choice {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  [data-node-preferences] [data-ruler-appearance] .settings-appearance-choice button:nth-child(n+5) { border-top: 1px solid var(--color-divider); }
+  [data-node-preferences] [data-ruler-appearance] .settings-appearance-choice button:nth-child(5) { border-left: 0; }
+}
+.settings-page .canvas-layout-field legend { margin-bottom: var(--settings-space-field-heading); }
 
 @container settings-fields (width > 32rem) {
+  :is([data-node-preferences], [data-visual-preferences]) .settings-field-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, min(62%, 28rem));
+  }
   .settings-page .settings-inline-choices legend { margin-block-end: 0; }
   [data-interface-preferences] .settings-field-row {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
@@ -123,7 +250,7 @@
   }
   [data-node-preferences] .connection-layout-options .canvas-layout-choice + .canvas-layout-choice {
     border-top: 0;
-    border-left: 1px solid var(--color-line);
+    border-left: 1px solid var(--color-divider);
   }
   [data-node-preferences] .connection-layout-options .canvas-layout-choice > span {
     flex-direction: column;
@@ -136,6 +263,19 @@
 @container settings-fields (max-width: 32rem) {
   .settings-field-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+  /* With stacked controls the next row starts with a label, not a border. */
+  .settings-page .settings-field-row { row-gap: var(--settings-space-field-heading); }
+  .settings-field-section > * + :where(.settings-field-row, :has(> .settings-field-row > .settings-field-title)) {
+    margin-block-start: var(--settings-space-mixed-row);
+  }
+  .settings-field-section > h4 + :has(> .settings-field-row),
+  .settings-field-section > h4 + .settings-field-row { margin-block-start: var(--settings-space-text-heading); }
+  [data-picker-caps]:has(> :last-child .settings-field-status) + .settings-field-section {
+    margin-block-start: var(--settings-space-section-heading);
+  }
+  [data-picker-caps] > .settings-field-row:has(.settings-field-status) + .settings-field-row:has(.settings-field-status) {
+    margin-block-start: var(--settings-space-status-row);
   }
   .settings-field-status { text-align: start; }
   .settings-inline-choices legend { float: none; max-width: none; padding-block: 0; }

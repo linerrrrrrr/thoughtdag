@@ -262,7 +262,7 @@ export default function CanvasLibrary({ onClose, onSwitched, triggerRef }: Props
     } finally { importingRef.current = false; setImporting(false); }
   };
 
-  return createPortal(<div className="canvas-library-overlay text-control" data-type-surface="portal" data-canvas-library
+  return createPortal(<div data-scrim="none" className="canvas-library-overlay text-control" data-type-surface="portal" data-canvas-library
     onDragOver={event => { if (isFileDrag(event)) { event.preventDefault(); event.stopPropagation(); } }}
     onDrop={event => { if (isFileDrag(event)) { event.preventDefault(); event.stopPropagation(); } }}>
     <div ref={pageRef} style={resize.style} data-cursor="neutral"

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import JSZip from 'jszip';
 import { DOMParser } from '@xmldom/xmldom';
+import { waitForInitialCamera } from './canvas-camera.mjs';
 
 const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const math = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
@@ -107,10 +108,8 @@ export async function alignOfficeCanvas(page) {
   // editor control that is off screen.
   await page.waitForFunction(() => window.__rf?.getNodes().some(node => node.id === 'office-node'
     && node.measured?.width > 0 && node.measured?.height > 0));
-  await page.evaluate(async () => {
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    await window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 });
-  });
+  await waitForInitialCamera(page);
+  await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
   await page.waitForFunction(() => {
     const viewport = document.querySelector('.react-flow__viewport');
     if (!viewport) return false;

@@ -6,7 +6,6 @@
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   padding: 20px 32px;
-  background: rgb(0 0 0 / 70%);
   overscroll-behavior: contain;
 }
 .workspace-settings {
@@ -23,6 +22,11 @@
   container: workspace-settings / inline-size;
   text-align: start;
 }
+/* Keep the same selected state on the navigation rail and on field tracks. */
+:root:not([data-theme="dark"]) .workspace-settings {
+  --panel-selection: color-mix(in srgb, var(--color-accent) 26%, var(--color-card));
+  --panel-selection-ink: var(--color-action-strong);
+}
 .workspace-settings-layout {
   --settings-inset: clamp(24px, 3cqi, 36px);
   position: relative;
@@ -31,8 +35,8 @@
   height: 100%;
 }
 .settings-identity, .settings-navigation {
-  background: var(--color-surface);
-  border-inline-end: 1px solid var(--color-line);
+  background: var(--color-settings-nav);
+  border-inline-end: 1px solid var(--color-divider);
 }
 .settings-identity {
   grid-area: brand;
@@ -75,12 +79,13 @@
 }
 .settings-nav-group button + button { margin-top: 2px; }
 .settings-nav-group button svg { flex-shrink: 0; }
-.settings-nav-group button:hover { color: var(--color-ink); background: var(--color-wash); }
+.settings-nav-group button:hover { color: var(--color-ink); background: var(--panel-hover); }
 .settings-nav-group button[aria-current="page"] {
-  color: var(--color-accent);
-  background: color-mix(in oklab, var(--color-accent) 9%, transparent);
+  color: var(--panel-selection-ink);
+  background: var(--panel-selection);
   font-weight: 600;
 }
+.settings-close:hover { background: var(--panel-hover); }
 .settings-mobile-nav { display: none; }
 .settings-mobile-nav:focus-visible, .settings-nav-group button:focus-visible, .settings-add-button:focus-visible {
   outline: 2px solid var(--color-accent);
@@ -95,9 +100,9 @@
 }
 .settings-page-heading {
   flex: none;
-  margin-inline: var(--settings-inset);
-  padding: 24px 36px 18px 0;
-  border-bottom: 1px solid var(--color-line);
+  padding: 24px calc(var(--settings-inset) + 36px) 18px var(--settings-inset);
+  background: light-dark(var(--color-field), var(--color-panel-head));
+  border-bottom: 1px solid var(--color-divider);
 }
 .settings-page-scroll {
   flex: 1;
@@ -108,7 +113,11 @@
   container: settings-fields / inline-size;
 }
 .settings-page-intro { margin-bottom: var(--settings-space-row); }
-.settings-page-footer { padding: 12px var(--settings-inset); }
+.settings-page-footer {
+  padding: 12px var(--settings-inset);
+  background: var(--color-panel-page);
+  border-top-color: var(--color-divider);
+}
 .settings-api { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
 .settings-api-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .settings-add-button {
@@ -134,30 +143,38 @@
   justify-content: space-between;
   flex-wrap: wrap;
   column-gap: var(--spacing-surface-inset);
-  row-gap: var(--settings-space-heading);
+  row-gap: var(--settings-space-field-heading);
+  /* The grid supplies the regular control gap. The next row starts with a label. */
+  margin-block-end: var(--settings-space-hint);
 }
 .routing-intro p { flex: 1 1 23rem; }
 .routing-intro button:disabled { color: var(--color-ink-muted); background: transparent; opacity: .65; }
 .routing-intro button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.routing-parameters { align-self: start; }
+.routing-parameters { align-self: start; row-gap: var(--settings-space-slider-row); }
 .canvas-routing-fields .settings-field-hint[data-invalid] { color: var(--color-danger); }
-.canvas-routing-number input { font-variant-numeric: tabular-nums; }
 .settings-page .canvas-routing-preview {
   display: grid;
   align-content: center;
-  row-gap: var(--settings-space-heading);
   padding: 16px;
   background: var(--color-surface);
   border-radius: var(--radius-content);
 }
-.settings-page .canvas-routing-preview svg { max-height: 168px; }
-.settings-page .canvas-routing-preview figcaption { text-align: center; text-wrap: pretty; }
+.settings-page .routing-avoidance-diagram { max-height: 168px; }
 @container settings-fields (min-width: 640px) {
   .settings-page .canvas-routing-group {
     grid-template-columns: minmax(0, 1fr) minmax(0, .95fr);
     column-gap: 28px;
   }
-  .routing-shape > .canvas-routing-preview { grid-area: 3 / 2; }
+  /* A taller diagram should not stretch the gap after the path selector. */
+  .routing-shape { grid-template-rows: auto auto 1fr; }
+  .routing-shape > .canvas-routing-preview {
+    grid-area: 2 / 2 / 4 / 3;
+    grid-template-rows: minmax(0, 1fr);
+    contain: size;
+    min-height: 208px;
+    padding: var(--spacing-related);
+  }
+  .routing-shape > .canvas-routing-preview svg { height: 100%; min-height: 0; }
   .routing-parameters { grid-area: 3 / 1; }
   .settings-api [data-provider-oauth-row] { flex-direction: row; align-items: center; }
 }
@@ -173,6 +190,8 @@
     grid-template: "brand picker close" auto "content content content" minmax(0, 1fr) / auto minmax(0, 1fr) auto;
     align-items: center;
     column-gap: 12px;
+    /* The compact picker keeps its field fill against the original category bar. */
+    background: light-dark(var(--color-reading-head), var(--color-panel-head));
   }
   .settings-identity {
     padding: 0;
@@ -186,16 +205,9 @@
     grid-area: picker;
     display: block;
     justify-self: start;
-    max-width: 100%;
-    min-width: 0;
     min-height: 36px;
-    margin-block: 12px;
-    padding-inline: 8px;
-    border: 1px solid var(--color-line);
-    border-radius: var(--radius-control);
-    color: var(--color-ink);
-    background: var(--color-card);
+    margin-block: var(--spacing-section-gap);
   }
-  .settings-page { align-self: stretch; border-top: 1px solid var(--color-line); }
+  .settings-page { align-self: stretch; border-top: 1px solid var(--color-divider); background: var(--color-card); }
   .settings-page-scroll { padding-block: 16px 20px; }
 }

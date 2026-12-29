@@ -111,7 +111,8 @@ export async function harnessOutbound(nodeId: string | undefined, model: string 
   if (!nodeId) return base;
   try {
     const { nodes, edges } = store.getState();
-    if (hasPriorAnswer(nodes.find(n => n.id === nodeId)?.data)) return base;
+    const child = nodes.find(n => n.id === nodeId)?.data;
+    if (child?.graphReferenceIds?.length || hasPriorAnswer(child)) return base;
     const incoming = incomingContextEdges(nodeId, edges);
     if (incoming.length === 1 && isStructuralEdge(incoming[0])) {
       const parentId = incoming[0].source;

@@ -56,6 +56,7 @@ try {
   await frameName('Original frame').dblclick();
   let input = node('frame-test').locator('[data-frame-title-editor]');
   await input.fill('Cancelled frame');
+  assert.equal(await input.and(page.getByLabel('分区名称', { exact: true })).count(), 1);
   await input.press('Escape');
   assert.equal((await current('frame-test')).question, 'Original frame');
   await frameName('Original frame').dblclick();
@@ -115,6 +116,7 @@ try {
   assert.equal(await replaceExtraction.isVisible(), true);
   assert.equal(await replaceExtraction.getAttribute('aria-describedby'), null);
   await extraction.locator('textarea').fill('Kept extraction');
+  assert.equal(await extraction.getByLabel('提取内容', { exact: true }).inputValue(), 'Kept extraction');
   const replaceWarning = extraction.getByText('重新提取会放弃未保存的修改。', { exact: true });
   assert.equal(await replaceWarning.isVisible(), true);
   assert.equal(await replaceExtraction.getAttribute('aria-describedby'), await replaceWarning.getAttribute('id'));
@@ -126,6 +128,7 @@ try {
   await toggle.click();
   assert.equal(await extraction.locator('textarea').inputValue(), 'Original extraction');
   await extraction.locator('textarea').fill('');
+  assert.equal(await extraction.getByLabel('提取内容', { exact: true }).inputValue(), '');
   await extraction.getByRole('button', { name: '保存', exact: true }).click();
   assert.equal((await current('file-test')).attachments[0].extractedText, '');
   assert.equal(await toggle.count(), 1);
@@ -136,6 +139,7 @@ try {
   await switcher.getByRole('button', { name: '重命名', exact: true }).first().click();
   const projectInput = switcher.locator('[data-project-name-editor]');
   await projectInput.fill('Outside saved project');
+  assert.equal(await projectInput.and(switcher.getByLabel('画布名称', { exact: true })).count(), 1);
   await outside();
   assert.equal(await projectInput.count(), 0);
   await switcher.locator('.canvas-project-button').getByText('Outside saved project', { exact: true }).waitFor();

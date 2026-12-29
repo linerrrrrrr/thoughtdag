@@ -47,7 +47,8 @@ try {
           passed++;
           continue;
         }
-        const sample = card.frameLocator('.wb-product-frame').locator('[data-example="' + row.key + '"]');
+        const preview = card.frameLocator('.wb-product-frame');
+        const sample = preview.locator('[data-example="' + row.key + '"]');
         await sample.waitFor({timeout:20000});
         const styles = card.getByLabel('当前样式',{exact:true});
         await styles.waitFor({timeout:25000});
@@ -55,6 +56,11 @@ try {
         assert.ok((await styles.locator('dd strong').allTextContents()).every(Boolean));
         await card.getByRole('button',{name:'源码',exact:true}).click();
         assert.ok((await card.locator('summary').first().textContent()).includes(row.file));
+        if (row.file.endsWith('.html')) {
+          const snippet = card.locator('.wb-source-evidence pre code').first();
+          await snippet.waitFor({state:'attached'});
+          assert.match(await snippet.textContent(), /<(?:!doctype|html)\b/i);
+        }
         assert.deepEqual(errors,[]);
         passed++;
         if (passed % 50 === 0) console.log('Verified ' + passed + ' cards.');
@@ -87,6 +93,15 @@ try {
     assert.equal((await part.innerText()).replace(/\s*<[^>]+>\s*$/, ''),title);
     if (parentTitle) assert.equal(await directParent.innerText(),parentTitle);
   }
+  await page.goto(new URL('iframe.html?id=parts-controls--timeline-rail&viewMode=story',base).href);
+  const tick = example.locator('[data-timeline-dot]').first();
+  const line = tick.locator('span').first();
+  const resting = await line.evaluate(el => parseFloat(el.style.width));
+  await example.locator('[data-timeline-overview-btn]').press('Tab');
+  assert.ok(await tick.evaluate(el => el === document.activeElement && el.matches(':focus-visible')));
+  assert.ok(await line.evaluate(el => parseFloat(el.style.width)) > resting, 'Keyboard focus lengthens the tick');
+  await page.keyboard.press('Escape');
+  assert.equal(await line.evaluate(el => parseFloat(el.style.width)), resting);
   await page.goto(new URL('iframe.html?id=parts-controls--profile-drawer&viewMode=story',base).href);
   const edit = example.locator('[data-mp-profile-edit]');
   await pickPart(edit,'编辑按钮');

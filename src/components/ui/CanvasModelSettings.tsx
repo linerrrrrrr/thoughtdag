@@ -1,16 +1,17 @@
-import { useEffect, useId } from 'react';
-import { planAccountLabel } from '../../../runtime/api-model-sources.mjs';
+import { useId } from 'react';
+import { useConnectionSettings } from '../../lib/use-connection-settings';
+import AnswerModelSettings from './AnswerModelSettings';
 import { ChevronRight } from 'lucide-react';
 import { fmt, useT } from '../../i18n';
 import { apiVisionModels } from '../../lib/background-model';
-import { defaultModelId, displayModelName, groupBySource, modelName } from '../../lib/model-sources';
+import { displayModelName } from '../../lib/model-sources';
 import { IN_HARNESS } from '../../lib/embedded';
 import { effectiveProvider, JUDGE_LABELS, judgeConfigured, judgeTripped } from '../../lib/judge';
 import { profileLines } from '../../lib/profile';
 import { pushProviders, storedProviders } from '../../lib/runtime-providers';
 import { usesMemory, usesRecall } from '../../lib/context-policy';
 import { toast, useUiStore } from '../../lib/ui-store';
-import { ensureAgentsFresh, setModelsCache, useModels } from '../../lib/use-models';
+import { setModelsCache, useModels } from '../../lib/use-models';
 import { isImeComposing } from '../../utils';
 import CanvasSettingSwitch from '../CanvasSettingSwitch';
 import '../CanvasLayoutPanel.css';
@@ -21,39 +22,10 @@ type ToolsSettingsProps = {
   setAnysearchDraft: (value: string) => void;
 };
 
-const fieldStyle = 'settings-field-control min-h-8 rounded-control border border-line bg-wash px-2 py-1 text-control text-ink focus-visible:outline-accent';
 
 export function DefaultModelSettings() {
-  const t = useT();
-  const data = useModels();
-  const selected = useUiStore(s => s.selectedModel);
-  const descriptionId = useId();
-  const models = data?.models ?? [];
-  const sources = groupBySource(models);
-  const active = defaultModelId(data, selected);
-
-  useEffect(() => { void ensureAgentsFresh(); }, []);
-
-  return <label className="settings-field-row" data-default-model-settings>
-    <span>
-      <span className="settings-field-title">{t('settingsAI.defaultModel')}</span>
-      <span id={descriptionId} className="settings-field-hint">{t('settingsAI.defaultModelHint')}</span>
-    </span>
-    <select className={fieldStyle} value={active ?? ''} disabled={!models.length}
-      aria-label={t('settingsAI.defaultModel')} aria-describedby={descriptionId}
-      data-default-model-select onChange={event => {
-        const id = event.target.value;
-        useUiStore.getState().setSelectedModel(id === data?.default ? null : id);
-      }}>
-      {!active && <option value="" disabled>{t(models.length ? 'settingsAI.chooseModel' : 'model.none')}</option>}
-      {active && !models.some(model => model.id === active) && <option value={active} disabled>{displayModelName(active)}</option>}
-      {sources.map(source => <optgroup key={source.key} label={[source.label, source.detail].filter(Boolean).join(' · ')}>
-        {source.models.map(model => <option key={model.id} value={model.id}>
-          {planAccountLabel(model.id) ? displayModelName(model.id, model.name) : modelName(model, source)}
-        </option>)}
-      </optgroup>)}
-    </select>
-  </label>;
+  const state = useConnectionSettings(true);
+  return <AnswerModelSettings state={state} add={page => useUiStore.getState().setApiKeyModalOpen(true, page)} />;
 }
 
 export function JudgeToggle() {
@@ -109,7 +81,7 @@ export function ToolsSettings({ anysearchDraft, setAnysearchDraft }: ToolsSettin
             </span>}
           </span>
           <select value={searchEngine} aria-label={t('caps.webSearch')} aria-describedby={showEngineHint ? engineHintId : undefined}
-            onChange={event => useUiStore.getState().setSearchEnginePref(event.target.value)} className={fieldStyle}>
+            onChange={event => useUiStore.getState().setSearchEnginePref(event.target.value)} data-editor="field" className="settings-field-control">
             <option value="server">{caps.searchEngine && caps.searchEngine !== 'default'
               ? fmt(t('caps.engineServer'), { engine: caps.searchEngine }) : t('caps.engineDefault')}</option>
             <option value="search_std">{t('caps.engineStd')}</option>
@@ -139,7 +111,7 @@ export function ToolsSettings({ anysearchDraft, setAnysearchDraft }: ToolsSettin
       </div>}
       {visionModels.length ? <label className="settings-field-row">
         <span className="settings-field-title">{t('model.settingsImageModel')}</span>
-        <select className={fieldStyle} value={visionModels.some(model => model.id === visionPref) ? visionPref : 'auto'}
+        <select data-editor="field" className="settings-field-control" value={visionModels.some(model => model.id === visionPref) ? visionPref : 'auto'}
           onChange={event => useUiStore.getState().setVisionModelPref(event.target.value)}>
           <option value="auto">{t('caps.visionAuto')}</option>
           {visionModels.map(model => <option key={model.id} value={model.id}>{displayModelName(model.id, model.name)}</option>)}
@@ -156,14 +128,16 @@ export function ToolsSettings({ anysearchDraft, setAnysearchDraft }: ToolsSettin
         onChange={() => useUiStore.getState().setRecallEnabled(!recallEnabled)} />
       <CanvasSettingSwitch label={t('mp.memoryOn')} checked={memoryEnabled} disabled={explicitOnly}
         onChange={() => useUiStore.getState().setMemoryEnabled(!memoryEnabled)} />
-      <button type="button" className="flex min-h-8 w-fit items-center gap-1 rounded-control text-left text-control text-accent hover:underline focus-visible:outline-accent"
-        onClick={() => {
-          useUiStore.getState().setApiKeyModalOpen(false);
-          useUiStore.getState().setMemoryManagerOpen(true);
-        }} data-picker-memory>
-        {fmt(t('settingsAI.manageMemory'), { n: memoryCount })}
-        <ChevronRight size={14} aria-hidden="true" className="shrink-0" />
-      </button>
+      <div className="flex">
+        <button type="button" className="flex min-h-8 w-fit items-center gap-1 rounded-control text-left text-control text-accent hover:underline focus-visible:outline-accent"
+          onClick={() => {
+            useUiStore.getState().setApiKeyModalOpen(false);
+            useUiStore.getState().setMemoryManagerOpen(true);
+          }} data-picker-memory>
+          {fmt(t('settingsAI.manageMemory'), { n: memoryCount })}
+          <ChevronRight size={14} aria-hidden="true" className="shrink-0" />
+        </button>
+      </div>
     </div>
   </div>;
 }

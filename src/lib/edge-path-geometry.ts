@@ -7,7 +7,9 @@ export interface Card extends Box { id: string; centered?: boolean }
 type Cubic = [Pt, Pt, Pt, Pt];
 
 const CLEARANCE = 20;
-const PORT_LEAD = 28;
+// Corridor search and native Bézier handles are independent of viewing preferences.
+const CORRIDOR_LEAD = 28;
+export const NATIVE_CURVATURE = 0.25;
 const LEAD_ROOM_FRACTION = 0.45;
 const MIN_CURVE_SPAN = 0.45;
 const CORNER_RADIUS = 12;
@@ -32,9 +34,9 @@ export const DEFAULT_EDGE_ROUTING_SETTINGS: Readonly<EdgeRoutingSettings> = {
   defaultRoute: 'curve',
   avoidObstacles: true,
   obstacleClearance: CLEARANCE,
-  curvature: 0.25,
+  curvature: 0.5,
   endpointPerpendicularity: 1,
-  leadLength: PORT_LEAD,
+  leadLength: 2,
   cornerRadius: CORNER_RADIUS,
 };
 
@@ -261,12 +263,12 @@ function cubicPath(curves: Cubic[], center?: Pt): RoutedPath {
   return { path, labelX: first.x, labelY: first.y };
 }
 
-/** At the default bend xyflow uses half the forward span G. For a facing
+/** At the native bend xyflow uses half the forward span G. For a facing
  * pair with equal arms H the midpoint slope is offset / (G - H). Keep at
  * least a third of G available even at full bend, and more for shallow
  * offsets. The lower end must not collapse the turn onto the port either. */
 function curvatureScale(curvature: number, transverseFraction = 1): number {
-  const baseline = DEFAULT_EDGE_ROUTING_SETTINGS.curvature;
+  const baseline = NATIVE_CURVATURE;
   const minimum = 0.5 + 0.15 * transverseFraction;
   const maximum = 1.14 + 0.18 * transverseFraction;
   return curvature <= baseline
@@ -318,7 +320,7 @@ export function nativeBezier(start: Pt, end: Pt, sourcePosition: Position, targe
   const coordinates = path.match(/-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/gi)!.map(Number);
   const curve: Cubic = [start, { x: coordinates[2], y: coordinates[3] }, { x: coordinates[4], y: coordinates[5] }, end];
   const sourceLength = distance(start, curve[1]), targetLength = distance(end, curve[2]);
-  if (curvature === 0.25 && endpointPerpendicularity === 1 && sourceLength > 0 && targetLength > 0) {
+  if (curvature === NATIVE_CURVATURE && endpointPerpendicularity === 1 && sourceLength > 0 && targetLength > 0) {
     return { route: { path, labelX, labelY }, curves: [curve] };
   }
   // xyflow's curvature option only affects reverse-facing handles. Scale the
@@ -644,7 +646,7 @@ function routeCorridor(
     const obstacles = cards.map((card) => ({ ...inflate(card, card.id === sourceId || card.id === targetId ? 0 : siblingClearance), id: card.id }));
     const sourceGap = dot(subtract(end, start), normal(sourcePosition));
     const targetGap = dot(subtract(start, end), normal(targetPosition));
-    const lead = Math.min(PORT_LEAD * clearance / CLEARANCE,
+    const lead = Math.min(CORRIDOR_LEAD * clearance / CLEARANCE,
       sourceGap > 0 && targetGap > 0 ? Math.min(sourceGap, targetGap) / 3 : Infinity,
       normalRoom(start, sourcePosition, cards, sourceId) / 2,
       normalRoom(end, targetPosition, cards, targetId) / 2);
@@ -688,7 +690,7 @@ function routeCorridor(
   }
   // Physically overlapping cards can cover a port completely; preserve the
   // connection until the user separates them instead of losing the edge.
-  return routeMode === 'orthogonal' ? roundedPath(orthogonalPoints(start, end, sourcePosition, targetPosition, PORT_LEAD), settings.cornerRadius, cards) : native.route;
+  return routeMode === 'orthogonal' ? roundedPath(orthogonalPoints(start, end, sourcePosition, targetPosition, CORRIDOR_LEAD), settings.cornerRadius, cards) : native.route;
 }
 
 /** Reserve actual straight terminal segments before constructing the middle

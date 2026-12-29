@@ -24,6 +24,8 @@ import FrameNode from '../../src/components/FrameNode';
 import NodeConnectionHandles from '../../src/components/NodeConnectionHandles';
 import ThoughtEdgeView from '../../src/components/ThoughtEdgeView';
 import ConfirmDialog from '../../src/components/ui/ConfirmDialog';
+import { StructureHost } from '../../src/components/StructureEntry';
+import GlobalTooltip from '../../src/components/ui/GlobalTooltip';
 import { provideGraphIdentities } from '../page-inspector/graph-model';
 import './canvas.css';
 
@@ -90,7 +92,7 @@ export function CanvasFixture({ children }: { children: ReactNode }) {
     void seeded.then(() => { if (current) setReady(true); });
     return () => { current = false; };
   }, []);
-  return ready ? <ReactFlowProvider><div className="wb-canvas-fixture">{children}<ConfirmDialog /></div></ReactFlowProvider> : null;
+  return ready ? <ReactFlowProvider><div className="wb-canvas-fixture">{children}<StructureHost /><ConfirmDialog /><GlobalTooltip /></div></ReactFlowProvider> : null;
 }
 
 export function useFixtureNode(id = 'question') {
@@ -140,8 +142,10 @@ export function Diagram({ view = 'diagram', children, leftDragPans = false, auto
       ...n, selected: n.id === ids[0], ...(view === 'thought' && n.id === ids[0] ? { width: 380, height: 255 } : {}),
     })) }));
   }, [ids, view]);
-  const nodes = renderResizeNodes(graphNodes.filter(n => ids.includes(n.id)), sizes);
-  const edges = graphEdges.filter(e => ids.includes(e.source) && ids.includes(e.target)).map(edge => {
+  const displayed = view === 'thought' && graphEdges.some(e => e.data?.sideDock)
+    ? [...ids, ...graphEdges.filter(e => e.data?.sideDock && !e.hidden).map(e => e.target)] : ids;
+  const nodes = renderResizeNodes(graphNodes.filter(n => displayed.includes(n.id)), sizes);
+  const edges = graphEdges.filter(e => displayed.includes(e.source) && displayed.includes(e.target)).map(edge => {
     const ports = autoPorts && resolveEdgeAnchors(edge, nodes);
     return ports ? { ...edge, sourceHandle: ports.sourceHandle, targetHandle: ports.targetHandle } : edge;
   });
@@ -149,6 +153,13 @@ export function Diagram({ view = 'diagram', children, leftDragPans = false, auto
     <ReactFlow<ThoughtNode, ThoughtEdge> data-type-surface="canvas-viewport" nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       fitView fitViewOptions={{ padding: .32, maxZoom: 1.25 }} minZoom={.1} panOnDrag={leftDragPans ? true : [1, 2]} selectionOnDrag={!leftDragPans}
       proOptions={{ hideAttribution: true }}
+      onNodeDoubleClick={(event, node) => {
+        const target = event.target;
+        if (view !== 'thought' || !(target instanceof Element) || !target.closest('[data-node-details-header]')
+          || target.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"], .nodrag')) return;
+        const ui = useUiStore.getState();
+        ui.setPanelOpen(!(ui.panelOpen && ui.panelNodeId === node.id), node.id);
+      }}
       onNodesChange={changes => useStore.setState(s => {
         const accepted = changes.filter(change => change.type !== 'dimensions'
           || !ownsResizeMeasurement(root, change.id));

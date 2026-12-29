@@ -3,17 +3,13 @@
 // any /v1/systemone endpoint; here a local stub that says "yes" to a topic
 // when the turn mentions its name. Labelling runs in the background and
 // reports progress; its key rides in the call and is never written.
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { home, tmp } from './fixture.mjs';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const tmp = mkdtempSync(join(tmpdir(), 'td-topics-'));
-const home = join(tmp, 'home');
 const sessions = join(tmp, 'sessions'); mkdirSync(sessions);
 const proj = join(tmp, 'proj'); mkdirSync(proj);
 
@@ -32,9 +28,7 @@ writeFileSync(join(rollout, 'rollout-2026-09-20T10-00-00-aaaa.jsonl'), [
   ...turn('Why does the solarisnet loader drop the last batch when the dataset size is not divisible?', 'The solarisnet loader uses drop_last=True; set it to False or pad the final batch so evaluation sees every sample.', 3),
 ].join('\n') + '\n');
 
-process.env.THOUGHTDAG_HOME = home;
-process.env.THOUGHTDAG_SESSION_ROOTS = sessions;
-const why = await import(join(here, '..', '..', 'desktop', 'why.mjs'));
+const why = await import('../../desktop/why.mjs');
 
 // the stub judge: yes when the turn's text mentions the topic's name
 let calls = 0; let sawAuth = '';
@@ -55,6 +49,7 @@ const server = createServer((req, res) => {
   });
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
+after(() => server.close());
 server.unref();
 const url = `http://127.0.0.1:${server.address().port}/v1/systemone`;
 
@@ -63,6 +58,7 @@ test('the topic table is named, kept, and counted', async () => {
   const before = await why.topicsJson();
   assert.equal(before.topics.length, 0);
   assert.equal(before.turns, 3);
+  assert.deepEqual(before.runners, ['codex']);
   const saved = await why.setTopics([{ name: 'solarisnet', description: 'the solarisnet model, its loader, baselines and experiments' }, { name: 'DFG', description: 'the DFG funding application: budget, work packages, deadlines' }]);
   assert.equal(saved.length, 2);
   assert.ok(saved.every((t) => /^[a-z0-9_-]+$/.test(t.id)));
@@ -115,5 +111,4 @@ test('removing a topic drops its labels; the sample spreads across past question
   assert.equal(after.labeled, 3, 'turns keep the remaining labels');
   const sample = await why.sampleQuestions(2);
   assert.equal(sample.length, 2);
-  server.close();
 });

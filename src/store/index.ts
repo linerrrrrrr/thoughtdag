@@ -1,4 +1,6 @@
 import { createStore, type StateCreator } from 'zustand';
+import { readingArchive } from '../lib/reading/archive';
+import { normalizeMindMapLinks } from '../lib/mind-map-context';
 import { showCanvas, type CanvasStore } from './canvas-sessions';
 import { browserRenderStore } from '../lib/browser-render-store';
 import { persist } from 'zustand/middleware';
@@ -47,6 +49,7 @@ export function stripTransient(nodes: ThoughtNode[]): ThoughtNode[] {
         restreaming: undefined,
         toolProgress: undefined,
         liveCodexThreadId: undefined,
+        liveGeneration: undefined,
         ...(data.livePromptVersion !== undefined && { livePromptVersion: undefined }),
         ...(data.liveHighlightPrompt !== undefined && { liveHighlightPrompt: undefined }),
         pendingApprovals: undefined,
@@ -91,6 +94,12 @@ function withNodeNumbers(createState: StateCreator<StoreState>): StateCreator<St
           patch = { ...patch, ...numbered, ...(history ? { history } : {}) };
         }
       }
+      const links = patch.edges ?? current.edges;
+      if (links !== current.edges || (links.length && incoming && incoming !== current.nodes && incoming.some((n, i) =>
+        n !== current.nodes[i] && (n.data.stepKind !== current.nodes[i]?.data.stepKind || !!n.data.mindMap !== !!current.nodes[i]?.data.mindMap)))) {
+        const edges = normalizeMindMapLinks(patch.nodes ?? current.nodes, links);
+        if (edges !== links) patch = { ...patch, edges };
+      }
       if (replace) set(patch as StoreState, true);
       else set(patch);
     };
@@ -108,6 +117,7 @@ const createCanvas: StateCreator<StoreState, [], [['zustand/persist', PersistedS
   ...createReplaySlice(...a),
   ...createEventSlice(...a),
   ...createNodeMeasurements(setLive),
+  readingRecords: {},
   queueEntries: {},
   queueResources: {},
 })), {
@@ -128,6 +138,7 @@ const createCanvas: StateCreator<StoreState, [], [['zustand/persist', PersistedS
     lastNodeNumber: state.lastNodeNumber,
     edges: savedDocxRulerEdges(state.nodes, state.edges).map(normalizeConversationEdge).map((e) => (e.selected ? { ...e, selected: false } : e)),
     events: state.events,
+    ...(Object.keys(state.readingRecords).length && { readingRecords: state.readingRecords }),
     promptQueues: savePromptQueues(state.queueEntries, state.queueResources),
   }),
   merge: (persisted, current) => {
@@ -144,13 +155,14 @@ const createCanvas: StateCreator<StoreState, [], [['zustand/persist', PersistedS
         .map(normalizeConversationEdge).map((e) => (e.selected ? { ...e, selected: false } : e)),
     });
     const { nodes, lastNodeNumber } = numberCanvasNodes(graph.nodes, p.lastNodeNumber);
-    const { edges } = graph;
+    const edges = normalizeMindMapLinks(nodes, graph.edges);
     return {
       ...current,
       nodes,
       lastNodeNumber,
       edges,
       events: p.events ?? [],
+      readingRecords: readingArchive(p).readingRecords ?? {},
       ...queueData,
       // The restored graph becomes the base snapshot of the undo stack.
       history: [{ nodes, edges, queueEntries: queueData.queueEntries }], // shallow baseline — updates never mutate

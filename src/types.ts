@@ -4,6 +4,16 @@ export interface PdfAnnotation {
   id: string;
   /** Native PDF annotations belong to a page. One comment may cover several. */
   commentGroupId?: string;
+  /** The original /Annots entry is retained when the PDF is written. */
+  native?: {
+    index: number;
+    ref?: string;
+    name?: string;
+    author?: string;
+    opacity?: number;
+    /** Non-axis-aligned quadrilaterals in normalized viewport coordinates. */
+    quads?: number[][];
+  };
   kind?: 'note' | 'highlight';
   page: number;
   rects: [number, number, number, number][];
@@ -32,11 +42,19 @@ export interface Attachment {
   /** Relative working path carried in portable canvas backups. */
   treePath?: string;
   opaqueFile?: boolean;
+  /** Aligned speech in the original media timebase, in seconds. */
+  transcript?: import('./lib/video').Cue[];
+  mediaRevision?: string; // stable across vault moves and portable backups
+  mediaDuration?: number; // seconds from the media container
+  videoChunks?: string[]; // vault ids for large media
+  videoParts?: string[]; // portable exports only
   /** Immutable PDF bytes; embedded copies are only used in portable backups. */
   pdfFileRevision?: string;
   pdfFileContent?: string;
   /** Canvas marks already present in the current PDF file. */
   pdfSavedAnnotations?: PdfAnnotation[];
+  /** Old project snapshots predate native highlight indexing. */
+  pdfHighlightsIndexed?: true;
   addedAt?: string; // ISO timestamp: when this material entered the canvas (thinking-timeline raw data)
   content: string; // base64 for images, raw text for text files; '' for vaulted PDFs
   /** Bulky payload lives in the attachment vault, not here —
@@ -63,6 +81,8 @@ export interface Attachment {
   documentHighlights?: DocumentHighlight[];
   /** Paragraph headings from the original or last committed DOCX main story. */
   docxChapters?: import('./lib/docx-chapters').DocxChapter[];
+  /** Confirmed boundaries into the saved reading copy, independent of the original bytes. */
+  readingStructure?: import('./lib/structure/model').Structure;
   extractedBy?: string; // which model produced extractedText (extraction provenance)
   pageImages?: string[]; // rendered page images as base64 PNG (PDF)
   /** a notebook's figures, in output order — the image channel of a .ipynb
@@ -133,13 +153,15 @@ export interface Highlight {
   /** A passage marked in one attachment's reading view. Older marks are node-scoped. */
   attachmentId?: string;
   /** Original HTML may contain passages absent from the extracted copy. */
-  htmlAnchor?: { page?: number; fraction: number };
+  htmlAnchor?: { page?: number; fraction: number; occurrence?: number };
+  /** Rendered file previews can differ from the extracted text. Keep their place outside the file's annotations. */
+  previewAnchor?: { revision: string; fraction: number; occurrence: number; page?: number; firstPageLength?: number };
   at?: string; // ISO timestamp: when the user marked it (thinking-timeline raw data)
 }
 
 /** A web source the model consulted while generating a response. */
 /** The agent runtimes the desktop shell can run a turn on. */
-export type AgentRuntime = 'pi' | 'codex' | 'claude-code';
+export type AgentRuntime = 'pi' | 'codex' | 'claude-code' | 'copilot';
 
 /** An agent runtime asking the person whether one action may proceed —
     shown on the node while the turn waits. */
@@ -279,7 +301,7 @@ export interface ActivityImage {
   dataUrl?: string;
 }
 
-/** A public runtime item snapshot. Display only: never compiled into model context. */
+/** A public runtime item snapshot. Only saved reasoning summaries can be opted into follow-ups. */
 export interface AgentActivityEntry {
   requestId?: string;
   id: string;
@@ -346,6 +368,8 @@ export interface RunOutput {
 }
 
 export interface RunResult {
+  reason?: 'auth' | 'expired' | 'offline' | 'missing' | 'busy' | 'not-ready' | 'language' | 'active';
+  notebookError?: 'missing-components' | 'interpreter' | 'startup' | 'session-lost';
   source: string;
   exitCode: number | null;
   status: 'success' | 'error' | 'timeout' | 'truncated' | 'cancelled' | 'unknown';
@@ -382,8 +406,32 @@ export type HighlightPromptText = { before: string; after: string };
 export type HighlightPrompt = string | HighlightPromptText;
 export type HighlightPromptSnapshot = string | Record<string, HighlightPrompt>;
 
+export interface TopicFigure {
+  src: string;
+  width: number;
+  height: number;
+  percent: number;
+}
+
 export interface MindMapTopicData {
   color: string;
+  /** Round membership, independent of the editable title, body and parent. */
+  research?: {
+    run: string;
+    round: number;
+    seat: import('./lib/research/round').Seat | 'chair';
+    verdict: import('./lib/research/round').Verdict | 'summary';
+    votes?: import('./lib/research/round').Votes;
+  };
+  researchMark?: import('./lib/research/round').Mark;
+  body?: string;
+  /** One editable package and its matching read-only projection. Both are base64. */
+  bodyDocument?: { docx: string; pdf: string; aspect: number; width?: number };
+  figures?: (TopicFigure | null)[];
+  bodyFolded?: boolean;
+  fixedWidth?: boolean;
+  /** Manual viewport height in canvas units. Absent for continuous auto height. */
+  canvasHeight?: number;
   folded?: boolean;
   side?: 'left' | 'right';
   layout?: 'left' | 'right' | 'both';
@@ -395,30 +443,16 @@ export interface MindMapTopicData {
   paddingY?: number;
 }
 
-/** One occurrence in the rendered text. A cross-page selection has one entry per page. */
-export interface SideChatAnchor {
-  scope: string;
-  occurrence: number;
-  count: number;
-  start: number;
-  end: number;
-}
-
-/** A note attached to this node, independent of conversation versions and DAG context. */
-export interface SideChatThread {
-  id: string;
-  passage: string;
-  anchors?: SideChatAnchor[];
-  turns: { question: string; answer: string }[];
-  side: 'left' | 'right';
-  /** Vertical distance from the top edge in canvas coordinates. */
-  offset: number;
-}
-
 export interface ThoughtData extends Record<string, unknown> {
   /** Canvas topic metadata. Parentage lives solely on the directed branch wires. */
   mindMap?: MindMapTopicData;
+  /** Explicit, turn-local whole-graph references. Only root IDs are valid. */
+  graphReferenceIds?: string[];
+  /** Each answer keeps the graph IDs selected for its own question. */
+  graphReferenceVersions?: string[][];
   livePromptVersion?: string;
+  /** Frozen dispatch information while a turn is running, including any model reroute. */
+  liveGeneration?: { model: string; effort?: string };
   initialDraftText?: string;
   promptReservation?: string;
   promptVersions?: (string | null)[];
@@ -432,8 +466,15 @@ export interface ThoughtData extends Record<string, unknown> {
   nodeNumber?: number;
   /** Locked presentation detail; absent follows the global canvas preference. */
   detailLevel?: NodeDetailLevel;
+  rulerOptions?: import('./lib/structure/model').RulerOptions;
+  /** Local chapter edits keyed by the active question/answer revision. Never copy the source text into this map. */
+  conversationStructure?: Record<string, import('./lib/structure/model').Section[]>;
   /** Question's share of reading height, shared by the card and reading panel. */
   questionHeightRatio?: number;
+  /** An explicit dock resize in canvas units. Absence follows the owner's width. */
+  sideChatWidth?: number;
+  /** A conversation turn with no canvas footprint while it lives in a side window. */
+  sideChatMember?: true;
   /** Explicit question-bubble view. Only this answer version may preview the session draft. */
   questionBubbleVersion?: number;
   /** Canvas-only preferences; never change the content carried by an edge. */
@@ -559,7 +600,9 @@ export interface ThoughtData extends Record<string, unknown> {
   // 'frame' = a labeled background region (spatial annotation) — no handles,
   // never in context; explicit canvas layout fits selected regions to their
   // arranged contents, while legacy autoLayout leaves them in place.
-  stepKind?: 'markdown' | 'file' | 'link' | 'frame' | RunnableKind;
+  stepKind?: 'markdown' | 'file' | 'link' | 'frame' | 'todo' | RunnableKind;
+  /** A list owns its conversation and tasks. Its files use the ordinary attachment vault. */
+  todo?: import('./lib/todo').TodoDocument;
   runResult?: RunResult;
   /** Older runs are bounded records, not alternate response versions. */
   runHistory?: RunResult[];
@@ -614,7 +657,6 @@ export interface ThoughtData extends Record<string, unknown> {
   contentHeightIntent?: { content: string; height: number };
   tokenCount: number;
   highlights: Highlight[];
-  sideChats?: SideChatThread[];
   highlightMode: 'off' | 'tag' | 'filter'; // off=reading only, tag=mark important, filter=pass highlights only
   summary?: string; // legacy single display summary (pre-versioned nodes)
   /** Display-only summaries, aligned with `responses` by index. Never enter
@@ -627,7 +669,7 @@ export interface ThoughtData extends Record<string, unknown> {
   /** Per version: this answer used the model gateway's built-in web search
       (no tool pings from the proxy, so the stream flags it once instead). */
   gatewaySearches?: (boolean | undefined)[];
-  /** per version: the effort level an agent turn actually ran at (its own record); absent for API models */
+  /** Per version, the effort reported or explicitly sent for the answering model. */
   generatedEfforts?: (string | undefined | null)[];
   /** Epistemic move per version: insight (default, unmarked) | ruleout |
       decision | pivot | open. Auto-labeled by the takeaway judge; display
@@ -646,10 +688,8 @@ export interface ThoughtData extends Record<string, unknown> {
       plaque morphs between as the zoom changes. Absent on older canvases and
       on short answers; the plaque then falls back to summary/topic. */
   summaryLadders?: (Ladder | undefined | null)[];
-  /** Where on the source material this question was asked from: page number,
-      plus selection rectangles as fractions of the page box when asked in the
-      original PDF view (rects power the in-reader marks; page alone powers
-      the canvas p.N chip — text-view selections have no page-box geometry). */
+  /** Source page for excerpts and existing discussions. Rectangles are fractions
+      of the original page box. Text-only sources may have no geometry. */
   anchor?: {
     page: number;
     rects?: PdfAnnotation['rects'];
@@ -665,24 +705,15 @@ export interface ThoughtData extends Record<string, unknown> {
         without wiring the heavy material into their context. */
     attId?: string;
   };
-  /** Marks a guided-digest node: the attachment id it digests. The reader's
-      digest tab is a view of this node; rerun routes through the digest
-      prompt (see generateDigest). */
+  /** Source attachment for digest nodes on older canvases. */
   digestOf?: string;
-  /** Distill node in a condensed copy-tree: the original-tree node ids this
-      node collapsed. Powers the provenance chip (click = highlight the
-      source run); context flows through normal wires only. */
-  condensedFrom?: string[];
   /** Reasoning/thinking stream of the CURRENT generation (live buffer). */
   reasoning?: string;
-  /** Per-version reasoning, aligned with `responses` by index. Display
-      only: never enters context, fingerprints or summaries. Models that
-      don't emit reasoning leave holes (undefined). */
+  /** Saved, readable thinking by answer version. Missing text leaves a hole. */
   reasonings?: (string | undefined | null)[];
-  /** Per-version thinking token count, aligned with `responses`, for a
-      version whose thinking text was not kept: an imported or agent turn
-      (the importer counts the thinking and drops it; Codex logs only the
-      count). Display only, like `reasonings`. */
+  /** Opt in separately for each answer. New and unmarked versions default to off. */
+  reasoningForwarded?: boolean[];
+  /** Per-version thinking usage. A token count alone is never a substitute for text. */
   reasoningTokens?: (number | undefined | null)[];
   attachments: Attachment[];
   excludedAttachmentIds: string[]; // upstream attachment IDs to exclude from context
@@ -697,9 +728,13 @@ export type ThoughtNode = Node<ThoughtData, 'thought'>;
 
 export interface ThoughtEdge extends Edge {
   data?: {
-    /** A parent-to-child tree branch with two-way context. */
+    /** A canvas conversation shown beside its owner. Keep its role when detached. */
+    sideDock?: 'root' | 'turn';
+    /** The thread was created without an explicit passage. */
+    sidePlain?: boolean;
+    /** A parent-to-child mind map branch used for layout and folding. */
     mindMap?: boolean;
-    /** Both endpoints receive the other endpoint's full upstream context. */
+    /** Only a mind map's parent-child branch carries two-way context. */
     isBidirectional?: boolean;
     /** Independent input order at the stored source of a two-way connection. */
     reverseContextOrder?: number;

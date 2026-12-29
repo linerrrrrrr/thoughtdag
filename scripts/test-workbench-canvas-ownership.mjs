@@ -1,3 +1,4 @@
+import { clickNodeAction, openNodeAction } from './fixtures/node-header-actions.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
@@ -407,7 +408,7 @@ try {
   }
   if (!filter || filter.test('overlay:focus-reader')) {
     await focus('agent-record',true);
-    await overlay('overlay:focus-reader',q('.react-flow__node[data-id="agent-record"] [data-node-details]').first(),
+    await overlay('overlay:focus-reader',await openNodeAction(q('.react-flow__node[data-id="agent-record"]'), '[data-node-details]'),
       q('[data-focus-panel]'),q('[data-node-details-close]'));
   }
   for (const file of ['html','pdf','docx','notebook','image','text']) {
@@ -415,7 +416,7 @@ try {
     if (!wants(name,...(file==='html'?['reader:material-menu','reader:docked']:[]))) continue;
     const id='file-'+file;
     await focus(id,true);
-    await q('.react-flow__node[data-id="'+id+'"] [data-open-export-reader]').first().click();
+    await clickNodeAction(q('.react-flow__node[data-id="'+id+'"]'), '[data-open-export-reader]');
     await q('[data-material-reader]').waitFor();
     if (file==='html') await q('[data-material-reader] iframe').first().waitFor();
     await scan(name,{expectedFrame:file==='html'});
@@ -448,7 +449,7 @@ try {
   }
   if (wants('overlay:reader-models')) {
     await focus('agent-ready',true);
-    await q('.react-flow__node[data-id="agent-ready"] [data-node-details]').click();
+    await clickNodeAction(q('.react-flow__node[data-id="agent-ready"]'), '[data-node-details]');
     const reader = q('[data-focus-panel]');
     await reader.locator('[data-model-picker-trigger]').click();
     const menu = q('[data-model-picker-panel="agent-models"]');
@@ -504,19 +505,31 @@ try {
     }
     await resetCanvas();
   }
-  for (const [type,label] of [['markdown','新建 Markdown 节点'],['file','空文档节点'],['frame','新建分区'],['ask','新建提问节点']]) {
+  if (wants('selection:create-frame')) {
+    await focus('branch-river',true);
+    const header = await q('.react-flow__node[data-id="branch-river"] [data-node-details-header]').first().boundingBox();
+    await page.mouse.click(header.x+header.width*.22,header.y+header.height*.6);
+    await q('[data-create-selection-frame]').click();
+    const frame = q('.react-flow__node.selected:has([data-frame-node])');
+    const frameId = await frame.getAttribute('data-id');
+    await focus(frameId,true);
+    await scan('selection:create-frame',{scope:'.react-flow__node[data-id="'+frameId+'"]',grid:false,expectedNode:frameId});
+  }
+  for (const [type,label] of [['markdown','新建 Markdown 节点'],['file','空文档节点'],['ask','新建提问节点']]) {
     const name='palette:'+type;
     if (!wants(name)) continue;
     const rendered = await q('.react-flow__node[data-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.id));
     const ids = [...rendered,...groups.flatMap(group=>[...group.nodeIds,group.frameId])];
-    if (type === 'file') await q('[data-creation-trigger="document"]').click();
-    await q('[data-content-palette]').getByRole(type === 'file' ? 'menuitem' : 'button',{name:new RegExp('^'+label)}).click();
+    const documentItem = type === 'file' || type === 'markdown';
+    if (documentItem) await q('[data-creation-trigger="document"]').click();
+    await q('[data-content-palette]').getByRole(documentItem ? 'menuitem' : 'button',{name:label,exact:true}).click();
     const id=await page.waitForFunction(ids=>Array.from(document.querySelectorAll('.react-flow__node[data-id]'),n=>n.dataset.id).find(id=>!ids.includes(id)),ids);
     const nodeId=await id.jsonValue();
     await focus(nodeId,true);
     await scan(name,{scope:'.react-flow__node[data-id="'+nodeId+'"]',grid:false,expectedNode:nodeId});
   }
-  for (const kind of ['python','notebook-cell','cli']) {
+  const runKinds = ['python','notebook-cell','cli'];
+  for (const kind of runKinds) {
     const name='runnable:'+kind;
     if (filter && !filter.test(name)) continue;
     await focus('branch-river',true);

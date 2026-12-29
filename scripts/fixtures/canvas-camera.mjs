@@ -15,3 +15,16 @@ export async function waitForInitialCamera(page) {
     }, tracker);
   } finally { await tracker.dispose(); }
 }
+
+// Set the sample's camera only after the initial fit. The requested viewport
+// may equal the default one, in which case setting it earlier has no effect.
+export async function setInitialCamera(page, viewport) {
+  await waitForInitialCamera(page);
+  await page.evaluate(view => window.__rf.setViewport(view, { duration: 0 }), viewport);
+  await page.waitForFunction(view => {
+    const flow = document.querySelector('.react-flow');
+    const actual = window.__rf.getViewport();
+    return flow && !flow.hasAttribute('data-reading-zoom-pending')
+      && Object.keys(view).every(key => Math.abs(view[key] - actual[key]) < .001);
+  }, viewport);
+}

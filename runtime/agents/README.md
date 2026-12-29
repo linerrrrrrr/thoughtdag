@@ -39,6 +39,14 @@ Editable attachments have ordinary files in the visible canvas folder. Each prom
 
 Codex turns with a live canvas can list, read, create, and edit canvas nodes through native dynamic tools. The host routes each `item/tool/call` to the renderer that owns the run and returns its result through the same request. Edits target the visible node number and the revision returned by a read. A legacy thread without the current tool definitions starts a new thread with the compiled native history. Later turns can resume that thread with its registered tools.
 
+### Growing a research tree
+
+Use `canvas_read_mindmap` with the number of a root explicitly referenced in this turn. The map exposes titles, branch structure, marks, verdicts and peer stances. The same scope applies to `format: "lineage"`, which omits saved bodies and evidence. New subtrees joined by someone else require a new reference.
+
+Use `canvas_edit_mindmap` for native topics. To add a direction, send `action: "add"`, the `rootNumber`, current `revision`, parent `nodeNumber` and a `title`. Each mutation returns an updated map. The optional body is for a new topic only. Use `fold` for branches and `fold_body` with `folded: false` to show one report on the canvas. The returned `bodyFolded` flag conveys display state only. A lineage import requires an explicit preview and confirmation.
+
+Use `canvas_research` to prepare a plan at a topic, with a goal and optional window and round counts. The person can start it directly or delegate one launch for ten minutes. Only call `start` for an authorized topic. An approved plan fixes the assigned inputs, models, search choice and budget. Use `wait` with `afterRound` set to the last saved round or zero to wait up to 20 seconds for a checkpoint. A timeout leaves the discussion running. After each completed round, read the new map revision. The initiating turn can call `result` for an unchanged report it generated before steering the next round. See the [research workflow](../../docs/reference/topic-research.md).
+
 ### Placing a completed question and answer
 
 When the person explicitly requests a completed pair, use `canvas_create_node` with `kind: "qa"`, a nonempty `question`, an optional `displayName`, and exactly one answer input. For an authored Markdown answer, pass `answer` directly. To copy a saved Markdown node or convert a local HTML file node, call `canvas_read_node` first and use the returned node number and exact revision in `answerFrom`.

@@ -188,7 +188,8 @@ try {
 
   await fixture();
   await openSettingsSection(page, 'general');
-  await page.getByRole('button', { name: 'English', exact: true }).click();
+  await page.locator('[data-menu-language]').getByRole('button', { name: 'English', exact: true }).click();
+  await openSettingsSection(page, 'visual');
   await page.locator('[data-appearance-lighting]').getByRole('button', { name: 'Dark', exact: true }).click();
   await page.keyboard.press('Escape');
   await select(['b']);
@@ -198,7 +199,8 @@ try {
   await page.screenshot({ path: `${output}/english-dark.png` });
   await page.keyboard.press('Escape');
   await openSettingsSection(page, 'general');
-  await page.getByRole('button', { name: '中文', exact: true }).click();
+  await page.locator('[data-menu-language]').getByRole('button', { name: '中文', exact: true }).click();
+  await openSettingsSection(page, 'visual');
   await page.locator('[data-appearance-lighting]').getByRole('button', { name: '亮', exact: true }).click();
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 844 });

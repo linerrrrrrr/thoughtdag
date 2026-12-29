@@ -129,7 +129,8 @@ try {
       await font(reader().locator('.focus-user-message'), 16, `${label} panel question`, 28);
       await font(reader().locator('.focus-assistant-message'), 16, `${label} panel answer`, 28);
       await font(reader().locator('.focus-panel-title'), 16, `${label} panel title`, 24);
-      await font(node().locator('[data-node-token-total]'), 12, `${label} token count`, 18);
+      await font(node().locator('[data-node-token-total]'), 12, `${label} token unit`, 18);
+      await font(node().locator('.node-token-amount'), 13, `${label} token count`, 19.5);
       for (const [heading, size] of [['h1', 24], ['h2', 20], ['h3', 18]]) {
         await font(node().locator(`.conversation-answer ${heading}`), size, `${label} card ${heading}`);
         await font(reader().locator(`.focus-assistant-message ${heading}`), size, `${label} panel ${heading}`);
@@ -141,7 +142,7 @@ try {
       await closeReader();
     }
   }
-  check('Chinese/English, light/dark: full cards and 380px readers share 16px/28px prose, 12px metadata and the same Markdown hierarchy');
+  check('Chinese/English, light/dark: 13px token figures and 12px units, with 16px/28px prose on cards and 380px readers');
 
   for (const surface of ['card', 'panel']) {
     if (surface === 'panel') await openReader(380);
@@ -160,9 +161,11 @@ try {
     await answerInput.press('Escape');
     await answerInput.waitFor({ state: 'detached' });
     await scope.locator('[data-node-metadata-toggle]').click();
-    await font(scope.locator('[data-node-title-input]'), 16, `${surface} metadata title`, 24);
-    await font(scope.locator('[data-node-summary-input]'), 16, `${surface} summary editor`, 28);
-    await font(scope.locator('[data-node-metadata-save]'), 14, `${surface} metadata save`);
+    await font(scope.locator('[data-node-title-input]'), 13, `${surface} metadata title`, 19.5);
+    await font(scope.locator('[data-node-summary-input]'), 13, `${surface} summary editor`, 19.5);
+    for (const action of ['cancel', 'save']) {
+      await font(scope.locator(`[data-node-metadata-${action}]`), 12, `${surface} metadata ${action}`, 18);
+    }
     await scope.locator('[data-node-metadata-cancel]').click();
     if (surface === 'panel') await closeReader();
   }
@@ -170,7 +173,7 @@ try {
     const { question, response } = window.__store.getState().nodes[0].data;
     return { question, response };
   }), { question: fixture.question, response: fixture.response });
-  check('Question, answer and summary editing keep the reading scale; Escape leaves saved content untouched');
+  check('Question and answer editors keep the reading scale, metadata fields use the value scale and Escape preserves saved content');
 
   await patch({ detailLevel: 'summary' });
   await zoom(.6);

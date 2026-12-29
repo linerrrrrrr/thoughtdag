@@ -62,9 +62,12 @@ const startDrag = async (surface, delta) => {
   assert.ok(box, `${surface}: divider is visible`);
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   await page.mouse.move(x, y);
+  assert.equal(await divider(surface).evaluate(el => getComputedStyle(el).cursor), 'row-resize');
   await page.mouse.down();
   await page.mouse.move(x, y + delta, { steps: 8 });
   await settle();
+  assert.equal(await split(surface).evaluate(el => getComputedStyle(el).cursor), 'row-resize');
+  assert.equal(await answer(surface).evaluate(el => getComputedStyle(el).cursor), 'row-resize');
 };
 const drag = async (surface, delta) => {
   await startDrag(surface, delta);
@@ -427,6 +430,7 @@ try {
   }));
   measurements.push({ stage: 'natural-height', naturalBefore, short, shortContent });
   assert.ok(short.whole.height < naturalBefore.whole.height - 80, JSON.stringify({ short, naturalBefore, shortContent }));
+  assert.equal(await divider('node').evaluate(el => getComputedStyle(el).cursor), 'default');
   check('Short natural-size turns keep a compact reading area');
 
   await patch({ data: { question: '', response: '', responses: [], responseIndex: -1, isEditing: false, isEditingResponse: false, isLoading: false } });

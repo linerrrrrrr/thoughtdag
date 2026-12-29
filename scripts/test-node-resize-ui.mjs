@@ -419,6 +419,17 @@ try {
   assert.notEqual(multiHit, 'port', 'A group member port does not receive the selection gesture');
   assert.equal(await groupPort.evaluate(port => getComputedStyle(port).pointerEvents), 'none',
     'The entire port, including parts outside the selection contour, is inactive during multi-selection');
+  const outsidePort = node('c').locator('.tdag-output-port.tdag-port-used').first();
+  const portEvents = () => outsidePort.evaluate(port => getComputedStyle(port).pointerEvents);
+  const restingEvents = await portEvents();
+  assert.notEqual(restingEvents, 'none', 'An unselected output remains usable before the resize');
+  await startDrag(page.locator('[data-shape-node-id="resize-a"] [data-resize-edge="right"]'), 24, 0);
+  assert.equal(await page.locator('[data-selection-gesture="right"]').count(), 1);
+  assert.equal(await portEvents(), 'none', 'Group resize suppresses ports outside the selection too');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await settle();
+  assert.equal(await portEvents(), restingEvents, 'Cancelling the group resize releases the ports');
   const portBoxInGroup = await groupPort.boundingBox();
   const destination = await node('c').boundingBox();
   await page.mouse.move(portBoxInGroup.x + portBoxInGroup.width / 2, portBoxInGroup.y + portBoxInGroup.height / 2);

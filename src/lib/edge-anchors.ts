@@ -4,7 +4,11 @@ import { LAYOUT_V_GAP } from './constants';
 export { sideAnchorOffset } from './canvas-dimensions';
 import type { ConnectionLayout } from './connection-layout-preferences';
 import { referenceRangeHandle } from './graph';
-import { isOverviewRulerHandle, overviewRulerMarks, overviewRulerTicks, resolveRulerHandle, rulerGeometry, type OverviewRulerTick } from './overview-ruler';
+import { isOverviewRulerHandle, rulerDisplay, resolveRulerHandle, rulerGeometry, type OverviewRulerTick } from './overview-ruler';
+import { chapterNumbers, rulerGlyph } from './ruler-glyph';
+import { canvasRulerTicks } from './ruler-ports';
+import { rulerDesign } from './ruler-design';
+import { getRulerAppearance, type RulerAppearance } from './overview-ruler-style';
 import { selectPortPair } from './edge-port-selection';
 import { normalizeEdgeRoutingSettings, resolveEdgeRoute, type Card, type EdgeRoutingSettings } from './edge-path-geometry';
 import { pixelDimension } from './node-content-height';
@@ -77,23 +81,35 @@ function pointFor(box: NodeRect, side: AnchorSide): { x: number; y: number } {
   return { x: box.x + box.width / 2, y: box.y + (side === 'bottom' ? box.height : 0) };
 }
 
+type RulerPort = Pick<OverviewRulerTick, 'mark' | 'top'> & { end: number };
+
 function resultFor(source: NodeRect, target: NodeRect, sourceSide: AnchorSide, targetSide: AnchorSide,
-  tick?: OverviewRulerTick): EdgeAnchors {
+  tick?: RulerPort): EdgeAnchors {
   return {
     sourceHandle: tick?.mark.id ?? anchorHandle('source', sourceSide), targetHandle: anchorHandle('target', targetSide),
     sourceSide, targetSide,
     axis: sourceSide === 'left' || sourceSide === 'right' ? 'horizontal' : 'vertical',
-    sourceAnchor: tick ? { x: source.x + source.width + rulerGeometry.axisOffset + tick.width / 2,
+    sourceAnchor: tick ? { x: source.x + source.width + tick.end,
       y: source.y + rulerGeometry.inset + tick.top }
       : pointFor(source, sourceSide),
     targetAnchor: pointFor(target, targetSide),
   };
 }
 
-function sourceRulerTick(edge: ThoughtEdge, source: ThoughtNode, box: NodeRect): OverviewRulerTick | undefined {
+function sourceRulerTick(edge: ThoughtEdge, source: ThoughtNode, box: NodeRect, appearance?: RulerAppearance): RulerPort | undefined {
   const handle = resolveRulerHandle(source.data, referenceRangeHandle(edge) ?? edge.sourceHandle);
-  return handle ? overviewRulerTicks(overviewRulerMarks(source.data), Math.max(0, box.height - 2 * rulerGeometry.inset))
-    .find(item => item.mark.id === handle) : undefined;
+  if (!handle) return;
+  const marks = rulerDisplay(source.data).visible;
+  const pref = appearance ?? getRulerAppearance(), style = pref.style, design = rulerDesign(pref);
+  const ticks = canvasRulerTicks(marks, Math.max(0, box.height - 2 * rulerGeometry.inset), style, undefined, design);
+  for (const tick of ticks) {
+    const mark = tick.mark.id === handle ? tick.mark : tick.members?.find(item => item.id === handle);
+    if (!mark) continue;
+    // The same painted port represents every member of a stack.
+    const { end } = rulerGlyph(style, tick.mark.chapter?.kind ?? 'highlight',
+      pref.trackWidth, String(chapterNumbers(marks).size).length, design);
+    return { mark, top: tick.top, end };
+  }
 }
 
 function routingCards(nodes: NodeCollection): Card[] {
@@ -118,6 +134,7 @@ export function resolveEdgeAnchors(
   fixedLayout?: ConnectionLayout,
   routingSettings?: Partial<EdgeRoutingSettings>,
   sceneCards?: readonly Card[],
+  rulerAppearance?: RulerAppearance,
 ): EdgeAnchors | null {
   const source = findNode(nodes, edge.source), target = findNode(nodes, edge.target);
   if (!source || !target || source.id === target.id || source.data.stepKind === 'frame'
@@ -126,7 +143,7 @@ export function resolveEdgeAnchors(
   // Hierarchy determines parentage, not port direction. Topics mount all
   // four sides even when ordinary cards have a fixed input layout.
   const branch = !!(edge.data?.mindMap && source.data.mindMap && target.data.mindMap);
-  const tick = sourceRulerTick(edge, source, a);
+  const tick = sourceRulerTick(edge, source, a, rulerAppearance);
   const fixed = fixedLayout && fixedConnectionSides(fixedLayout);
   const out = tick ? 'right' : !source.data.mindMap && supportsFixedPorts(source.data.stepKind) ? fixed?.source : undefined;
   const input = !target.data.mindMap && supportsFixedPorts(target.data.stepKind) ? fixed?.target : undefined;

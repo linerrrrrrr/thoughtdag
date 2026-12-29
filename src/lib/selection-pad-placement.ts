@@ -6,9 +6,9 @@ type Obstacle = { left: number; top: number; right: number; bottom: number };
 type Point = { x: number; y: number };
 type ScreenRect = { left: number; top: number; width: number; height: number };
 const chromeSelector = [
-  '[data-content-palette]', '[data-timeline-bar]', '.react-flow__controls', '.react-flow__minimap',
+  '[data-content-palette]', '[data-timeline-bar]', '[data-continue-pill]', '.react-flow__controls', '.react-flow__minimap',
   '[data-top-toolbar]', '[data-project-switcher]', '[data-selection-target-control]',
-  '[data-selection-properties]', '[data-focus-panel]',
+  '[data-selection-properties]', '[data-research-panel]', '[data-focus-panel]',
 ].join(',');
 
 /** Match the pad's page coordinates. Panning and node measurements only move the anchor. */
@@ -51,36 +51,6 @@ export function useSelectionPadObstacles(pane: HTMLElement | null | undefined) {
     return () => { sizes.disconnect(); changes.disconnect(); };
   }, [pane, scale]);
   return pane ? obstacles : [];
-}
-
-/** The nearest clear point lies on the anchor's axis or an obstacle's padded edge. */
-export function placeSelectionPad(anchor: Point, width: number, height: number, size: number, gap: number, obstacles: Obstacle[]): Point {
-  const overlap = (x: number, y: number) => obstacles.reduce((area, rect) => area
-    + Math.max(0, Math.min(x + size, rect.right + gap) - Math.max(x, rect.left - gap))
-    * Math.max(0, Math.min(y + size, rect.bottom + gap) - Math.max(y, rect.top - gap)), 0);
-  let best = anchor;
-  let leastOverlap = overlap(anchor.x, anchor.y);
-  let bestDistance = 0;
-  if (!leastOverlap) return best;
-  const xs = new Set([anchor.x, gap, width - size - gap]), ys = new Set([anchor.y, gap, height - size - gap]);
-  for (const rect of obstacles) {
-    xs.add(rect.left - size - gap).add(rect.right + gap);
-    ys.add(rect.top - size - gap).add(rect.bottom + gap);
-  }
-  for (const x of xs) {
-    if (x < gap || x + size + gap > width) continue;
-    for (const y of ys) {
-      if (y < gap || y + size + gap > height) continue;
-      const covered = overlap(x, y);
-      const distance = (x - anchor.x) ** 2 + (y - anchor.y) ** 2;
-      if (covered < leastOverlap || (covered === leastOverlap && distance < bestDistance)) {
-        best = { x, y };
-        leastOverlap = covered;
-        bestDistance = distance;
-      }
-    }
-  }
-  return best;
 }
 
 // Try only hand-reachable positions around the preferred corner, nearest first.

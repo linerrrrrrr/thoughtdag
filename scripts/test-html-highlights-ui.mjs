@@ -1,5 +1,7 @@
 // Original HTML pages have their own selection, focus, keyboard and paint trees.
+import { openNodeAction } from './fixtures/node-header-actions.mjs';
 import assert from 'node:assert/strict';
+import { expectPenCursor } from './fixtures/cursor.mjs';
 import { withInteractionApp } from './fixtures/interaction-app.mjs';
 import { waitForInitialCamera } from './fixtures/canvas-camera.mjs';
 
@@ -47,7 +49,7 @@ await withInteractionApp(async (page, settle) => {
   const card = id => page.locator('.react-flow__node[data-id="' + id + '"]');
   const original = card('original'), snapshot = card('snapshot'), slides = card('slides');
   const reader = page.locator('[data-material-reader]');
-  const ask = page.locator('[data-reader-askbar]');
+  const excerpt = page.locator('[data-reader-clip-markdown]');
   const pen = surface => surface.locator('[data-highlighter-toggle]').first();
   const frame = surface => surface.locator('iframe[data-html-material]').first();
   const ink = surface => frame(surface).evaluate(el => Array.from(el.contentWindow.CSS.highlights.get('thoughtdag-ink') ?? [], r => r.toString()));
@@ -107,6 +109,8 @@ await withInteractionApp(async (page, settle) => {
   const source = frame(original);
   assert.equal(await source.getAttribute('sandbox'), 'allow-same-origin');
   assert.equal(await source.contentFrame().locator('script').count(), 0);
+  const code = source.contentFrame().locator('#code');
+  const initialCursor = await code.evaluate(el => getComputedStyle(el).cursor);
   const documentBefore = await source.evaluateHandle(el => el.contentDocument);
   await drag(original, '#code');
   assert.equal(await source.evaluate(el => el.contentWindow.getSelection().toString()), '其他工程辅助文件');
@@ -114,6 +118,7 @@ await withInteractionApp(async (page, settle) => {
   await pen(original).click();
   await settle();
   assert.equal(await checked(original), true);
+  const tip = await expectPenCursor(code);
   assert.deepEqual((await marks()).map(m => [m.text, m.attachmentId, m.codeBlock]), [['其他工程辅助文件', 'sample', true]]);
   assert.deepEqual(await ink(original), ['其他工程辅助文件']);
   assert.deepEqual(await ink(snapshot), []);
@@ -166,6 +171,7 @@ await withInteractionApp(async (page, settle) => {
   await page.keyboard.press('Escape');
   await settle();
   assert.equal(await checked(original), false);
+  assert.equal(await code.evaluate(el => getComputedStyle(el).cursor), initialCursor);
   assert.equal(await source.contentFrame().locator('a').evaluate(el => getComputedStyle(el).pointerEvents), 'auto');
   assert.equal(await source.contentFrame().locator('mark').textContent(), '原有标注');
   assert.equal(await page.evaluate(() => window.__store.getState().nodes[0].data.attachments[0].content), article);
@@ -208,24 +214,23 @@ await withInteractionApp(async (page, settle) => {
   await body.contentFrame().locator('#intro').waitFor();
   assert.equal((await ink(reader)).length, 6);
   await drag(reader, '#short');
-  await ask.waitFor();
-  await ask.locator('textarea').fill('不自动发送');
+  await excerpt.waitFor();
   await pen(reader).click();
   await settle();
   assert.equal((await marks()).at(-1).text, '甲乙丙丁');
-  assert.equal(await ask.count(), 0);
+  assert.equal(await excerpt.count(), 0);
   assert.equal(await checked(reader), true);
+  assert.equal(await expectPenCursor(body.contentFrame().locator('#intro strong')), tip);
   assert.equal((await ink(original)).length, 7);
   await select(body, '#short');
-  assert.equal(await ask.count(), 0);
+  assert.equal(await excerpt.count(), 0);
   assert.equal((await marks()).length, 6);
   await page.keyboard.press('Escape');
   await settle();
   assert.equal(await checked(reader), false);
   assert.equal(await reader.count(), 1);
   await select(body, '#short');
-  await ask.waitFor();
-  assert.equal(await ask.locator('textarea').inputValue(), '不自动发送');
+  await excerpt.waitFor();
   await page.keyboard.press('Escape');
   await pen(reader).click();
   assert.equal((await marks()).length, 6, 'Dismissed selection cannot reappear');
@@ -236,7 +241,7 @@ await withInteractionApp(async (page, settle) => {
   await pen(reader).click();
   assert.equal(await clip.getAttribute('aria-pressed'), 'false');
   assert.equal(await checked(reader), true);
-  console.log('PASS reader selection survives question focus, drafts persist, clipping and highlighting are exclusive');
+  console.log('PASS reader selection supports immediate highlighting and clipping and highlighting are exclusive');
 
   await reader.getByRole('button', { name: '提取文本', exact: true }).click();
   assert.equal(await checked(reader), false);
@@ -270,6 +275,7 @@ await withInteractionApp(async (page, settle) => {
   await select(next, 'p');
   await pen(reader).click();
   await settle();
+  assert.equal(await expectPenCursor(next.contentFrame().locator('p').first()), tip);
   assert.deepEqual((await marks('slides')).map(m => [m.text, m.attachmentId]), [['次页重点', 'deck']]);
   assert.equal(await next.evaluate(el => el.contentWindow.CSS.highlights.get('thoughtdag-ink').size), 1);
   assert.deepEqual(await ink(reader), []);
@@ -384,8 +390,10 @@ await withInteractionApp(async (page, settle) => {
   assert.ok(await body.evaluate(el => el.contentDocument.documentElement.style.getPropertyValue('--tdag-ink').trim()
     === getComputedStyle(document.documentElement).getPropertyValue('--color-amber-100').trim()));
   await page.setViewportSize({ width: 790, height: 700 });
+  await page.locator('[data-reader-docked]').waitFor();
+  assert.equal(await reader.locator('[data-reader-expand]').count(), 0);
   await pen(reader).click();
-  await select(body, '#short');
+  await select(body, '#compact');
   await reader.locator('[data-reader-highlight-menu-toggle]').first().click();
   const menu = page.locator('[data-reader-highlight-menu]');
   const bounds = await menu.boundingBox();
@@ -396,10 +404,10 @@ await withInteractionApp(async (page, settle) => {
   assert.equal(await checked(reader), false);
   assert.equal(await reader.count(), 1);
   await select(body, '#intro');
-  await ask.waitFor();
+  await excerpt.waitFor();
   await page.evaluate(() => window.__store.getState().setAttachmentData('original', 'sample', { content: '<p>更新后的原文</p>' }));
   await body.contentFrame().getByText('更新后的原文').waitFor();
-  assert.equal(await ask.count(), 0);
+  assert.equal(await excerpt.count(), 0);
   const before = await marks();
   await pen(reader).click();
   assert.deepEqual(await marks(), before);
@@ -419,11 +427,11 @@ await withInteractionApp(async (page, settle) => {
   await source.contentFrame().locator('#code').waitFor();
   assert.ok((await ink(original)).includes('其他工程辅助文件'));
   assert.equal(await pen(original).count(), 0);
-  await original.locator('[data-open-export-reader]').first().press('Enter');
+  await (await openNodeAction(original, '[data-open-export-reader]', true)).press('Enter');
   await body.contentFrame().locator('#code').waitFor();
   assert.equal(await pen(reader).count(), 0);
   assert.deepEqual(await ink(reader), await ink(original));
   await select(body, '#intro');
-  assert.equal(await ask.count(), 0);
-  console.log('PASS local read-only viewer restores visible ink with no editing or question controls');
+  assert.equal(await excerpt.count(), 0);
+  console.log('PASS local read-only viewer restores visible ink with no editing or excerpt controls');
 });

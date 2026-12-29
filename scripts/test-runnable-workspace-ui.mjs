@@ -1,6 +1,8 @@
 // Browser acceptance for runnable editing, geometry, details and execution state.
 // The transport is controlled; real Python and shell coverage stays in test-runnable-nodes-ui.mjs.
+import { clickNodeAction } from './fixtures/node-header-actions.mjs';
 import assert from 'node:assert/strict';
+import { expectCursor } from './fixtures/cursor.mjs';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -35,6 +37,7 @@ try {
     reducedMotion: 'reduce', serviceWorkers: 'block' });
   page = await context.newPage();
   page.setDefaultTimeout(15000);
+  page.setDefaultNavigationTimeout(60000);
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
     if (['warning', 'error'].includes(message.type()) && consoleMessages.length < 100) {
@@ -63,7 +66,9 @@ try {
     page.locator('[data-landing-page] [data-landing-document]').click(),
   ]);
   await chooser.setFiles({ name: 'workspace-notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Runnable workspace fixture') });
-  await page.locator('[data-material-reader-close]').click();
+  await page.locator('[data-file-text-preview]').first().waitFor();
+  const closeReader = page.locator('[data-material-reader-close]');
+  if (await closeReader.isVisible()) await closeReader.click();
   await page.locator('[data-creation-trigger="code"]').click();
   await page.locator('[data-content-palette] [data-create-runnable="python"]').click();
   const nodeId = await page.evaluate(() => window.__store.getState().nodes.at(-1).id);
@@ -85,7 +90,7 @@ try {
     await workspace(surface).locator('[data-runnable-source] .monaco-editor').waitFor({ state: 'visible' });
   };
   const openPanel = async () => {
-    await card().locator('[data-node-details]').click();
+    await clickNodeAction(card(), '[data-node-details]');
     await workspace('panel').waitFor({ state: 'visible' });
     await settle();
   };
@@ -171,7 +176,22 @@ try {
   await page.evaluate(() => window.__rf.setViewport({ x: 80, y: 120, zoom: 1 }, { duration: 0 }));
   check('Code resizing remains accurate after canvas zoom');
 
-  await edit('node');
+  // Hold the lazy module request so a fast local cache cannot skip loading.
+  const loading = Promise.withResolvers();
+  await page.route('**/src/lib/runnable-monaco.ts*', async route => {
+    await loading.promise;
+    await route.continue();
+  }, { times: 1 });
+  const codeEditor = workspace('node').locator('[data-runnable-code-editor]');
+  await workspace('node').locator('[data-runnable-edit]').click();
+  try {
+    await codeEditor.locator('.runnable-code-loading').waitFor();
+    await expectCursor(codeEditor, 'neutral');
+  } finally {
+    loading.resolve();
+  }
+  await codeEditor.locator('.monaco-editor').waitFor();
+  await expectCursor(codeEditor, 'text');
   const draftSource = 'draft_value = 41\nprint(draft_value + 1)';
   await replaceRunnableSource(page, workspace('node'), draftSource);
   await page.mouse.click(1000, 880);
@@ -347,32 +367,155 @@ try {
   await page.keyboard.press('Escape');
   await panel().locator('[data-runnable-environment-panel]').waitFor({ state: 'detached' });
   assert.equal((await data()).runnableEnvironment?.pythonPath, undefined, 'Cancelling configuration does not apply the interpreter draft.');
-  await workspace('panel').locator('[data-runnable-environment]').click();
-  await panel().locator('[data-runnable-environment-panel] select').first().selectOption('jupyter');
-  await panel().locator('[data-runnable-jupyter-url]').fill('http://127.0.0.1:8888');
-  const token = panel().locator('[data-runnable-jupyter-token]');
+
+  const environmentButton = workspace('panel').locator('[data-runnable-environment]');
+  const environmentPanel = panel().locator('[data-runnable-environment-panel]');
+  const serverUrl = environmentPanel.locator('[data-runnable-jupyter-url]');
+  const token = environmentPanel.locator('[data-runnable-jupyter-token]');
+  const connect = environmentPanel.locator('[data-runnable-connect]');
+  const reconnect = environmentPanel.locator('[data-runnable-reconnect]');
+  const session = environmentPanel.locator('[data-runnable-kernel]');
+  const spec = environmentPanel.locator('[data-runnable-kernel-spec]');
+  const applyEnvironment = environmentPanel.locator('[data-runnable-environment-save]');
+  const operations = op => runner.requests.filter(request => request.op === op);
+  const saveEnvironment = async () => {
+    await applyEnvironment.click();
+    await environmentPanel.waitFor({ state: 'detached' });
+  };
+  const savedBeforeConnection = (await data()).question;
+  const connectionDraft = 'print("waiting for my session")';
+  await edit('panel');
+  await replaceRunnableSource(page, workspace('panel'), connectionDraft);
+  await environmentButton.click();
+  await environmentPanel.locator('select').first().selectOption('jupyter');
+  await serverUrl.fill('http://127.0.0.1:8888/?token=fixture-credential-not-a-secret');
+  assert.equal(await serverUrl.inputValue(), 'http://127.0.0.1:8888/');
   assert.equal(await token.getAttribute('type'), 'password');
-  await token.fill('fixture-credential-not-a-secret');
-  await panel().locator('[data-runnable-connect]').click();
-  await panel().locator('[data-runnable-kernel]').waitFor({ state: 'visible' });
-  assert.equal(await token.inputValue(), '', 'The credential field is cleared after connecting.');
-  assert.ok(runner.requests.some(request => request.op === 'connect'));
+  assert.equal(await token.inputValue(), 'fixture-credential-not-a-secret');
+  await environmentPanel.screenshot({ path: `${outputDir}/connect-server.png` });
+  await connect.click();
+  await session.waitFor({ state: 'visible' });
+  await token.waitFor({ state: 'detached' });
+  assert.equal(await session.inputValue(), '', 'Even a single existing session requires an explicit choice.');
+  assert.ok(await applyEnvironment.isDisabled());
+  assert.ok(await spec.isHidden());
+  assert.equal(operations('connect').length, 1);
+  assert.equal(operations('kernelAttach').length, 0);
+  assert.equal(operations('kernelStart').length, 0);
   assert.equal(runner.executions().length, executionsBeforeEnvironment);
+  assert.equal((await data()).question, savedBeforeConnection);
+  assert.equal(await readRunnableDraft(page, nodeId), connectionDraft);
+  await environmentPanel.screenshot({ path: `${outputDir}/select-session.png` });
   const serialized = await page.evaluate(() => JSON.stringify({
     nodes: window.__store.getState().nodes, drafts: window.__ui.getState().drafts,
     projects: window.__projects.getState().projects,
   }));
   assert.ok(!serialized.includes('fixture-credential-not-a-secret'), 'Credentials stay out of documents and generic drafts.');
-  await panel().locator('[data-runnable-kernel]').selectOption('existing:fixture-kernel');
-  await panel().locator('[data-runnable-environment-save]').click();
-  await panel().locator('[data-runnable-environment-panel]').waitFor({ state: 'detached' });
-  assert.equal((await data()).runnableEnvironment?.kernelId, 'fixture-kernel');
+  await session.selectOption('existing:fixture-kernel');
+  assert.equal(operations('kernelAttach').length, 0);
+  await saveEnvironment();
+  const originalEnvironment = (await data()).runnableEnvironment;
+  assert.equal(originalEnvironment.kernelId, 'fixture-kernel');
+  assert.deepEqual(operations('kernelAttach').map(({ connectionId, kernelId }) => [connectionId, kernelId]),
+    [[originalEnvironment.connectionId, originalEnvironment.kernelId]]);
+  assert.equal((await data()).question, savedBeforeConnection, 'Applying a session must not save the source.');
+  assert.equal(await readRunnableDraft(page, nodeId), connectionDraft);
+  await workspace('panel').locator('[data-runnable-save]').waitFor({ state: 'visible' });
   assert.equal(runner.executions().length, executionsBeforeEnvironment);
   await workspace('panel').locator('[data-runnable-run]').click();
   await workspace('panel').locator('[data-runnable-status="success"]').waitFor();
+  assert.equal(runner.executions().length, executionsBeforeEnvironment + 1);
+  assert.equal(runner.executions().at(-1).source, connectionDraft, 'Run uses the restored editor draft.');
   assert.equal(runner.executions().at(-1).environment.type, 'jupyter');
   assert.equal(runner.executions().at(-1).environment.kernelId, 'fixture-kernel');
-  check('Environment connection, selection and execution use the chosen kernel without persisting credentials');
+  check('Connecting protects credentials and preserves the unsaved draft for explicit execution');
+
+  const executionsBeforeReconnect = runner.executions().length;
+  const probesBeforeReconnect = operations('environments').length;
+  const listingsBeforeReconnect = operations('connections').length;
+  await environmentButton.click();
+  await reconnect.waitFor({ state: 'visible' });
+  runner.setServerOffline(true);
+  await reconnect.click();
+  await environmentPanel.getByRole('alert').filter({ hasText: /唤醒/ }).waitFor();
+  assert.equal(operations('kernelAttach').length, 1);
+  assert.equal(operations('kernelStart').length, 0);
+  assert.equal(runner.executions().length, executionsBeforeReconnect);
+  runner.setServerOffline(false);
+  check('An unavailable server keeps its original binding and offers an explicit retry after wake-up');
+  await environmentPanel.screenshot({ path: `${outputDir}/reconnect-session.png` });
+  await reconnect.click();
+  await environmentPanel.waitFor({ state: 'detached' });
+  assert.ok(operations('connections').length > listingsBeforeReconnect);
+  assert.equal(operations('environments').length, probesBeforeReconnect, 'Opening a bound session skips local Python discovery.');
+  assert.equal(operations('connect').length, 1, 'Reusing the active connection needs no new credentials.');
+  assert.deepEqual(operations('kernelAttach').map(request => request.kernelId), ['fixture-kernel', 'fixture-kernel']);
+  assert.equal(operations('kernelAttach').at(-1).connectionId, originalEnvironment.connectionId);
+  assert.equal(operations('kernelStart').length, 0);
+  assert.equal(runner.executions().length, executionsBeforeReconnect);
+  check('Reconnect verifies the original running session without starting a session or replaying code');
+
+  await environmentButton.click();
+  const disconnect = environmentPanel.locator('[data-runnable-disconnect]');
+  const disconnectConfirmation = page.getByRole('alertdialog');
+  await disconnect.click();
+  await disconnectConfirmation.waitFor();
+  await page.keyboard.press('Enter');
+  await disconnectConfirmation.waitFor({ state: 'detached' });
+  assert.equal(operations('disconnect').length, 0, 'Enter defaults to cancelling a disconnect.');
+  await disconnect.click();
+  await disconnectConfirmation.getByRole('button').last().click();
+  await token.waitFor({ state: 'visible' });
+  assert.deepEqual(operations('disconnect').map(request => request.connectionId), [originalEnvironment.connectionId]);
+  assert.equal(await serverUrl.inputValue(), originalEnvironment.baseUrl);
+  assert.equal(await token.inputValue(), '', 'Disconnect clears credentials and keeps the server address.');
+  await token.fill('fixture-credential-not-a-secret');
+  await connect.click();
+  await session.waitFor({ state: 'visible' });
+  assert.equal(await session.inputValue(), 'existing:fixture-kernel', 'The original session survives disconnect.');
+  assert.equal(operations('connect').length, 2);
+  assert.equal((await data()).runnableEnvironment.connectionId, originalEnvironment.connectionId,
+    'Selecting the matching session does not apply the new connection before confirmation.');
+  assert.equal(operations('kernelAttach').length, 2, 'Preselection waits for explicit confirmation.');
+  assert.equal(operations('kernelStart').length, 0);
+  assert.equal(runner.executions().length, executionsBeforeReconnect);
+  check('Confirmed disconnect drops the connection and leaves its original session available after authentication');
+
+  await environmentPanel.locator('[data-runnable-new-session]').click();
+  await spec.waitFor({ state: 'visible' });
+  if (!await spec.inputValue()) await spec.selectOption('python3');
+  assert.equal(operations('kernelStart').length, 0, 'Choosing a runtime alone does not create a session.');
+  await saveEnvironment();
+  const createdEnvironment = (await data()).runnableEnvironment;
+  assert.notEqual(createdEnvironment.connectionId, originalEnvironment.connectionId);
+  assert.notEqual(createdEnvironment.kernelId, originalEnvironment.kernelId);
+  assert.deepEqual(operations('kernelStart').map(request => request.kernelName), ['python3']);
+  assert.deepEqual(runner.requests.filter(request => ['kernelStart', 'kernelAttach'].includes(request.op))
+    .slice(-3).map(request => request.op), ['kernelStart', 'kernelAttach', 'kernelAttach'],
+    'Only the readiness check may repeat while the new process is starting.');
+  assert.equal(operations('kernelAttach').at(-1).kernelId, createdEnvironment.kernelId);
+  assert.equal(runner.executions().length, executionsBeforeReconnect);
+  check('Explicit creation starts exactly one new session and verifies it before use');
+
+  const attachmentsBeforeLoss = operations('kernelAttach').length;
+  runner.removeKernel(createdEnvironment.kernelId);
+  await environmentButton.click();
+  await reconnect.click();
+  await session.waitFor({ state: 'visible' });
+  assert.equal(await session.inputValue(), '', 'A missing session never silently switches to another available session.');
+  assert.ok(await applyEnvironment.isDisabled());
+  assert.ok(await spec.isHidden());
+  assert.equal((await data()).runnableEnvironment.kernelId, createdEnvironment.kernelId);
+  assert.ok(operations('kernelAttach').slice(attachmentsBeforeLoss).every(request => request.kernelId === createdEnvironment.kernelId),
+    'The remaining session is not attached automatically.');
+  assert.equal(operations('kernelStart').length, 1);
+  await session.selectOption('existing:fixture-kernel');
+  await saveEnvironment();
+  assert.equal((await data()).runnableEnvironment.kernelId, originalEnvironment.kernelId);
+  assert.equal(operations('kernelAttach').at(-1).kernelId, originalEnvironment.kernelId);
+  assert.equal(operations('kernelStart').length, 1);
+  assert.equal(runner.executions().length, executionsBeforeReconnect);
+  check('A missing session requires a fresh choice without automatic creation or execution');
 
   await workspace('panel').locator('[data-runnable-environment]').click();
   await panel().locator('[data-runnable-restart]').click();
@@ -575,6 +718,14 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
   await page.screenshot({ path: `${outputDir}/narrow-dark-english.png` });
+  await environmentButton.click();
+  await environmentPanel.waitFor({ state: 'visible' });
+  await environmentPanel.locator('select').first().selectOption('jupyter');
+  await environmentPanel.locator('[data-runnable-connect], [data-runnable-reconnect]').first().waitFor();
+  assert.ok(await environmentPanel.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
+  await environmentPanel.screenshot({ path: `${outputDir}/server-dark-english.png` });
+  await page.keyboard.press('Escape');
+  await environmentPanel.waitFor({ state: 'detached' });
   check('Reload preserves geometry without execution; narrow dark English details keep essential controls reachable');
 
   assert.deepEqual(errors, [], 'No browser runtime errors.');

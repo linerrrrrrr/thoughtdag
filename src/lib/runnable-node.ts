@@ -29,6 +29,9 @@ export interface RunnableSnapshot {
   revision?: number;
   environment?: RunnableEnvironment;
   kernelGeneration?: number;
+  notebookPhase?: 'starting-server' | 'starting-kernel' | 'connecting-kernel';
+  notebookError?: RunResult['notebookError'];
+  reason?: RunResult['reason'];
   cwd?: string;
   error?: string;
   clientRequestId?: string;
@@ -45,7 +48,14 @@ export interface RunnableTask extends RunnableSnapshot {
 export const useRunnableTasks = create<{
   active: ReadonlyMap<string, RunnableTask>;
   available?: boolean;
-}>(() => ({ active: new Map() }));
+  disconnected: ReadonlySet<string>;
+}>(() => ({ active: new Map(), disconnected: new Set() }));
+
+// A server connection may be in use by several cards. Keep its live state
+// out of the document and undo history. Reconnecting returns a fresh id.
+export function markRunnableDisconnected(id: string) {
+  useRunnableTasks.setState(state => ({ disconnected: new Set(state.disconnected).add(id) }));
+}
 export const runnableTaskKey = (canvasId: string | null, nodeId: string) => JSON.stringify([canvasId, nodeId]);
 export const terminalRun = (status: RunnableStatus) => ['success', 'error', 'cancelled', 'timeout', 'truncated'].includes(status);
 const polls = new Map<string, ReturnType<typeof setTimeout>>();
@@ -59,8 +69,10 @@ const dismissedObservations = new Set<string>();
 export class RunnableRequestError extends Error {
   readonly status: number;
   readonly definitiveRejection: boolean;
-  constructor(message: string, status: number) {
+  readonly reason?: RunResult['reason'];
+  constructor(message: string, status: number, reason?: RunResult['reason']) {
     super(message);
+    this.reason = reason;
     this.name = 'RunnableRequestError';
     this.status = status;
     // A request timeout can occur after submission. It cannot prove that
@@ -166,7 +178,7 @@ export async function runnableRequest<T>(body: Record<string, unknown>, signal?:
   });
   const isJson = response.headers.get('content-type')?.includes('application/json');
   const result = isJson ? await response.json().catch(() => undefined) : undefined;
-  if (!response.ok) throw new RunnableRequestError(typeof result?.error === 'string' ? result.error : t('runnable.failedRequest'), response.status);
+  if (!response.ok) throw new RunnableRequestError(typeof result?.error === 'string' ? result.error : t('runnable.failedRequest'), response.status, result?.reason);
   if (!isJson) throw new Error(t('runnable.localOnly'));
   if (result === undefined) throw new Error(t('runnable.failedRequest'));
   return result as T;
@@ -214,6 +226,7 @@ function recordResult(task: RunnableTask) {
     createdAt: task.createdAt, startedAt: task.startedAt, finishedAt: task.finishedAt,
     output, outputs: task.outputs, outputTruncated: task.outputTruncated, outputIncomplete: task.outputIncomplete,
     environment: task.environment, kernelGeneration: task.kernelGeneration, cwd: task.cwd,
+    notebookError: task.notebookError, reason: task.reason,
   };
   updateRunnableNode(task.nodeId, {
     response: output, responses: [output], responseIndex: 0,
@@ -362,12 +375,14 @@ export function runRunnableNode(id: string, kind: RunnableKind, source: string):
     if (error instanceof RunnableRequestError && error.definitiveRejection && current.runId.startsWith('pending:')) {
       // A verified rejection is a completed submission attempt, not a lost
       // connection to a possibly running process. It must not lock the node.
-      observe({ ...current, status: 'error', output: error.message, error: error.message, finishedAt: new Date().toISOString() });
+      if (environment.type === 'jupyter' && error.reason === 'expired') markRunnableDisconnected(environment.connectionId);
+      observe({ ...current, status: 'error', reason: error.reason, output: error.message, error: error.message, finishedAt: new Date().toISOString() });
     } else {
       const unknown = { ...current, status: 'unknown' as const };
       if (observe(unknown)) schedule(unknown, 1000);
     }
-    toast('error', error instanceof Error ? error.message : t('runnable.failedRequest'));
+    toast('error', error instanceof RunnableRequestError && error.reason ? t(`runnable.serverError.${error.reason}`)
+      : error instanceof Error ? error.message : t('runnable.failedRequest'));
   });
   return true;
 }

@@ -14,12 +14,10 @@ export default function LangSwitch({ variant = 'compact' }: { variant?: 'compact
           type="button"
           key={l}
           onClick={() => setLang(l)}
-          aria-pressed={lang === l}
+          aria-pressed={lang === l} data-segment={!inMenu || undefined}
           className={inMenu ? `flex-1 px-1 py-1.5 transition-colors ${i > 0 ? 'border-l border-line' : ''} ${
             lang === l ? 'bg-accent/10 text-accent font-medium' : 'text-ink-muted hover:bg-wash'
-          }` : `w-8 h-full text-control font-medium transition-colors ${
-            lang === l ? 'bg-action text-white' : 'text-ink-muted hover:bg-wash'
-          }`}
+          }` : 'w-8 h-full text-control font-medium'}
         >
           {l === 'en' ? inMenu ? 'English' : 'EN' : inMenu ? '中文' : '中'}
         </button>

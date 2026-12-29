@@ -1,7 +1,8 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { useT } from '../i18n';
 import { RESIZE_HIT_SIZE, RESIZE_TARGET_GAP } from '../lib/resize-controls';
-import { avoidSelectionEdges, placeSelectionPad, useSelectionPadObstacles } from '../lib/selection-pad-placement';
+import { avoidSelectionEdges, useSelectionPadObstacles } from '../lib/selection-pad-placement';
+import { placeCanvasTool } from '../lib/canvas-tool-layout';
 import { createSizePadMotion, padCenter } from '../lib/selection-size-pad';
 import { hasSelectionModifier } from '../lib/canvas-selection';
 import './SelectionSpringPad.css';
@@ -40,7 +41,7 @@ export default function SelectionSpringPad({ pane, screen, zoom, members, paneWi
   const [focused, setFocused] = useState(false);
   const obstacles = useSelectionPadObstacles(pane);
   const right = screen.left + screen.width, bottom = screen.top + screen.height;
-  const position = anchor ?? avoidSelectionEdges(placeSelectionPad({
+  const position = anchor ?? avoidSelectionEdges(placeCanvasTool({
     x: clamp(right - padSize, paneWidth),
     y: clamp(bottom + clearance + padSize <= paneHeight ? bottom + clearance : bottom - padSize - clearance, paneHeight),
   }, paneWidth, paneHeight, padSize, RESIZE_TARGET_GAP, [...obstacles, {

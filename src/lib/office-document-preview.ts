@@ -9,6 +9,7 @@ export interface OfficePreviewSource {
 }
 
 interface CachedPreview {
+  sessionId: string;
   promise: Promise<Uint8Array<ArrayBuffer>>;
   bytes: number;
   consumers: number;
@@ -16,6 +17,15 @@ interface CachedPreview {
 }
 const previews = new Map<string, CachedPreview>();
 const MAX_PREVIEW_BYTES = 64 * 1024 * 1024;
+
+export function releaseOfficePreview(access: OfficeSessionAccess) {
+  for (const [key, entry] of previews) {
+    if (!entry.consumers && entry.sessionId === access.id) {
+      previews.delete(key);
+      entry.controller.abort();
+    }
+  }
+}
 
 function trimPreviews() {
   let bytes = [...previews.values()].reduce((total, entry) => total + entry.bytes, 0);
@@ -35,7 +45,7 @@ export async function loadOfficePreview(source: OfficePreviewSource, signal?: Ab
   const key = JSON.stringify([source.access.id, source.access.clientToken, source.access.embeddedOrigin, source.revision]);
   let entry = previews.get(key);
   if (!entry) {
-    const cached: CachedPreview = { bytes: 0, promise: undefined!, consumers: 0, controller: new AbortController() };
+    const cached: CachedPreview = { sessionId: source.access.id, bytes: 0, promise: undefined!, consumers: 0, controller: new AbortController() };
     cached.promise = (async () => {
       if (source.access.embeddedOrigin) return embeddedOfficePreview(source.access, source.revision, cached.controller.signal);
       const response = await fetch(`${officeApiBase}/sessions/${encodeURIComponent(source.access.id)}/preview?revision=${source.revision}`, {
@@ -90,6 +100,8 @@ export async function loadOfficePreview(source: OfficePreviewSource, signal?: Ab
  * the canvas store, attachment vault, working file, or DOCX save pipeline. */
 export function officePreviewAttachment(attachment: Attachment, revision: string, bytes: Uint8Array): Attachment {
   const content = encodeBytes(bytes);
+  // This generated PDF is never an editable PDF import. Render its original
+  // highlights with the page, without extracting and detaching annotations.
   return { id: `office-preview:${attachment.id}`, name: attachment.name, type: 'application/pdf',
-    size: bytes.byteLength, content, pdfFileContent: content, pdfFileRevision: revision, documentFrozen: true };
+    size: bytes.byteLength, content, pdfFileContent: content, pdfFileRevision: revision, documentFrozen: true, pdfHighlightsIndexed: true };
 }

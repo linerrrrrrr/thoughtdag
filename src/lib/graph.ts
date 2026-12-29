@@ -1,5 +1,6 @@
 import type { Attachment, ThoughtNode, ThoughtEdge } from '../types';
 import { attachmentContextKey } from './attachment-fingerprint';
+import { permitsContextWire } from './mind-map-context';
 
 export type EdgeRelation = 'continue' | 'reference' | 'association' | 'bidirectional';
 type EdgeSemantics = Pick<ThoughtEdge, 'data' | 'sourceHandle'>;
@@ -21,6 +22,7 @@ export function isHighlightRulerHandle(id: string | null | undefined): id is str
 /** A heading is always scoped. A highlight wired to a material is an
  * excerpt, whereas a highlight on a conversation branch steers a question. */
 export function referenceRangeHandle(edge: EdgeSemantics, target?: ThoughtNode): string | undefined {
+  if (edge.data?.mindMap) return undefined;
   const saved = chapterReferenceHandle(edge) ?? edge.data?.highlightHandle;
   if (saved) return saved;
   if (CONTENT_KINDS.has(target?.data.stepKind ?? '') && isHighlightRulerHandle(edge.sourceHandle)) return edge.sourceHandle;
@@ -28,12 +30,12 @@ export function referenceRangeHandle(edge: EdgeSemantics, target?: ThoughtNode):
 
 /** Legacy mind maps stored an association flag alongside the hierarchy. */
 export function isBidirectionalEdge(edge: EdgeSemantics): boolean {
-  return edge.data?.mindMap === true || (edge.data?.isBidirectional === true && !edge.data?.isAssociation && !referenceRangeHandle(edge));
+  return edge.data?.mindMap === true;
 }
 
 export function edgeRelation(edge: EdgeSemantics): EdgeRelation {
   if (isBidirectionalEdge(edge)) return 'bidirectional';
-  if (edge.data?.isAssociation) return 'association';
+  if (edge.data?.isAssociation || edge.data?.isBidirectional) return 'association';
   return edge.data?.isCrossLink || referenceRangeHandle(edge) ? 'reference' : 'continue';
 }
 
@@ -145,6 +147,7 @@ function walkInputs(startIds: string | string[], byId: Map<string, ThoughtNode>,
   const visitedEdgeIds = new Set<string>();
   const incomingByTarget = new Map<string, ThoughtEdge[]>();
   for (const edge of directedContextEdges(edges)) {
+    if (!permitsContextWire(edge, byId)) continue;
     // A return path can never feed the current turn back into itself.
     if (starts.length === 1 && edge.source === starts[0]) continue;
     const incoming = incomingByTarget.get(edge.target) ?? [];
@@ -286,7 +289,7 @@ export function partitionContext(
   const full: ThoughtEdge[] = [];
   const crossLinks: ThoughtEdge[] = [];
   for (const edge of edges) {
-    if (!carriesContext(edge)) continue;
+    if (!carriesContext(edge) || !permitsContextWire(edge, byId)) continue;
     if (isSingleNodeReference(edge) || referenceRangeHandle(edge, byId.get(edge.target))) crossLinks.push(edge);
     else full.push(edge);
   }

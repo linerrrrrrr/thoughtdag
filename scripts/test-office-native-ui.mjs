@@ -139,8 +139,9 @@ try {
     await page.locator('#' + format).scrollIntoViewIfNeeded();
     await page.waitForTimeout(360);
     assert.equal(await page.evaluate(f => window[f].changes, format), 0);
+    const toolbar = page.frameLocator('#' + format + ' > iframe').frameLocator('iframe').first();
+    assert.equal(await toolbar.locator('#left-menu:visible, #right-menu:visible').count(), 0, format + ' panels hidden by default');
     if (format === 'docx') {
-      const toolbar = page.frameLocator('#docx > iframe').frameLocator('iframe').first();
       const picker = toolbar.locator('#slot-field-fontname');
       await picker.locator('button').first().click({ timeout: 3000 });
       await picker.locator('.font-item canvas').first().waitFor({ timeout: 3000 });
@@ -155,7 +156,22 @@ try {
       const box = await page.locator('#' + format).boundingBox();
       await page.mouse.click(box.x + 510, box.y + 345);
       await page.keyboard.press(format === 'xlsx' ? 'Control+Home' : 'Control+End');
-      await page.keyboard.type('NativeTest');
+      await page.keyboard.type('Native');
+      if (format === 'docx') {
+        const captured = await page.evaluate(() => {
+          const release = window.embedded.captureEditorResizeEscape(() => {
+            release();
+            window.docx.resizeCancelled = true;
+          });
+          return typeof release === 'function';
+        });
+        assert.ok(captured, 'The active embedded editor can cancel a resize without moving focus');
+        // A round trip on the same port lets the editor receive the start of the drag.
+        await page.evaluate(() => window.docx.instance.getSelection());
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => window.docx.resizeCancelled, null, { timeout: 3500 });
+      }
+      await page.keyboard.type('Test');
       if (format === 'xlsx') {
         await page.keyboard.press('Enter');
         await page.keyboard.press('ArrowUp');
@@ -243,6 +259,18 @@ try {
       await assert.rejects(page.evaluate(() => window.xlsx.instance.navigate({ sheet: 'Missing', range: 'A1' })), /selection-changed/);
       await assert.rejects(page.evaluate(() => window.xlsx.instance.navigate({ sheet: 'Sheet1', range: 'ZZZ99' })), /selection-changed/);
       report.formula = { range: range.range, text: range.text, formula: range.formula };
+    }
+    // Opening a ribbon tab can itself notify a change in the slide editor.
+    // Check the native View controls only after input and save assertions.
+    const toolbar = page.frameLocator('#' + format + ' > iframe').frameLocator('iframe').first();
+    await toolbar.locator('#view').click({ timeout: 3000 });
+    for (const side of ['left', 'right']) {
+      const panel = toolbar.locator('#' + side + '-menu');
+      const toggle = toolbar.locator('#slot-chk-' + side + 'menu');
+      await toggle.click({ timeout: 3000 });
+      await panel.waitFor({ state: 'visible', timeout: 3000 });
+      await toggle.click({ timeout: 3000 });
+      await panel.waitFor({ state: 'hidden', timeout: 3000 });
     }
   }
   assert.deepEqual(report.errors, []);

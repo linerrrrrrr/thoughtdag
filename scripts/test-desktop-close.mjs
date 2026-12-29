@@ -308,6 +308,7 @@ try {
 
   const saveFile = await openEditedDocument('save-and-close-profile');
   await saveFile.locator('[data-window-exit]').getByRole('button', { name: '关闭文件', exact: true }).click();
+  await saveFile.locator('[data-office-confirm-save]').waitFor();
   const saveAndExit = waitForExit(shell.process());
   await saveFile.locator('[data-office-confirm-save]').click();
   await saveAndExit;
@@ -324,6 +325,17 @@ try {
   const discard = dialog.getByRole('button', { name: '放弃更改并关闭', exact: true });
   const closeFile = dialog.getByRole('button', { name: '关闭文件', exact: true });
   assert.equal(await discard.count(), 0, 'Canvas-wide discard must not skip a document review');
+  // A background canvas write cannot freeze a separate document review.
+  await holdNextWrite(draft);
+  const beforeWrite = await closeFile.boundingBox();
+  await draft.evaluate(() => {
+    window.__store.getState().setSelectedNodeId('close-node');
+    window.storageState.flushQueuedCanvasWrites();
+  });
+  await draft.waitForFunction(() => window.releaseWrite && window.storageState.getLocalSaveStatus() === 'saving');
+  assert.ok(await closeFile.isEnabled(), 'Opening a per-file decision must not depend on an unrelated local write');
+  assert.equal(await discard.count(), 0);
+  assert.deepEqual(await closeFile.boundingBox(), beforeWrite, 'The pending write cannot move a document action under the pointer');
   await closeFile.click();
   const choice = draft.locator('[data-office-close-dialog]');
   await choice.waitFor();
@@ -332,12 +344,22 @@ try {
   await choice.waitFor({ state: 'detached' });
   await dialog.getByText(name, { exact: true }).waitFor();
   assert.equal(await draft.evaluate(async () => (await import('/src/lib/office-document-session.ts')).pendingOfficeSessions()[0].dirty), true);
+  assert.equal(await draft.evaluate(() => window.storageState.getLocalSaveStatus()), 'saving');
+  assert.equal(await discard.count(), 0);
+  await closeFile.hover();
+  await draft.evaluate(async () => {
+    window.releaseWrite();
+    await window.storageState.flushLocalSaves();
+  });
+  await draft.waitForFunction(() => window.storageState.getLocalSaveStatus() === 'saved');
+  assert.deepEqual(await closeFile.boundingBox(), beforeWrite, 'Completing a write must leave the pointer over the same document action');
   await closeFile.click();
+  await choice.locator('[data-office-discard]').waitFor();
   const fileClosed = waitForExit(shell.process());
   await choice.locator('[data-office-discard]').click();
   await fileClosed;
   shell = undefined;
-  console.log('PASS document review protects the draft on Escape and automatically closes after the final decision');
+  console.log('PASS independent document review during a pending write, Escape protecting the draft and automatic close after the final decision');
 
   // Only failed canvas writes allow a separate global discard decision.
   const failed = await openEditedDocument('write-failure-profile');

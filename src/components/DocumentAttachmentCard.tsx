@@ -6,24 +6,26 @@ import { isDocxDocument } from '../lib/document-copy';
 import { isViewerMode } from '../lib/viewer';
 import FileAttachmentHeader from './FileAttachmentHeader';
 import DocumentFreezeButton from './DocumentFreezeButton';
+import { StructureEntry } from './StructureEntry';
 import DocumentRichBody from './DocumentRichBody';
+import type { OfficeDocumentEditorProps } from './OfficeDocumentEditor';
 const OfficeDocumentEditor = lazy(() => import('./OfficeDocumentEditor'));
 const PdfDocumentView = lazy(() => import('./PdfDocumentView'));
 
-function DocumentAttachmentCard({ nodeId, attachment, fill, short, onRemove, onAnnotationEditingChange, onNativeEditingChange, actionsHost, nodeHeader }: {
+function DocumentAttachmentCard({ nodeId, attachment, fill, short, onRemove, onAnnotationEditingChange, onNativeEditingChange, actionsHost, nodeStatusHost, renderNodeTools }: {
   nodeId: string; attachment: Attachment; fill?: boolean; short?: boolean;
   onRemove: (nodeId: string, attachmentId: string) => void;
   onAnnotationEditingChange?: (attachmentId: string, active: boolean) => void;
   onNativeEditingChange?: (attachmentId: string, active: boolean) => void;
   actionsHost?: HTMLElement | null;
-  nodeHeader?: { statusHost: HTMLSpanElement | null; toolsHost: HTMLDivElement | null };
+  renderNodeTools?: OfficeDocumentEditorProps['renderNodeTools'];
+  nodeStatusHost?: HTMLSpanElement | null;
 }) {
   const t = useT();
   const cardRef = useRef<HTMLElement>(null);
   const [localStatus, setStatusHost] = useState<HTMLSpanElement | null>(null);
-  const [localTools, setToolsHost] = useState<HTMLDivElement | null>(null);
-  const statusHost = nodeHeader ? nodeHeader.statusHost : localStatus;
-  const toolsHost = nodeHeader ? nodeHeader.toolsHost : localTools;
+  const nodeHeader = nodeStatusHost !== undefined;
+  const statusHost = nodeHeader ? nodeStatusHost : localStatus;
   useEffect(() => {
     const card = cardRef.current;
     if (!card) return;
@@ -41,16 +43,16 @@ function DocumentAttachmentCard({ nodeId, attachment, fill, short, onRemove, onA
     onDoubleClick={event => event.stopPropagation()}>
     {!nodeHeader && <FileAttachmentHeader attachment={attachment} onRemove={() => onRemove(nodeId, attachment.id)} statusRef={setStatusHost}>
       {!isViewerMode && <DocumentFreezeButton nodeId={nodeId} attachment={attachment} />}
-      {short && !isViewerMode && attachment.type === 'application/pdf' && <div className="shrink-0 empty:hidden" ref={setToolsHost} />}
+      <StructureEntry nodeId={nodeId} file={attachment} />
     </FileAttachmentHeader>}
-    <Suspense fallback={<p className="text-control text-ink-faint">{t(isDocx ? 'richDocument.loading' : 'reader.loading')}</p>}>
+    <Suspense fallback={<p data-type-surface="material-control" data-node-control className="text-control text-ink-faint">{t(isDocx ? 'richDocument.loading' : 'reader.loading')}</p>}>
       {attachment.type === 'application/pdf'
-        ? <PdfDocumentView nodeId={nodeId} attachment={attachment} compact onEditingChange={active => onAnnotationEditingChange?.(attachment.id, active)} actionsHost={actionsHost} statusHost={statusHost} toolsHost={toolsHost} />
+        ? <PdfDocumentView nodeId={nodeId} attachment={attachment} compact onEditingChange={active => onAnnotationEditingChange?.(attachment.id, active)} actionsHost={actionsHost} statusHost={statusHost} />
         : nativeOffice
           ? <OfficeDocumentEditor nodeId={nodeId} attachment={attachment} compact readOnly={isViewerMode}
-            onEditingChange={onNativeEditingChange} actionsHost={actionsHost} statusHost={statusHost} />
+            onEditingChange={onNativeEditingChange} actionsHost={actionsHost} statusHost={statusHost} renderNodeTools={renderNodeTools} />
           : <>
-            {!isViewerMode && isDocx && <p className={`shrink-0 text-control text-ink-faint ${short ? 'truncate' : 'mb-3'}`}>{t('document.legacySource')}</p>}
+            {!isViewerMode && isDocx && <p data-type-surface="material-control" data-node-control className={`shrink-0 text-control text-ink-faint ${short ? 'truncate' : 'mb-3'}`}>{t('document.legacySource')}</p>}
             <div data-content-body data-document-body={attachment.id} className="min-h-0 flex-auto overflow-auto overscroll-contain nowheel nopan">
               <DocumentRichBody attachment={attachment} />
             </div>

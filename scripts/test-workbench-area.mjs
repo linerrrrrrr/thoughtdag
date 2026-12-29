@@ -20,6 +20,13 @@ function union(boxes, padding = 3) {
 
 try {
   const page = await browser.newPage({viewport:{width:1450,height:930}, reducedMotion:'reduce', locale:'zh-CN'});
+  // The track-only marquee below needs a lane narrower than its highlight.
+  // The full-width gradient covers the entire painted tick by design.
+  await page.addInitScript(() => {
+    if (new URLSearchParams(location.search).get('wb-example') === 'PageInspector') {
+      sessionStorage.setItem('wb:scenario:preferences:thoughtdag.overviewRuler', JSON.stringify({ style: 'number-line' }));
+    }
+  });
   await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:base.origin});
   await page.context().routeWebSocket(url => url.host === base.host && url.pathname === '/' && url.searchParams.has('token'), () => {});
   const errors = [];
@@ -125,6 +132,20 @@ try {
     assert.equal(await hoveredRows.count(),1);
   }
 
+  // A canvas may keep an offscreen node mounted. Check the location before
+  // and after the jump, independently of the renderer's culling strategy.
+  async function jumpToPart(target, jump) {
+    const visible = () => target.evaluateAll(items => items.some(el => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.left < innerWidth && r.right > 0 && r.top < innerHeight && r.bottom > 0;
+    }));
+    await focusScenario('agent');
+    assert.equal(await visible(),false,'The target must start outside the preview');
+    await jump.click();
+    await target.and(product.locator('[data-workbench-area-focused]')).waitFor();
+    assert.ok(await visible(),'The highlighted part must return to the preview');
+  }
+
   await product.locator('html[data-scenario-ready="true"]').waitFor();
   await mode.click();
   await shield.waitFor();
@@ -220,7 +241,14 @@ try {
   const composer = node('agent-ready').locator('.node-question-composer');
   await draw(union([await composer.boundingBox()],1));
   const composerRow = resultNamed('节点提问输入区');
-  await hoverPreview(composer);
+  const input = composer.locator('textarea');
+  await hoverPreview(input);
+  await checkHoveredRow(resultNamed('问题多行输入框'));
+  // The inner field owns its center. Target the actual padding to inspect
+  // the frame without accidentally picking its input or command bar.
+  const [frameBox, fieldBox] = await Promise.all([composer.boundingBox(), input.boundingBox()]);
+  assert.ok(fieldBox.y > frameBox.y + 1);
+  await page.mouse.move(frameBox.x + frameBox.width / 2, (frameBox.y + fieldBox.y) / 2);
   await checkHoveredRow(composerRow);
   await composerRow.getByRole('button',{name:'高亮节点提问输入区',exact:true}).click();
   await composer.and(focusedObject).waitFor();
@@ -391,19 +419,13 @@ try {
   await openCard(headerResult,'问答节点顶栏');
   assert.match(await headerResult.getByRole('link',{name:'查看「问答节点顶栏」的说明卡'}).getAttribute('href'), /parts-canvas--thought-node-header/);
   await cardToggle(headerResult,'问答节点顶栏',true).click();
-  await focusScenario('agent');
-  await header.waitFor({state:'detached'});
-  await headerJump.click();
-  await header.and(product.locator('[data-workbench-area-focused]')).waitFor();
+  await jumpToPart(header,headerJump);
   await focusScenario('conversation');
-  const details = node('survey-question').getByRole('button',{name:'查看详情',exact:true});
+  const details = node('survey-question').getByRole('button',{name:'节点操作',exact:true});
   await draw(union([await details.boundingBox()],1));
-  const detailJump = results.getByRole('button',{name:'定位到节点阅读入口 · 查看详情',exact:true});
+  const detailJump = results.getByRole('button',{name:'定位到顶栏操作区 · 节点操作',exact:true});
   await detailJump.waitFor();
-  await focusScenario('agent');
-  await details.waitFor({state:'detached'});
-  await detailJump.click();
-  await details.and(product.locator('[data-workbench-area-focused]')).waitFor();
+  await jumpToPart(details,detailJump);
   await operate.click();
   assert.equal(await shield.count(),0);
 

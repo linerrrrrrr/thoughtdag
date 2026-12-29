@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { assertControlLayout, assertVisibleFocus } from './fixtures/control-layout.mjs';
 
 const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:5175';
 const candidates = process.platform === 'win32'
@@ -28,12 +29,18 @@ const request = { id: 'approval-1', kind: 'confirm', toolName: 'codex', name: 'c
   reason: '需要读取工作区以外的文件。', arguments: null, rule: 'codex:cmd:fixture', channel: { runId: 'fixture-run' }, askedAt: new Date().toISOString() };
 const node = page.locator('.react-flow__node[data-id="approval-ui"]');
 const card = scope => scope.locator('[data-codex-approval]');
+const menu = page.locator('[data-approval-menu]');
+const verifyMenu = async (root, scenario) => {
+  await menu.waitFor();
+  assert.equal(await root.locator('[data-approval-options]').getAttribute('aria-controls'), await menu.getAttribute('id'));
+  await assertControlLayout(menu, scenario, { required: ['[data-approval-allow-session]', 'button:first-child'] });
+};
 const patch = async approval => page.evaluate(approval => window.__store.setState(state => ({
   nodes: state.nodes.map(n => n.id === 'approval-ui' ? { ...n, data: { ...n.data, pendingApprovals: [approval] } } : n),
 })), approval);
 try {
-  await page.goto(appUrl, { waitUntil: 'networkidle' });
-  await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf);
+  await page.goto(appUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf, null, { timeout: 60000 });
   await page.evaluate(async approval => {
     const { useUiStore } = await import('/src/lib/ui-store.ts');
     useUiStore.getState().setTutorialOpen(false);
@@ -68,12 +75,47 @@ try {
   await node.screenshot({ path: `${outputDir}/node-dark-zoomed.png` });
   await canvasCard.locator('[data-approval-options]').click();
   assert.equal(await canvasCard.locator('[data-approval-options]').getAttribute('aria-expanded'), 'true');
+  await verifyMenu(canvasCard, 'Zoomed canvas approval');
   await page.keyboard.press('Escape');
-  await page.evaluate(() => window.__rf.setViewport({ x: 180, y: 90, zoom: 1 }, { duration: 0 }));
+  const trigger = canvasCard.locator('[data-approval-options]');
+  const resize = async (width, height, zoom) => {
+    await page.evaluate(([width, height, zoom]) => {
+      const store = window.__store.getState();
+      store.setNodes(store.nodes.map(n => n.id === 'approval-ui' ? { ...n, width, height: height ?? undefined } : n));
+      window.__rf.setViewport({ x: 180, y: 90, zoom }, { duration: 0 });
+    }, [width, height, zoom]);
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  };
+  for (const dims of [[365,365,1], [330,258,1.16], [315,240,.8], [255,240,1], [510,372,1]]) {
+    await resize(...dims);
+    await trigger.click();
+    await verifyMenu(canvasCard, 'Fixed canvas approval ' + dims);
+    // A short, nested scroller must not crop the first choice or the keyboard focus.
+    await page.keyboard.press('Tab');
+    await assertVisibleFocus(menu.getByRole('button').first(), 'First scope ' + dims);
+    await page.keyboard.press('ArrowDown');
+    await assertVisibleFocus(menu.locator('[data-approval-allow-session]'), 'Next scope ' + dims);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+    await assertVisibleFocus(trigger, 'Restore scope trigger ' + dims);
+    await assertControlLayout(canvasCard.locator('[data-action-group]'), 'Split decision ' + dims, {
+      singleRow: 'button', required: ['[data-approval-options]', '[data-approval-allow]', '[data-approval-reject]'],
+    });
+    assert.deepEqual(await page.evaluate(() => window.__approvalCalls), []);
+  }
+  await trigger.click();
+  await verifyMenu(canvasCard, 'Before scrolling away');
+  await node.locator('[data-continuous-reading]').evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await menu.waitFor({ state: 'detached' });
+  assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(await page.evaluate(() => window.__approvalCalls), []);
+  await resize(440, null, 1);
+  console.log('PASS: nested reading panes, zoom, scope visibility, keyboard navigation and dismissal');
   console.log('PASS: native-style request, separate reason, and complete expandable command on canvas');
 
   await canvasCard.locator('[data-approval-options]').click();
-  assert.match(await canvasCard.locator('[data-approval-session-scope]').innerText(), /本对话/);
+  await verifyMenu(canvasCard, 'Canvas scope');
+  assert.match(await menu.locator('[data-approval-session-scope]').innerText(), /本对话/);
   await canvasCard.screenshot({ path: `${outputDir}/node-dark-options.png` });
   assert.deepEqual(await page.evaluate(() => window.__approvalCalls), []);
   await canvasCard.locator('.codex-approval-title').click();
@@ -88,7 +130,7 @@ try {
   assert.equal(await canvasCard.locator('[data-approval-options]').getAttribute('aria-expanded'), 'false');
   assert.deepEqual(await page.evaluate(() => window.__approvalCalls), []);
   await canvasCard.locator('[data-approval-options]').click();
-  await canvasCard.locator('[data-approval-allow-session]').click();
+  await menu.locator('[data-approval-allow-session]').click();
   assert.deepEqual(await page.evaluate(() => window.__approvalCalls), [['fixture-run', 'approval-1', { confirmed: true, scope: 'session' }]]);
   assert.equal(await canvasCard.locator('[data-approval-allow]').isDisabled(), true);
   console.log('PASS: menu dismissal never authorizes; session choice sends the existing explicit scope once');
@@ -116,7 +158,8 @@ try {
   await panelCard.getByText('Edit files', { exact: true }).waitFor({ state: 'visible' });
   assert.match(await panelCard.innerText(), /Edit files[\s\S]*Allow these file changes/);
   await panelCard.locator('[data-approval-options]').click();
-  assert.match(await panelCard.locator('[data-approval-session-scope]').innerText(), /subsequent file edits/);
+  await verifyMenu(panelCard, 'Narrow panel scope');
+  assert.match(await menu.locator('[data-approval-session-scope]').innerText(), /subsequent file edits/);
   const dimensions = await panelCard.evaluate(element => ({ client: element.clientWidth, scroll: element.scrollWidth }));
   assert.ok(dimensions.scroll <= dimensions.client + 1, JSON.stringify(dimensions));
   await panelCard.screenshot({ path: `${outputDir}/panel-light-narrow-options.png` });

@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useStore } from '../../store';
 import { useUiStore } from '../../lib/ui-store';
 import { draftExecutionModels, ensureAgentsFresh, useModels } from '../../lib/use-models';
-import { catalogModel } from '../../lib/model-sources';
+import { catalogModel, headerModelParts } from '../../lib/model-sources';
 import { AGENT_RUNTIMES, runtimeOf } from '../../lib/agents/agent-runtime';
 import { isInterruptedResponse, modelExecutionKind, nodeExecutionKind, resolveNodeModel } from '../../lib/node-execution';
 import { useQuestionExecutionDraft } from '../../lib/use-question-execution-draft';
@@ -63,14 +63,23 @@ function answerExecution(data: Partial<ThoughtData>) {
   return { kind: 'unknown' };
 }
 
-export function NodeExecutionBadge({ data }: { data: Partial<ThoughtData> }) {
+export function NodeExecutionBadge({ data, parts }: { data: Partial<ThoughtData>; parts?: ReturnType<typeof headerModelParts> }) {
   const t = useT();
-  const { kind, runtime } = !data.isLoading && (data.response || data.responses?.length)
-    ? answerExecution(data) : { kind: nodeExecutionKind(data), runtime: runtimeOf(data.model) ?? data.agentSession?.runtime };
-  return <span className="text-meta text-ink-muted shrink-0" data-node-execution-kind={kind}>
-    {kind === 'legacy-agent' && runtime ? AGENT_RUNTIMES[runtime].label : t(kind === 'unknown' ? 'insight.usageUnrecorded'
-      : kind === 'material' ? 'nodeExecution.fromMaterial' : kind === 'assistant' ? 'nodeExecution.assembled'
-      : kind === 'api' ? isLocalChat(data.generatedBy?.[data.responseIndex ?? 0] ?? data.model) ? 'nodeExecution.chat' : 'nodeExecution.api'
-      : kind === 'codex' ? 'nodeExecution.codex' : 'nodeExecution.legacy')}
+  const saved = !data.isLoading && !!(data.response || data.responses?.length);
+  const liveModel = data.isLoading ? data.liveGeneration?.model : undefined;
+  const model = saved ? data.generatedBy?.[data.responseIndex ?? 0] : liveModel ?? data.model;
+  const { kind, runtime } = saved ? answerExecution(data)
+    : liveModel ? { kind: modelExecutionKind(liveModel), runtime: runtimeOf(liveModel) }
+    : { kind: nodeExecutionKind(data), runtime: runtimeOf(data.model) ?? data.agentSession?.runtime };
+  if (kind === 'unknown') return null;
+  const mode = kind === 'api' ? 'Chat' : kind === 'codex' || (kind === 'legacy-agent' && runtime) ? 'Agent' : undefined;
+  const info = parts ?? (mode && model ? headerModelParts(model) : undefined);
+  const source = info?.mode === mode ? info?.source : kind === 'codex' ? AGENT_RUNTIMES.codex.label
+    : kind === 'legacy-agent' && runtime ? AGENT_RUNTIMES[runtime].label : undefined;
+  return <span className="text-meta shrink-0 font-semibold text-ink"
+    data-node-execution-kind={kind} data-execution-mode={mode}>
+    {mode ? <>{source && <span className="node-execution-source">{source} </span>}{mode}</>
+      : t(kind === 'material' ? 'nodeExecution.fromMaterial'
+        : kind === 'assistant' ? 'nodeExecution.assembled' : 'nodeExecution.legacy')}
   </span>;
 }

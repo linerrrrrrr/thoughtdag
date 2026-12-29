@@ -55,7 +55,8 @@ export interface NodeSlice {
   deleteNode: (nodeId: string) => void;
   deleteEdges: (edgeIds: string[]) => void;
   editResponse: (nodeId: string, response: string) => void;
-  toggleCollapse: (nodeId: string) => void;
+  /** A direct control supplies its intended result. Shortcuts toggle the active zoom tier. */
+  toggleCollapse: (nodeId: string, options?: { tier: import('../lib/semantic-zoom-state').ZoomTier; collapsed?: boolean }) => void;
   setEditing: (nodeId: string, editing: boolean, surface?: 'canvas' | 'panel') => void;
   setEditingResponse: (nodeId: string, editing: boolean, surface?: 'canvas' | 'panel') => void;
   duplicateNode: (nodeId: string) => void;
@@ -112,7 +113,6 @@ export interface NodeSlice {
 
 export interface AddQuestionOptions {
   parentId?: string;
-  anchor?: ThoughtNode['data']['anchor'];
   preserveSelection?: boolean;
   /** Called once after inserting the question, before generation starts. */
   onCreated?: (nodeId: string) => void;
@@ -160,16 +160,19 @@ export interface AttachmentSlice {
   toggleExcludeAttachment: (nodeId: string, attachmentId: string, ancestorExcluded?: boolean) => void;
   /** Hand a node's tool record downstream, or keep it on the node: every tool step at once. */
   setToolRecordForwarded: (nodeId: string, forward: boolean) => void;
+  setReasoningForwarded: (nodeId: string, forward: boolean) => void;
   setAttachmentRenderMode: (nodeId: string, attachmentId: string, mode: 'full' | 'text-only') => void;
   setAttachmentData: (nodeId: string, attachmentId: string, data: Partial<Attachment>) => void;
   getInheritedAttachments: (nodeId: string) => { attachment: Attachment; sourceNodeId: string; sourceQuestion: string; excludedByAncestor: boolean }[];
 }
 
 export type StoreState = HistorySlice & NodeSlice & LlmSlice & HighlightSlice & AttachmentSlice & ReplaySlice & EventSlice & {
+  readingRecords: import('../lib/reading/model').ReadingRecords;
   queueEntries: PromptQueueEntries;
   queueResources: PromptQueueResources;
   setMeasuredNodes: (nodes: ThoughtNode[]) => void;
   measurementRevision: number;
 };
 
-export type PersistedState = { nodes: ThoughtNode[]; edges: ThoughtEdge[]; events?: CanvasEvent[]; lastNodeNumber?: number; promptQueues?: PromptQueueSave };
+export type PersistedState = { nodes: ThoughtNode[]; edges: ThoughtEdge[]; events?: CanvasEvent[]; lastNodeNumber?: number; promptQueues?: PromptQueueSave;
+  readingRecords?: import('../lib/reading/model').ReadingRecords };

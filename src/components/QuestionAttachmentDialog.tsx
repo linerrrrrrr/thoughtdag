@@ -42,7 +42,7 @@ export function ImageDialog({ name, attachment, imageUrl, onClose, onCancel, nav
   useDismissableLayer({ open: true, refs: [backdrop], modal: true, priority: 50,
     onDismiss: reason => { if (reason === 'escape') onCancel?.(); onClose(); } });
 
-  return createPortal(<div ref={backdrop} className="question-attachment-backdrop nodrag nopan nowheel"
+  return createPortal(<div ref={backdrop} data-scrim="viewport" data-scrim-light="dim" className="question-attachment-backdrop nodrag nopan nowheel"
     data-type-surface="portal" data-cursor="neutral" data-export-omit="attachment"
     onKeyDown={event => {
       if (!navigation || event.nativeEvent.isComposing || event.keyCode === 229 || originalWidth) return;

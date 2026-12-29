@@ -13,36 +13,13 @@
 
 import { streamText, generateText, tool, stepCountIs } from 'ai';
 import { z } from 'zod';
-import { apiCatalogModel, apiProviderCatalog, parseApiConnectionModelId } from '../../runtime/api-model-sources.mjs';
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-
-// No output cap is sent: providers apply their own defaults, and a cap
-// larger than a model's allowed max makes some upstreams reject outright.
-const isOpenRouter = (baseURL) => /openrouter\.ai/i.test(String(baseURL));
-
-// ── per-request provider registry (mirror of server.mjs providerEntries) ──
-function providerEntries(providers) {
-  return apiProviderCatalog(providers, (provider, baseURL, name) => {
-    const make = createOpenAICompatible({
-      name: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-      apiKey: provider.apiKey || 'none',
-      baseURL,
-    });
-    const extra = isOpenRouter(baseURL)
-      ? { providerOptions: { openrouter: { reasoning: { enabled: true } } } }
-      : {};
-    return model => ({
-      vision: model.vision,
-      model: () => make(model.id), ...extra,
-      ...(isOpenRouter(baseURL) ? { online: () => make(`${model.id}:online`) } : {}),
-    });
-  });
-}
+import { apiCatalogModel, apiReasoning, parseApiConnectionModelId } from '../../runtime/api-model-sources.mjs';
+import { providerEntries, turnOptions } from '../../runtime/api-model-adapter.mjs';
 
 function resolveModel(modelId, hasImages, providers) {
   const { entries: reg, aliases } = providerEntries(providers);
   const routed = parseApiConnectionModelId(modelId);
-  const pickedId = routed ? modelId : aliases.get(modelId) ?? Object.keys(reg)[0];
+  const pickedId = routed ? modelId : aliases.get(modelId) ?? (!modelId ? Object.keys(reg)[0] : undefined);
   const entry = reg[pickedId];
   if (!entry) return null;
   // vision reroute carries its provenance (mirror of server.mjs) — only a
@@ -253,6 +230,8 @@ async function handleStream(body) {
     return json({ error }, 503);
   }
   const { entry, id: actualModelId, reroutedFrom } = resolved;
+  const effort = !reroutedFrom && entry.efforts?.includes(body.effort) ? body.effort : undefined;
+  const options = turnOptions(entry, effort);
 
   const enc = new TextEncoder();
   const upstream = new AbortController();
@@ -325,7 +304,7 @@ async function handleStream(body) {
           abortSignal,
           system: prompt.system,
           messages: prompt.messages,
-          providerOptions: entry.providerOptions,
+          providerOptions: options,
           tools,
           // No smoothStream here: its per-word re-chunking multiplies the
           // delta count ~10\u00d7 \u2014 pure CPU cost on Workers with no upside once
@@ -374,7 +353,7 @@ async function handleStream(body) {
         if (useOnline && emittedChars === 0) {
           const retry = streamText({
             model: entry.model(), system: prompt.system, messages: prompt.messages,
-            providerOptions: entry.providerOptions, abortSignal,
+            providerOptions: options, abortSignal,
           });
           finalPass = retry;
           for await (const part of retry.fullStream) {
@@ -406,7 +385,7 @@ async function handleStream(body) {
                   'Analyze rather than list; cite sources inline as [n] using the numbers above; if the results are not relevant, say so and answer from your own knowledge.',
               },
             ],
-            providerOptions: entry.providerOptions,
+            providerOptions: options,
           });
           finalPass = synth;
           for await (const part of synth.fullStream) {
@@ -426,7 +405,7 @@ async function handleStream(body) {
         }
         if (sources.length > 0) write({ sources });
         const usage = await result.totalUsage;
-        write({ model: actualModelId, usage, finishReason });
+        write({ model: actualModelId, effort, usage, finishReason });
       } catch (err) {
         if (abortSignal.aborted) return;
         flushBuf(); // deliver whatever was buffered before the failure
@@ -444,7 +423,7 @@ async function handleStream(body) {
                 abortSignal,
                 system: plainPrompt.system,
                 messages: plainPrompt.messages,
-                providerOptions: original.entry.providerOptions,
+                providerOptions: turnOptions(original.entry, body.effort),
               });
               for await (const part of rescue.fullStream) {
                 if (part.type === 'text-delta') push('text', part.text);
@@ -526,6 +505,7 @@ async function handleProbeModels(body) {
     const models = list.map((m) => ({
       // Google's OpenAI-compat layer prefixes ids with "models/" — strip it
       id: (m.id ?? m.name)?.replace?.(/^models\//, ''),
+      ...apiReasoning(m, baseURL),
       ...(typeof m.created === 'number' ? { created: m.created } : {}),
       ...(m.architecture?.input_modalities ? { vision: m.architecture.input_modalities.includes('image') } : {}),
       ...(typeof m.context_length === 'number' ? { contextLength: m.context_length } : {}),

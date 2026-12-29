@@ -12,6 +12,7 @@ import { uiRect, uiViewport } from '../../lib/ui-scale';
 import { displayedCodexThreadId } from '../../lib/codex-thread-link';
 import { openOriginalCodexThread } from '../../lib/source-navigation';
 import { confirmNodeDeletion } from '../../lib/node-deletion';
+import { StructureEntry } from '../StructureEntry';
 
 // The reading header keeps the model and menu; answer actions live below the prose.
 
@@ -76,7 +77,7 @@ export default function HeaderActions({ nodeId, isLoading }: { nodeId: string; i
           onClick={() => stopGeneration(nodeId)}
           data-agent-stop
           aria-label={t('actions.stop')}
-          className="text-white bg-danger-action hover:bg-danger-action-strong rounded-control w-8 h-8 flex items-center justify-center transition-colors"
+          data-button="danger" data-icon-only className="transition-colors"
         >
           <Square size={12} strokeWidth={1.75} fill="currentColor" />
         </button>
@@ -90,6 +91,8 @@ export default function HeaderActions({ nodeId, isLoading }: { nodeId: string; i
         </button>
         {menuOpen && (
           <div id="node-details-more-menu" data-focus-more-menu className="absolute right-0 top-full mt-1 bg-card border border-line rounded-overlay shadow-lg py-1 w-[210px] z-30 animate-fade-in">
+            <StructureEntry nodeId={nodeId} data={nodeData} label className={menuItem}
+              restoreFocusRef={menuButtonRef} onOpen={() => setMenuOpen(false)} />
             {threadId && <button type="button" className={menuItem} onClick={() => { setMenuOpen(false); void openOriginalCodexThread(threadId); }}>
               <ExternalLink size={15} strokeWidth={1.75} /> {t('ctx.openCodexThread')}
             </button>}

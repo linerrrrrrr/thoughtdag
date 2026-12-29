@@ -65,6 +65,118 @@ async function drag(root, from, to) {
   await page.mouse.move(b.x, b.y, { steps: 20 }); await page.mouse.up();
 }
 
+const selectedText = async () => normalize(await page.evaluate(() => window.getSelection().toString()));
+const excerpt = page.locator('[data-reader-clip-markdown]');
+
+// Sweep a fixed column. The only legal selections end at that column on
+// either side of the gap. A jump can disappear on the very next mousemove.
+async function checkGap(root, upper, lower, reverse) {
+  const [first, last] = reverse ? [lower, upper] : [upper, lower];
+  const start = reverse ? 35 : 8, column = 21;
+  const anchor = await point(root, ...first, start);
+  const a = await point(root, ...first, column), b = await point(root, ...last, column);
+  const sameLine = offset => normalize(lineText(...first).slice(Math.min(start, offset), Math.max(start, offset)));
+  const before = sameLine(column);
+  const after = normalize(lineText(...upper).slice(reverse ? column : start)
+    + lineText(...lower).slice(0, reverse ? start : column));
+  const pageBreak = first[0] !== last[0];
+  const label = `${root === reader ? 'reader' : 'canvas'} ${pageBreak ? 'page' : 'line'} gap ${reverse ? 'up' : 'down'}`;
+  let gap = (a.y + b.y) / 2;
+  if (pageBreak) {
+    const sheet = n => root.locator(`[data-pdf-page][data-page="${n}"]`).boundingBox();
+    const top = await sheet(upper[0]), bottom = await sheet(lower[0]);
+    gap = (top.y + top.height + bottom.y) / 2;
+  }
+
+  async function cross(from, to, initial, expected) {
+    let current = initial;
+    // The next page may have a different width. Change x only inside the gutter.
+    for (const [x, y0, y1] of [[from.x, from.y, gap], [to.x, gap, to.y]]) {
+      const steps = Math.ceil(Math.abs(y1 - y0));
+      for (let i = 1; i <= steps; i++) {
+        const y = y0 + (y1 - y0) * i / steps;
+        await page.mouse.move(x, y);
+        const text = await selectedText();
+        if (y0 === gap && text === expected) current = expected;
+        assert.equal(text, current, `${label} at y=${y.toFixed(2)}`);
+      }
+      if (y1 === gap) {
+        await page.waitForTimeout(120);
+        assert.equal(await selectedText(), initial, label + ' moved while paused');
+      }
+    }
+    assert.equal(current, expected, label + ' must resume on the printed glyph');
+  }
+
+  await page.mouse.move(anchor.x, anchor.y);
+  await page.mouse.down();
+  try {
+    const count = Math.abs(column - start);
+    for (let i = 1; i <= count; i++) {
+      await page.mouse.move(anchor.x + (a.x - anchor.x) * i / count, a.y);
+      assert.equal(await selectedText(), sameLine(start + Math.sign(column - start) * i), label);
+    }
+    await cross(a, b, before, after);
+    if (!pageBreak) {
+      await cross(b, a, after, before);
+      await cross(a, b, before, after);
+    }
+  } finally { await page.mouse.up(); }
+  assert.equal(await selectedText(), after, label + ' changed on release');
+  if (root === reader) await excerpt.waitFor();
+  const margin = await point(root, ...first, -2);
+  await page.mouse.click(margin.x, margin.y);
+  assert.equal(await selectedText(), '', label + ' blank click must clear the previous selection');
+  if (root === reader) await excerpt.waitFor({ state: 'hidden' });
+}
+
+async function checkDragPath(root) {
+  for (const reverse of [false, true]) {
+    await checkGap(root, [1, 6], [1, 7], reverse);
+    await checkGap(root, [1, pages[0].lines - 1], [2, 0], reverse);
+  }
+  // A press on blank paper must not anchor a selection at a hidden line break.
+  const blank = await point(root, 1, 6.5, -2), target = await point(root, 1, 7, 21);
+  await page.mouse.move(blank.x, blank.y);
+  await page.mouse.down();
+  try {
+    for (let i = 1; i <= 12; i++) {
+      await page.mouse.move(blank.x + (target.x - blank.x) * i / 12, blank.y + (target.y - blank.y) * i / 12);
+      assert.equal(await selectedText(), '', 'Dragging from the margin must not pick an unrelated anchor');
+    }
+  } finally { await page.mouse.up(); }
+  console.log('PASS', root === reader ? 'reader' : 'zoomed canvas', 'continuous forward and reverse PDF drag, line and page gaps, blank clicks and starts');
+}
+
+// Release beyond the last glyph without touching the next line.
+async function dragPastLineEnd(root) {
+  const full = lineText(1, 6).length;
+  const from = await point(root, 1, 6, 8), tail = await point(root, 1, 6, full - .25);
+  const gap = await point(root, 1, 6.45, full + 3);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(tail.x, tail.y, { steps: 10 });
+    const expected = normalize(lineText(1, 6).slice(8));
+    assert.equal(await selectedText(), expected);
+    for (let i = 1; i <= 6; i++) {
+      await page.mouse.move(tail.x + (gap.x - tail.x) * i / 6, tail.y + (gap.y - tail.y) * i / 6);
+      assert.equal(await selectedText(), expected, 'Moving into the blank area after a line must not select extra text');
+    }
+  } finally { await page.mouse.up(); }
+}
+
+async function checkPenRelease(root) {
+  const count = (await marks()).length;
+  await dragPastLineEnd(root);
+  const added = (await marks()).slice(count);
+  assert.equal(added.length, 1);
+  checkSelection(added[0], 1, 6, 8, 6, lineText(1, 6).length);
+  await page.evaluate(() => window.__store.getState().undo());
+  assert.equal((await marks()).length, count);
+  console.log('PASS', root === reader ? 'reader' : 'canvas', 'pen released in blank space saves just the selected glyphs');
+}
+
 // Full interior lines, partial endpoints and whitespace between baselines all have independent expected bounds.
 function checkSelection(mark, pageNo, firstLine, start, lastLine, end) {
   const { width, height } = pages[pageNo - 1];
@@ -90,7 +202,8 @@ function checkSelection(mark, pageNo, firstLine, start, lastLine, end) {
 }
 
 try {
-  await page.goto(appUrl, { waitUntil: 'domcontentloaded' });
+  // The first navigation may also compile the app on an isolated Vite server.
+  await page.goto(appUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.waitForFunction(() => window.__rf && window.__store?.persist.hasHydrated());
   // Hold just this fixture page's text request. The bitmap must already be
   // readable while selection is still waiting for the worker.
@@ -173,6 +286,7 @@ try {
       && Math.abs(card.top - flow.top - camera.y - position.y * camera.zoom) < 1
       && Math.abs(card.width - width * camera.zoom) < 1;
   }, { camera, position: node.position, width: node.width });
+  await checkDragPath(compact);
   const canvasPen = compact.locator('[data-pdf-mode="highlight"]');
   await drag(compact, [1, 0, 7], [1, 0, 19]);
   assert.equal((await marks()).length, 0, 'Reading a passage does not annotate it');
@@ -183,6 +297,7 @@ try {
   await page.evaluate(() => window.__store.getState().undo());
   assert.equal((await marks()).length, 0);
   console.log('PASS canvas PDF selection before the first pen click and one-step undo');
+  await checkPenRelease(compact);
   await drag(compact, [1, 4, 36], [1, 0, 24]);
   await page.waitForFunction(() => window.__store.getState().nodes[0].data.attachments[0].pdfAnnotations?.length === 1);
   checkSelection((await marks())[0], 1, 0, 24, 4, 36);
@@ -190,34 +305,34 @@ try {
 
   await page.evaluate(() => window.__ui.getState().setReaderNodeId('pdf-geometry', { attachmentId: 'pdf-geometry-att' }));
   const readerPen = reader.locator('[data-pdf-mode="highlight"]');
-  const quoteInput = page.locator('[data-reader-askbar] textarea');
   await readerPen.waitFor();
+  await checkDragPath(reader);
   await drag(reader, [1, 0, 7], [2, 2, 25]);
-  await quoteInput.waitFor();
-  await quoteInput.fill('Pending question');
+  await excerpt.waitFor();
   await page.evaluate(() => window.getSelection().removeAllRanges());
   await readerPen.click();
   assert.equal(await readerPen.getAttribute('aria-pressed'), 'true');
-  assert.equal(await quoteInput.count(), 0);
-  assert.equal(await reader.locator('[data-pdf-comment-editor]').count(), 0);
+  assert.equal(await excerpt.count(), 0);
+  assert.equal(await page.locator('[data-pdf-comment-editor]').count(), 0);
   const selected = (await marks()).slice(1);
   assert.equal(selected.length, 2);
-  assert.ok(selected.every(item => !item.commentGroupId && item.kind === 'highlight'));
+  assert.ok(selected.every(item => !item.comment && item.kind === 'highlight'));
+  assert.ok(selected[0].commentGroupId && selected[0].commentGroupId === selected[1].commentGroupId,
+    'The two page fragments share a target without opening a comment');
   checkSelection(selected[0], 1, 0, 7, 11, lineText(1, 0).length);
   checkSelection(selected[1], 2, 0, 0, 2, 25);
   await page.evaluate(() => window.__store.getState().undo());
   assert.equal((await marks()).length, 1);
   await reader.locator('[data-pdf-mode="read"]').click();
-  // Lines 0–4 still belong to the saved annotation, whose click opens its editor.
+  // Lines 0–4 still belong to the saved annotation.
   await drag(reader, [1, 6, 4], [1, 6, 12]);
-  await quoteInput.waitFor();
-  assert.equal(await quoteInput.inputValue(), 'Pending question');
-  await quoteInput.fill('');
-  await quoteInput.press('Escape');
-  await quoteInput.waitFor({ state: 'hidden' });
+  await excerpt.waitFor();
+  await page.keyboard.press('Escape');
+  await excerpt.waitFor({ state: 'hidden' });
   await readerPen.click();
-  assert.equal((await marks()).length, 1, 'Dismissed quotes cannot be applied later');
-  console.log('PASS cross-page quote survives focus until pen click, Escape expires the selection and keeps the draft');
+  assert.equal((await marks()).length, 1, 'Dismissed selections cannot be applied later');
+  console.log('PASS cross-page selection survives until pen click and Escape dismisses the selection');
+  await checkPenRelease(reader);
   await drag(reader, [1, 0, 7], [2, 2, 25]);
   const cross = (await marks()).slice(1);
   assert.equal(cross.length, 2);
@@ -229,30 +344,50 @@ try {
   await reader.locator('[data-pdf-mode="read"]').click();
   await page.evaluate(() => window.__store.getState().undo());
   assert.equal((await marks()).length, 1, 'One undo removes the entire cross-page drag');
-  // The clip inherits the existing Markdown width and must clear the far obstacle.
+  await dragPastLineEnd(reader);
+  await excerpt.click();
+  const clipped = await page.evaluate(() => window.__store.getState().nodes.find(n => n.data.stepKind === 'markdown').data);
+  assert.equal(clipped.anchor.page, 1);
+  assert.equal(clipped.anchor.additionalPages?.length ?? 0, 0);
+  assert.equal(normalize(clipped.question), normalize(checkSelection(clipped.anchor, 1, 6, 8, 6, full)));
+  await page.evaluate(() => window.__store.getState().undo());
+  assert.equal(await page.evaluate(() => window.__store.getState().nodes.length), 1);
+  console.log('PASS releasing in the gap after a line clips only that line and its source rectangles');
+  // The last 60 canvas units of a new 800-wide clip intersect the wider existing note.
   await page.evaluate(() => {
     const { nodes } = window.__store.getState();
-    const obstacle = { ...nodes[0], id: 'clip-obstacle', position: { x: 1900, y: 100 }, width: 1000, height: 400,
+    const obstacle = { ...nodes[0], id: 'clip-obstacle', position: { x: 1700, y: 100 }, width: 1000, height: 400,
       data: { ...nodes[0].data, stepKind: 'markdown', question: 'Obstacle', attachments: [] } };
     window.__store.setState({ nodes: [...nodes, obstacle] });
   });
   await drag(reader, [1, 0, 7], [2, 2, 25]);
-  await page.locator('[data-reader-clip-markdown]').click();
+  await excerpt.click();
   const { data: note, width, position } = await page.evaluate(() => window.__store.getState().nodes.find(n => n.data.stepKind === 'markdown' && n.id !== 'clip-obstacle'));
-  assert.equal(width, 1000);
+  assert.equal(width, 800);
   assert.deepEqual(position, { x: 960, y: 524 }, 'Clipped Markdown node clears the obstacle with its actual width');
   assert.equal(normalize(note.question), normalize(prefix + suffix));
+  assert.equal(note.anchor.attId, attachment.id);
   checkSelection(note.anchor, 1, 0, 7, 11, full);
   assert.equal(note.anchor.additionalPages.length, 1);
   checkSelection(note.anchor.additionalPages[0], 2, 0, 0, 2, 25);
   assert.equal(await reader.locator('[data-page="2"] [data-anchor-bubble]').count(), 1);
   console.log('PASS excerpt anchors retain all lines and the source page of each rectangle');
 
-  await reader.locator('[data-pdf-mode="comment"]').click();
+  const commentTool = reader.locator('[data-pdf-mode="comment"]');
+  const editor = page.locator('[data-pdf-comment-editor]');
+  await commentTool.click();
   await drag(reader, [1, 0, 7], [2, 2, 25]);
-  const editor = reader.locator('[data-pdf-comment-editor]');
-  assert.equal(normalize(await editor.locator('blockquote').innerText()), normalize(prefix + suffix));
-  assert.equal((await marks()).length, 1, 'Comment drag creates a draft');
+  assert.equal(await editor.count(), 0, 'A drag in comment mode cannot make a new highlight or comment');
+  assert.equal((await marks()).length, 1);
+  await readerPen.click();
+  await drag(reader, [1, 0, 7], [2, 2, 25]);
+  const group = (await marks()).slice(1);
+  assert.equal(group.length, 2);
+  await commentTool.click();
+  await reader.locator(`[data-pdf-annotation="${group[0].id}"]`).last().click();
+  await editor.waitFor();
+  assert.equal(await editor.locator('blockquote').count(), 0);
+  assert.equal((await marks()).length, 3, 'A comment reuses the highlighted passage');
   await editor.locator('textarea').fill('跨页评论');
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await editor.waitFor({ state: 'hidden' });
@@ -281,37 +416,21 @@ try {
     const expected = mark.rects.flat();
     written.rects.flat().forEach((value, i) => assert.ok(Math.abs(value - expected[i]) < 1e-6));
   }
-  await reader.locator(`[data-pdf-comment-pin="${saved[1].id}"]`).click();
-  assert.equal(normalize(await editor.locator('blockquote').innerText()), normalize(prefix + suffix));
-  await editor.locator('[data-pdf-delete-annotation]').click();
+  await reader.locator(`[data-pdf-annotation="${saved[1].id}"]`).last().click();
+  const preview = page.locator('[data-pdf-comment-preview]');
+  assert.equal(await preview.locator('p').innerText(), '跨页评论');
+  assert.equal(await editor.count(), 0);
+  await preview.locator('[data-pdf-delete-comment]').click();
+  await preview.waitFor({ state: 'detached' });
+  assert.ok((await marks()).slice(1).every(mark => !mark.comment));
+  assert.equal((await marks()).length, 3, 'Deleting a comment keeps its highlight');
+  await reader.locator('[data-pdf-mode="erase"]').click();
+  await reader.locator(`[data-pdf-annotation="${saved[1].id}"]`).last().click();
+  assert.equal(await editor.count(), 0);
   assert.equal((await marks()).length, 1);
   await page.evaluate(() => window.__store.getState().undo());
   assert.equal((await marks()).length, 3);
   console.log('PASS a cross-page comment saves, reopens from page two, deletes, and undoes as one comment');
 
-  // Select a fresh passage, with a different start and end, for a source-linked question.
-  await reader.locator('[data-pdf-mode="read"]').click();
-  await drag(reader, [1, 0, 1], [2, 5, 12]);
-  const askBar = page.locator('[data-reader-askbar]');
-  await askBar.locator('textarea').fill('Which passage?');
-  const snapshot = () => page.evaluate(() => window.__store.getState().nodes.map(n => [n.id, n.data.anchor]));
-  await page.evaluate(() => {
-    window.__store.getState().setSelectedNodeId('pdf-geometry');
-    window.__ui.getState().setCondenseRun({ status: 'building' });
-  });
-  const beforeBlocked = await snapshot();
-  await askBar.locator('textarea').press('Enter');
-  assert.deepEqual(await snapshot(), beforeBlocked, 'A blocked question cannot overwrite the selected source anchor');
-  assert.equal(await askBar.locator('textarea').inputValue(), 'Which passage?');
-  await page.evaluate(() => window.__ui.getState().setCondenseRun({ status: 'idle' }));
-  await askBar.locator('textarea').press('Enter');
-  assert.equal((await snapshot()).length, beforeBlocked.length + 1);
-  const question = await page.evaluate(() => window.__store.getState().nodes.find(n => n.data.question?.endsWith('Which passage?')).data);
-  assert.equal(question.anchor.attId, attachment.id);
-  assert.equal(question.anchor.page, 1);
-  const askedFirst = checkSelection(question.anchor, 1, 0, 1, 11, full);
-  const askedLast = checkSelection(question.anchor.additionalPages[0], 2, 0, 0, 5, 12);
-  assert.equal(normalize(question.question.replace(/^> /gm, '')), normalize(`(p.1, 2) ${askedFirst} ${askedLast} Which passage?`));
-  console.log('PASS a reader question quotes exactly the selected passage and anchors to both original pages');
   assert.deepEqual(errors, []);
 } finally { await close(); }

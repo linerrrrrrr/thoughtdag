@@ -8,11 +8,11 @@
 - **Ctrl/⌘ + scroll or pinch** zooms around the canvas viewport center, including when the pointer is inside a node or editor. On a Magic Mouse, Control + click opens the context menu.
 - With the pan button off, **left-drag empty space** to select nodes that fit inside the box. After release, you can switch to **Links** that cross the box or **Frames** that fit inside it. Ctrl / Cmd / Shift adds to the selection, and Ctrl / Cmd + A selects all objects of the current type.
 - **Drag a node** to change its position.
-- Right-click a node and choose **Copy node number** to paste a reference such as `#5` into a question on the same canvas.
+- Select a conversation or to-do node in Full or Summary view and click its number on the top-left border. You can also right-click a node and choose **Copy node number**, including in Compact view. Paste the number, such as `#5`, into a question on the same canvas.
 
 The minimap and zoom controls provide another way to move through a large graph.
 
-<img src="../map-en.gif" alt="A real canvas moving between full nodes, takeaway plaques, and icon-level semantic zoom" width="100%" loading="lazy"/>
+<img src="../map-en.gif" alt="The canvas changes how much detail each node shows as you zoom" width="100%" loading="lazy"/>
 
 ## Change reading distance
 
@@ -38,9 +38,11 @@ Use search and keyboard navigation below when you know the target. Use **Continu
 
 ## Create documents and code from the left toolbar
 
-The left toolbar ends with **New frame**, **Documents**, and **Code**. The last two are also available on an empty canvas. Each opens a vertical menu. Click a creation option for automatic placement or drag it to a specific spot on the canvas.
+Hover over **Documents** or **Code** on the left toolbar to open its menu, even on an empty canvas. On a touchscreen, tap the icon. Click a creation option for automatic placement or drag it to a specific spot on the canvas.
 
-- In **Documents**, choose **Empty document node** to add an existing file later. **New DOCX document**, **New XLSX workbook**, and **New PPTX presentation** each create a node with a blank file. The last item, **Document settings**, opens **Office documents**.
+To keep the menu open, click the icon while hovering over it. The menu briefly lights up and stays open when the pointer moves away. Click the other icon to switch menus. Click the same icon again, click outside or press Esc to close.
+
+- In **Documents**, the first option, **Empty document node**, lets you add a file later. The second, **New Markdown node**, lets you write notes directly on the canvas. The next three options, **New DOCX document**, **New XLSX workbook**, and **New PPTX presentation**, each create a node with a blank file. The last item, **Document settings**, opens **Office documents**.
 - In **Code**, choose a Python script, Notebook cell, or CLI command. Creating a node never runs it. The last item, **Code settings**, opens **Code execution**. Choose a default interpreter for new Python scripts and Notebook cells there. Existing nodes keep their settings.
 
 With a button focused, press → or ↓ to open its menu. Move with ↑ and ↓ and press Enter to choose an item. Esc or ← closes the menu and returns focus to its button. Press Esc during a drag to cancel creation.
@@ -73,12 +75,14 @@ Turn on **Fixed input area** under **Settings → Node display**. Choose **Sourc
 
 Choose the **Default path** in **Settings → Connection routing**. Changes apply immediately to all canvases on this device. To change one connection, select it and choose its **Path** in **Selection properties**. A connection with no individual path uses its source node’s **Layout path**, then the device default.
 
-**Example layout** changes only the preview. Try **Offset** to see the bend, **Near level** for a small height difference and **Stacked** for a straight vertical connection. On the canvas, wires follow their ports during a drag. Releasing the node lets the router pick better sides. Mind map branches can connect vertically without changing parentage or context.
+Drag either node in the preview or press Tab to focus it and move it with the arrow keys. Try lining up the nodes vertically, then move one slightly sideways to see how the path bends. Wires follow their ports during a drag and can switch sides on release. Moving the sample nodes leaves the canvas untouched. Switch paths to compare them at the same positions. Mind map branches can connect vertically without changing parentage or context.
 
-- With **Curve**, increase **Curve bend** for a stronger bend in the middle. Higher **Turn timing** values delay the turn. The line always meets the node edge at a right angle.
+- With **Curve**, increase **Curve bend** (default 50%) for a stronger bend in the middle. Higher **Turn timing** values (default 100%) delay the turn. The line always meets the node edge at a right angle.
 - With **Elbow**, set **Corner radius** to zero for sharp corners.
-- **Straight length at each end** applies to both paths. Zero allows the turn to start at the port. Tight spaces shorten the straight sections while preserving the requested length.
+- **Straight length at each end** defaults to 2 px for both paths. Zero allows the turn to start at the port. Tight spaces shorten the straight sections while preserving the requested length.
 - Turn on **Avoid other nodes** to adjust **Clearance**. The gap can shrink in tight spaces. With avoidance off, lines may cross other nodes.
+
+Use the sliders to fine-tune bend (25–75%), turn timing (50–100%) and straight length (0–8 px). You can type any value from 0 to 100% for either percentage and from 0 to 120 px for straight length. A typed or saved value outside the fine range automatically expands that slider.
 
 Empty or out-of-range fields keep the last valid value active. Reopen Settings in the same session to continue editing. **Reset routing** restores all device routing preferences, including hidden fields, and clears incomplete entries on this page. It preserves individual paths and saved layout choices.
 
@@ -100,17 +104,15 @@ Closing the selection card, selecting another object, or opening a tool such as 
 
 The line section of **Selection properties** uses the same purpose options, path diagrams, and label styling as the single-line editor. Different values show **Mixed values**; each changed field saves immediately, including a cleared label, while untouched fields keep their values. There are no Apply or Cancel buttons. Each choice and each continuous label edit is undoable. Special connections keep their fixed purpose. Closing keeps the saved settings; Escape ends label editing without reverting changes. Confirmed deletion removes only the selected lines.
 
-Use a node's book button or **View details** context-menu action to read it while keeping the selection and Object format panel available. Reading stays on that node while canvas clicks change the selection. Another explicit **View details** action switches the reader; closing it preserves the selection.
+Choose **View details** from the node header menu or the context menu to read it while keeping the selection and Object format panel available. Reading stays on that node while canvas clicks change the selection. Another explicit **View details** action switches the reader; closing it preserves the selection.
 
 To align while you work, start moving an object or adjusting its size, then hold **Ctrl** on Windows/Linux or **Cmd** on macOS. The object snaps to nearby edges, centers, or matching dimensions, and a guide shows the match. Release the key to continue from the snapped position or size.
 
 ## Use frames
 
-Frames label and visually organize a region. Use them when several branches still belong to the same project but need readable sections: click or drag the **Frame** button at the bottom of the left material palette, place the frame, then edit its title and color.
+To group branches within a project, select one or more nodes, then click **Create frame** in **Selection properties**. The new frame surrounds the selected nodes while their positions and context wires stay intact. This action is unavailable if the selection already includes a frame.
 
-You can also click **Create frame** beside Align in the Object format panel. The new frame surrounds the selected nodes while their positions and context wires stay intact. This action is unavailable if the selection already includes a frame.
-
-The chain button at a frame's top right controls movement. When **linked**, dragging or aligning the frame carries its contents; when **unlinked**, only the frame moves. Frames created from a selection start linked. Manually drawn frames start unlinked so their bounds can be adjusted first.
+New frames start **linked**, so dragging or aligning a frame moves its contents with it. Click the chain button at the top right of the frame to switch to **unlinked** and move the frame on its own.
 
 Membership is spatial: each node or nested frame must fit entirely inside. Enclosed nodes move with a linked frame, while outside nodes stay in place. Moving nodes in or out, or changing frame bounds, changes membership. Overlapping frames can share objects, which are deduplicated for movement, selection, and copying. Frames name, organize, and navigate regions without entering context. Use the **Frame navigator** to jump between named regions. Hiding annotations simplifies the view without deleting content.
 
@@ -130,11 +132,13 @@ Mixed node/frame selections show counts and a **Nodes / Frames** scope switch. G
 
 Left-drag on empty canvas space to fully enclose nodes. Ctrl / Cmd / Shift-click adds or removes objects, and modifier-drag adds another rectangle to the current selection. A plain marquee replaces the selection. Ctrl / Cmd+A selects all selectable nodes; Tab / Shift+Tab cycles objects while the canvas has focus. Text fields retain normal editing and form navigation.
 
-Select one or more nodes to adjust their size and position in the **Selection properties** panel on the right. It can collapse without clearing the selection and reopens when the selection changes. It remains available alongside the reading panel. Use a node's book button or **View details** context-menu action to open its reader. Each panel names its own target. Narrow windows stack them with independent scrolling.
+Select one or more nodes to adjust their size and position in the **Selection properties** panel on the right. It can collapse without clearing the selection and reopens when the selection changes. It remains available alongside the reading panel. Choose **View details** from the node header menu or the context menu to open its reader. Each panel names its own target. Narrow windows stack them with independent scrolling.
 
-Under **Size**, edit width and height in canvas pixels, independently of zoom. Enable **Lock aspect ratio** to keep each selected node's proportions when typing a dimension or dragging a border. In a multi-selection you can resize all nodes at once. Each locked node keeps its own proportions. Dimensions and locks are saved with the canvas. Choose **1.618∶1** below the checkbox to keep each node’s width and set its height to match that ratio, subject to the minimum height.
+Under **Size**, edit width and height in canvas pixels, independently of zoom. Enable **Lock aspect ratio** to keep each selected node's proportions when typing a dimension or dragging a border. In a multi-selection you can resize all nodes at once. Each locked node keeps its own proportions. Dimensions and locks are saved with the canvas. Choose **1.618** for a golden rectangle or **1.236** for a shape closer to a square, formed by two portrait golden rectangles side by side. Each button starts with landscape. Click the same button again to switch between portrait and landscape. The icon shows the next orientation. All selected cards take the same orientation while keeping their individual widths, positions and minimum heights.
 
-Choose **Show full answer** or double-click a node's bottom edge to fit its content. Use **Restore height** or double-click the bottom edge again to return to the previous fixed or automatic height and lock setting. Code nodes can fit both code and output. Setting a height manually, locking the ratio again or choosing **1.618∶1** ends fitting.
+Use the header arrow or press Space with one card selected on the canvas to switch between the summary and the conversation. Click the summary text to edit just the name and summary. Folding leaves other nodes in place.
+
+**Full height** in Selection Properties controls the full conversation. In automatic preview or at a fixed height, the name and highlights share the available space. Choose **Fit** or double-click the bottom edge of a full card to follow the conversation and open sections as they grow or shrink. Choose **Fit** again or double-click the bottom edge again to return to the previous fixed or automatic height and lock setting. On code nodes, **Fit** shows both code and output. Setting a height manually, locking the ratio again or choosing either aspect preset ends fitting.
 
 **Position** edits the top-left X and Y coordinates for a single object. Multi-selection has no shared coordinate fields. Moving a linked frame carries its contents; resizing a frame changes only its bounds. Size and position share one edit boundary: Tab inside it does not commit, Enter or leaving the boundary commits one undoable operation, and Escape discards the draft.
 

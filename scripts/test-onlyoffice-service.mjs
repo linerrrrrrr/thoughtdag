@@ -199,6 +199,7 @@ try {
   assert.equal(session.config.editorConfig.customization.compactHeader, true);
   assert.equal(session.config.editorConfig.customization.compactToolbar, true);
   assert.equal(session.config.editorConfig.customization.toolbarHideFileName, true);
+  assert.deepEqual(session.config.editorConfig.customization.layout, { leftMenu: { mode: false }, rightMenu: { mode: false } });
   assert.equal(session.config.editorConfig.lang, 'zh-CN');
   assert.ok(!JSON.stringify(session).includes(SECRET));
   const source = await fetch(session.config.document.url);

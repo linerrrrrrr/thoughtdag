@@ -2,7 +2,6 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useReactFlow } from '@xyflow/react';
 import FocusPanel from '../../src/components/focus-panel';
 import NodeContextMenu from '../../src/components/NodeContextMenu';
-import NodeContextSources from '../../src/components/NodeContextSources';
 import NodeDetailsButton from '../../src/components/NodeDetailsButton';
 import NodeHighlightsSection from '../../src/components/NodeHighlightsSection';
 import NodeInputRegion from '../../src/components/NodeInputRegion';
@@ -16,6 +15,15 @@ import { useStore } from '../../src/store';
 import { setNodeDetail } from '../../src/lib/node-detail';
 import { buildContentNode } from '../../src/lib/content';
 import { Diagram, answer, ladder, question, useFixtureNode } from './canvas-fixture';
+import { initialModel } from './picker-models';
+
+function useRecordedAnswer(model: string) {
+  useLayoutEffect(() => {
+    useStore.setState(state => ({ nodes: state.nodes.map(node => node.id === 'question' ? {
+      ...node, data: { ...node.data, generatedBy: [model], generatedEfforts: ['high'] },
+    } : node) }));
+  }, [model]);
+}
 
 export function ThoughtExample() { return <Diagram view="thought" />; }
 export function OverviewRulerExample() {
@@ -29,6 +37,7 @@ export function OverviewRulerExample() {
   return <Diagram view="thought" />;
 }
 export function ThoughtHeaderExample() {
+  useRecordedAnswer('deepseek/deepseek-v4-pro');
   const panelNodeId = useUiStore(s => s.panelOpen ? s.panelNodeId : null);
   useLayoutEffect(() => { setNodeDetail('question','summary'); }, []);
   return <><Diagram view="thought" />{panelNodeId && <FocusPanel nodeId={panelNodeId} />}</>;
@@ -66,7 +75,11 @@ export function ContextMenuExample() {
     {node?.data.displayName || question}</button>
     {open && node && <NodeContextMenu nodeId={node.id} {...point} onClose={() => setOpen(false)} />}</>;
 }
-export function SourcesExample() { return <NodeContextSources nodeId="question" />; }
+export function SourcesExample() {
+  // The label uses the selected card's top port, fold control and header text.
+  useRecordedAnswer(initialModel);
+  return <Diagram view="thought" />;
+}
 export function DetailsExample() {
   const open = useUiStore(s => s.panelOpen);
   const id = useUiStore(s => s.panelNodeId);
@@ -98,12 +111,12 @@ export function TokenExample() {
 }
 export function OverviewExample() {
   const [compact, setCompact] = useState(false);
-  return <><NodeOverview name={question} preview={answer} compact={compact} previewAlways />
+  return <><NodeOverview name={question} preview={answer} compact={compact} />
     <label className="wb-canvas-controls"><input type="checkbox" checked={compact} onChange={e => setCompact(e.target.checked)} />紧凑视图</label></>;
 }
 export function OverviewBodyExample() {
   const [expanded, setExpanded] = useState(true);
-  return <><NodeOverviewBody name={question} preview={answer} showPreview={expanded} />
+  return <><NodeOverviewBody name={question} preview={expanded ? answer : undefined} />
     <label className="wb-canvas-controls"><input type="checkbox" checked={expanded} onChange={e => setExpanded(e.target.checked)} />显示摘要</label></>;
 }
 export function LadderExample() {

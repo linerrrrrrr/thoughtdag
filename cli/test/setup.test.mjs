@@ -3,21 +3,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { CLI, tmp } from './fixture.mjs';
 
-const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'thoughtdag.mjs');
-const tmp = mkdtempSync(join(tmpdir(), 'td-setup-'));
-const home = join(tmp, 'fakehome'); const proj = join(tmp, 'proj');
-mkdirSync(home, { recursive: true }); mkdirSync(proj, { recursive: true });
+const proj = join(tmp, 'proj');
+mkdirSync(proj, { recursive: true });
 writeFileSync(join(proj, 'CLAUDE.md'), '# My project\n\nSome rules of my own.\n');
 // an existing codex config with another server must be preserved
-mkdirSync(join(home, '.codex'), { recursive: true });
-writeFileSync(join(home, '.codex', 'config.toml'), 'model = "gpt"\n\n[mcp_servers.other]\ncommand = "npx"\nargs = ["-y", "other-mcp"]\n');
-const env = { ...process.env, HOME: home, THOUGHTDAG_HOME: join(home, '.thoughtdag') };
-const run = (...a) => execFileSync(process.execPath, [CLI, ...a], { env, cwd: proj, encoding: 'utf8' });
+mkdirSync(join(tmp, '.codex'), { recursive: true });
+writeFileSync(join(tmp, '.codex', 'config.toml'), 'model = "gpt"\n\n[mcp_servers.other]\ncommand = "npx"\nargs = ["-y", "other-mcp"]\n');
+const run = (...a) => execFileSync(process.execPath, [CLI, ...a], { cwd: proj, encoding: 'utf8' });
 
 test('bare setup only reports; nothing is written', () => {
   const out = run('setup');
@@ -30,10 +26,10 @@ test('setup mcp registers project-scoped for Claude Code and once in the Codex c
   run('setup', 'mcp');
   const mcp = JSON.parse(readFileSync(join(proj, '.mcp.json'), 'utf8'));
   assert.ok(mcp.mcpServers.thoughtdag.command); assert.deepEqual(mcp.mcpServers.thoughtdag.args.slice(-1), ['mcp']);
-  const toml = readFileSync(join(home, '.codex', 'config.toml'), 'utf8');
+  const toml = readFileSync(join(tmp, '.codex', 'config.toml'), 'utf8');
   assert.match(toml, /\[mcp_servers\.other\]/); assert.match(toml, /\[mcp_servers\.thoughtdag\]/); assert.match(toml, /args = \[.*"mcp"\]/);
   run('setup', 'mcp');
-  assert.equal((readFileSync(join(home, '.codex', 'config.toml'), 'utf8').match(/\[mcp_servers\.thoughtdag\]/g) || []).length, 1, 'idempotent');
+  assert.equal((readFileSync(join(tmp, '.codex', 'config.toml'), 'utf8').match(/\[mcp_servers\.thoughtdag\]/g) || []).length, 1, 'idempotent');
   assert.match(run('setup'), /claude-code mcp \(project\): registered/);
 });
 
@@ -49,5 +45,4 @@ test('setup rules adds one marked block to CLAUDE.md and AGENTS.md, keeps the us
   run('setup', 'rules', '--remove');
   assert.equal(readFileSync(join(proj, 'CLAUDE.md'), 'utf8'), '# My project\n\nSome rules of my own.\n', 'the user\'s file is exactly as it was');
   assert.ok(!readFileSync(join(proj, 'AGENTS.md'), 'utf8').includes('thoughtdag'));
-  rmSync(tmp, { recursive: true, force: true });
 });

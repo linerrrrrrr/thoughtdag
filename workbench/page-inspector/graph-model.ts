@@ -11,7 +11,7 @@ function nodeIdentity(node: ThoughtNode):GraphObject {
     return {id:node.id,kind:'frame',typeLabel:'画布分区',title:'画布分区 · ' + (data.question || '未命名'),cardKey:'FrameNode'};
   }
   const labels = { file:'文件节点', link:'链接节点', markdown:'Markdown 节点',
-    python:'Python 脚本', 'notebook-cell':'Notebook 单元格', cli:'CLI 命令' };
+    python:'Python 脚本', 'notebook-cell':'Notebook 单元格', cli:'CLI 命令', todo:'待办节点' };
   const typeLabel = data.stepKind && data.stepKind !== 'frame' ? labels[data.stepKind] : '问答节点';
   const title = typeLabel + ' · ' + getNodeNameSource(data,'未命名');
   const cardKey = isRunnableKind(data.stepKind) ? 'RunnableNode' : isContentKind(data.stepKind) ? 'ContentNode' : 'ThoughtNode';

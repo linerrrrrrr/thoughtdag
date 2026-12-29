@@ -1,6 +1,7 @@
 // Exercise the product tree against real files. Only OS app selection and
 // recycling are redirected so this test cannot change the user's desktop.
 import assert from 'node:assert/strict';
+import { expectCursor } from './fixtures/cursor.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -97,6 +98,8 @@ try {
       console.error(requests, (await page.locator('body').innerText()).slice(0, 900));
       throw error;
     });
+    await expectCursor(item(''), 'action');
+    await expectCursor(item(doc), 'draggable');
     await right(doc);
     assert.deepEqual(await menu.getByRole('menuitem').evaluateAll(rows => rows.map(row => row.dataset.command)),
       ['open', 'openWith', 'cut', 'copy', 'rename', 'delete', 'properties']);

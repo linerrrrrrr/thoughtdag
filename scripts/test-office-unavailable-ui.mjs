@@ -5,6 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createDocxFixture } from './fixtures/docx-fixture.mjs';
 import { dropFixtureFiles } from './fixtures/original-file-browser.mjs';
+import { clickDocumentAction } from './fixtures/node-header-actions.mjs';
 import { chromium } from 'playwright-core';
 import JSZip from 'jszip';
 
@@ -30,7 +31,8 @@ try {
         'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' };
       if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
       if (url.pathname === '/api/office/sessions' && request.postDataJSON().mode === 'edit') attempts.push(request.postDataJSON());
-      return route.fulfill({ status: 503, headers, json: { error: 'document_service_not_configured' } });
+      const missing = attempts.length > 0;
+      return route.fulfill({ status: 503, headers, json: { error: missing ? 'document_service_not_configured' : 'document_service_unavailable' } });
     }
     if (url.pathname.startsWith('/api/')) return route.fulfill({ json: { models: [], providers: [], sessions: [], topics: [] } });
     if (url.pathname.startsWith('/__thoughtdag_')) return route.fulfill({ status: 404 });
@@ -40,10 +42,14 @@ try {
   await page.locator('[data-creation-trigger="document"]').click();
   await page.locator('[data-create-office="docx"]').click();
   const workspace = page.locator('[data-office-document]').first();
+  await workspace.locator('[data-office-preview-retry]').waitFor();
+  assert.equal(attempts.length, 0);
   await workspace.locator('[data-office-open]').click();
   const retry = workspace.locator('[data-office-retry]');
   await retry.waitFor();
   assert.equal(attempts.length, 1);
+  assert.ok(await workspace.locator('[data-office-preview-retry]').isVisible());
+  assert.ok(await workspace.locator('[data-office-settings-entry]').isVisible());
   await retry.click();
   await retry.waitFor();
   assert.equal(attempts.length, 2);
@@ -52,7 +58,7 @@ try {
   assert.ok((await JSZip.loadAsync(attempts[0].content, { base64: true })).file('word/document.xml'));
   assert.equal(await workspace.getAttribute('data-office-dirty'), 'false');
   assert.equal(await page.locator('[data-superdoc-editor], [data-docx-toolbar], [data-office-frame] iframe').count(), 0);
-  const [copy] = await Promise.all([page.waitForEvent('download'), page.locator('[data-office-export]').first().click()]);
+  const [copy] = await Promise.all([page.waitForEvent('download'), clickDocumentAction(page.locator('.material-file-header').first(), '[data-office-export]')]);
   assert.deepEqual(await readFile(await copy.path()), Buffer.from(attempts[0].content, 'base64'));
 
   // A real imported package can still be read from its saved text when the
@@ -64,6 +70,11 @@ try {
   await writeFile(file, sample);
   await dropFixtureFiles(page, [file], 88, 240);
   const savedText = page.locator('[data-office-text-preview]').filter({ hasText: 'UNAVAILABLE original document' });
+  await savedText.waitFor();
+  const textCard = savedText.locator('xpath=ancestor::*[@data-office-document]');
+  await textCard.locator('[data-office-settings-entry]').waitFor();
+  assert.equal(await textCard.locator('[data-office-open]').count(), 0, 'An unconfigured service offers setup without an edit probe');
+  await textCard.locator('[data-office-preview-retry]').click();
   await savedText.waitFor();
   assert.equal(await savedText.evaluate(el => el.isContentEditable), false);
   assert.equal(attempts.length, 2);

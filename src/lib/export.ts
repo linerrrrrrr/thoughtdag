@@ -8,6 +8,7 @@ import { partitionContext } from './graph';
 import { referenceExcerpt } from './overview-ruler';
 import { savedDocxRulerEdges } from './docx-ruler-data';
 import { normalizeConversationEdge } from './normalize-graph';
+import { mindMapReferenceBlocks, normalizeMindMapLinks } from './mind-map-context';
 import { countTokens } from '../utils';
 import { confirmDialog, toast, useUiStore } from './ui-store';
 import { decodeBytes, encodeBytes, inlineVaultedAttachment, inlineVaultedContent, internAttachment, internNodes } from './attachment-vault';
@@ -24,6 +25,8 @@ import { fence } from './notebook';
 import type { ProjectMeta, ProjectPlacement } from '../store/projects';
 import type { PersistedState } from '../store/types';
 import { activeProject, activeProjectName, EXPORT_FORMAT_VERSION } from './canvas-export-metadata';
+import { readingArchive, type ReadingArchive } from './reading/archive';
+import { portableJson, readPortableJson } from './portable-json';
 
 export { activeProjectName, EXPORT_FORMAT_VERSION };
 // Must match the main store's persist `version` — a mismatched envelope
@@ -92,9 +95,10 @@ export async function buildCanvasBackup(project: Pick<ProjectMeta, 'name' | 'fil
     // a courtesy flag, not a lock: the importing side asks before turning
     // this into an editable copy (a file in someone's hands is theirs)
     ...(opts?.sharedReadonly ? { sharedReadonly: true } : {}),
+    ...(!opts?.sharedReadonly && readingArchive(graph)),
     nodes: stripTransient(nodes),
     lastNodeNumber,
-    edges: savedDocxRulerEdges(rawNodes, edges).map(normalizeConversationEdge),
+    edges: normalizeMindMapLinks(nodes, savedDocxRulerEdges(rawNodes, edges).map(normalizeConversationEdge)),
     events,
     ...(promptQueues && { promptQueues }),
   };
@@ -105,9 +109,9 @@ export async function exportActiveProjectJson(opts?: { sharedReadonly?: boolean 
   const project = activeProject() ?? { id: null, name: 'canvas' };
   const payload = await buildCanvasBackup(project, useStore.getState(), opts);
   const { confirmIfSensitive } = await import('./sensitive-scan');
-  if (!await confirmIfSensitive(payload.nodes)) return;
+  if (!await confirmIfSensitive(payload.nodes, payload)) return;
   appSettings.setItem('thoughtdag.lastBackupAt', String(Date.now()));
-  downloadFile(`${sanitizeFilename(project.name)}.thoughtdag.json`, JSON.stringify(payload), 'application/json');
+  downloadFile(`${sanitizeFilename(project.name)}.thoughtdag.json`, portableJson(payload), 'application/json');
   toast('success', fmt(t('toast.exported'), { name: project.name }));
 }
 
@@ -119,7 +123,7 @@ export async function writeCanvasWorkspaceCopy(canvasId: string): Promise<string
   if (project?.id !== canvasId || !isCurrent()) return null;
   const payload = await buildCanvasBackup(project, useStore.getState());
   const { confirmIfSensitive } = await import('./sensitive-scan');
-  if (!isCurrent() || !await confirmIfSensitive(payload.nodes) || !isCurrent()) return null;
+  if (!isCurrent() || !await confirmIfSensitive(payload.nodes, payload) || !isCurrent()) return null;
   const bytes = new TextEncoder().encode(JSON.stringify(payload, null, 2));
   const { path } = await canvasFiles(canvasId, {
     op: 'treeUpload', path: 'canvas.thoughtdag.json',
@@ -149,15 +153,16 @@ export async function importCanvasWorkspaceCopy(canvasId: string, path: string):
 export async function parseImportFile(file: File): Promise<
   { kind: 'own'; ok: boolean } | { kind: 'chat'; conversations: ImportableConversation[] } | { kind: 'error' }
 > {
-  const text = await file.text();
+  let text: string | undefined;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
+    if (file.size > 128 * 1024 * 1024) parsed = await readPortableJson(file);
+    else parsed = JSON.parse(text = await file.text());
   } catch {
     // Not one JSON document — maybe a runner session (JSONL, one event per
     // line). Runner sessions import read-only through the same modal.
     const { anyRunnerSessionConversation } = await import('./adapters');
-    const session = await anyRunnerSessionConversation(text);
+    const session = file.size < 512 * 1024 * 1024 && await anyRunnerSessionConversation(text ?? await file.text());
     if (session) return { kind: 'chat', conversations: [session] };
     toast('error', t('toast.importFailedJson'));
     return { kind: 'error' };
@@ -209,7 +214,7 @@ export async function importChatConversations(convs: ImportableConversation[]): 
     }
     const id = crypto.randomUUID();
     await idbSet(projectStorageKey(id), JSON.stringify({
-      state: { nodes: stripTransient(nodes), edges: edges.map(normalizeConversationEdge) },
+      state: { nodes: stripTransient(nodes), edges: normalizeMindMapLinks(nodes, edges.map(normalizeConversationEdge)) },
       version: PERSIST_VERSION,
     }));
     await adoptImportedProject(id, conv.title.slice(0, 60));
@@ -256,7 +261,7 @@ export async function importNativeCanvas(file: File, options?: ProjectPlacement 
   };
   let parsed: Backup;
   try {
-    parsed = (pre ?? JSON.parse((await file.text()).replace(/^\uFEFF/, ''))) as Backup;
+    parsed = (pre ?? await readPortableJson(file)) as Backup;
   } catch {
     return invalid(t('toast.importFailedJson'));
   }
@@ -286,7 +291,9 @@ export async function importNativeCanvas(file: File, options?: ProjectPlacement 
   }
   const id = crypto.randomUUID();
   let promptQueues: PersistedState['promptQueues'];
+  let reading: ReadingArchive;
   try {
+    reading = parsed.sharedReadonly ? {} : readingArchive(parsed);
     promptQueues = await mapPromptResources(importPromptQueues(parsed.promptQueues, id), internAttachment);
   } catch {
     return invalid(t('library.invalidCanvasFile'));
@@ -297,8 +304,8 @@ export async function importNativeCanvas(file: File, options?: ProjectPlacement 
   const reconciled = await internNodes(await reconcileImportedModels(importedNodes, !options?.quiet));
   // Write in the zustand-persist envelope format so rehydration accepts it.
   await idbSet(projectStorageKey(id), JSON.stringify({
-    state: { nodes: stripTransient(reconciled), lastNodeNumber: parsed.lastNodeNumber, edges: parsed.edges.map(normalizeConversationEdge),
-      ...(Array.isArray(parsed.events) ? { events: parsed.events } : {}), ...(promptQueues && { promptQueues }) },
+    state: { nodes: stripTransient(reconciled), lastNodeNumber: parsed.lastNodeNumber, edges: normalizeMindMapLinks(reconciled, parsed.edges.map(normalizeConversationEdge)),
+      ...reading, ...(Array.isArray(parsed.events) ? { events: parsed.events } : {}), ...(promptQueues && { promptQueues }) },
     version: PERSIST_VERSION,
   }));
   const name = (typeof parsed.name === 'string' && parsed.name.trim()) || file.name.replace(/(?:\.thoughtdag)?\.json$/i, '') || 'Imported canvas';
@@ -333,6 +340,26 @@ export function exportEventLogCsv(): void {
 function nodeToMd(n: ThoughtNode): string {
   const atts = n.data.attachments || [];
   const attachmentLine = atts.length ? `> ${t('export.attachmentsLabel')} ${atts.map(a => a.name).join(', ')}` : '';
+  const topic = n.data.mindMap;
+  if (topic) {
+    if (!topic.body) return `## ${n.data.question}`;
+    const body = topic.body.replace(/(!\[[^\]\n]*\]\()#tdag-figure-([1-9]\d*)\)/g, (match, prefix, number) => {
+      const image = topic.figures?.[Number(number) - 1];
+      return image ? prefix + image.src + ')' : match;
+    });
+    return `## ${n.data.question}\n\n${body}`;
+  }
+  if (n.data.stepKind === 'todo') {
+    const groups = n.data.todo?.groups.map(group => {
+      const items = group.items.map(item => {
+        const detail = item.detail?.trim().replace(/\n/g, '\n  ');
+        return `- [${item.done ? 'x' : ' '}] ${item.title}${detail ? '\n  ' + detail : ''}`;
+      });
+      return [group.title && '### ' + group.title, ...items].filter(Boolean).join('\n');
+    });
+    return [`## ${n.data.displayName || t('todo.name')}`, attachmentLine, ...(groups ?? [n.data.question])]
+      .filter(Boolean).join('\n\n');
+  }
   if (n.data.stepKind === 'markdown') {
     return attachmentLine ? `${n.data.question}\n\n${attachmentLine}` : n.data.question;
   }
@@ -346,7 +373,7 @@ function nodeToMd(n: ThoughtNode): string {
 }
 
 function markdownForEntries(entries: { node: ThoughtNode; excerpt?: string }[], subtitle: string): string {
-  const totalTok = entries.reduce((sum, { node, excerpt }) => sum + countTokens(excerpt ?? node.data.question + node.data.response), 0);
+  const totalTok = entries.reduce((sum, { node, excerpt }) => sum + countTokens(excerpt ?? node.data.question + node.data.response + (node.data.mindMap?.body ?? '')), 0);
   const nodeCount = new Set(entries.map(entry => entry.node.id)).size;
   return [
     `# ${activeProjectName()}`,
@@ -373,6 +400,10 @@ export function contextChainMarkdown(nodeId: string): string {
       const excerpt = referenceExcerpt(ref);
       if (excerpt) entries.push({ node, excerpt });
     }
+  }
+  const target = nodes.find(node => node.id === nodeId);
+  for (const { id, content } of mindMapReferenceBlocks(target?.data.graphReferenceIds, nodes, edges)) {
+    entries.push({ node: nodes.find(node => node.id === id)!, excerpt: content });
   }
   return markdownForEntries([...entries, ...mainline.map(node => ({ node }))], t('export.contextChain'));
 }

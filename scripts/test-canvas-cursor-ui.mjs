@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
+import { dragSurfacePoint } from './fixtures/drag-surface.mjs';
 
 const output = 'local-tests/canvas-cursor';
 await mkdir(output, { recursive: true });
@@ -36,6 +37,8 @@ page.on('pageerror', error => errors.push(error.message));
 const node = id => page.locator(`.react-flow__node[data-id="${id}"]`);
 const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 const positions = () => page.evaluate(() => window.__store.getState().nodes.map(({ id, position }) => ({ id, ...position })));
+const createdKinds = before => page.evaluate(ids => window.__store.getState().nodes
+  .filter(node => !ids.includes(node.id)).map(node => node.data.stepKind), before.map(node => node.id));
 const viewport = () => page.evaluate(() => window.__rf.getViewport());
 const near = (actual, expected, tolerance, message) => assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: ${actual} != ${expected}`);
 
@@ -76,7 +79,7 @@ async function fixture({ zoom = 1, theme = 'light', detail = 'full', disabled = 
     window.__canvasEditing.getState().reset();
     window.__ui.setState({ panelOpen: false, panelNodeId: null, readerNodeId: null, tutorialOpen: false,
       releaseNotesOpen: false, drafts: {}, canvasDetail: detail,
-      condenseRun: { status: 'idle', current: 0, total: 0, streaming: '', originalIds: [], distillIds: [] } });
+      condenseRun: { status: 'idle', current: 0, total: 0, streaming: '', originalIds: [], resultIds: [] } });
     window.__store.setState({ nodes, edges, selectedNodeId: null, selectedNodeIds: [], history: [{ nodes, edges }], historyIndex: 0 });
     (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting(theme);
     window.__rf.setViewport({ x: zoom === 1 ? 40 : 120, y: zoom === 1 ? 20 : 100, zoom }, { duration: 0 });
@@ -93,26 +96,6 @@ async function point(locator, fx = .5, fy = .5) {
   const box = await locator.boundingBox();
   assert.ok(box, 'The interaction target is rendered');
   return { x: box.x + box.width * fx, y: box.y + box.height * fy };
-}
-
-async function dragSurfacePoint(locator) {
-  const center = await point(locator);
-  // Hover reveals connection targets, which must be excluded before choosing
-  // a gesture origin on a short overview header.
-  await page.mouse.move(center.x, center.y);
-  await settle();
-  const target = await locator.evaluate(element => {
-    const box = element.getBoundingClientRect();
-    for (const fy of [.5, .25, .75, .1, .9]) for (const fx of [.5, .25, .75, .1, .9]) {
-      const x = box.x + box.width * fx, y = box.y + box.height * fy;
-      const hit = document.elementFromPoint(x, y);
-      if (hit && element.contains(hit) && hit.closest('.drag-handle')
-        && !hit.closest('.nodrag, button, input, textarea, a[href]')) return { x, y };
-    }
-    return null;
-  });
-  assert.ok(target, 'A non-interactive drag surface is available outside connection targets');
-  return target;
 }
 
 async function cursorAt(at, expected, label, selector) {
@@ -255,7 +238,7 @@ try {
     });
 
     await probe(`${label}: header button gestures never move their node`, async () => {
-      for (const [id, selector] of [['thought', '[data-node-details]'], ['note', '[data-open-export-reader]'], ['frame', '[data-frame-carry-toggle]']]) {
+      for (const [id, selector] of [['thought', '[data-node-header-menu]'], ['note', '[data-node-header-menu]'], ['frame', '[data-frame-carry-toggle]']]) {
         await fixture({ theme, zoom });
         const at = await point(node(id).locator(selector));
         await cursorAt(at, 'pointer', `${id} header button`, 'button');
@@ -386,15 +369,39 @@ try {
     await cursorAt(await point(minimap, .4, .55), 'grab', 'Released minimap', '.react-flow__minimap-svg');
   });
 
-  await probe('Material palette tools show the drag threshold and create only on a completed drop', async () => {
+  await probe('Frame creation is a click action in selection properties', async () => {
+    await fixture();
+    assert.equal(await page.locator('[data-content-palette] [data-create-frame]').count(), 0);
+    await page.evaluate(() => {
+      window.__store.getState().setSelectedNodeIds(['note', 'thought']);
+      window.__canvasEditing.getState().requestProperties();
+    });
+    await page.locator('[data-selection-properties]').waitFor();
+    const reopen = page.locator('[data-node-format-reopen]');
+    if (await reopen.isVisible()) await reopen.click();
+    const create = page.locator('[data-create-selection-frame]');
+    await create.waitFor();
+    await settle();
+    assert.ok(await create.isEnabled());
+    await cursorAt(await point(create), 'pointer', 'Create frame from selection', '[data-create-selection-frame]');
+    const before = await positions();
+    await create.click();
+    assert.deepEqual(await createdKinds(before), ['frame']);
+  });
+
+  await probe('Document menu tools show the drag threshold and create only on a completed drop', async () => {
     const palette = page.locator('[data-content-palette]');
+    const documents = palette.locator('[data-creation-trigger="document"]');
+    const menu = palette.locator('[data-creation-menu="document"]');
+    const markdown = menu.locator('[data-create-markdown]');
     const preview = page.locator('[data-palette-drag-preview]');
     const drop = { x: 1450, y: 820 };
-    for (const [kind, label] of [['markdown', /^新建 Markdown 节点$/], ['file', /^空文档节点$/], ['frame', /^新建分区$/]]) {
+    for (const [kind, label] of [['markdown', '新建 Markdown 节点'], ['file', '空文档节点']]) {
       await fixture();
-      const documents = palette.locator('[data-creation-trigger="document"]');
-      if (kind === 'file') await documents.click();
-      const tool = palette.getByRole(kind === 'file' ? 'menuitem' : 'button', { name: label });
+      assert.equal(await palette.locator(':scope > [data-create-markdown]').count(), 0);
+      await documents.click();
+      assert.equal(await menu.getByRole('menuitem').nth(1).getAttribute('data-create-markdown'), '', 'Markdown is the second document choice');
+      const tool = menu.getByRole('menuitem', { name: label, exact: true });
       const center = await point(tool);
       const start = { x: Math.round(center.x), y: Math.round(center.y) };
       const original = await positions();
@@ -408,19 +415,16 @@ try {
       assert.deepEqual(await positions(), original, 'The preview alone leaves the graph untouched');
       await page.mouse.up();
       await preview.waitFor({ state: 'detached' });
-      const created = await page.evaluate(ids => window.__store.getState().nodes.filter(node => !ids.includes(node.id))
-        .map(node => node.data.stepKind), original.map(node => node.id));
-      assert.deepEqual(created, [kind], 'One drop creates exactly one matching material');
-      if (kind === 'file') {
-        assert.equal(await documents.getAttribute('aria-expanded'), 'false');
-        await documents.click();
-      }
-      await cursorAt(start, 'grab', kind + ' tool after release', 'button');
-      if (kind === 'file') await page.keyboard.press('Escape');
+      assert.deepEqual(await createdKinds(original), [kind], 'One drop creates exactly one matching material');
+      assert.equal(await documents.getAttribute('aria-expanded'), 'false');
+      await documents.click();
+      await cursorAt(await point(tool), 'grab', kind + ' tool after release', '[role="menuitem"]');
+      await page.keyboard.press('Escape');
     }
     // Use a native touch cancellation to end an actual pointer stream.
     await fixture();
-    const start = await point(palette.getByRole('button', { name: /^新建 Markdown 节点/ }));
+    await documents.click();
+    const start = await point(markdown);
     const original = await positions();
     const cdp = await context.newCDPSession(page);
     try {
@@ -436,7 +440,12 @@ try {
     }
     await page.mouse.click(drop.x, drop.y);
     assert.deepEqual(await positions(), original, 'Cancellation and a subsequent click create nothing');
-    await cursorAt(start, 'grab', 'Palette tool after cancellation', 'button');
+    await menu.waitFor({ state: 'detached' });
+    await documents.click();
+    await cursorAt(await point(markdown), 'grab', 'Markdown after cancellation', '[data-create-markdown]');
+    await markdown.click();
+    await menu.waitFor({ state: 'detached' });
+    assert.deepEqual(await createdKinds(original), ['markdown'], 'One click still creates exactly one Markdown node after cancellation');
   });
 
   await probe('Multi-selection owns dragging and resize cursors across the entire selected region', async () => {

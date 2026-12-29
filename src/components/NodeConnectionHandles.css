@@ -39,12 +39,12 @@
 }
 /* A snapped port takes priority over a drop on the card body. */
 body.tdag-connecting .react-flow__node > [data-node-detail-level]:has(> [data-new-link-target]:not([data-fixed-input]).connectingto.valid),
-body.tdag-connecting .react-flow__nodes:not(:has(.connectingto.valid)) .react-flow__node > [data-node-detail-level]:hover:has(> [data-new-link-target]:not([data-fixed-input])) {
+body.tdag-connecting .react-flow:not([data-connection-snapped]) .react-flow__node > [data-node-detail-level]:hover:has(> [data-new-link-target]:not([data-fixed-input])) {
   outline: 2px solid var(--color-accent);
   outline-offset: 3px;
 }
 body.tdag-connecting [data-fixed-connection-layout] .react-flow__node:has([data-new-link-target].connectingto.valid) [data-node-input-region],
-body.tdag-connecting [data-fixed-connection-layout] .react-flow__nodes:not(:has(.connectingto.valid)) .react-flow__node:has([data-new-link-target]) [data-node-input-region]:hover {
+body.tdag-connecting [data-fixed-connection-layout]:not([data-connection-snapped]) .react-flow__node:has([data-new-link-target]) [data-node-input-region]:hover {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
 }
@@ -72,13 +72,13 @@ body.tdag-connecting [data-fixed-connection-layout] .react-flow__nodes:not(:has(
 
 /* Multi-selection gestures belong to the selection, even where a port
    protrudes beyond its resize band. Single selections keep their ports. */
-.react-flow:has([data-selection-multiple]) .react-flow__node.selected .react-flow__handle.tdag-output-port {
+.react-flow[data-group-controls='multiple'] .react-flow__node.selected .react-flow__handle.tdag-output-port {
   pointer-events: none !important;
 }
 
-/* Resizing and wiring never compete for the same pointer gesture. */
+/* Single-node resize stays local. A group resize is owned by the mounted controls. */
 .react-flow .react-flow__node:has([data-node-resizing]) .react-flow__handle.tdag-auto-handle:is(.tdag-output-port, .tdag-input-port),
-.react-flow:has([data-selection-gesture]:not([data-selection-gesture='move'])) .react-flow__node .react-flow__handle.tdag-auto-handle:is(.tdag-output-port, .tdag-input-port) {
+.react-flow[data-group-move-controls][data-group-resizing] .react-flow__node .react-flow__handle.tdag-auto-handle:is(.tdag-output-port, .tdag-input-port) {
   opacity: .25;
   pointer-events: none;
 }

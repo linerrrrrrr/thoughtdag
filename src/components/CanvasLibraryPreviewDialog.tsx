@@ -88,8 +88,8 @@ export default function CanvasLibraryPreviewDialog({ project, folderName, active
     restoreFocusRef: { get current() { return (renameFromName.current ? nameButton : renameButton).current; } },
     onOutside: () => void saveName(), onCancel: () => setDraftName(null),
   });
-  return <div className="canvas-library-dialog-backdrop" data-library-preview-backdrop>
-    <div ref={ref} className="canvas-library-preview-dialog text-control" role="dialog" aria-modal="true"
+  return <div data-scrim="surface" data-scrim-light="cool" className="canvas-library-dialog-backdrop" data-library-preview-backdrop>
+    <div ref={ref} data-dialog-layout="flow" className="canvas-library-preview-dialog text-control" role="dialog" aria-modal="true"
       aria-labelledby={titleId} data-library-preview-dialog={project.id} tabIndex={-1}>
       <header className="canvas-library-preview-heading">
         <h2 id={titleId} aria-label={project.name} className={`text-heading font-semibold${editing ? ' sr-only' : ''}`}>
@@ -152,8 +152,11 @@ export default function CanvasLibraryPreviewDialog({ project, folderName, active
             <Pencil size={16} aria-hidden />{t('switcher.rename')}
           </button>
         </div>
-        <button type="button" className="canvas-library-enter" data-library-enter={project.id} disabled={busy || editing} aria-busy={busy}
-          onClick={onEnter}>{busy && <LoaderCircle size={16} className="canvas-library-loading" />}{t('library.enterCanvas')}</button>
+        <button type="button" data-button="primary" data-library-enter={project.id} disabled={busy || editing} aria-busy={busy}
+          onClick={onEnter}>
+          <span data-button-label>{t('library.enterCanvas')}</span>
+          {busy && <LoaderCircle size={16} data-button-progress aria-hidden className="canvas-library-loading" />}
+        </button>
       </footer>
     </div>
   </div>;

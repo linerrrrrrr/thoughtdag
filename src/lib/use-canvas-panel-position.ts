@@ -22,11 +22,15 @@ export function useCanvasPanelPosition(open = true, dock: 'left' | 'right' | 'se
   useLayoutEffect(() => {
     if (!open) return;
     const header = document.querySelector<HTMLElement>('[data-canvas-header]');
+    const pane = header?.closest<HTMLElement>('[data-canvas-pane]');
+    const workspace = pane?.closest('[data-canvas-workspace]');
     const toolbar = header?.querySelector<HTMLElement>(side === 'left' ? '[data-project-switcher]' : '[data-top-toolbar]');
     const measure = () => {
       const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--spacing-canvas-inset'));
       const bounds = header ? uiRect(header) : undefined;
       const viewport = uiViewport();
+      const bottom = pane && workspace?.hasAttribute('data-topic-tools-bottom')
+        ? Math.max(0, viewport.height - uiRect(pane).bottom) : 0;
       const selectionToolbar = region && document.querySelector<HTMLElement>('[data-selection-target-control]');
       const selectionInset = selectionToolbar ? selectionToolbar.offsetHeight + gap : 0;
       const top = (bounds?.bottom ?? 66) + gap + selectionInset;
@@ -36,17 +40,17 @@ export function useCanvasPanelPosition(open = true, dock: 'left' | 'right' | 'se
       const oppositeInset = side === 'left' ? Math.max(gap, viewport.width - (bounds?.right ?? viewport.width - gap)) : Math.max(gap, bounds?.left ?? gap);
       const horizontalInsets = (left ?? right ?? 16) + oppositeInset;
       // CSS viewport units constrain the surface during resize, before observers run.
-      const next = { top, left, right, maxWidth: `max(0px, calc(100 * var(--ui-vw) - ${horizontalInsets}px))`, maxHeight: `max(0px, calc(100 * var(--ui-dvh) - ${top + 16}px))`, '--canvas-tools-top': `${top}px` };
+      const next = { top, left, right, maxWidth: `max(0px, calc(100 * var(--ui-vw) - ${horizontalInsets}px))`, maxHeight: `max(0px, calc(100 * var(--ui-dvh) - ${top + 16 + bottom}px))`, '--canvas-tools-top': `${top}px` };
       setPosition((previous) => Object.entries(next).every(([key, value]) => previous[key as keyof CSSProperties] === value) ? previous : next);
     };
     measure();
     const observer = new ResizeObserver(measure);
     if (header) observer.observe(header);
+    if (pane) observer.observe(pane);
     if (toolbar) observer.observe(toolbar);
     const selectionToolbar = document.querySelector('[data-selection-target-control]');
     if (selectionToolbar) observer.observe(selectionToolbar);
     // At its minimum width the canvas can move sideways while its header stays the same size.
-    const workspace = header?.closest('[data-canvas-workspace]');
     let details: Element | null = null;
     const observeDetails = () => {
       const next = workspace?.querySelector(':scope > [data-focus-panel]') ?? null;

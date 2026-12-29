@@ -36,6 +36,13 @@ export function useNodeSelectionClick(selection: CanvasSelection, single?: Thoug
       }
       if (!outsideSelection(target, selection, single)) return;
 
+      // Consecutive notebook cells share a session. Let the button's click
+      // run the next cell without consuming a separate click to deselect.
+      const previous = selection.nodes[0] ?? single;
+      if (previous?.data.stepKind === 'notebook-cell' && selection.nodes.length <= 1
+        && (!single || single.id === previous.id) && !selection.frames.length && !selection.edges.length
+        && target.closest('[data-runnable-node="notebook-cell"] button[data-runnable-run]:enabled')) return;
+
       press.current = 'object';
       leaveRegionForObjectPick(false);
       applyObjectSelection([], []);

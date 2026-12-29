@@ -1,29 +1,14 @@
 import express from 'express';
 import { toSdkPrompt } from './runtime/api-prompt.mjs';
 import { mountPlanChat } from './runtime/plan-chat.mjs';
-import { apiCatalogModel, apiProviderCatalog, parseApiConnectionModelId } from './runtime/api-model-sources.mjs';
+import { isOpenRouter, providerEntries, turnOptions } from './runtime/api-model-adapter.mjs';
+import { apiCatalogModel, apiReasoning, parseApiConnectionModelId } from './runtime/api-model-sources.mjs';
 import cors from 'cors';
 import { streamText, generateText, tool, stepCountIs, smoothStream } from 'ai';
 import { z } from 'zod';
-import { createZhipu } from 'zhipu-ai-provider';
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createMCPClient } from '@ai-sdk/mcp';
 import { Experimental_StdioMCPTransport as StdioMCPTransport } from '@ai-sdk/mcp/mcp-stdio';
-import { createOpenAI } from '@ai-sdk/openai';
-import { createAnthropic } from '@ai-sdk/anthropic';
-import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { createDeepSeek } from '@ai-sdk/deepseek';
-import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
-// Inside Electron's utilityProcess pdfjs does not consider itself in Node
-// (process.versions.electron flips its environment check) and refuses to run
-// without a workerSrc. Point its fake worker at the real worker module so
-// text extraction works in the desktop app — silently broken there before.
-if (process.versions.electron) {
-  GlobalWorkerOptions.workerSrc = import.meta.resolve('pdfjs-dist/legacy/build/pdf.worker.mjs');
-}
-import { execSync, execFile } from 'child_process';
-import { promisify } from 'node:util';
-import { setImmediate as yieldToRequests } from 'node:timers/promises';
+import { createPdfExtractHandler } from './runtime/pdf-extract.mjs';
 import fs from 'fs';
 import path from 'path';
 import { homedir } from 'node:os';
@@ -45,183 +30,24 @@ for (const envFile of ['.env.local', '.env']) {
 }
 
 const ZHIPU_KEY = process.env.ZHIPU_API_KEY;
-const QWEN_KEY = process.env.DASHSCOPE_API_KEY;
 const PORT = Number(process.env.PORT) || 3001;
 const HOST = process.env.HOST || '127.0.0.1';
 
-// Optional dependency: poppler's pdftoppm renders PDF pages as images for Vision.
-// Without it, PDF attachments fall back to extracted text only.
-let POPPLER_AVAILABLE = true;
-try {
-  execSync('pdftoppm -v', { stdio: 'ignore' });
-} catch {
-  POPPLER_AVAILABLE = false;
-  console.warn('⚠ pdftoppm (poppler) not found — PDF page rendering disabled, text-only fallback.');
-  console.warn('  Install with: brew install poppler');
-}
+const pdfExtract = createPdfExtractHandler();
 
-// ─── Model Configuration (Vercel AI SDK providers) ──────────────
-// Every provider registers only when its API key is present in .env.
-// Default model IDs can be overridden per provider with <PREFIX>_MODELS
-// (comma-separated), so new model releases never require a code change:
-//   OPENAI_MODELS="gpt-5.2,gpt-5.2-mini"  ANTHROPIC_MODELS="claude-opus-4-8"
-
-// id → { name, provider, vision, visionFallback?, model(), providerOptions? }
-const modelRegistry = {};
-
-const envModels = (prefix, fallback) => {
-  const raw = process.env[`${prefix}_MODELS`];
-  return raw ? raw.split(',').map((s) => s.trim()).filter(Boolean) : fallback;
-};
-const register = (ids, provider, make, opts = {}) => {
-  for (const id of ids) {
-    const shortId = id.includes('/') ? id.split('/').slice(1).join('/') : id;
-    modelRegistry[id] = { name: `${shortId} (${provider})`, provider, vision: opts.vision ?? true, model: () => make(id), ...opts, ...(opts.perId?.[id] || {}) };
-  }
-};
-
-if (ZHIPU_KEY) {
-  const zhipu = createZhipu({ apiKey: ZHIPU_KEY, baseURL: 'https://open.bigmodel.cn/api/paas/v4' });
-  // zhipu-ai-provider 0.3.1 DROPS image bytes (it sends image_url
-  // "data:image/png;base64," with an EMPTY payload — every image reads as
-  // "blank"). The same endpoint speaks the OpenAI protocol, and that
-  // provider's image conversion works, so vision goes through it.
-  const zhipuCompat = createOpenAICompatible({
-    name: 'zhipu', apiKey: ZHIPU_KEY, baseURL: 'https://open.bigmodel.cn/api/paas/v4',
-  });
-  // glm-4.5-flash was HALF-RETIRED upstream (2026-08-28): requests hang
-  // with zero bytes and no error, and the id vanished from /models — the
-  // worst possible way for a free tier to die. glm-5.3-flash is its live
-  // successor: still free, natively multimodal (verified with real image
-  // requests), an always-thinking model whose reasoning streams through
-  // the existing thinking channel.
-  modelRegistry['glm-5.3-flash'] = {
-    name: 'GLM-5.3 Flash · free', provider: 'Zhipu', vision: true,
-    model: () => zhipuCompat('glm-5.3-flash'),
-  };
-  modelRegistry['glm-4v-flash'] = {
-    name: 'GLM-4V Flash · free vision', provider: 'Zhipu', vision: true, model: () => zhipuCompat('glm-4v-flash'),
-  };
-}
-
-if (QWEN_KEY) {
-  const qwen = createOpenAICompatible({
-    name: 'dashscope', apiKey: QWEN_KEY,
-    baseURL: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
-  });
-  modelRegistry['qwen-plus'] = {
-    name: 'Qwen Plus', provider: 'Qwen', vision: false, visionFallback: 'qwen-vl-plus', model: () => qwen('qwen-plus'),
-  };
-  modelRegistry['qwen-vl-plus'] = {
-    name: 'Qwen VL Plus', provider: 'Qwen', vision: true, model: () => qwen('qwen-vl-plus'),
-  };
-}
-
-if (process.env.OPENAI_API_KEY) {
-  const openai = createOpenAI({ apiKey: process.env.OPENAI_API_KEY });
-  register(envModels('OPENAI', ['gpt-5.1', 'gpt-5-mini']), 'OpenAI', (id) => openai(id));
-}
-
-if (process.env.ANTHROPIC_API_KEY) {
-  const anthropic = createAnthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-  register(envModels('ANTHROPIC', ['claude-sonnet-5', 'claude-haiku-4-5']), 'Anthropic', (id) => anthropic(id));
-}
-
-if (process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
-  const google = createGoogleGenerativeAI({
-    apiKey: process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY,
-  });
-  register(envModels('GOOGLE', ['gemini-2.5-pro', 'gemini-2.5-flash']), 'Google', (id) => google(id));
-}
-
-if (process.env.DEEPSEEK_API_KEY) {
-  const deepseek = createDeepSeek({ apiKey: process.env.DEEPSEEK_API_KEY });
-  // deepseek-chat/-reasoner were retired 2026-07-24 in favor of explicit V4
-  // ids; deepseek-v4-flash in turn on 2026-09-10, served since by
-  // deepseek-flash (V4.1 Flash). That model reads images, but this provider
-  // library drops image parts, so images reroute to a vision model here.
-  register(envModels('DEEPSEEK', ['deepseek-flash', 'deepseek-v4-pro']), 'DeepSeek', (id) => deepseek(id), { vision: false });
-}
-
-if (process.env.MOONSHOT_API_KEY) {
-  // Kimi (Moonshot) — OpenAI-compatible; .cn endpoint by default,
-  // set MOONSHOT_BASE_URL=https://api.moonshot.ai/v1 for the intl platform
-  const moonshot = createOpenAICompatible({
-    name: 'moonshot', apiKey: process.env.MOONSHOT_API_KEY,
-    baseURL: process.env.MOONSHOT_BASE_URL || 'https://api.moonshot.cn/v1',
-  });
-  register(envModels('MOONSHOT', ['kimi-k2-turbo-preview', 'kimi-latest']), 'Kimi', (id) => moonshot(id), { vision: false });
-}
-
-// Vision capability per slug from OpenRouter's public model list — the
-// registry defaults would otherwise claim every routed model sees images.
-async function applyOpenRouterVision() {
-  const slugged = Object.keys(modelRegistry).filter((id) => id.includes('/'));
-  if (slugged.length === 0) return;
-  try {
-    const res = await fetch('https://openrouter.ai/api/v1/models');
-    const { data } = await res.json();
-    const caps = new Map(data.map((m) => [m.id, m.architecture?.input_modalities ?? []]));
-    for (const id of slugged) {
-      const mods = caps.get(id);
-      if (mods) modelRegistry[id].vision = mods.includes('image');
-    }
-    console.log(`OpenRouter capabilities: ${slugged.filter((id) => modelRegistry[id].vision).length}/${slugged.length} vision-capable`);
-  } catch { /* offline: flags stay conservative (text-only) */ }
-}
-
-if (process.env.OPENROUTER_API_KEY) {
-  // Gateway to 300+ models — put any "vendor/model" slugs in OPENROUTER_MODELS
-  const openrouter = createOpenAICompatible({
-    name: 'openrouter', apiKey: process.env.OPENROUTER_API_KEY,
-    baseURL: 'https://openrouter.ai/api/v1',
-  });
-  // Ask OpenRouter to include reasoning/thinking output; models that don't
-  // reason ignore the flag (it's a gateway-level parameter, normalized away)
-  register(envModels('OPENROUTER', ['openrouter/auto']), 'OpenRouter', (id) => openrouter(id), {
-    vision: false,
-    providerOptions: { openrouter: { reasoning: { enabled: true } } },
-  });
-  void applyOpenRouterVision();
-}
-
-if (process.env.OLLAMA_MODELS) {
-  // Local models, fully offline — e.g. OLLAMA_MODELS="qwen3:8b,llama3.2"
-  const ollama = createOpenAICompatible({
-    name: 'ollama', apiKey: 'ollama',
-    baseURL: (process.env.OLLAMA_BASE_URL || 'http://localhost:11434') + '/v1',
-  });
-  register(envModels('OLLAMA', []), 'Ollama', (id) => ollama(id), { vision: false });
-}
-
-if (Object.keys(modelRegistry).length === 0) {
-  console.warn(
-    '\n⚠ No LLM API key in .env — starting empty. 未在 .env 找到任何 LLM API key。\n' +
-    '  The app will ask for an OpenRouter key in the browser on first load.\n' +
-    '  Or: cp .env.example .env and fill in any key (ZHIPU_API_KEY is free).\n'
-  );
-}
-
-let DEFAULT_MODEL = ZHIPU_KEY ? 'glm-5.3-flash' : Object.keys(modelRegistry)[0];
-
-// Choose model entry: if images are attached and the model is text-only,
-// switch to its provider's vision counterpart — or, failing that, any
-// registered vision-capable model.
+// Answer models come from explicit connections. Environment credentials used
+// by optional search tools do not create answer models or fallback routes.
 // Ids a provider retired and now serves through a successor: a pick or pin
 // still naming one runs on the successor where only the new id is listed.
 const RETIRED_MODEL_IDS = { 'deepseek-v4-flash': 'deepseek-flash', 'deepseek-v4-flash-vision-exp': 'deepseek-flash' };
 
 function resolveModel(modelId, hasImages, reqProviders) {
-  // per-request overlay from browser-supplied providers; .env wins on collision
-  const { entries, aliases } = providerEntries(reqProviders);
-  const reg = { ...entries, ...modelRegistry };
-  const fallbackId = modelRegistry[DEFAULT_MODEL] ? DEFAULT_MODEL : Object.keys(reg)[0];
+  const { entries: reg, aliases } = providerEntries(reqProviders, openRouterCaps);
   const routed = parseApiConnectionModelId(modelId);
-  const successor = RETIRED_MODEL_IDS[modelId];
-  const pickedId = routed || Object.hasOwn(modelRegistry, modelId) ? modelId
-    : aliases.get(modelId) ?? (Object.hasOwn(modelRegistry, successor) ? successor : aliases.get(successor)) ?? fallbackId;
+  const pickedId = routed || Object.hasOwn(reg, modelId) ? modelId
+    : aliases.get(modelId) ?? aliases.get(RETIRED_MODEL_IDS[modelId]) ?? (!modelId ? Object.keys(reg)[0] : undefined);
   const entry = Object.hasOwn(reg, pickedId) ? reg[pickedId] : undefined;
-  if (!entry) return null; // empty registry: no .env key and no request providers
+  if (!entry) return null;
   // Vision reroute is never silent: the caller gets who actually answers
   // (reroutedFrom), streams it to the client, and can fall back to the
   // original model with companion text if the vision stand-in blows up.
@@ -610,6 +436,16 @@ const planChat = mountPlanChat(app, {
   },
 });
 
+app.post('/api/agent-connection/check', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!planChat.allowed(req) || !req.is('application/json')) return res.sendStatus(403);
+  const left = new AbortController();
+  res.once('close', () => { if (!res.writableFinished) left.abort(); });
+  const { checkModel } = localRequire('./runtime/agents/api-connection.cjs');
+  try { res.json(await checkModel(req.body.connection, req.body.runtime, left.signal)); }
+  catch { if (!left.signal.aborted) res.status(502).json({ ok: false }); }
+});
+
 // ── agent runtimes and the other agents' session files, when this server
 // runs on the person's machine (the desktop shell has its own road; the
 // hosted deployment has neither, and answers 404) ──
@@ -629,78 +465,7 @@ app.get(/^\/api\/roots(\/.*)?$/, async (req, res) => {
   if (!handled) res.status(404).json({ error: 'not found' });
 });
 
-// PDF text extraction (pdfjs-dist) + page rendering (pdftoppm/poppler)
-app.post('/api/pdf-extract', async (req, res) => {
-  try {
-    const { base64, renderImages = true } = req.body;
-    const dpi = Math.min(300, Math.max(72, Math.round(Number(req.body?.dpi)) || 150));
-    if (!base64) return res.status(400).json({ error: 'Missing base64 field' });
-    const buffer = Buffer.from(base64, 'base64');
-    console.log(`PDF extract: ${buffer.length} bytes, header: ${buffer.slice(0, 5).toString()}`);
-
-    // 1. Extract text via pdfjs-dist
-    let text = '';
-    let numPages = 0;
-    let task;
-    try {
-      const uint8 = new Uint8Array(buffer);
-      task = getDocument({ data: uint8, verbosity: 0 });
-      const doc = await task.promise;
-      numPages = doc.numPages;
-      const pageTexts = [];
-      for (let i = 1; i <= numPages; i++) {
-        try {
-          const page = await doc.getPage(i);
-          const content = await page.getTextContent();
-          pageTexts.push(content.items.map(item => item.str).join(' '));
-          page.cleanup();
-        } catch { pageTexts.push(''); }
-        // Node runs the PDF worker in this process. Service other requests
-        // between pages, including stop and streamed answer events.
-        await yieldToRequests();
-      }
-      text = pageTexts.join('\n\n');
-    } catch (textErr) {
-      console.warn('pdfjs text extraction failed:', textErr.message);
-    } finally {
-      await task?.destroy();
-    }
-
-    // 2. Render pages as images via pdftoppm (poppler) — much better quality
-    const pageImages = [];
-    if (renderImages && POPPLER_AVAILABLE) {
-      let tmpDir;
-      try {
-        const tempRoot = localRequire('./runtime/local-temp.cjs').thoughtdagTempRoot();
-        tmpDir = await fs.promises.mkdtemp(path.join(tempRoot, 'pdf-'));
-        const pdfPath = path.join(tmpDir, 'input.pdf');
-        await fs.promises.writeFile(pdfPath, buffer);
-        const outPrefix = path.join(tmpDir, 'page');
-        await promisify(execFile)('pdftoppm', ['-png', '-r', String(dpi), pdfPath, outPrefix], { timeout: 60000, windowsHide: true });
-        const files = (await fs.promises.readdir(tmpDir)).filter(f => f.startsWith('page-') && f.endsWith('.png')).sort();
-        for (const f of files) {
-          const imgBuf = await fs.promises.readFile(path.join(tmpDir, f));
-          pageImages.push(imgBuf.toString('base64'));
-        }
-      } catch (renderErr) {
-        console.warn('pdftoppm rendering failed:', renderErr.message);
-      } finally {
-        if (tmpDir) await fs.promises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
-      }
-    }
-
-    console.log(`PDF done: ${numPages} pages, ${text.length} chars, ${pageImages.length} images`);
-    res.json({
-      text,
-      numPages,
-      images: pageImages.length > 0 ? pageImages : undefined,
-      imagesUnavailable: !POPPLER_AVAILABLE || undefined,
-    });
-  } catch (err) {
-    console.error('PDF extract error:', err);
-    res.status(500).json({ error: err.message });
-  }
-});
+app.post('/api/pdf-extract', pdfExtract);
 
 // Fetch a URL server-side (browsers can't: CORS) and return a TEXT SNAPSHOT
 // for a link node. Snapshot semantics: content is captured once, stamped,
@@ -832,11 +597,9 @@ app.get('/api/tools', (req, res) => {
 });
 
 function modelsPayload() {
-  const models = Object.entries(modelRegistry).map(([id, entry]) =>
-    apiCatalogModel(id, { ...entry, modelId: id, sourceId: `env:${entry.provider}` }));
   return {
-    models,
-    default: DEFAULT_MODEL ?? null,
+    models: [],
+    default: null,
     // capability report: what the door sign may show, what stays hidden
     capabilities: {
       // AnySearch's anonymous tier makes web search keyless on local runs;
@@ -847,7 +610,7 @@ function modelsPayload() {
       // a DeepSeek key is at hand, so the DeepSeek engine can be picked
       deepseekSearch: !!DEEPSEEK_KEY,
       scholarSearch: true,
-      vision: models.some((m) => m.vision),
+      vision: false,
     },
   };
 }
@@ -860,7 +623,6 @@ app.get('/api/models', async (req, res) => {
 // live in application settings (browser storage or the configured local
 // data directory), not in a persistent provider registry in this process.
 
-const isOpenRouter = (baseURL) => /openrouter\.ai/i.test(String(baseURL));
 
 /** List models from an OpenAI-compatible endpoint (the /models standard).
     Serves the frontend's "fetch model list" step — proxied here because
@@ -879,6 +641,7 @@ app.post('/api/probe-models', async (req, res) => {
     const models = list.map((m) => ({
       // Google's OpenAI-compat layer prefixes ids with "models/" — strip it
       id: (m.id ?? m.name)?.replace?.(/^models\//, ''),
+      ...apiReasoning(m, baseURL),
       ...(typeof m.created === 'number' ? { created: m.created } : {}),
       // OpenRouter ships modality metadata; elsewhere vision stays unknown
       ...(m.architecture?.input_modalities ? { vision: m.architecture.input_modalities.includes('image') } : {}),
@@ -900,26 +663,6 @@ app.post('/api/probe-models', async (req, res) => {
 // "your key is never stored" promise literally true — a stateless handler
 // has nowhere to put it.
 
-/** Build a per-request registry overlay from browser-supplied providers. */
-function providerEntries(providers) {
-  const envSources = new Set(Object.values(modelRegistry).map(entry => entry.provider));
-  return apiProviderCatalog(providers, (provider, baseURL, name) => {
-    const make = createOpenAICompatible({
-      name: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-      apiKey: provider.apiKey || 'none',
-      baseURL,
-    });
-    const extra = isOpenRouter(baseURL)
-      ? { providerOptions: { openrouter: { reasoning: { enabled: true } } } }
-      : {};
-    return model => ({
-      vision: model.vision ?? (openRouterCaps?.has(model.id) ? openRouterCaps.get(model.id).includes('image') : undefined),
-      model: () => make(model.id), ...extra,
-      ...(isOpenRouter(baseURL) ? { online: () => make(`${model.id}:online`) } : {}),
-    });
-  }, envSources);
-}
-
 // OpenRouter's PUBLIC model-capability list — shared metadata, not user
 // state; cached so per-request overlays get vision flags without a fetch.
 let openRouterCaps = null;
@@ -932,13 +675,12 @@ async function loadOpenRouterCaps() {
   } catch { /* offline: overlay flags stay conservative */ }
 }
 
-/** Stateless echo: the model list this provider set would serve (.env models included). */
+/** Stateless catalog of the connections attached to this request. */
 async function modelsPayloadFor(providers) {
   if ((providers ?? []).some((p) => isOpenRouter(p?.baseURL))) await loadOpenRouterCaps();
-  const { entries: overlay } = providerEntries(providers);
+  const { entries: overlay } = providerEntries(providers, openRouterCaps);
   const base = modelsPayload();
   const extra = Object.entries(overlay)
-    .filter(([id]) => !modelRegistry[id]) // .env wins on collision
     .map(([id, entry]) => apiCatalogModel(id, entry));
   const models = [...base.models, ...extra];
   return {
@@ -1020,7 +762,7 @@ async function generateForBackground(entry, id, args, fast) {
 
 app.post('/api/claude', async (req, res) => {
   const { messages, model: modelId, images, providers, fast } = req.body;
-  const resolved = resolveModel(modelId || DEFAULT_MODEL, images && images.length > 0, providers);
+  const resolved = resolveModel(modelId, images && images.length > 0, providers);
   if (!resolved) {
     const error = parseApiConnectionModelId(modelId) ? 'The model selected for this API connection is unavailable.' : 'No model configured. Add an API key first.';
     res.status(503).json({ error });
@@ -1054,13 +796,15 @@ app.post('/api/claude', async (req, res) => {
 app.post('/api/stream', async (req, res) => {
   const explicitContextOnly = req.body.explicitContextOnly === true;
   const { messages, model: modelId, images, webSearch, scholarSearch, mcpTools, searchEngine, providers, anysearchKey } = req.body;
-  const resolved = resolveModel(modelId || DEFAULT_MODEL, images && images.length > 0, providers);
+  const resolved = resolveModel(modelId, images && images.length > 0, providers);
   if (!resolved) {
     const error = parseApiConnectionModelId(modelId) ? 'The model selected for this API connection is unavailable.' : 'No model configured. Add an API key first.';
     res.status(503).json({ error });
     return;
   }
   const { entry, id: actualModelId, reroutedFrom } = resolved;
+  const effort = !reroutedFrom && entry.efforts?.includes(req.body.effort) ? req.body.effort : undefined;
+  const options = turnOptions(entry, effort);
   const left = new AbortController();
   const abortSignal = left.signal;
   res.once('close', () => { if (!res.writableFinished) left.abort(); });
@@ -1128,7 +872,7 @@ app.post('/api/stream', async (req, res) => {
       abortSignal,
       system: prompt.system,
       messages: prompt.messages,
-      providerOptions: entry.providerOptions,
+      providerOptions: options,
       tools,
       experimental_transform: smoothStream({ chunking: /[\u3040-\u30ff\u4e00-\u9fff]|\S+\s+/ }),
       stopWhen: stepCountIs(5),
@@ -1208,7 +952,7 @@ app.post('/api/stream', async (req, res) => {
     if (gatewayOnline && emittedChars === 0) {
       const retry = streamText({
         model: entry.model(), system: prompt.system, messages: prompt.messages,
-        providerOptions: entry.providerOptions, abortSignal,
+        providerOptions: options, abortSignal,
       });
       finalPass = retry;
       for await (const part of retry.fullStream) {
@@ -1243,7 +987,7 @@ app.post('/api/stream', async (req, res) => {
               'Analyze rather than list; cite sources inline as [n] using the numbers above; if the results are not relevant, say so and answer from your own knowledge.',
           },
         ],
-        providerOptions: entry.providerOptions,
+        providerOptions: options,
       });
       finalPass = synth;
       for await (const part of synth.fullStream) {
@@ -1263,7 +1007,7 @@ app.post('/api/stream', async (req, res) => {
     }
 
     const usage = await result.totalUsage;
-    res.write(`data: ${JSON.stringify({ model: actualModelId, usage, finishReason })}\n\n`);
+    res.write(`data: ${JSON.stringify({ model: actualModelId, effort, usage, finishReason })}\n\n`);
 
     res.write('data: [DONE]\n\n');
     res.end();
@@ -1285,7 +1029,7 @@ app.post('/api/stream', async (req, res) => {
             abortSignal,
             system: plainPrompt.system,
             messages: plainPrompt.messages,
-            providerOptions: original.entry.providerOptions,
+            providerOptions: turnOptions(original.entry, req.body.effort),
           });
           for await (const part of rescue.fullStream) {
             if (part.type === 'text-delta') res.write(`data: ${JSON.stringify({ text: part.text })}\n\n`);
@@ -1363,10 +1107,6 @@ if (process.env.SERVE_DIST) {
 // HOST=0.0.0.0 (understanding the risk) — the default keeps it on 127.0.0.1.
 const httpServer = app.listen(PORT, HOST, () => {
   console.log(`ThoughtDAG proxy (Vercel AI SDK) running on http://localhost:${PORT}`);
-  console.log(`Models: ${Object.keys(modelRegistry).join(', ')}`);
-  if (!Object.values(modelRegistry).some((m) => m.vision)) {
-    console.warn('⚠ No vision model configured — image understanding & auto-extraction are disabled. Add a vision-capable key (free tier: ZHIPU_API_KEY → glm-4v-flash).');
-  }
 });
 httpServer.once('close', nodeRunHost.close);
 httpServer.once('close', planChat.close);

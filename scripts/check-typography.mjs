@@ -5,20 +5,12 @@ import ts from 'typescript';
 import postcss from 'postcss';
 import { checkTypographyHtml } from './check-typography-html.mjs';
 import { makeRenderCheck } from './check-typography-render.mjs';
+import { readDesignSources } from './check-design-sources.mjs';
 
 const projectRoot = fileURLToPath(new URL('../', import.meta.url));
 const registryFile = 'src/design-system/typography-registry.json';
 const surfaceCss = 'src/design-system/typography-surfaces.css';
-const codeExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 const attrName = 'data-type-surface';
-
-function sourceFiles(root, directory = 'src') {
-  return fs.readdirSync(path.join(root, directory), { withFileTypes: true }).flatMap(entry => {
-    const name = directory + '/' + entry.name;
-    if (entry.isDirectory()) return sourceFiles(root, name);
-    return entry.isFile() && (codeExtension.test(name) || name.endsWith('.css')) ? [name] : [];
-  }).sort();
-}
 
 function visit(node, fn) {
   fn(node);
@@ -96,10 +88,6 @@ function renderOwner(node) {
   return owner;
 }
 
-function parse(file, contents) {
-  return ts.createSourceFile(file, contents, ts.ScriptTarget.Latest, true);
-}
-
 function owners(source) {
   const result = new Map();
   visit(source, node => {
@@ -112,8 +100,7 @@ function owners(source) {
 
 export function inventoryTypography(root = projectRoot) {
   const modules = {};
-  for (const file of sourceFiles(root).filter(file => codeExtension.test(file))) {
-    const ast = parse(file, fs.readFileSync(path.join(root, file), 'utf8'));
+  for (const [file, ast] of readDesignSources(root).sources) {
     const names = [...owners(ast).keys()].sort();
     if (names.length) modules[file] = names;
   }
@@ -179,7 +166,7 @@ const isScale = value => /\bscale(?:[XYZ]|3d)?\(/i.test(value);
 const scaledUtility = /(?:^|:)!?(?:(?:zoom|scale(?:-[xyz])?)-|\[(?:zoom|scale|transform):)/;
 const inlineTypeUtility = /(?:^|:)!?\[(?:font-size|font|--text-[\w-]+|--canvas-[\w-]*(?:scale|compensation)):|(?:^|:)!?text-\[(?:length:|(?:[0-9.]+(?:px|em|rem|pt|%|vw|vh)))/;
 const protectedVariable = name => typeof name === 'string' &&
-  /^(?:--text-[\w-]+|--ui-scale|--overview-zoom|--canvas-(?:conversation-scale|summary-type-scale|summary-compensation|compact-compensation))$/.test(name);
+  /^(?:--text-[\w-]+|--ui-scale|--overview-zoom|--node-prose-ratio|--canvas-(?:conversation-scale|node-control-scale|summary-type-scale|summary-compensation|compact-compensation))$/.test(name);
 
 function arbitraryFontUtility(token) {
   const custom = /(?:^|:)!?text-\[([^\]]+)\]/.exec(token)?.[1];
@@ -190,6 +177,17 @@ function arbitraryFontUtility(token) {
 function unregisteredUtility(token, geometry = false) {
   return [...token.matchAll(fontUtility)].length > 0 || inlineTypeUtility.test(token) ||
     arbitraryFontUtility(token) || (!geometry && scaledUtility.test(token));
+}
+
+// Only a conversion between two registered coordinate systems is allowed
+// inside a scaled parent. A second absolute zoom is still a registration error.
+function relativeZoom(rules, outer, inner) {
+  const expected = outer === 'conversation' && inner === 'node-prose' ? 'var(--node-prose-ratio, 1)'
+    : outer === 'canvas-object' && inner === 'material-control' ? 'calc(1 / var(--node-prose-ratio, 1))' : null;
+  if (!expected) return false;
+  const scales = (rules.get(inner) ?? []).flatMap(rule => rule.nodes.filter(decl =>
+    decl.prop === 'zoom' || decl.prop === 'scale' || (decl.prop === 'transform' && isScale(decl.value))));
+  return scales.length === 1 && scales[0].prop === 'zoom' && scales[0].value === expected;
 }
 
 function activeInteriorScales(rules, policy) {
@@ -399,7 +397,7 @@ function projectCode(file, source, registry, styles, trace, report) {
           }
         }
         const parent = nearestSurface(node);
-        if (policy.some(id => parent.some(outer => [...activeInteriorScales(styles.rules, id)].some(level =>
+        if (policy.some(id => parent.some(outer => !relativeZoom(styles.rules, outer, id) && [...activeInteriorScales(styles.rules, id)].some(level =>
           activeInteriorScales(styles.rules, outer).has(level))))) {
           fail(marker, 'nested ' + policy.join('|') + ' applies its scale twice');
         }
@@ -518,16 +516,14 @@ function projectCode(file, source, registry, styles, trace, report) {
   for (const [anchor] of anchors) if (!found.has(anchor)) fail(source, 'registered rendering boundary not found: ' + anchor);
 }
 
-export function checkTypography(root = projectRoot) {
+export function checkTypography(root = projectRoot, snapshot) {
   const diagnostics = [];
   const report = (file, line, reason) => diagnostics.push(file + ':' + line + ': ' + reason);
   try {
     const registry = readRegistration(root, diagnostics);
-    const files = sourceFiles(root);
+    const { files, sources } = snapshot ?? readDesignSources(root);
     const styles = centralStyles(root, diagnostics);
     const roles = new Set(registry.roles);
-    const sources = new Map(files.filter(file => codeExtension.test(file)).map(file =>
-      [file, parse(file, fs.readFileSync(path.join(root, file), 'utf8'))]));
     const trace = makeRenderCheck(sources, surface);
     for (const file of new Set([...Object.keys(registry.modules ?? {}), ...Object.keys(registry.boundaries ?? {})])) {
       if (!fs.existsSync(path.join(root, file))) report(registryFile, 1, 'registered source does not exist: ' + file);

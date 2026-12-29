@@ -1,9 +1,9 @@
 # Deploying the public demo (Cloudflare Pages)
 
-One branch, two behaviors: the same `main` runs as the full local app
-(`npm run server` + `.env`) and as the public demo. The demo simply has no
-`.env` — visitors bring their own API key, which travels inside each request
-and is never stored (the proxy is a stateless Pages Function).
+The local app and the public demo both use API connections added in
+Settings. The stateless Pages Function receives the connection with each
+request. Local tool discovery, subscription sign-in and Agent execution
+require the local server or desktop app.
 
 ## One-time setup
 
@@ -37,7 +37,11 @@ extraction needs the local proxy's poppler).
 ```bash
 git clone https://github.com/chenxiachan/thoughtdag && cd thoughtdag
 npm install
-cp .env.example .env   # add at least one LLM key
+cp .env.example .env   # optional search settings
 npm run server         # proxy on :3001
 npm run dev            # app on :5173
 ```
+
+Open Settings to add an API connection or sign in to a subscription account.
+Credentials for search do not add answer models. See the
+[model connection guide](docs/reference/model-connections.md) for tool support.

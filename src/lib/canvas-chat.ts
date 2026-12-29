@@ -17,6 +17,7 @@ import { streamApiAnswer } from './background-model';
 import { activeSummary, activeTopic, generateId } from '../utils';
 import { documentCopyText, isEditableDocument } from './document-copy';
 import { resolveNodeNumberReferences } from './node-numbers';
+import { mindMapReferenceBlocks, isMindMapAnchor } from './mind-map-context';
 
 export type ChatLayer = 'outline' | 'chain' | 'material' | 'reference';
 export interface ChatContextItem { layer: ChatLayer; node: string; chars: number }
@@ -47,8 +48,9 @@ const clip = (s: string, max: number): string => {
 };
 
 /** Legacy turns used n1… in canvas order. New turns share the card's stable #number. */
-export function aliasNodes(nodes: ThoughtNode[], legacy = false): { live: ThoughtNode[]; byId: Map<string, string>; byAlias: Map<string, string> } {
-  const live = nodes.filter((n) => !n.data.archived && n.data.stepKind !== 'frame');
+export function aliasNodes(nodes: ThoughtNode[], legacy = false, edges?: ThoughtEdge[]): { live: ThoughtNode[]; byId: Map<string, string>; byAlias: Map<string, string> } {
+  const live = nodes.filter((n) => !n.data.archived && n.data.stepKind !== 'frame'
+    && (legacy || !n.data.mindMap || (edges && isMindMapAnchor(n, edges))));
   const byId = new Map<string, string>(); const byAlias = new Map<string, string>();
   live.forEach((n, i) => {
     const alias = !legacy && n.data.nodeNumber ? `#${n.data.nodeNumber}` : `n${i + 1}`;
@@ -119,16 +121,26 @@ Rules:
 
 /** System text and messages for the model, and the record of what was sent. */
 export function buildCanvasChat(nodes: ThoughtNode[], edges: ThoughtEdge[], focusId: string | null, question: string, history: CanvasChatTurn[], lang: 'zh' | 'en', budget = 40000): { messages: ContextMessage[]; context: ChatContextItem[]; byAlias: Map<string, string>; byId: Map<string, string> } {
-  const { byId, byAlias } = aliasNodes(nodes);
+  const { byId, byAlias } = aliasNodes(nodes, false, edges);
   const context: ChatContextItem[] = [];
   const parts: string[] = [];
   const out = outline(nodes, edges, lang, byId);
   parts.push(`${lang === 'zh' ? '【画布大纲】' : '[Canvas outline]'}\n${out}`);
   for (const id of byId.keys()) context.push({ layer: 'outline', node: id, chars: 0 });
   let used = out.length;
-  const referenced = resolveNodeNumberReferences(question, nodes).nodes.filter(n => byId.has(n.id));
+  const referenced = resolveNodeNumberReferences(question, nodes, edges).nodes.filter(n => byId.has(n.id));
   const excerpts: string[] = [];
+  const focus = focusId && byId.has(focusId) ? nodes.find((n) => n.id === focusId) : undefined;
+  const graphIds = referenced.filter(n => n.data.mindMap).map(n => n.id);
+  if (focus?.data.mindMap) graphIds.push(focus.id);
+  for (const { id, content } of mindMapReferenceBlocks(graphIds, nodes, edges)) {
+    const block = '[[' + byId.get(id) + ']] ' + content;
+    excerpts.push(block);
+    used += block.length;
+    context.push({ layer: 'reference', node: id, chars: block.length });
+  }
   for (const node of referenced) {
+    if (node.data.mindMap) continue;
     const material = (node.data.attachments ?? []).map(a => isEditableDocument(a) ? documentCopyText(a) : a.extractedText ?? (a.type.startsWith('text/') ? a.content : '')).filter(Boolean);
     const content = isRunnableKind(node.data.stepKind) ? [runnableRecord(node.data)] : [node.data.question, node.data.response];
     const text = [...content, ...material].filter(Boolean).join('\n');
@@ -140,8 +152,7 @@ export function buildCanvasChat(nodes: ThoughtNode[], edges: ThoughtEdge[], focu
     used += block.length;
     context.push({ layer: 'reference', node: node.id, chars: block.length });
   }
-  const focus = focusId && byId.has(focusId) ? nodes.find((n) => n.id === focusId) : undefined;
-  if (focus) {
+  if (focus && !focus.data.mindMap) {
     const p = partitionContext(focus.id, nodes, edges);
     const label = (n: ThoughtNode) => `[[${byId.get(n.id)}]] ${nodeLabel(n.data, lang)}`;
     const excerpt = (n: ThoughtNode, qLimit = 300, aLimit = 700) => isRunnableKind(n.data.stepKind)

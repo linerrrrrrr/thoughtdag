@@ -1,17 +1,74 @@
-import { uiRect, uiScale, uiViewport } from './ui-scale';
+import { useLayoutEffect, type RefObject } from 'react';
+import { browserZoom, uiRect, uiScale, uiViewport } from './ui-scale';
 
-/** Place a measured context menu at a pointer or keyboard anchor in UI units. */
-export function placeContextMenu(menu: HTMLElement, x: number, y: number, reserveSide = false) {
+interface ContextPoint { x: number; y: number }
+type MenuRef = RefObject<HTMLElement | null>;
+interface ContextOptions { reserveSide?: boolean; submenu?: MenuRef; trigger?: MenuRef }
+
+function clamp(position: number, size: number, available: number, inset: number) {
+  return Math.max(inset, Math.min(position, available - size - inset));
+}
+
+/** Pointer and keyboard anchors are client coordinates. Measure after the
+ * portal's width and max-height have taken effect, including translated text. */
+function placeContextMenu(menu: HTMLElement, point: ContextPoint, reserveSide: boolean,
+  submenu?: HTMLElement | null, trigger?: HTMLElement | null) {
   const viewport = uiViewport(), rect = uiRect(menu);
-  if (x + rect.width + 8 > viewport.width && x - rect.width >= 8) x -= rect.width;
-  if (y + rect.height + 8 > viewport.height && y - rect.height >= 8) y -= rect.height;
-  // Leave room for Open with before the pointer enters the menu so the
-  // trigger stays still while the user moves into the adjacent submenu.
-  if (reserveSide && x < rect.width + 8 && x + 2 * rect.width + 8 > viewport.width) {
-    x = x + rect.width / 2 < viewport.width / 2 ? viewport.width - 2 * rect.width - 8 : rect.width + 8;
+  const scale = uiScale();
+  const inset = parseFloat(getComputedStyle(menu).getPropertyValue('--context-menu-inset'));
+  let x = point.x / scale, y = point.y / scale;
+  if (x + rect.width + inset > viewport.width && x - rect.width >= inset) x -= rect.width;
+  if (y + rect.height + inset > viewport.height && y - rect.height >= inset) y -= rect.height;
+  // Reserve a whole neighbouring column before hover, so the opener
+  // stays under the pointer when its submenu appears.
+  if (reserveSide && x < rect.width + inset && x + 2 * rect.width + inset > viewport.width) {
+    x = x + rect.width / 2 < viewport.width / 2 ? viewport.width - 2 * rect.width - inset : rect.width + inset;
   }
-  menu.style.left = Math.max(8, Math.min(x, viewport.width - rect.width - 8)) + 'px';
-  menu.style.top = Math.max(8, Math.min(y, viewport.height - rect.height - 8)) + 'px';
+  setLength(menu, 'left', clamp(x, rect.width, viewport.width, inset));
+  setLength(menu, 'top', clamp(y, rect.height, viewport.height, inset));
+  if (submenu && trigger) {
+    const parent = uiRect(menu), child = uiRect(submenu);
+    const left = parent.right + child.width <= viewport.width - inset + 1 ? parent.right : parent.left - child.width;
+    const top = uiRect(trigger).top - parseFloat(getComputedStyle(submenu).paddingTop) - submenu.clientTop;
+    setLength(submenu, 'left', clamp(left, child.width, viewport.width, inset));
+    setLength(submenu, 'top', clamp(top, child.height, viewport.height, inset));
+  }
+}
+
+/** Re-measure open point menus only. A content change (e.g. rename)
+ * never needs an estimated height or a frame loop on the canvas. */
+export function useContextMenuPosition(ref: MenuRef, point: ContextPoint | null,
+  { reserveSide = false, submenu, trigger }: ContextOptions = {}) {
+  const x = point?.x, y = point?.y;
+  useLayoutEffect(() => {
+    const menu = ref.current;
+    if (!menu || x == null || y == null) return;
+    // The dismissal stack restores focus without scrolling the canvas.
+    // A shorter nested form can have reset the menu's own scroll position.
+    const revealFocus = () => {
+      const active = document.activeElement;
+      if (active && active !== menu && menu.contains(active) && menu.scrollHeight > menu.clientHeight) {
+        active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    };
+    const place = () => {
+      placeContextMenu(menu, { x, y }, reserveSide, submenu?.current, trigger?.current);
+      revealFocus();
+    };
+    place();
+    menu.addEventListener('focusin', revealFocus);
+    const observer = new ResizeObserver(place);
+    observer.observe(menu, { box: 'border-box' });
+    if (submenu?.current) observer.observe(submenu.current, { box: 'border-box' });
+    window.addEventListener('resize', place);
+    const unsubscribe = browserZoom.subscribe(place);
+    return () => {
+      unsubscribe();
+      observer.disconnect();
+      menu.removeEventListener('focusin', revealFocus);
+      window.removeEventListener('resize', place);
+    };
+  }, [ref, x, y, reserveSide, submenu, trigger]);
 }
 
 type Alignment = 'start' | 'end' | ((rect: DOMRect, menuWidth: number, scale: number) => number);
@@ -23,7 +80,14 @@ function setLength(menu: HTMLElement, name: string, value: number) {
 
 /** Place a fixed body portal or an absolute canvas portal in its own layout units. */
 export function followAnchoredMenu(anchor: HTMLElement, menu: HTMLElement, align: Alignment, gap = 6,
-  canvas?: { host: HTMLElement; onAnchorHidden: () => void }) {
+  boundary?: { host?: HTMLElement; onAnchorHidden: () => void }) {
+  const canvas = boundary?.host ? { host: boundary.host, onAnchorHidden: boundary.onAnchorHidden } : undefined;
+  // Viewport bounds alone cannot detect clipping by an inner reading pane.
+  const observer = boundary && !canvas ? new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting || !entry.boundingClientRect.width || !entry.boundingClientRect.height) boundary.onAnchorHidden();
+  }) : undefined;
+  observer?.observe(anchor);
+  const menuInset = parseFloat(getComputedStyle(menu).getPropertyValue('--context-menu-inset'));
   let frame = 0;
   const place = () => {
     const host = canvas?.host.getBoundingClientRect();
@@ -36,7 +100,7 @@ export function followAnchoredMenu(anchor: HTMLElement, menu: HTMLElement, align
     const scale = canvas && host
       ? (Number.parseFloat(getComputedStyle(menu).zoom) || 1) * (host.width / canvas.host.offsetWidth || 1)
       : uiScale();
-    const inset = 8 * scale;
+    const inset = menuInset * scale;
     const rect = anchor.getBoundingClientRect();
     if (canvas) {
       if (!rect.width || !rect.height || rightEdge <= leftEdge || bottomEdge <= topEdge
@@ -63,5 +127,5 @@ export function followAnchoredMenu(anchor: HTMLElement, menu: HTMLElement, align
     frame = requestAnimationFrame(place);
   };
   place();
-  return () => cancelAnimationFrame(frame);
+  return () => { observer?.disconnect(); cancelAnimationFrame(frame); };
 }

@@ -5,6 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { openSettingsSection } from './fixtures/canvas-model-picker.mjs';
 import { newIsolatedCanvasPage } from './fixtures/isolated-canvas-page.mjs';
+import { clickNodeAction, openNodeAction } from './fixtures/node-header-actions.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium',
@@ -34,7 +35,7 @@ const reader = page.locator('[data-focus-panel]');
 const select = id => node(id).locator('.thought-node-header').click({ position: { x: 150, y: 15 } });
 const reading = () => page.evaluate(() => window.__ui.getState().panelNodeId);
 const selected = () => page.evaluate(() => window.__store.getState().selectedNodeIds);
-const open = id => node(id).locator('[data-node-details]').click();
+const open = id => clickNodeAction(node(id), '[data-node-details]');
 const screenshot = name => page.screenshot({ path: `${output}/${name}.png` });
 const summaryDraft = async () => {
   if (!await reader.locator('[data-node-summary-input]').count()) await reader.locator('[data-node-metadata-toggle]').click();
@@ -113,27 +114,53 @@ try {
   await open('a'); await reader.waitFor();
   check('single click selects; repeated header double-clicks toggle details and retain drafts');
 
-  const detailsButton = node('a').locator('[data-node-details]');
+  const menuTrigger = node('a').locator('[data-node-header-menu]');
+  const menu = page.locator('[data-node-header-overflow]');
+  const detailsButton = menu.locator('[data-node-details="a"]');
+  assert.equal(await node('a').locator('[data-node-details]').count(), 0, 'The header has no redundant reading action');
+  await menuTrigger.click({ trial: true });
+  await node('a').locator('[data-node-header-delete]').click({ trial: true });
+  assert.equal(await menuTrigger.locator('svg path').count(), 2, 'List glyph has separate text and bullets');
   await (await summaryDraft()).fill('点击图标收起后保留的草稿');
+  await openNodeAction(node('a'), '[data-node-details]');
   assert.equal(await detailsButton.getAttribute('aria-pressed'), 'true');
+  assert.equal(await detailsButton.innerText(), '收起详情');
+  assert.equal(await menu.locator('[data-ruler]').innerText(), '概览标尺');
+  assert.equal(await menu.locator('[data-delete-node]').count(), 0);
   await detailsButton.click();
+  await menu.waitFor({ state: 'detached' });
   await reader.waitFor({ state: 'detached' });
+  await menuTrigger.click();
   assert.equal(await detailsButton.getAttribute('aria-pressed'), 'false');
+  await detailsButton.hover();
+  const hint = page.getByRole('tooltip').filter({ hasText: /双击顶栏.*右侧详情页/ });
+  await hint.waitFor();
+  const [hintBox, menuBox] = await Promise.all([hint.boundingBox(), menu.boundingBox()]);
+  assert.ok(hintBox.x + hintBox.width <= menuBox.x || hintBox.x >= menuBox.x + menuBox.width,
+    'The details hint sits beside the menu and leaves the ruler command unobscured');
   assert.deepEqual(await selected(), ['a']);
   await detailsButton.click();
   await reader.waitFor();
   assert.equal(await (await summaryDraft()).inputValue(), '点击图标收起后保留的草稿');
   await (await summaryDraft()).fill('');
-  await detailsButton.focus();
+  await menuTrigger.press('ArrowDown');
+  await detailsButton.waitFor();
+  assert.ok(await detailsButton.evaluate(button => document.activeElement === button));
+  await page.keyboard.press('ArrowDown');
+  assert.ok(await menu.locator('[data-ruler]').evaluate(button => document.activeElement === button));
+  await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Space');
   await reader.waitFor({ state: 'detached' });
+  await menuTrigger.press('Enter');
   await page.keyboard.press('Enter');
   await reader.waitFor();
   assert.equal(await reading(), 'a');
   await page.locator('[data-selection-properties-close]').click();
   await format.waitFor({ state: 'detached' });
   assert.deepEqual(await selected(), ['a']);
-  await open('b'); assert.equal(await reading(), 'a');
+  await node('b').locator('[data-node-header-menu]').click();
+  assert.equal(await menu.count(), 0, 'Selection dismissal consumes the first click');
+  assert.equal(await reading(), 'a');
   assert.deepEqual(await selected(), []);
   await open('b'); assert.equal(await reading(), 'b');
   await open('a'); assert.equal(await reading(), 'a');
@@ -249,7 +276,8 @@ try {
   assert.equal(await reader.count(), 1);
   check('below 720 screen pixels the reader closes without changing selection, saved content or even empty drafts; widening requires explicit reopen');
   await openSettingsSection(page, 'general');
-  await page.getByRole('button', { name: 'English', exact: true }).click();
+  await page.locator('[data-menu-language]').getByRole('button', { name: 'English', exact: true }).click();
+  await openSettingsSection(page, 'visual');
   await page.locator('[data-appearance-lighting]').getByRole('button', { name: 'Dark', exact: true }).click();
   await page.keyboard.press('Escape');
   // Replacing a tool card does not restore it when the replacement closes.

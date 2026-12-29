@@ -8,7 +8,8 @@ import { localTargetOf, localFileHref, basenameOf, safeMarkdownUrl, type LocalTa
 import { openLocalPath, revealLocalPath as reveal } from '../lib/local-path';
 import { toast } from '../lib/ui-store';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
-import { screenToUi, uiRect, uiViewport } from '../lib/ui-scale';
+import { useContextMenuPosition } from '../lib/anchored-menu';
+import { navigateActionMenu } from '../lib/menu-keyboard';
 import { isViewerMode } from '../lib/viewer-mode';
 import { HtmlAppPreview } from './HtmlAppPreview';
 import './ConversationLink.css';
@@ -27,7 +28,7 @@ function FilePreview({ value, onClose }: { value: Preview; onClose: () => void }
     ref.current?.querySelector<HTMLButtonElement>('[data-file-preview-close]')?.focus();
     selected.current?.scrollIntoView({ block: 'center' });
   }, []);
-  return createPortal(<div data-type-surface="portal" className="file-preview-backdrop nodrag nopan" onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}>
+  return createPortal(<div data-type-surface="portal" data-scrim="viewport" data-scrim-light="dim" className="file-preview-backdrop nodrag nopan" onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}>
     <div ref={ref} className="file-preview" role="dialog" aria-modal="true" aria-label={t('local.preview')} data-file-preview data-file-html={html || undefined}>
       <header>
         <Icon size={17} />
@@ -69,6 +70,7 @@ export function ConversationLink({ base, title, labelText, ...props }: AnchorHTM
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useDismissableLayer({ open: !!point, refs: [menu], restoreFocusRef: anchor, onDismiss: () => setPoint(null),
     dismissOnFocusOutside: true, dismissOnRightClickOutside: true });
+  useContextMenuPosition(menu, point);
   useEffect(() => { if (point) menu.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true }); }, [point]);
   const run = async (action: 'open' | 'reveal') => {
     if (!target) { if (href) window.open(href, '_blank', 'noopener,noreferrer'); return; }
@@ -97,26 +99,19 @@ export function ConversationLink({ base, title, labelText, ...props }: AnchorHTM
       onPointerDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
       onClick={e => { e.stopPropagation(); if (!href) e.preventDefault(); else if (target) { e.preventDefault(); void run('open'); } }}
       onAuxClick={e => { if (target) { e.preventDefault(); e.stopPropagation(); if (e.button === 1) void run('open'); } }}
-      onContextMenu={e => { e.preventDefault(); e.stopPropagation(); setPoint({ x: screenToUi(e.clientX), y: screenToUi(e.clientY) }); }}
+      onContextMenu={e => { e.preventDefault(); e.stopPropagation(); setPoint({ x: e.clientX, y: e.clientY }); }}
       onKeyDown={e => {
         if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
         if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-          e.preventDefault(); e.stopPropagation(); const r = anchor.current ? uiRect(anchor.current) : null;
+          e.preventDefault(); e.stopPropagation(); const r = anchor.current?.getBoundingClientRect();
           if (r) setPoint({ x: r.left, y: r.bottom });
         }
       }}
     />
     {point && createPortal(<div ref={menu} role="menu" aria-label={target ? t('local.open') : t('local.openLink')} data-type-surface="portal" data-file-menu
-      className="conversation-link-menu nodrag nopan" style={{ left: Math.max(8, Math.min(point.x, uiViewport().width - 240)), top: Math.max(8, Math.min(point.y, uiViewport().height - (target ? 250 : 105))) }}
+      data-context-menu="point" className="conversation-link-menu nodrag nopan"
       onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onContextMenu={e => e.preventDefault()}
-      onKeyDown={e => {
-        if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
-        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
-        e.preventDefault(); e.stopPropagation();
-        const buttons = [...(menu.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
-        const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-        buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (index + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
-      }}>
+      onKeyDown={e => navigateActionMenu(e, () => setPoint(null))}>
       {target && <div className="conversation-link-menu-path" data-tooltip={target.path}>{basenameOf(target.path)}{target.hash}{target.line ? `:${target.line}` : ''}</div>}
       <button type="button" role="menuitem" onClick={() => action(() => void run('open'))}>{target ? <FileText size={15} /> : <ExternalLink size={15} />}{t(target ? 'local.open' : 'local.openLink')}</button>
       {target && <>

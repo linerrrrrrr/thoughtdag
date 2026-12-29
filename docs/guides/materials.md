@@ -2,28 +2,48 @@
 
 ## Add a source
 
-Open **Documents** on the left toolbar and choose **Empty document node** to place a node before adding a file. Choose DOCX, XLSX, or PPTX to create a node with a blank file.
+Open **Documents** on the left toolbar, even on an empty canvas. Click a creation option to place the node automatically or drag it to a specific spot. The first option, **Empty document node**, lets you add a file later. The second, **New Markdown node**, lets you write notes directly on the canvas. The DOCX, XLSX, and PPTX options that follow each create a node with a blank file.
 
 Drag, paste, or use the attachment control to add a supported file, image, text, Markdown node, or link snapshot. See [Supported inputs](/reference/supported-inputs) for current format boundaries.
 
-Choose **New Markdown node** or paste text onto the canvas to create a Markdown node. Dropping a `.md` file creates a file node that keeps the original attachment. Notes from older canvases open automatically as Markdown nodes.
+You can also paste text onto the canvas to create a Markdown node. Dropping a `.md` file creates a file node that keeps the original attachment. Notes from older canvases open automatically as Markdown nodes.
 
 A material node shows its source name, type, and connection state. Unwired material remains on the canvas only; it becomes model context when a wire or attachment relationship brings it into a question.
 
+## Use the document header
+
+Open **Node actions** at the top right of a single-file node to open the reader, start a side chat, freeze or unfreeze the document, or download a file. If you have unsaved changes, the menu lists available drafts separately from the saved file.
+
+When editing a DOCX, XLSX or PPTX file, use **Back to reading** to keep your draft or **Save file** to save your changes. Choose **Node actions → Close file** to end the session. Both editor side panels start collapsed. Open **View** to show either panel. In a narrow editor, use the right arrow beside the tabs to find **View**.
+
 ## Understand the reader
 
-**Double-click a file, image, or link node** to open the reader. By default it **docks on the canvas's left**: the text stays, its right edge drags to resize, and the canvas and the node panel keep working beside it. Ask from the reader and the answer reads in a thread band under the text; the canvas stays put. The dropdown by the title switches materials, selecting a material on the canvas switches the reader too, and selecting a page-anchored question scrolls the text to that page. The top-right button expands to the full-screen view and back; a narrow window uses full screen on its own. Controls that do not apply to the current material are hidden, but the layout follows the same areas:
+**Double-click a file, image, or link node** to open the reader. It docks on the left. Drag its right edge to resize it. Use the title menu or select another material on the canvas to switch sources. Selecting a question with a page number scrolls to that page.
+
+Only images (including screenshots), XLSX spreadsheets and PPTX slides have an **Expand to full screen** button in the top right. Use the dock button to return to the canvas. Other materials open beside the canvas and preserve your full-screen preference. On narrow windows the reader automatically covers the canvas.
 
 | Area | Purpose |
 |---|---|
-| View bar | Switch between **Original**, **Text**, and **Digest** when available; enter clipping, recognition, editing, or digest regeneration |
+| View bar | Switch between the original and the text when available. Tools for clipping, recognition and editing depend on the file type. |
 | Reading surface | Display PDF pages, an image, HTML pages, or extracted text while remembering reading position |
 | Highlighter | In text view, select a passage and click the pen, or turn on the pen first to mark several passages. Select the same passage again to remove the mark, or delete it from **Highlights** beside the pen |
-| Selection toolbar | **Ask** about the selection or **save it as a Markdown or image node** |
+| Clip to canvas | Save selected text as a Markdown node. |
 | Thread band | Show the question chain grown from the source, continue it, and jump to its canvas node; under the text when docked, beside it in full screen |
-| Question index | Switch between whole-document and page-anchored questions and revisit existing branches |
+| Related questions | Open the question count in the header to revisit existing discussions and follow up. |
+
+In the original PDF, DOCX, XLSX, or PPTX preview, a floating toolbar at the bottom shows the current page and page count. Use the arrows to turn pages, or type a page number and press Enter to jump. Use − and + to zoom the document and click the percentage to return to 100%. Canvas zoom stays unchanged.
 
 PDF and image views also expose relevant zoom, region-clipping, and recognition controls. When a scanned PDF has no selectable text, switch to extracted text or use recognition; recognition and image understanding that call a model use your [model configuration](/guides/models-tools#connect-and-select-a-model).
+
+## Manage the overview ruler
+
+Choose **Overview ruler** from the document node’s header menu. For a single file you can also use the reader header. The first visit reads saved headings locally. Use **Extract headings** to read them again. For help from a model, select **Identify with AI** and add any instructions. The app sends text to your configured model in batches when you select **Preview chapters**.
+
+For DOCX files, the chapter view uses the reader’s read-only preview of the saved pages. You can turn pages and hover over thumbnails while the app matches the text to the pages. Select a chapter to jump there when matching finishes, or scroll to cancel the jump. Once chapter page numbers appear, you can adjust chapter ranges on the page. If the pages are unavailable or the text cannot be located reliably, you can read by paragraph. Select **Retry** to reload the preview without losing your chapter draft.
+
+The chapter tree on the left connects to passages on the right with colored bands. Select a chapter to locate it, or drag the document overview to scroll. You can review and edit titles, levels and reference boundaries. Low-confidence suggestions start inactive. Closing keeps your draft for this session. **Apply structure** updates marks and references while leaving the file intact.
+
+Under **Ruler display**, changes to the visible heading levels and highlights take effect immediately. Hiding a mark folds branches reachable only through that mark. Show it again to restore them. Click a mark to jump to the source.
 
 ## Read HTML with figures and formulas
 
@@ -35,27 +55,30 @@ Some single-file prototypes rely on embedded scripts to draw the entire page. If
 
 **Extracted text** retains table headers and captions. MathML formulas with TeX annotations become typeset expressions. If the source already contains `�`, check the original material for the missing text.
 
-## Read and ask from a PDF
+## Highlight and clip PDF passages
 
-Select text on a PDF page in the canvas or reader, then click **Highlighter**. You can keep marking passages or undo a multi-page highlight in one step. The pen can still use the selection after the question box takes focus. Press Esc to dismiss the selection. Choose **Save** on the file to write annotations to the node's PDF.
+Select text on a PDF page in the canvas or reader, then click **Highlighter**. You can keep marking passages or undo a multi-page highlight in one step. Press Esc to dismiss the selection. Choose **Save** on the file to write annotations to the node's PDF.
+
+Open **Highlights** on the PDF toolbar to see excerpts in page order. Select an excerpt or its page number to jump to the source. When the same PDF is open in the reader, the card’s list navigates the reader. Choose **Branch** to see linked questions. Page margins and connected ruler ticks use the same numbers as the list where space permits.
 
 1. **Double-click the PDF node** to open the reader.
-2. Select text, or drag a rectangle around a visual region.
-3. Ask a question about the selection.
-4. Read the answer in the reading rail.
-5. Use the page marker on the canvas node to return to the source page.
-
-<img src="../reading-en.gif" alt="Selecting a PDF passage, asking a question, and returning to the source page" width="100%" loading="lazy"/>
+2. Select text and choose **Clip to canvas**. For an image, choose **Clip area**, draw and adjust a rectangle, then click **Extract**.
+3. On the new node, click the page number to return to the source.
 
 ## Extract reusable evidence
 
-In clipping mode, drag with the primary mouse button on an image, a web page, or a PDF. The rectangle stops at the page edge. Release to create one excerpt, or press Esc during the drag to cancel.
+On a PDF page, release the mouse to keep the selection. Drag inside the frame to move it, or drag any edge or corner to resize it. The toolbar just below the bottom-right corner shows the output dimensions in pixels.
+
+Click **Copy** to put the image on the clipboard and keep the selection without creating a node. Click **Extract** to create a PNG file node linked to the source. Both actions render the original PDF page at 300 DPI. Changing the column width or zoom leaves the output for the same region unchanged.
+
+Click **Cancel** to exit. During a drag, Esc undoes that adjustment. After release, Esc exits clipping mode.
+
+On images and web pages, release the mouse to create the clip. Press Esc during a drag to cancel.
 
 An extracted passage or image region becomes its own canvas node while retaining source provenance. It can be connected to later questions without repeatedly attaching the whole document.
 
 ## Other material flows
 
-- Generate a short guide to a long document, with page jumps where available.
 - Paste a URL to keep a time-stamped link snapshot.
 - Add a Markdown node for your own wording or decisions.
 - Add an image; a configured vision model can create companion text for text-only downstream models.

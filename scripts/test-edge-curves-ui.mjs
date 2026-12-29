@@ -41,7 +41,8 @@ const seed = async (kind) => {
       make('target-1', 200, 400, '汇总三轮讨论', 420), make('target-2', 1000, 500, '继续汇总讨论', 420)];
     else if (kind === 'tight') nodes = [make('source', 40, 100, '上游对话'),
       make('target-1', 410, 360, '近距离续接'), make('target-2', 410, 660, '另一个引用')];
-    else if (kind === 'vertical') nodes = [make('source', 120, 20, '上游对话'), make('target-1', 420, 850, '纵向错位')];
+    // Keep facing ports preferable both before and after the DOM measures the shorter cards.
+    else if (kind === 'vertical') nodes = [make('source', 120, 20, '上游对话'), make('target-1', 380, 850, '纵向错位')];
     else nodes = [make('source', 60, 140, '梳理设计规范'), make('target-1', 1260, kind === 'offset' ? 620 : 140, '继续深入分析'),
       ...(kind === 'obstacle' ? [make('target-2', 1260, 650, '引用这轮问答'), make('obstacle', 650, 370, '其他讨论', 420, 220)] : [])];
     if (kind === 'vertical') nodes.forEach((n) => { n.data.layoutDirection = 'vertical'; });

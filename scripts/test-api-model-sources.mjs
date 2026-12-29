@@ -39,6 +39,57 @@ function streamResponse(body) {
     + (finish === 'cut' ? '' : frame({}, finish) + 'data: [DONE]\n\n');
 }
 
+function responseBody(body, stream) {
+  const msg = { type: 'message', role: 'assistant', id: 'msg_1', status: 'in_progress', content: [] };
+  const part = { type: 'output_text', text: 'test answer', annotations: [] };
+  const item = { ...msg, status: 'completed', content: [part] };
+  const base = { id: 'resp_123', model: body.model, object: 'response', created_at: 12 };
+  const response = { ...base, status: 'completed', output: [item], usage: { input_tokens: 10, output_tokens: 3, total_tokens: 13 } };
+  if (!stream) return JSON.stringify(response);
+  const indexes = { output_index: 0, item_id: msg.id, content_index: 0 };
+  return [
+    { type: 'response.created', response: { ...base, status: 'in_progress', output: [] } },
+    { type: 'response.output_item.added', output_index: 0, item: msg },
+    { type: 'response.content_part.added', ...indexes, part: { ...part, text: '' } },
+    { type: 'response.output_text.delta', ...indexes, delta: part.text },
+    { type: 'response.output_text.done', ...indexes, text: part.text },
+    { type: 'response.content_part.done', ...indexes, part },
+    { type: 'response.output_item.done', output_index: 0, item },
+    { type: 'response.completed', response },
+  ].map((entry, i) => 'data: ' + JSON.stringify({ ...entry, sequence_number: i }) + '\n\n').join('');
+}
+
+async function checkEffort(post, providers, seen) {
+  for (const protocol of ['chat','responses']) {
+    const source = { ...providers[0], protocol, models: [{ id: sharedId, vision: true, efforts: ['low','high'], defaultEffort: 'low' }] };
+    const payload = { model: alphaId, providers: [source], messages: [{ role: 'user', content: 'stop' }],
+      webSearch: false, scholarSearch: false, explicitContextOnly: true };
+    const catalog = await (await post('runtime-providers', { providers: [source] })).json();
+    assert.deepEqual(catalog.models.find(m => m.id === alphaId)?.efforts, ['low','high']);
+    for (const level of ['high','invalid']) {
+      const response = await post('stream', { ...payload, effort: level });
+      const raw = await response.text();
+      const frames = raw.split('\n').filter(line => line.startsWith('data: {')).map(line => JSON.parse(line.slice(6)));
+      const call = seen.at(-1);
+      const sent = level === 'high' ? level : undefined;
+      assert.equal(call.path.endsWith(protocol === 'chat' ? '/chat/completions' : '/responses'), true, call.path);
+      assert.equal(call.body.model, sharedId);
+      if (protocol === 'responses') assert.equal(call.body.store, false);
+      assert.equal(protocol === 'chat' ? call.body.reasoning_effort : call.body.reasoning?.effort, sent, JSON.stringify(call.body));
+      assert.equal(frames.map(item => item.text ?? '').join(''), 'test answer', raw);
+      const finish = frames.find(f => f.finishReason);
+      assert.equal(finish?.finishReason, 'stop', raw);
+      assert.equal(finish.effort, sent);
+    }
+    if (protocol === 'responses') {
+      const response = await post('claude', { ...payload, images });
+      const result = await response.json();
+      assert.equal(result.text, 'test answer', JSON.stringify(result));
+      assert.ok(JSON.stringify(seen.at(-1).body.input).includes('input_image'));
+    }
+  }
+}
+
 async function checkStream(post, providers, model = alphaId, reasons = ['stop', 'length', 'cut']) {
   for (const reason of reasons) {
     const response = await post('stream', { providers, model, webSearch: false, scholarSearch: false,
@@ -104,6 +155,7 @@ async function checkConnectionRoutes(post, providers, seen, hasEnv = false) {
   assert.equal(seen.length, count);
   await checkStream(post, providers);
   await checkExplicitContext(post, providers, seen);
+  await checkEffort(post, providers, seen);
 }
 
 const loopback = await (async () => {
@@ -113,7 +165,11 @@ const loopback = await (async () => {
     let input = '';
     for await (const chunk of req) input += chunk;
     const body = JSON.parse(input);
-    seen.push({ body, source: req.url.split('/')[1], model: body.model, authorization: req.headers.authorization });
+    seen.push({ body, path: req.url, source: req.url.split('/')[1], model: body.model, authorization: req.headers.authorization });
+    if (req.url.endsWith('/responses')) {
+      res.writeHead(200, { 'content-type': body.stream ? 'text/event-stream' : 'application/json' });
+      return res.end(responseBody(body, body.stream));
+    }
     if (body.stream) {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       return res.end(streamResponse(body));
@@ -138,7 +194,9 @@ const loopback = await (async () => {
     const post = (route, body) => fetch(`http://127.0.0.1:${port}/api/${route}`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
-    await checkConnectionRoutes(post, providersFor(base), seen, true);
+    const initial = await fetch(`http://127.0.0.1:${port}/api/models`).then(r => r.json());
+    assert.ok(!initial.models.some(model => model.sourceId?.startsWith('env:')), 'Environment keys do not create connections');
+    await checkConnectionRoutes(post, providersFor(base), seen);
     let handler;
     const noop = () => {};
     const { apply: mountHarness } = await loadPackagedHarness(lib);
@@ -160,6 +218,7 @@ const loopback = await (async () => {
       });
       await checkStream(send, providersFor(base));
       await checkExplicitContext(send, providersFor(base), seen);
+      await checkEffort(send, providersFor(base), seen);
       await checkStream(send, [], 'host/local', ['stop', 'max-tokens', 'aborted', 'cut']);
     } finally { host.close(); }
     return true;
@@ -177,7 +236,9 @@ try {
   globalThis.fetch = async (url, options) => {
     const req = new Request(url, options);
     const body = await req.json();
-    workerSeen.push({ body, source: new URL(req.url).pathname.split('/')[1], model: body.model, authorization: req.headers.get('authorization') });
+    workerSeen.push({ body, path: req.url, source: new URL(req.url).pathname.split('/')[1], model: body.model, authorization: req.headers.get('authorization') });
+    if (req.url.endsWith('/responses')) return new Response(responseBody(body, body.stream), {
+      headers: { 'content-type': body.stream ? 'text/event-stream' : 'application/json' } });
     if (body.stream) return new Response(streamResponse(body), { headers: { 'content-type': 'text/event-stream' } });
     return Response.json(completions(body));
   };
@@ -189,4 +250,4 @@ try {
 } finally {
   globalThis.fetch = workerFetch;
 }
-console.log('PASS API connection catalog, routing, complete and interrupted streams in Node, Workers and embedded hosts');
+console.log('PASS API connection catalog, protocols, effort, routing, complete and interrupted streams in Node, Workers and embedded hosts');

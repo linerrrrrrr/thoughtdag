@@ -1,4 +1,5 @@
 // Exercise real canvas commands in a fresh browser context without host storage.
+import { clickNodeAction } from './fixtures/node-header-actions.mjs';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
@@ -142,7 +143,7 @@ try {
       await menu.locator('[data-delete-node]').click();
     } else if (command === 'details') {
       await fixture();
-      await node('B').locator('[data-node-details]').click();
+      await clickNodeAction(node('B'), '[data-node-details]');
       await page.locator('.focus-panel-header-actions [aria-label="更多操作"]').click();
       await page.locator('[data-focus-more-menu]').getByRole('button', { name: '删除', exact: true }).click();
     } else {

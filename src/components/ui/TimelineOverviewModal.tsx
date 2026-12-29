@@ -98,8 +98,8 @@ export default function TimelineOverviewModal({ onLocate }: { onLocate: (nodeId:
     iso ? new Date(iso).toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' }) : '—';
 
   return createPortal((
-    <div data-timeline-overview-dialog data-type-surface="portal" className="fixed inset-0 z-[60] bg-ink/30 flex items-center justify-center p-6">
-      <div ref={layerRef} role="dialog" aria-modal="true" aria-label={t('tlov.title')} tabIndex={-1} className="overview-dialog bg-card rounded-panel shadow-lg border border-line h-[calc(80*var(--ui-vh))] flex flex-col" onClick={(e) => e.stopPropagation()}>
+    <div data-timeline-overview-dialog data-type-surface="portal" data-scrim="viewport" className="fixed inset-0 z-[60] flex items-center justify-center p-6">
+      <div ref={layerRef} role="dialog" aria-modal="true" data-dialog-layout="split" aria-label={t('tlov.title')} tabIndex={-1} className="overview-dialog bg-card rounded-panel shadow-lg border border-line h-[min(100%,calc(80*var(--ui-vh)))]" onClick={(e) => e.stopPropagation()}>
         <div className="overview-dialog-heading px-5 py-3 border-b border-line shrink-0">
           <div className="overview-dialog-title">
             <History size={15} strokeWidth={1.75} className="shrink-0 text-accent" />
@@ -113,7 +113,7 @@ export default function TimelineOverviewModal({ onLocate }: { onLocate: (nodeId:
               onChange={(e) => changeDetail(Number(e.target.value))} className="overview-detail-slider min-w-0 w-28 accent-accent" data-tlov-detail />
             <output htmlFor={detailId} className="text-ink-muted" aria-live="off">{levelName}</output>
           </div>
-          <button onClick={close} aria-label={fmt(t('common.closeNamed'), { name: t('tlov.title') })} className="text-ink-faint hover:text-ink w-7 h-7 rounded-control hover:bg-wash flex items-center justify-center transition-colors">
+          <button onClick={close} aria-label={fmt(t('common.closeNamed'), { name: t('tlov.title') })} data-button="quiet" data-icon-only>
             <X size={15} strokeWidth={1.75} />
           </button>
         </div>
@@ -151,7 +151,7 @@ export default function TimelineOverviewModal({ onLocate }: { onLocate: (nodeId:
           )}
         </div>
 
-        <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto px-5 py-3" style={{ '--timeline-detail': detail } as CSSProperties} data-timeline-overview
+        <div ref={listRef} data-dialog-body className="px-5 py-3" style={{ '--timeline-detail': detail } as CSSProperties} data-timeline-overview
           role="list" aria-label={t('tlov.records')}>
           {entries.length === 0 && <p className="text-control text-ink-faint italic py-2">{t('tlov.empty')}</p>}
           {entries.map((e, i) => {
@@ -166,7 +166,7 @@ export default function TimelineOverviewModal({ onLocate }: { onLocate: (nodeId:
                     {day || t('tlov.undated')}
                   </div>
                 )}
-                <div role="listitem" aria-label={entry} className="group flex items-start gap-2.5 border-b border-line/50 last:border-0" style={rowStyle} data-entry={e.id} onMouseEnter={() => { hoverId.current = e.id; }} onMouseLeave={() => { if (hoverId.current === e.id) hoverId.current = null; }}>
+                <div role="listitem" aria-label={entry} data-action-scope className="flex items-start gap-2.5 border-b border-line/50 last:border-0" style={rowStyle} data-entry={e.id} onMouseEnter={() => { hoverId.current = e.id; }} onMouseLeave={() => { if (hoverId.current === e.id) hoverId.current = null; }}>
                   <span
                     className="w-2 h-2 shape-circle shrink-0"
                     style={{ background: e.color, opacity: e.archived ? 0.35 : 1 }}
@@ -187,7 +187,7 @@ export default function TimelineOverviewModal({ onLocate }: { onLocate: (nodeId:
                     )}
                   </div>
                   <button
-                    className="shrink-0 text-control font-mono text-accent bg-accent/10 hover:bg-accent/20 rounded-tag px-1.5 py-0.5 transition-colors opacity-0 group-hover:opacity-100"
+                    className="shrink-0 text-control font-mono text-accent bg-accent/10 hover:bg-accent/20 rounded-tag px-1.5 py-0.5 transition-colors" data-reveal-action
                     onClick={() => { close(); onLocate(e.id); }}
                     aria-label={fmt(t('overview.locateRecord'),{entry})}
                   >

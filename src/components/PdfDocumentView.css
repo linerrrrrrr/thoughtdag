@@ -1,56 +1,257 @@
 /* Only the positioned text spans promise selection; page and toolbar gaps do not. */
 .pdf-document-view { min-width: 0; color: var(--color-ink); }
 .pdf-document-controls { position: sticky; top: 0; z-index: 12; background: var(--color-card); }
-.pdf-document-compact { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.pdf-document-compact { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
 .pdf-document-compact > .pdf-document-controls { position: relative; flex-shrink: 0; }
 .pdf-document-compact > .pdf-page-viewport { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.pdf-document-toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--color-line); }
-.pdf-document-tool { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 4px 10px; border-radius: var(--radius-control); }
+/* Keep the four modes on their own row, including in short cards. */
+.pdf-document-toolbar { display: flex; align-items: center; gap: var(--spacing-control-gap); padding: var(--spacing-control-gap) 0; border-bottom: 1px solid var(--color-line); }
+.pdf-document-tool { display: inline-flex; align-items: center; justify-content: center; gap: var(--spacing-control-gap); min-height: var(--spacing-control-size); padding-inline: var(--spacing-related); border-radius: var(--radius-control); }
+.pdf-document-tool[data-pdf-mode] { width: var(--spacing-control-size); padding: 0; }
 .pdf-document-tool:disabled { opacity: .4; }
-.pdf-document-mode-hint { margin: 0; padding: 8px 0; }
-.material-file-header .pdf-document-toolbar { flex-wrap: nowrap; padding: 0; border: 0; }
-.material-file-header .pdf-document-tool { width: 24px; min-height: 24px; padding: 0; }
-[data-material-short] .pdf-document-mode-hint { padding: 0; }
-/* A canvas comment stays by the tools and leaves part of the page available
-   for reading and scrolling, including when the node is short. */
-.pdf-document-compact .pdf-document-comment {
-  position: absolute;
-  inset-inline-end: 0;
-  top: 100%;
-  width: min(24rem, calc(100% - var(--spacing-control-size)));
-  box-shadow: var(--shadow-md);
+.pdf-document-controls:has([data-pdf-highlight-toggle]) { container: pdf-tools / inline-size; }
+.pdf-document-controls:has([data-pdf-highlight-list]) {
+  display: flex;
+  flex-direction: column;
+  max-height: min(40vh, 384px);
 }
-[data-material-tight] .pdf-document-mode-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.pdf-document-compact > .pdf-document-controls:has([data-pdf-highlight-list]) {
+  max-height: min(100%, 384px, max(96px, 48%));
+}
+[data-material-short] [data-pdf-highlight-list] { padding-block: 0; }
+[data-material-tight] [data-pdf-highlight-list] .node-highlight-item { padding-block: 2px; }
+.pdf-document-toolbar [data-pdf-highlight-toggle] {
+  margin-inline-start: auto;
+  white-space: nowrap;
+  flex: none;
+}
+[data-pdf-highlight-toggle]:is(:hover, [aria-expanded='true']) {
+  background: var(--color-reading-meta);
+  color: var(--color-ink);
+}
+[data-pdf-highlight-toggle] .node-highlight-number { margin: 0; min-width: 20px; }
+[data-pdf-highlight-toggle][aria-expanded='true'] svg:last-child { transform: rotate(180deg); }
+@container pdf-tools (max-width: 302px) {
+  [data-pdf-highlight-toggle] :is([data-button-label], svg:last-child) { display: none; }
+}
+@container pdf-tools (max-width: 236px) {
+  .pdf-document-toolbar { gap: 0; }
+  [data-pdf-highlight-toggle] svg { display: none; }
+  .pdf-document-tool[data-pdf-highlight-toggle] { padding-inline: var(--spacing-control-gap); }
+}
+[data-pdf-highlight-list] {
+  --highlight-lines: 2;
+  position: relative;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  list-style: none;
+  margin: 0;
+  padding: var(--spacing-related) var(--spacing-section-gap);
+  background: var(--color-reading-meta);
+  border-bottom: 1px solid var(--color-line);
+}
+[data-reader-body] [data-pdf-highlight-list] {
+  --highlight-lines: 3;
+  width: 100%;
+  max-width: var(--reader-column-width);
+  margin-inline: auto;
+}
+[data-pdf-highlight-list] .node-highlight-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-related);
+  padding: var(--spacing-related) var(--spacing-control-gap);
+  border-radius: var(--radius-tag);
+}
+[data-pdf-highlight-list] .node-highlight-text { padding-block: 3.5px; }
+[data-pdf-highlight-list] [data-pdf-highlight-page] {
+  min-height: 28px;
+  white-space: nowrap;
+  border-radius: var(--radius-tag);
+}
+[data-pdf-highlight-page]:hover { color: var(--color-accent-strong); }
+[data-pdf-highlight-page]:focus-visible, [data-pdf-highlight-toggle]:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+/* Page numbers are annotations on white paper in both themes. */
+[data-pdf-highlight-pin] {
+  position: absolute;
+  z-index: 4;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  user-select: none;
+  padding-inline: var(--spacing-control-gap);
+  min-width: 24px;
+  border-radius: var(--radius-tag);
+  background: #ffedb7;
+  color: #80540b;
+  text-align: center;
+  font-size: var(--text-meta);
+  line-height: var(--text-meta--line-height);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+[data-pdf-highlight-pin][data-highlight-paired] { background: #ffdc70; }
+[data-pdf-highlight-ink][data-highlight-paired] .pdf-document-mark {
+  box-shadow: inset 0 -2px var(--passage-edge);
+}
+[data-material-short] .pdf-document-compact .pdf-document-toolbar { padding-block: 0; }
+[data-material-short] .pdf-document-compact .pdf-document-tool { min-height: 24px; }
 [data-material-tight] .pdf-fallback-notice { padding: 0; }
 [data-material-tight] .pdf-fallback-notice p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-material-tight] .pdf-fallback-notice button { min-height: 24px; padding-block: 0; }
-.pdf-document-comment { display: flex; flex-direction: column; gap: 8px; max-height: min(360px, calc(55 * var(--ui-vh))); overflow: auto; overscroll-behavior: contain; padding: 12px; border: 1px solid var(--color-line); border-radius: var(--radius-content); background: var(--color-card); }
+/* The comment belongs to a highlight. Its portal never resizes the document. */
+.pdf-document-comment {
+  position: fixed;
+  z-index: 90;
+  width: min(20rem, calc(100 * var(--ui-vw) - 16px));
+  max-height: min(var(--menu-available-height, 55vh), 24rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-control-gap);
+  padding: var(--spacing-control-gap);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-content);
+  color: var(--color-ink);
+  background: var(--color-card);
+  box-shadow: var(--shadow-md);
+}
+.pdf-document-comment :is(textarea, p) {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: var(--spacing-control-gap) var(--spacing-related);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.pdf-document-comment textarea { field-sizing: content; min-height: var(--spacing-control-size); max-height: 9lh; outline: none; resize: none; }
+.pdf-comment-actions { display: flex; align-items: center; }
+.pdf-comment-actions button[data-pdf-delete-comment]:enabled:hover { color: var(--color-danger); }
+.pdf-comment-actions button:focus-visible { outline-offset: -2px; }
 .pdf-document-quote { margin: 0; border-left: 2px solid var(--color-line); padding-left: 10px; max-height: 56px; overflow: auto; white-space: pre-wrap; }
 .pdf-document-pages { display: flex; flex-direction: column; align-items: center; gap: 20px; padding: 12px 16px 20px; }
 .pdf-document-page-wrap { flex-shrink: 0; max-width: 100%; }
-.pdf-document-page-label { padding: 0 0 6px; user-select: none; }
 .pdf-document-page { position: relative; flex-shrink: 0; background: white; box-shadow: 0 0 0 1px var(--color-line); }
 .pdf-document-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Leave exported captions selectable. In live PDFs only printed runs should
+   move a native selection, never the gutter. */
+.pdf-document-pages:has(.tdag-textlayer) { user-select: none; }
+.pdf-document-pages .tdag-textlayer { user-select: text; }
+/* A hit directly on the layer can resolve to an unrelated DOM offset between
+   absolutely positioned runs. Put nonselectable paper behind the runs so a
+   drag holds its endpoint in gaps, but a blank click can still deselect. */
+.pdf-document-pages .tdag-textlayer::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  user-select: none;
+}
+.pdf-document-pages .tdag-textlayer br::selection { background: transparent; }
 .tdag-textlayer span { transition-property: none; }
 .pdf-document-status { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; min-height: 160px; padding: 24px; }
 .pdf-document-fallback { display: flex; flex-direction: column; gap: 16px; padding: 12px; }
 .pdf-document-fallback-comments { display: flex; flex-direction: column; gap: 12px; }
 .pdf-document-fallback-comment { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--color-line); }
 .pdf-document-render-error { position: absolute; inset: 0; display: grid; place-content: center; color: var(--color-danger); background: var(--color-danger-wash); }
+/* Blend ink with ink first, then with the paper. Even many dark layers
+   leave a portion of the printed page visible. */
+.pdf-document-ink { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 3; background: white; opacity: .82; mix-blend-mode: multiply; }
+.pdf-layer-picker { width: min(21rem, calc(100 * var(--ui-vw) - 16px)); max-height: min(65vh, var(--menu-available-height, 65vh)); overflow: auto; overscroll-behavior: contain; }
+.pdf-layer-picker button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 .pdf-document-mark { position: absolute; z-index: 3; border: 0; padding: 0; opacity: .35; mix-blend-mode: multiply; border-radius: 0; }
-.pdf-document-mark-active { opacity: .55; outline: 1px solid #b58d15; }
-.pdf-document-mark-draft { outline: 1px dashed #b58d15; }
+.pdf-document-mark-active,
+.pdf-document-mark:enabled:is(:hover, :focus-visible) { outline: 1px solid var(--color-trace); }
+.pdf-document-mark[data-pdf-erasable]:is(:hover, :focus-visible) { filter: opacity(.6); outline: 1px dashed currentColor; }
+span.pdf-document-comment-pin { pointer-events: none; color: var(--color-accent); border: 0; background: transparent; }
 .pdf-document-comment-pin, .pdf-document-thread-pin { position: absolute; right: -14px; z-index: 5; display: grid; place-content: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--color-line); border-radius: var(--radius-control); color: var(--color-ink-muted); background: var(--color-card); }
 .pdf-document-thread-pin { right: auto; left: -14px; color: var(--color-accent); }
 .pdf-document-thread-mark { position: absolute; z-index: 2; pointer-events: none; background: var(--color-accent); }
 .pdf-document-region-layer { position: absolute; inset: 0; z-index: 7; touch-action: none; }
+/* The pointer and every grip must use the same frame, even in reduced motion. */
+.pdf-document-region-layer, .pdf-document-region-layer *, .pdf-clip-grip::after { transition-property: none; }
 .pdf-document-region-band { position: absolute; border: 1px solid #b58d15; background: rgb(244 204 72 / .25); pointer-events: none; }
+.pdf-document-region-layer[data-clip-overlay] .pdf-document-region-band {
+  border-color: var(--color-action);
+  background: color-mix(in srgb, var(--color-action) 9%, transparent);
+}
+.pdf-document-region-band[data-region-handle] {
+  pointer-events: auto;
+  container-type: size;
+  user-select: none;
+}
+.pdf-clip-grip {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: clamp(5px, 32cqw, 18px);
+  height: clamp(5px, 32cqh, 18px);
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.pdf-clip-grip[data-region-handle*="n"] { top: 0; }
+.pdf-clip-grip[data-region-handle*="s"] { top: 100%; }
+.pdf-clip-grip[data-region-handle*="w"] { left: 0; }
+.pdf-clip-grip[data-region-handle*="e"] { left: 100%; }
+.pdf-clip-grip:is([data-region-handle="n"], [data-region-handle="s"]) { width: 100%; }
+.pdf-clip-grip:is([data-region-handle="e"], [data-region-handle="w"]) { height: 100%; }
+.pdf-clip-grip::after {
+  content: "";
+  width: clamp(4px, 23cqw, 9px);
+  height: clamp(4px, 23cqh, 9px);
+  border: 1.5px solid var(--color-action);
+  border-radius: 2px;
+  background: white;
+  pointer-events: none;
+}
+.pdf-clip-grip:hover::after { background: var(--color-action); box-shadow: 0 0 0 1px white; }
+.pdf-document-clip-size, .pdf-clip-toolbar {
+  position: absolute;
+  left: 0;
+  width: max-content;
+  box-sizing: border-box;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+  transition-property: none;
+}
+.pdf-clip-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--spacing-control-gap);
+  z-index: 9;
+  scroll-margin-bottom: var(--spacing-related);
+  column-gap: var(--spacing-related);
+  padding: var(--spacing-control-gap);
+  padding-left: var(--spacing-section-gap);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-content);
+  background: var(--color-card);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-md);
+}
+.pdf-clip-toolbar [data-pdf-clip-pixels] { white-space: nowrap; }
+.pdf-clip-actions { max-width: 100%; }
+.pdf-document-clip-size {
+  padding: 2px 7px;
+  border-radius: var(--radius-control);
+  background: var(--color-action);
+  color: white;
+  white-space: nowrap;
+  pointer-events: none;
+}
 
-/* Reader tools belong to the document column. Canvas tools occupy their
-   own file header and keep its geometry. */
+/* Reader tools align with the document column. */
 [data-reader-body] .pdf-document-controls { background: var(--color-surface); }
 
-[data-reader-body] :is(.pdf-document-toolbar, .pdf-document-mode-hint, .pdf-page-viewport) {
+[data-reader-body] :is(.pdf-document-toolbar, .pdf-page-viewport) {
   width: 100%;
   max-width: var(--reader-column-width);
   margin-inline: auto;
@@ -63,29 +264,9 @@
   border: 0;
 }
 
-[data-reader-body] .pdf-document-tool {
-  min-height: var(--spacing-control-size);
-  gap: var(--spacing-control-gap);
-  padding-inline: var(--spacing-related);
-}
-
 [data-reader-body] .pdf-document-tool:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 1px;
-}
-
-[data-reader-body] .pdf-document-mode-hint {
-  padding: var(--spacing-related) var(--spacing-surface-inset);
-}
-
-[data-reader-body] .pdf-document-controls:has(.pdf-document-comment) {
-  padding-block-end: var(--spacing-related);
-}
-
-[data-reader-body] .pdf-document-comment {
-  width: calc(100% - 2 * var(--spacing-surface-inset));
-  max-width: var(--reader-page-width);
-  margin-inline: auto;
 }
 
 [data-reader-body] .pdf-document-pages {
@@ -93,14 +274,94 @@
   padding: var(--spacing-related) var(--spacing-surface-inset) calc(2 * var(--spacing-surface-inset));
 }
 
-[data-reader-body] .pdf-document-page-label {
-  padding-block-end: var(--spacing-control-gap);
+/* The reader scrolls both axes. Measure the unzoomed column independently
+   of the wider paper, and keep the controls inside its visible width. */
+[data-reader-body] .pdf-document-view:not(.pdf-document-compact) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  & > .pdf-navigation { margin-top: auto; }
+  & > .pdf-document-controls, & > .pdf-navigation { left: 0; width: 100cqi; }
+  &[data-pdf-enlarged] > .pdf-page-viewport { width: 100cqi; }
+  &[data-pdf-enlarged] .pdf-document-page-wrap { max-width: none; }
+}
+.pdf-navigation {
+  position: sticky;
+  bottom: var(--spacing-related);
+  height: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 10;
+  container: pdf-navigation / inline-size;
+}
+.pdf-document-compact > .pdf-navigation {
+  position: absolute;
+  inset-inline: var(--spacing-related);
+  justify-content: flex-start;
+}
+/* Clear the horizontal scroll gutter without moving the zoom button out from under the pointer. */
+.pdf-document-compact[data-pdf-enlarged] > .pdf-navigation { bottom: max(var(--spacing-related), 12px); }
+.pdf-page-tools {
+  display: flex;
+  align-items: center;
+  flex: none;
+  pointer-events: auto;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  padding: 2px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-content);
+  background: var(--color-card);
+  color: var(--color-ink-muted);
+  box-shadow: var(--shadow-sm);
+}
+.pdf-page-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  border-radius: var(--radius-control);
+}
+.pdf-page-tools button:disabled { opacity: .38; }
+.pdf-page-tools button:enabled:hover { background: var(--color-wash); color: var(--color-ink); }
+.pdf-page-tools :is(button:focus-visible, input:focus) { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.pdf-page-tools input {
+  box-sizing: content-box;
+  min-block-size: 0;
+  height: 26px;
+  padding: 0 var(--spacing-control-gap);
+  background: transparent;
+  border: 0;
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
+.pdf-page-tools input:is(:hover, :focus) { background: var(--color-wash); }
+.pdf-page-tools [data-page-reset] { min-width: 5ch; }
+.pdf-page-divider { width: 1px; height: 14px; background: var(--color-divider); margin-inline: var(--spacing-control-gap); }
+@container pdf-navigation (max-width: 360px) {
+  .office-document-body:has(.office-document-open) .pdf-page-tools {
+    margin-bottom: calc(var(--spacing-control-size) + var(--spacing-related));
+  }
+}
+@container pdf-navigation (max-width: 226px) {
+  .pdf-page-tools [data-page-reset] { display: none; }
+}
 
-/* The single-file header already separates the canvas tools from the page. */
+/* The file header is shared with the other document formats. */
 [data-page-surface] .pdf-document-toolbar {
   border: 0;
-  padding: var(--spacing-control-gap) var(--spacing-surface-inset) 0;
+  padding-inline: var(--node-control-inset);
+  box-shadow: inset 0 -1px var(--color-line);
 }
-[data-page-surface] .pdf-document-mode-hint { padding-inline: var(--spacing-surface-inset); }
+[data-page-surface] .pdf-document-tool[aria-pressed="true"] {
+  color: var(--panel-selection-ink);
+  background: var(--panel-selection);
+}
+[data-document-fill] > .pdf-document-compact {
+  & .pdf-page-viewport { background: var(--color-surface); }
+  & .pdf-document-page { box-shadow: 0 0 0 1px var(--color-divider), var(--shadow-sm); }
+}

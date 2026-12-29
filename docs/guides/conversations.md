@@ -12,32 +12,25 @@ Drag a connection from a node to empty canvas to create an empty child. Enter th
 
 ## Understand a conversation node
 
-All ordinary conversation nodes use the same model. The start label follows the current incoming conversation connections; several children are simply different paths through the graph. Connections select context. To update an answer after its context changes, regenerate that node. A question about selected material includes the quotation in its visible question text.
+The header shows **Chat** or **Agent**, the model that produced the displayed answer and its recorded reasoning effort, when available. Switching versions updates this information. Hover over the header text for details.
 
-The node card supports quick scanning rather than every control:
+- Select a Full or Summary card and click the number on the top-left border to copy it. The adjacent **Context · N sources** button lets you inspect multiple inputs.
+- Expand **Name & summary** to edit both fields. The wand fills the draft with AI. Choose **Save** to apply it. The card and details panel share the same draft.
+- Use the highlighter in **Highlights**. Below the answer you can regenerate, copy or edit it. An amber indicator means upstream content has changed.
+- With **Follow zoom**, zooming out takes you from the full conversation to its name and summary, then to the name alone.
 
-- the top shows the node state and actions;
-- the body shows the active answer version;
-- the Highlights section contains the highlighter. The answer footer has actions for regenerating, copying, and editing the answer.
-- each answer version records its model and generation time;
-- an amber mark means upstream content changed after this answer was generated;
-- semantic zoom folds the full card into a takeaway and then an icon marker.
+Double-click an empty part of the header or choose **View details** from the list menu at the top right. Double-click again to close details. The separate delete button asks for confirmation.
 
-**Double-click the node** for the complete panel. Use **right-click** for lower-frequency node actions.
+## Node details {#floating-panel-areas}
 
-## Floating-panel areas
-
-The panel floats above the right side of the canvas without moving nodes. Drag its left edge to resize it; double-click the edge to restore the default width.
+Details dock on the right side of the canvas. You can keep the material reader open on the left at the same time. Drag the left edge of the details panel to resize it or double-click that edge to restore its default width.
 
 | Area | Purpose |
 |---|---|
 | Header status and actions | Inspect the node state and use node-level shortcuts |
-| Question | Read or edit the question; waiting nodes also receive their question here |
-| Answer and versions | Read the full answer, switch versions, and inspect the generating model |
-| Turn information | Inspect the token estimate and attachment count below the answer |
-| Attachments | Add [materials](/guides/materials) and control whether inherited attachments enter this context |
-| Highlights | Choose Reading only to keep downstream context unchanged, Tag important, or Highlights only; see [Highlight and weave](/guides/organize#highlight-and-weave) |
-| Recall | Review retrieved history and its retrieval state |
+| Conversation | Edit the name and summary, read or edit the question and answer, and switch answer versions |
+| Highlights in Conversation | Review or delete highlights and choose Reading only, Tag important or Highlights only. See [Highlight and weave](/guides/organize#highlight-and-weave) |
+| Materials | Review the token estimate, attachments, recall results and related conversations. Add [materials](/guides/materials) and choose which inherited attachments to include |
 
 Conversation details have no context-node list, context-chain navigation, or source-ordering section. For multiple incoming routes, use the canvas node’s **Context · N sources** entry; see [Control context](/guides/context-control). The header’s **More** menu still offers copying or exporting the context chain.
 
@@ -47,11 +40,15 @@ Drag a connection from the source node to empty canvas, then enter and send a qu
 
 Select text in a question, follow-up instruction, or answer, then click **Highlighter** in **Highlights**. The selection is highlighted immediately. Text in code blocks can be marked separately from matching prose.
 
+Open **Highlights** to review excerpts. Long excerpts show two lines on the card and three in the details panel. Choose **Show more** to read one in full. Choose **Branch** beside an excerpt to open its linked question. If several questions share that excerpt, choose one from the menu.
+
 The pen stays on. You can also turn it on first, then drag to mark each passage as you release the mouse. Select the same passage again to remove its highlight. Press Esc or click the pen again to resume ordinary text selection and copying. In the material reader, you can also open **Highlights** beside the pen and delete an entry.
 
 In an HTML file or a web snapshot, select text and click **Highlighter** at the top right of the node. You can do the same in the reader’s **Original** view. Matching passages in **Extracted text** share the same highlights. The canvas stores the marks and leaves the original file unchanged.
 
-The **overview ruler** on the right of a node shows Markdown headings and highlights in reading order. Blue ticks mark chapters, gray ticks mark sections and yellow ticks mark highlights. Click a tick to jump to its source. Drag a heading tick to an existing question to include that heading, its text and its subsections as context. The reference ends at the next heading of equal or higher rank. Drag to empty canvas to start a new question with that reference. Send the question when you're ready.
+Choose **Number + tick**, **Number only** or **Dual track** under **Settings → Node display → Overview ruler**. The dual-track style places headings on the inner track and highlights on the outer track. You can adjust the width of both tracks together. When chapter numbers would overlap, hover over a short tick to reveal its number.
+
+Choose **Overview ruler** from the header menu to see colored bands linking the chapter tree to the original text. **Ruler display** controls chapters, sections and highlights for this node. Click a tick to jump to its source. Drag a heading tick to an existing question to include that heading, its text and its subsections as context. The reference ends at the next heading of equal or higher rank. Drag to empty canvas to start a new question with that reference. Send the question when you're ready.
 
 Highlight ticks can also start connections. In a DOCX, switch on the highlighter in the document toolbar and drag across a passage. Its tick appears when you release the pointer. Click the color arrow beside the pen to choose a color, or click the separate **Erase highlighting** button and drag across the ink you want to remove. Click the active tool again or press Esc to stop marking. Switching back to the pen keeps its last color. Save writes your highlights and text edits to the node document.
 
@@ -59,7 +56,7 @@ Highlight ticks can also start connections. In a DOCX, switch on the highlighter
 
 - **Double-click the question** to edit it.
 - Use the **pencil button** at the end of an answer to edit that answer.
-- **Double-click the node** to open its floating panel.
+- **Double-click the blank area of the node header** to open or close details.
 
 Editing upstream content can make dependent answers stale. ThoughtDAG marks them rather than silently presenting them as current.
 

@@ -147,9 +147,9 @@ function ReadonlyPropertyDetail(props: CanvasPropertyDetailProps & {
   const sampleContext = useMemo(() => {
     const pair = placement === undefined || pairDensity === undefined || pairDirection === undefined ? undefined
       : { density: pairDensity, direction: pairDirection, placement, nextX, nextY };
-    const inputs = { width, height, settings, tokens, pair, zoom: 1 };
+    const inputs = { width, height, settings, tokens, pair, ruler: context.ruler, zoom: 1 };
     return { ...inputs, resolve: canvasFunctionAdapter(document, inputs).resolve };
-  }, [document, width, height, settings, tokens, pairDensity, pairDirection, placement, nextX, nextY]);
+  }, [document, width, height, settings, tokens, pairDensity, pairDirection, placement, nextX, nextY, context.ruler]);
   const curve = useMemo(() => {
     const stops = new Set(designRuleKnots(rule, sampleContext));
     for (let percent = 4; percent <= 200; percent += 2) stops.add(percent / 100);

@@ -12,7 +12,6 @@ import type { PluggableList } from 'unified';
 import { Check, Code2, ClipboardCopy, FileImage, Workflow } from 'lucide-react';
 import { rehypeUserHighlights } from '../lib/rehype-user-highlights';
 import { rehypeWebCitations } from '../lib/rehype-web-citations';
-import { rehypeDigestPages } from '../lib/rehype-digest-pages';
 import { activeWebReferences } from '../lib/web-references';
 import { answerFigure } from '../lib/answer-assets';
 import { useT, fmt } from '../i18n';
@@ -65,7 +64,7 @@ function CodePre(props: React.HTMLAttributes<HTMLPreElement>) {
   const [copied, setCopied] = useState(false);
   const t = useT();
   return (
-    <div className="relative group/pre">
+    <div className="relative" data-action-scope>
       <pre {...props} data-cursor="text" ref={ref} />
       <button
         onClick={(e) => {
@@ -74,8 +73,8 @@ function CodePre(props: React.HTMLAttributes<HTMLPreElement>) {
           setCopied(true);
           setTimeout(() => setCopied(false), 1600);
         }}
-        aria-label={t('common.copyCode')}
-        className="absolute top-1.5 right-1.5 w-6 h-6 rounded-control bg-card border border-line text-ink-faint hover:text-accent flex items-center justify-center opacity-0 group-hover/pre:opacity-100 focus-visible:opacity-100 transition-opacity nodrag nopan"
+        aria-label={t('common.copyCode')} data-reveal-action
+        className="absolute top-1.5 right-1.5 w-6 h-6 rounded-control bg-card border border-line text-ink-faint hover:text-accent flex items-center justify-center transition-colors nodrag nopan"
       >
         {copied ? <Check size={12} strokeWidth={2} className="text-success" /> : <ClipboardCopy size={12} strokeWidth={1.75} />}
       </button>
@@ -120,14 +119,14 @@ function MermaidBlock({ code, source, sourceBounds }: { code: string; source: Re
     <button
       onClick={(e) => { e.stopPropagation(); setShowSource((v) => !v); }}
       aria-label={toggleLabel}
-      className={`absolute top-1.5 ${showSource ? 'right-9' : 'right-1.5'} w-6 h-6 rounded-control bg-card border border-line text-ink-faint hover:text-accent flex items-center justify-center opacity-0 group-hover/diagram:opacity-100 focus-visible:opacity-100 transition-opacity nodrag nopan`}
-      data-diagram-toggle
+      className={`absolute top-1.5 ${showSource ? 'right-9' : 'right-1.5'} w-6 h-6 rounded-control bg-card border border-line text-ink-faint hover:text-accent flex items-center justify-center transition-colors nodrag nopan`}
+      data-diagram-toggle data-reveal-action
     >
       {showSource ? <Workflow size={12} strokeWidth={1.75} /> : <Code2 size={12} strokeWidth={1.75} />}
     </button>
   );
   return (
-    <div className="relative group/diagram" data-md-source={sourceBounds}>
+    <div className="relative" data-action-scope data-md-source={sourceBounds}>
       {svg && !showSource
         ? <div className="my-2 overflow-x-auto flex justify-center [&_svg]:max-w-full [&_svg]:h-auto" data-type-surface="native-document" data-diagram dangerouslySetInnerHTML={{ __html: svg }} />
         : source}
@@ -255,9 +254,9 @@ const VISUAL_COMPONENTS = { ...COMPONENTS, p: Paragraph };
 // memo: the unified parse + KaTeX layout is the most expensive render on a
 // card, and cards re-render far more often than their text changes (every
 // streamed chunk anywhere re-renders every card). Same string → skip.
-export const Markdown = memo(function Markdown({ children, base, diagrams = 'render', highlights, preserveQuestionLayout, visuals, references, digestPages }: {
+export const Markdown = memo(function Markdown({ children, base, diagrams = 'render', highlights, preserveQuestionLayout, visuals, references, image }: {
+  image?: typeof Img;
   children: string; base?: string; diagrams?: DiagramMode; highlights?: Highlight[]; preserveQuestionLayout?: boolean; visuals?: Visuals; references?: Reference[];
-  digestPages?: boolean;
 }) {
   const t = useT();
   const prepared = useMemo(() => {
@@ -274,16 +273,16 @@ export const Markdown = memo(function Markdown({ children, base, diagrams = 'ren
     const list: PluggableList = [rehypeRaw, rehypeLocalFiles, [rehypeSanitize, SANITIZE_SCHEMA], [rehypeSourcePositions, prepared.passes]];
     if (multilineQuestion) list.push(rehypeQuestionLines);
     if (references?.length) list.push([rehypeWebCitations, references]);
-    if (digestPages) list.push(rehypeDigestPages);
     list.push(rehypeHighlight, rehypeKatex);
     if (highlights?.length) list.push([rehypeUserHighlights, highlights]);
     return list;
-  }, [highlights, references, digestPages, prepared.passes, multilineQuestion]);
+  }, [highlights, references, prepared.passes, multilineQuestion]);
   return (
     <BaseContext.Provider value={base}>
       <DiagramContext.Provider value={diagrams}>
         <VisualBlocks.Provider value={prepared.blocks}>
-          <ReactMarkdown remarkPlugins={preserveQuestionLayout ? QUESTION_REMARK_PLUGINS : REMARK_PLUGINS} rehypePlugins={plugins} components={prepared.blocks ? VISUAL_COMPONENTS : COMPONENTS} urlTransform={safeMarkdownUrl}>
+          <ReactMarkdown remarkPlugins={preserveQuestionLayout ? QUESTION_REMARK_PLUGINS : REMARK_PLUGINS} rehypePlugins={plugins}
+            components={image ? { ...COMPONENTS, img: image } : prepared.blocks ? VISUAL_COMPONENTS : COMPONENTS} urlTransform={safeMarkdownUrl}>
             {prepared.text}
           </ReactMarkdown>
         </VisualBlocks.Provider>
@@ -292,7 +291,7 @@ export const Markdown = memo(function Markdown({ children, base, diagrams = 'ren
   );
 });
 
-// Callers can rebuild this list on each render. Only the painted text and scope matter.
+// Preserve passage identity for cross-view highlighting when callers rebuild the list.
 export const HighlightedMarkdown = memo(function HighlightedMarkdown({ content, highlights, diagrams, base, visuals, references }: HMProps) {
   return <Markdown diagrams={diagrams} base={base} highlights={highlights} visuals={visuals} references={references}>{content}</Markdown>;
 }, areMarkPropsEqual);
@@ -301,7 +300,7 @@ type HMProps = { content: string; highlights: Highlight[]; diagrams?: DiagramMod
 function areMarkPropsEqual(prev: HMProps, next: HMProps): boolean {
   if (prev.content !== next.content || prev.diagrams !== next.diagrams || prev.base !== next.base || prev.visuals !== next.visuals || prev.references !== next.references) return false;
   return prev.highlights.length === next.highlights.length && prev.highlights.every((mark, i) =>
-    mark.text === next.highlights[i].text && mark.codeBlock === next.highlights[i].codeBlock);
+    mark.id === next.highlights[i].id && mark.text === next.highlights[i].text && mark.codeBlock === next.highlights[i].codeBlock);
 }
 
 /** Node answers share one semantic pipeline in every phase. A live answer

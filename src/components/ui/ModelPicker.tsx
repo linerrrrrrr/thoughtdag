@@ -2,31 +2,32 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSS
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, RotateCcw, Zap } from 'lucide-react';
 import { AgentSourceIcon, ApiSourceIcon, ModelIcon, SettingsIcon } from '../../lib/ui-icons';
-import { isLocalChat, localCodexModelId, planAccountLabel, planModel, planModelId } from '../../../runtime/api-model-sources.mjs';
-import { PLAN_USAGE_URL } from '../../lib/plan-chat';
+import { localCodexModelId, planAccountLabel, planModelId, planTool } from '../../../runtime/api-model-sources.mjs';
+import { planUsage } from '../../lib/plan-chat';
+import ConnectionLogo from './ConnectionLogo';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { useCanvasPanelPosition } from '../../lib/use-canvas-panel-position';
 import { useCanvasToolCard } from '../../lib/use-canvas-tool-card';
 import { followAnchoredMenu } from '../../lib/anchored-menu';
 import { nodeHeaderFocusTarget } from '../../lib/node-header-focus';
 import { useUiStore } from '../../lib/ui-store';
-import type { AgentEffortDefaults } from '../../lib/agent-effort';
+import { inVisualFrame } from '../../lib/visual-frame';
+import { effortName, type AgentEffortDefaults } from '../../lib/agent-effort';
 import { useModels, ensureAgentsFresh, getModelsOnce, recheckAgents, rememberDraftExecutionModel, storedSourceModels, type ModelInfo } from '../../lib/use-models';
-import { isAgentModel, runtimeOf } from '../../lib/agents/agent-runtime';
-import { defaultModelId, displayModelName, groupBySource, modelEffort, modelFast, modelName } from '../../lib/model-sources';
+import { runtimeOf } from '../../lib/agents/agent-runtime';
+import { defaultModelId, groupBySource, modelEffort, modelFast, modelName } from '../../lib/model-sources';
 import { fmt, useT } from '../../i18n';
 import type { NodeExecutionKind } from '../../lib/node-execution';
 import type { AgentTurnOptions } from '../../types';
 import CanvasSettingSwitch from '../CanvasSettingSwitch';
 import CanvasModelMenu from './CanvasModelMenu';
-import CanvasModelList from './CanvasModelList';
+import { compactModel, connectionFor, connectionLabel, joinParts, laneLabel, modelConnections, modelLane, resolvedDefaults } from '../../lib/model-connections';
 import './AgentModelOptions.css';
 
 export default function ModelPicker() {
   const t = useT();
   const selectedModel = useUiStore(s => s.selectedModel);
   const setSelectedModel = useUiStore(s => s.setSelectedModel);
-  const agentEffortDefaults = useUiStore(s => s.agentEffortDefaults);
   const data = useModels();
   const [requestedOpen, setOpen] = useState(false);
   const open = useCanvasToolCard('model', requestedOpen, () => setOpen(false), { placement: 'left' });
@@ -49,20 +50,8 @@ export default function ModelPicker() {
     setOpen(true);
   }
 
-  const models = data?.models ?? [];
   const activeId = defaultModelId(data, selectedModel);
-  const displayed = models.find(model => model.id === activeId);
-  let label = activeId ? displayModelName(activeId) : t('model.catalogTab');
-  if (displayed) {
-    const suffix = ' (' + displayed.provider + ')';
-    const name = displayed.name.endsWith(suffix) ? displayed.name.slice(0, -suffix.length) : displayed.name;
-    label = displayModelName(displayed.id, name);
-    if (isAgentModel(displayed.id) && displayed.efforts?.length) {
-      const { effort } = modelEffort(displayed, undefined, agentEffortDefaults);
-      if (effort) label += ' · ' + effort;
-    }
-  }
-  if (isLocalChat(activeId)) label = 'Chat · ' + label;
+  const label = activeId ? joinParts(laneLabel(modelLane(activeId)), compactModel(activeId)) : t('model.catalogTab');
   const description = t('toolbar.model') + ' · ' + label;
   return <div ref={rootRef} className="relative">
     <button ref={triggerRef} type="button" data-model-picker-trigger aria-expanded={open} aria-controls={open ? menuId : undefined}
@@ -74,10 +63,13 @@ export default function ModelPicker() {
       <ChevronDown size={12} strokeWidth={1.75} className="shrink-0" aria-hidden />
     </button>
     {open && <section ref={menuRef} id={menuId} className="canvas-tool-panel canvas-model-menu" style={panelPosition}
-      aria-label={t('settingsAI.defaultModel')} data-type-surface="portal" data-model-picker-panel="default">
-      <CanvasModelMenu models={<CanvasModelList models={models} activeId={activeId} pending={data?.agentsPending}
-        onPick={id => { setSelectedModel(id === data?.default ? null : id); setOpen(false); }} />}
-        onSettings={() => { setOpen(false); useUiStore.getState().setApiKeyModalOpen(true, 'providers'); }} />
+      aria-label={t('connections.start')} data-type-surface="portal" data-model-picker-panel="default">
+      <CanvasModelMenu onPick={id => { setSelectedModel(id); setOpen(false); }}
+        onSettings={inVisualFrame() ? undefined : lane => {
+          triggerRef.current?.focus({ preventScroll: true });
+          setOpen(false);
+          useUiStore.getState().setApiKeyModalOpen(true, 'providers', { from: 'toolbar', lane });
+        }} />
     </section>}
   </div>;
 }
@@ -96,9 +88,6 @@ const panelLabels = {
   'agent-sources': 'model.agentSourcesPanel',
   'api-sources': 'model.apiConnectionsPanel',
 } as const;
-function effortName(level: string): string {
-  return level.toLowerCase() === 'xhigh' ? 'XHigh' : level.charAt(0).toUpperCase() + level.slice(1);
-}
 
 function AgentModelParameters({ model, options, preference, onChange, onConfirm }: {
   model?: ModelInfo;
@@ -215,10 +204,12 @@ interface DraftExecutionPickerProps {
   onAgentOptionsChange: (options: AgentTurnOptions | undefined) => void;
   onOpenChange?: (open: boolean) => void;
   variant?: 'landing' | 'node' | 'revision';
+  /** Fixed execution mode. The model menu still offers other sources in that mode. */
+  modelOnly?: boolean;
 }
 
 export function DraftExecutionPicker({
-  kind, models, value, inheritedModel, agentOptions, onPick, onAgentOptionsChange, onOpenChange, variant = 'node',
+  kind, models, value, inheritedModel, agentOptions, onPick, onAgentOptionsChange, onOpenChange, variant = 'node', modelOnly = false,
 }: DraftExecutionPickerProps) {
   const t = useT();
   const data = useModels();
@@ -239,28 +230,40 @@ export function DraftExecutionPicker({
   const activeSource = groups.find(source => source.models.some(model => model.id === activeId));
   const activeModel = activeSource?.models.find(model => model.id === activeId);
   const viewSource = groups.find(source => source.key === view?.sourceKey);
-  const backLabel = view?.lane === 'codex' ? 'Agent' : isLocalChat(viewSource?.models[0]?.id) ? 'Chat' : 'API';
+  const backLabel = view?.lane === 'codex' ? 'Agent' : 'Chat';
+  const saved = useUiStore(s => s.answerDefaults);
+  const defaults = resolvedDefaults(data, saved, models);
+  const sources = view ? modelConnections(data, models) : [];
+  const routeFor = (source: ModelSource) => connectionFor(sources, source.models[0]?.id);
+  const routeLabel = (source: ModelSource) => {
+    const item = routeFor(source);
+    return item ? connectionLabel(item, runtimeOf(source.models[0]?.id)) : { title: source.label, detail: source.detail };
+  };
   const atModelButton = !!viewSource || !!view?.direct;
   const canvasHost = view?.canvas?.host;
   const panelKind = `${view?.lane === 'api' ? 'api' : 'agent'}-${viewSource ? 'models' : 'sources'}` as const;
   const visibleSources = groups.filter(source => source.agent === (view?.lane === 'codex'));
-  const account = planModel(activeId)?.sourceId;
-  const localPair = view && localCodexModelId(activeId, view.lane);
-  const paired = localPair ?? (view && planModelId(activeId, view.lane));
-  const sameAccount = (source: ModelSource) => account ? source.models[0]?.sourceId === account
-    : !!localPair && source.models.some(model => model.id === localPair);
-  if (account || localPair) visibleSources.sort((a, b) => Number(sameAccount(b)) - Number(sameAccount(a)));
-  const split = !!viewSource?.models.some(model => runtimeOf(model.id) && (model.efforts?.length || model.supportsFast));
+  const initiatingLane = view?.lane === 'codex' ? 'agent' : 'chat';
+  const laneDefault = defaults[initiatingLane];
+  const first = visibleSources.find(source => source.models.some(model => model.id === laneDefault));
+  const paired = view && (localCodexModelId(activeId, view.lane) ?? planModelId(activeId, view.lane === 'api' ? 'api' : planTool(activeId) ?? 'codex'));
+  const rank = (source: ModelSource) => {
+    if (source === first) return -1;
+    const route = routeFor(source);
+    const tool = runtimeOf(source.models[0]?.id);
+    const order = tool === runtimeOf(laneDefault) ? 0 : tool === 'codex' ? 1 : tool === 'pi' ? 2 : 3;
+    return order * 3 + (route?.kind === 'account' ? route.local ? 1 : 0 : 2);
+  };
+  visibleSources.sort((a, b) => rank(a) - rank(b));
+  const split = !!viewSource && !!(activeModel?.efforts?.length || activeModel?.supportsFast
+    || (viewSource.agent && viewSource.models.some(model => model.efforts?.length || model.supportsFast)));
   const pending = data?.agentsPending || (view?.lane === 'api' && apiPending);
   const lane = kind === 'api' ? 'api' : 'codex';
   const effort = modelEffort(activeModel, agentOptions, preference).effort;
   const fast = modelFast(activeModel, agentOptions);
   const rememberedNames = view ? { ...storedSourceModels(), ...revisionChoices } : {};
-  const catalogModel = data?.models.find(model => model.id === activeId);
-  const activeLabel = activeModel && planAccountLabel(activeId) ? displayModelName(activeModel.id, activeModel.name)
-    : activeModel && activeSource ? modelName(activeModel, activeSource)
-    : activeId && !activeId.endsWith('/default') ? displayModelName(activeId, catalogModel?.name) : t('model.chooseModel');
-  const effortLabel = kind !== 'api' && effort ? effortName(effort) : undefined;
+  const activeLabel = activeId && !activeId.endsWith('/default') ? compactModel(activeId) : t('model.chooseModel');
+  const effortLabel = effort ? effortName(effort) : undefined;
   const description = [t('toolbar.model'), activeLabel, effortLabel, fast ? t('model.fast') : undefined].filter(Boolean).join(' · ');
 
   function loadApiSources() {
@@ -280,12 +283,13 @@ export function DraftExecutionPicker({
     const host = node?.closest<HTMLElement>('[data-type-surface="canvas-viewport"]');
     const canvas = host && node?.dataset.id ? { host, nodeId: node.dataset.id } : undefined;
     setView({ lane: nextLane, sourceKey, direct, canvas });
-    void ensureAgentsFresh();
+    if (!modelOnly || nextLane === 'codex') void ensureAgentsFresh();
     if (nextLane === 'api' && !data) loadApiSources();
   }
 
   function preferredModel(source: ModelSource): ModelInfo {
     return source.models.find(model => model.id === activeId)
+      ?? source.models.find(model => model.id === laneDefault)
       ?? source.models.find(model => model.id === paired)
       ?? source.models.find(model => model.id === rememberedNames[source.key])
       ?? source.models.find(model => model.sourceDefault)
@@ -311,14 +315,17 @@ export function DraftExecutionPicker({
 
   function selectModel(source: ModelSource, model: ModelInfo) {
     pick(source, model);
-    if (!split) closeAfterSelection();
+    if (!model.efforts?.length && !model.supportsFast && !(source.agent && split)) closeAfterSelection();
   }
 
-  function manageConnections(sourceLane: SourceLane) {
+  function manageConnections(execution = false) {
     // The settings dialog captures its opener before moving focus inside.
     openerRef.current?.focus({ preventScroll: true });
     setView(null);
-    useUiStore.getState().setApiKeyModalOpen(true, sourceLane === 'api' ? 'providers' : 'agents');
+    const model = view?.lane === lane ? activeId : laneDefault;
+    const item = connectionFor(sources, model);
+    useUiStore.getState().setApiKeyModalOpen(true, execution ? 'agents' : item?.kind === 'api' ? 'apis' : 'accounts',
+      { from: variant === 'landing' ? 'landing' : 'node', lane: initiatingLane, model: model ?? undefined, detail: !!item && !execution });
   }
 
   const showSources = () => setView(current => current && { ...current, sourceKey: undefined, direct: false });
@@ -383,33 +390,28 @@ export function DraftExecutionPicker({
   }, [open, view?.lane, viewSource?.key]);
 
   return <div ref={rootRef} className="contents">
-    <div className={variant === 'landing' ? 'landing-execution-options' : 'draft-execution-options flex items-center gap-1'} data-draft-source-picker role="group" aria-label={t('nodeExecution.type')}>
+    {!modelOnly && <div className={variant === 'landing' ? 'landing-execution-options' : 'draft-execution-options flex items-center gap-1'} data-draft-source-picker role="group" aria-label={t('nodeExecution.type')}>
       {(['api', 'codex'] as const).map(option => {
         const SourceIcon = option === 'api' ? ApiSourceIcon : AgentSourceIcon;
-        const sourceLabel = option === lane ? activeSource?.label : undefined;
-        const local = option === 'api' && isLocalChat(activeId);
-        const api = option === 'api' && sourceLabel && !local;
-        const label = t(option === 'codex' ? 'settings.agents' : api ? 'nodeExecution.api' : 'nodeExecution.chat');
-        const shortLabel = option === 'codex' ? 'Agent' : api ? 'API' : 'Chat';
-        const modeLabel = !sourceLabel ? label : local ? sourceLabel : shortLabel + ' · ' + sourceLabel;
+        const modeLabel = option === 'codex' ? 'Agent' : 'Chat';
         const selectedStyle = lane === option ? 'bg-accent/10 text-accent' : 'text-ink-muted hover:bg-line/50';
-        return <button key={option} type="button" aria-label={sourceLabel && !local ? label + ' · ' + sourceLabel : modeLabel} aria-pressed={lane === option}
+        return <button key={option} type="button" aria-label={modeLabel} aria-pressed={lane === option}
           aria-controls={view?.lane === option && !atModelButton ? panelId : undefined}
           aria-expanded={view?.lane === option && !atModelButton}
           data-node-execution-option={option} data-tooltip={modeLabel} data-tooltip-overflow data-tooltip-icon-only
           className={variant === 'landing' ? 'draft-execution-button text-control' : 'draft-execution-button h-8 px-2.5 rounded-control text-control transition-colors ' + selectedStyle}
           onClick={event => browse(event, option)}>
           {variant !== 'landing' && <SourceIcon className="hidden" size={15} strokeWidth={1.75} aria-hidden />}
-          <span className="draft-execution-label">{variant === 'revision' ? shortLabel : modeLabel}</span>
+          <span className="draft-execution-label">{modeLabel}</span>
           <ChevronDown className="draft-execution-chevron shrink-0" size={12} strokeWidth={1.75} aria-hidden />
         </button>;
       })}
-    </div>
+    </div>}
     <div className="relative draft-model-trigger-anchor">
       <button ref={modelButton} type="button"
         className={'text-control px-3 py-2 rounded-control transition-colors flex items-center gap-1.5 max-w-[200px] ' + (value ? 'bg-accent/10 text-accent' : 'bg-wash hover:bg-line text-ink-muted')}
         aria-label={description} aria-expanded={open && atModelButton} aria-controls={atModelButton ? panelId : undefined}
-        data-tooltip={activeLabel} data-tooltip-icon-only data-tooltip-overflow data-model-picker-trigger
+        data-tooltip={[activeLabel, effortLabel].filter(Boolean).join(' · ')} data-tooltip-icon-only data-tooltip-overflow data-model-picker-trigger
         onClick={event => browse(event, lane, activeSource?.key, true)}>
         <ModelIcon size={14} strokeWidth={1.75} className="shrink-0" aria-hidden />
         <span className="truncate font-medium">{activeLabel}</span>
@@ -435,9 +437,9 @@ export function DraftExecutionPicker({
               <span>{backLabel}</span>
             </button>
             <span className="draft-source-divider" aria-hidden>/</span>
-            <span className="draft-source-title">{[isLocalChat(viewSource.models[0]?.id) ? 'Codex' : viewSource.label, viewSource.detail].filter(Boolean).join(' · ')}</span>
+            <span className="draft-source-title">{joinParts(routeLabel(viewSource).title, routeLabel(viewSource).detail)}</span>
             {planAccountLabel(viewSource.models[0]?.id) &&
-              <a href={PLAN_USAGE_URL} target="_blank" rel="noreferrer" className="ms-auto text-accent hover:underline">{t('plan.usage')}</a>}
+              <a href={planUsage(viewSource.models[0]?.id)} target="_blank" rel="noreferrer" className="ms-auto text-accent hover:underline">{t('plan.usage')}</a>}
           </div>
           <div className={split ? 'agent-options-grid' : undefined} data-agent-model-options={split || undefined}>
             <section className={split ? 'agent-options-catalog' : undefined} data-draft-model-catalog
@@ -465,28 +467,25 @@ export function DraftExecutionPicker({
           </div>
         </> : <div data-draft-source-list={view.lane}>
           <div className="draft-source-heading text-control">
-            <span className="draft-source-title">{t(view.lane === 'api' ? 'model.chooseApiSource' : 'model.chooseAgentSource')}</span>
+            <span className="draft-source-title">{fmt(t('connections.selectTurn'), { lane: backLabel })}</span>
           </div>
           <div className="draft-source-list">
+            {!first && saved[initiatingLane] && !pending && <p className="draft-source-status text-control">{t('connections.missing')}</p>}
             {visibleSources.map(source => {
-              const SourceIcon = source.agent ? AgentSourceIcon : ApiSourceIcon;
-              const preview = preferredModel(source);
+              const item = routeFor(source);
               const selected = source.key === activeSource?.key;
-              const remembered = preview.id === rememberedNames[source.key] || preview.id === value;
-              const switching = sameAccount(source) && !selected;
-              const model = modelName(preview, source);
-              const previewLabel = switching && isLocalChat(preview.id) ? model
-                : fmt(t(switching ? localPair ? 'model.sameLocal' : 'plan.same'
-                  : remembered ? 'model.sourceLastUsed' : 'model.sourceDefault'), { model });
+              const label = routeLabel(source);
               return <button key={source.key} type="button" className="agent-options-model draft-source-option text-control"
-                data-draft-model-source={source.key} aria-pressed={selected}
-                onClick={() => chooseSource(source)}>
+                data-draft-model-source={source.key} data-connection-id={item?.id} data-route-default={source === first || undefined}
+                aria-pressed={selected} onClick={() => chooseSource(source)}>
                 <span className="draft-source-icon" aria-hidden>
-                  <SourceIcon size={15} strokeWidth={1.75} />
+                  <ConnectionLogo source={item ?? 'custom'} size={16} />
                 </span>
                 <span className="draft-source-option-name">
-                  <span className="font-medium">{source.label}</span>
-                  <span className="text-meta text-ink-muted">{[isLocalChat(preview.id) ? t('model.localChatHint') : source.detail, previewLabel].filter(Boolean).join(' · ')}</span>
+                  <span className="font-medium">{label.title}
+                    {source === first && <span className="draft-source-default text-meta">{t('connections.default')}</span>}
+                  </span>
+                  <span className="text-meta text-ink-muted">{label.detail}</span>
                 </span>
                 <span className="draft-source-trailing" aria-hidden>
                   {selected && <Check size={14} strokeWidth={1.75} />}
@@ -504,12 +503,16 @@ export function DraftExecutionPicker({
                 data-draft-source-retry onClick={() => view.lane === 'codex' ? void recheckAgents() : loadApiSources()}>{t('model.recheck')}</button>}
             </div>}
           </div>
-          <div className="draft-source-footer">
+          {!inVisualFrame() && <div className="draft-source-footer">
             <button type="button" className="agent-options-model text-control" data-draft-manage-connections
-              onClick={() => manageConnections(view.lane)}>
-              <SettingsIcon size={15} strokeWidth={1.75} aria-hidden /><span>{t('model.manageConnections')}</span>
+              onClick={() => manageConnections()}>
+              <SettingsIcon size={15} strokeWidth={1.75} aria-hidden /><span>{t('connections.details')}</span>
             </button>
-          </div>
+            {view.lane === 'codex' && <button type="button" className="agent-options-model text-control" data-configure-agent
+              onClick={() => manageConnections(true)}>
+              <span>{t('settings.agents')}</span><ChevronRight size={14} aria-hidden />
+            </button>}
+          </div>}
         </div>}
       </section>,
       canvasHost ?? document.body,

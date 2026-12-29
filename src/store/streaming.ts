@@ -141,7 +141,7 @@ export function collectMapLines(nodeId: string, nodes: StoreState['nodes'], edge
     .filter((l): l is string => !!l)
     .slice(-8);
   const root = ordered.find((n) => n.id !== nodeId
-    && !['markdown', 'file', 'link', 'frame'].includes(n.data.stepKind ?? '')
+    && !['markdown', 'file', 'link', 'frame', 'todo'].includes(n.data.stepKind ?? '')
     && isConversationStart(n.id, edges));
   if (root?.data.question) lines.unshift(`Opening question of the map: ${root.data.question.slice(0, 200)}`);
   return lines;
@@ -205,7 +205,7 @@ export async function runNodeGeneration(
   set((state) => ({
     nodes: state.nodes.map((n) =>
       n.id === nodeId
-        ? { ...n, data: { ...n.data, generationFailed: undefined, reasoning: undefined, toolProgress: undefined, agentActivity: [], pendingApprovals: undefined, liveCodexThreadId: undefined,
+        ? { ...n, data: { ...n.data, generationFailed: undefined, reasoning: undefined, toolProgress: undefined, agentActivity: [], pendingApprovals: undefined, liveCodexThreadId: undefined, liveGeneration: undefined,
             codexThreadIds: codexVersionThreadIds(n.data), livePromptVersion: observed?.versionKey, liveHighlightPrompt: opts.highlightPrompt,
             highlights: resolvedHighlights(n.data),
             restreaming: n.data.response ? true : undefined } }
@@ -261,10 +261,27 @@ export async function runNodeGeneration(
   task.update({ model: requestedModel ?? '' });
   const selectedAgentModel = modelData?.models.find(model => model.id === requestedModel);
   const savedAgentOptions = supportedAgentOptions(executionData?.agentOptions, selectedAgentModel);
+  const level = modelEffort(selectedAgentModel, savedAgentOptions, useUiStore.getState().agentEffortDefaults);
   // Snapshot the choice for this model. An empty value leaves its native default in charge.
   const agentOptions = selectedAgentModel && isAgentModel(requestedModel)
-    ? { ...savedAgentOptions, effort: modelEffort(selectedAgentModel, savedAgentOptions, useUiStore.getState().agentEffortDefaults).requested ?? '' }
+    ? { ...savedAgentOptions, effort: level.requested ?? '' }
     : savedAgentOptions;
+  // Chat sends the advertised default explicitly so the value shown is the one requested.
+  const chatEffort = executionKind === 'api' ? level.effort : undefined;
+  const showGeneration = (model?: string, effort?: string) => {
+    if (!model || !isCurrent()) return;
+    const previous = get().nodes.find(n => n.id === nodeId)?.data.liveGeneration;
+    if (previous?.model === model && previous.effort === effort) return;
+    set(state => ({ nodes: state.nodes.map(n => n.id === nodeId
+      ? { ...n, data: { ...n.data, liveGeneration: { model, effort } } } : n) }));
+  };
+  const recordModel = (id: string) => {
+    if (!isCurrent() || id === (actualModel ?? requestedModel)) return;
+    actualModel = id;
+    task.update({ model: id });
+    showGeneration(id, id === requestedModel ? level.effort : undefined);
+  };
+  showGeneration(requestedModel, level.effort);
   let harnessSession: string | undefined;
   let harnessTurn: { session: string; turn: number | null; userMessageId: string | null; seq: number | null } | null = null;
 
@@ -301,11 +318,18 @@ export async function runNodeGeneration(
         // the (question, answer) pair rail: editQuestion pinned old wordings
         // already; anything still absent shared the current wording
         const questions = [...kept.map(({ q }) => q ?? n.data.question), n.data.question];
+        const graphReferenceVersions = n.data.graphReferenceVersions || n.data.graphReferenceIds?.length
+          ? [...keptIndices.map(i => n.data.graphReferenceVersions?.[i] ?? []), n.data.graphReferenceIds ?? []]
+          : undefined;
         const generatedBy = [...kept.map(({ by }) => by), modelUsed];
         const gatewaySearches = [...kept.map(({ gw }) => gw), gatewaySearched || undefined];
-        // the effort this version ran at: only an agent turn has one, from the run's own record
-        const generatedEfforts = [...kept.map(({ ef }) => ef), (receivedAgentSession && isAgentModel(modelUsed) && n.data.agentSession?.effort) || undefined];
+        // Prefer a runtime report over the requested level captured for this turn.
+        const turnEffort = receivedAgentSession && isAgentModel(modelUsed) ? n.data.agentSession?.effort : undefined;
+        const generatedEfforts = [...kept.map(({ ef }) => ef), turnEffort ??
+          (n.data.liveGeneration?.model === modelUsed ? n.data.liveGeneration?.effort : undefined)];
         const reasonings = [...kept.map(({ rs }) => rs), n.data.reasoning || undefined];
+        const reasoningForwarded = n.data.reasoningForwarded
+          ? [...keptIndices.map(i => n.data.reasoningForwarded?.[i] === true), false] : undefined;
         // Adoption runs before this append, while responseIndex still selects the old answer.
         const runTokens = receivedAgentSession ? n.data.reasoningTokens?.[n.data.responses.length] : undefined;
         const reasoningTokens = runTokens || kept.some(({ rt }) => rt) ? [...kept.map(({ rt }) => rt), runTokens] : undefined;
@@ -324,7 +348,7 @@ export async function runNodeGeneration(
         const highlights = pruneHighlights(n.data.highlights, response, n.data.question, {
           questions, responseIndex: responses.length - 1, agentActivities, promptVersions, promptGuidance: n.data.promptGuidance,
         });
-        return { ...n, data: { ...n.data, ...summaries, insertedAnswers, promptVersions, livePromptVersion: undefined,
+        return { ...n, data: { ...n.data, ...summaries, insertedAnswers, promptVersions, graphReferenceVersions, reasoningForwarded, livePromptVersion: undefined, liveGeneration: undefined,
           ...(priorSessions?.size && { previousAgentSessions: [...priorSessions] }),
           highlightPrompts, liveHighlightPrompt: undefined, response, responses, interruptedResponses, questions, generatedBy, gatewaySearches, generatedEfforts, reasonings, reasoningTokens, generatedAts, responseDurationsMs, editedAts, agentActivities, codexHistories, codexThreadIds, codexVisuals, liveCodexThreadId: undefined, agentActivity: undefined, reasoning: undefined, toolProgress: undefined, restreaming: undefined, pendingApprovals: undefined, agentTrace: undefined, responseIndex: responses.length - 1, isLoading: false, tokenCount, generationFailed: failed || undefined, references, priorReferences, highlights, lastContextHash: contextHash, lastContextParts: contextParts, lastGeneratedAt: now } };
       }),
@@ -396,7 +420,7 @@ export async function runNodeGeneration(
   else if (declaresTools(requestedModel, toolPrefsNow())) messages = recordsWithTools(messages);
 
   if (!agentRoute && !harnessRoute) {
-    const referenced = resolveNodeNumberReferences(question, get().nodes);
+    const referenced = resolveNodeNumberReferences(question, get().nodes, get().edges);
     if (referenced.nodes.length) {
       const numbers = new Map(referenced.nodes.map(node => [node.id, node.data.nodeNumber]));
       messages = messages.map(message => {
@@ -606,6 +630,7 @@ export async function runNodeGeneration(
             ? n.data.approvals?.map((approval) => approval.outcome === 'allowed-session' && approval.rule?.startsWith(session.runtime === 'codex' ? 'codex:' : 'claude:') ? { ...approval, rule: null } : approval)
             : n.data.approvals,
           liveCodexThreadId: runThreadId ?? undefined,
+          ...(session.effort && n.data.liveGeneration && { liveGeneration: { ...n.data.liveGeneration, effort: session.effort } }),
           agentSession: { ...(previousEvent && n.data.agentSession), ...session, nativeHistory: session.nativeHistory, continued, forked: session.forked } } } : n) }));
       },
       onAgentChanges: (changes) => {
@@ -656,12 +681,14 @@ export async function runNodeGeneration(
         }));
         task.update({ awaitingApproval: !!get().nodes.find(n => n.id === nodeId)?.data.pendingApprovals?.some(p => !p.answered) });
       },
-      onRerouted: (_from, to) => { actualModel = to; task.update({ model: to }); },
-      onImageFallback: (model) => { actualModel = model; task.update({ model }); },
+      onRerouted: (_from, to) => recordModel(to),
+      onImageFallback: recordModel,
+      onModelResolved: recordModel,
+      onEffortResolved: effort => showGeneration(actualModel ?? requestedModel, effort),
       onReasoning: (_chunk, fullSoFar) => {
         pushStream({ reasoning: fullSoFar });
       },
-    }, toolPrefsNow(), requestedModel, harnessRoute ?? (isAgentModel(requestedModel) ? { ...agentRoute, nodeId, agentOptions } : undefined));
+    }, toolPrefsNow(), requestedModel, harnessRoute ?? (isAgentModel(requestedModel) ? { ...agentRoute, nodeId, agentOptions } : undefined), chatEffort);
     // Snapshot capture, attachments and summaries run after the answer has arrived.
     responseDurationMs = Math.round(performance.now() - startedAt);
     flushStream();
@@ -758,7 +785,7 @@ export async function runNodeGeneration(
         const run = { ...observed, status: abortController.signal.aborted ? 'stopped' as const : terminal,
           canSteer: false, canSteerAttachments: false };
         if (isCurrent()) set(state => ({ nodes: state.nodes.map(node => node.id === nodeId
-          ? { ...node, data: { ...node.data, promptLatestRun: run, livePromptVersion: undefined, liveHighlightPrompt: undefined,
+          ? { ...node, data: { ...node.data, promptLatestRun: run, livePromptVersion: undefined, liveGeneration: undefined, liveHighlightPrompt: undefined,
             ...(opts.queued && node.data.queuedGeneration?.requestId === opts.queued.requestId && {
               queuedGeneration: { requestId: opts.queued.requestId, run },
             }) } } : node) }));

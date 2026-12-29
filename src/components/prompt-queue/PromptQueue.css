@@ -1,11 +1,13 @@
-/* W is the item's canvas width; the sibling rail never consumes W. */
-.prompt-queue-position { position: absolute; z-index: 5; pointer-events: auto; }
+/* Share the owner wrapper's stacking context without adding a box to its outline or measurement. */
+[data-prompt-queue-layer] { display: contents; }
+.prompt-queue-position { position: absolute; pointer-events: auto; }
 .prompt-queue-position[data-queue-side='left'] > .prompt-queue {
   margin-left: calc(-1 * (var(--prompt-queue-rail-gap) + var(--prompt-queue-rail-size)));
 }
 .prompt-queue-wire { position: absolute; inset: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .prompt-queue-wire path { fill: none; stroke: var(--color-accent); stroke-width: 2; }
 .prompt-queue-preview-body { pointer-events: none; }
+/* W is the item's canvas width; the sibling rail never consumes W. */
 .prompt-queue {
   --prompt-queue-rail-size: var(--spacing-control-size);
   --prompt-queue-rail-gap: var(--spacing-related);
@@ -88,7 +90,7 @@
 .prompt-queue-row[data-ghost] { pointer-events: none; border-color: var(--color-line-strong); box-shadow: var(--shadow-lg); }
 .prompt-queue-row[data-ghost] button:disabled { opacity: 1; }
 .prompt-queue-live { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.prompt-queue-guidance-turn { display: flex; flex-direction: column; align-items: flex-end; gap: var(--spacing-related); font-size: var(--text-body); line-height: var(--text-body--line-height); }
+.prompt-queue-guidance-turn { font-size: var(--text-body); line-height: var(--text-body--line-height); }
 @media (pointer: coarse) {
   .prompt-queue { --prompt-queue-rail-size: 44px; }
   .prompt-queue-row { --prompt-queue-grip-size: 44px; min-height: 48px; padding-block: 1px; }

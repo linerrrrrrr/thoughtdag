@@ -10,7 +10,7 @@ function SwitchExample({ initial, disabled, scenario }: { initial: boolean; disa
   return <ComponentCard cardId="setting-switch" scenario={scenario}>
     <div className="rounded-content border border-line bg-card p-4" style={{ width: 'min(100%, 24rem)' }}>
       <CanvasSettingSwitch label={t('toolbar.menuAnnotationsShow')} description={t('settingsCanvas.annotationsHint')} checked={checked}
-        disabled={disabled} onChange={() => setChecked(previous => !previous)} />
+        helpPlacement="above" disabled={disabled} onChange={() => setChecked(previous => !previous)} />
     </div>
   </ComponentCard>;
 }

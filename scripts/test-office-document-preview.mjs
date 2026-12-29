@@ -5,11 +5,27 @@ const bundle = await build({
   stdin: { resolveDir: process.cwd(), contents: `
     export * from './src/lib/office-document-preview.ts';
     export * from './src/lib/office-preview-navigation.ts';
+    export * from './src/lib/office-reading.ts';
+    export { internAttachment } from './src/lib/attachment-vault.ts';
   ` },
   bundle: true, platform: 'node', format: 'esm', write: false, loader: { '.css': 'text' },
   define: { 'import.meta.env': '{}' },
+  plugins: [{ name: 'preview-fixture', setup(builder) {
+    builder.onResolve({ filter: /^idb-keyval$/ }, () => ({ namespace: 'fixture', path: 'vault' }));
+    builder.onResolve({ filter: /\/(i18n|managed-document-file)$/ }, args =>
+      args.importer.endsWith('office-reading.ts') ? { namespace: 'fixture', path: 'browser' } : undefined);
+    builder.onLoad({ namespace: 'fixture', filter: /.*/ }, ({ path }) => ({ contents: path === 'vault' ? `
+      const db = new Map();
+      export const get = async k => db.get(k), set = async (k,v) => db.set(k,v), del = async k => db.delete(k);
+      export const keys = async () => [...db.keys()], update = async (k,f) => db.set(k,f(db.get(k)));
+    ` : `
+      export const browserNamespace = () => 'fixture';
+      export const useI18n = { getState: () => ({ lang: 'zh' }) };
+    ` }));
+  } }],
 });
-const { normalizeOfficePreviewText, locateOfficePreviewHighlight, loadOfficePreview, officePreviewAttachment } =
+const { normalizeOfficePreviewText, locateOfficePreviewHighlight, loadOfficePreview, officePreviewAttachment,
+  internAttachment, loadOfficeReading, peekOfficeReading } =
   await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 
 let pageReads = 0;
@@ -85,6 +101,7 @@ try {
   assert.equal(projection.id, 'office-preview:document');
   assert.equal(projection.type, 'application/pdf');
   assert.equal(projection.documentFrozen, true);
+  assert.equal(projection.pdfHighlightsIndexed, true, 'Rendered Office pages keep their ink without a second PDF import');
   assert.equal(projection.pdfFileRevision, source.revision);
   for (const key of ['contentInVault', 'contentVaultId', 'nodeFileRevision', 'documentHighlights', 'editedDocxRevision']) {
     assert.equal(projection[key], undefined, 'A projection cannot inherit canonical persistence or highlight-write identity');
@@ -124,3 +141,78 @@ try {
   assert.equal(localReads, 1, 'Abandoning the last local reader cancels queued conversions before reading a file');
 } finally { globalThis.fetch = originalFetch; }
 console.log('PASS immutable office preview transport, read-only projection identity, bounded shared caching and PDF passage navigation');
+
+const input = { projectId: 'project', nodeId: 'node', attachment: { ...original, contentInVault: false } };
+const stored = { ...input, attachment: await internAttachment(input.attachment) };
+const read = (request, controller = new AbortController()) => loadOfficeReading(request, controller.signal);
+const uploads = [], previews = [];
+let unblock, entered, fail = false;
+const firstPreview = new Promise(resolve => { entered = resolve; });
+globalThis.fetch = async (url, options) => {
+  if (options.method === 'POST') {
+    const request = JSON.parse(options.body);
+    uploads.push(request);
+    assert.ok(request.previewOnly && request.mode === 'view');
+    if (fail) return new Response('{}', { status: 503 });
+    const revision = uploads.length.toString(16).padStart(64, '0');
+    return Response.json({ id: revision, clientToken: 'fixture', apiUrl: '', baseRevision: revision, draftRevision: revision,
+      recoveredDraft: false, config: { token: '', document: { key: revision, title: request.name, fileType: 'docx', url: '' },
+        documentType: 'word', editorConfig: { mode: 'view' } } });
+  }
+  const revision = new URL(url, 'http://fixture.test').searchParams.get('revision');
+  previews.push(revision);
+  if (previews.length === 1) await new Promise(resolve => { unblock = resolve; entered(); });
+  return new Response('%PDF-1.7\n' + revision, { headers: { 'content-type': 'application/pdf', 'x-document-revision': revision } });
+};
+try {
+  const a = new AbortController(), b = new AbortController();
+  const canvas = read(input, a), chapter = read(input, b);
+  await firstPreview;
+  a.abort();
+  b.abort();
+  await Promise.all([canvas, chapter].map(job => assert.rejects(job, { name: 'AbortError' })));
+  const pending = read(stored), concurrent = read(stored);
+  unblock();
+  const paper = await pending;
+  assert.equal(paper, await concurrent);
+  assert.equal(paper, peekOfficeReading(stored));
+  assert.equal(paper, await read(stored));
+  assert.equal(peekOfficeReading({ ...stored, attachment: { ...stored.attachment, nodeFileRevision: 'changed' } }), undefined);
+  assert.deepEqual([uploads.length, previews.length], [1, 1], 'Vault migration and reopening share one upload and conversion');
+
+  const short = { ...input, nodeId: 'short' };
+  const ready = await read(short);
+  const moved = { ...short, attachment: await internAttachment(short.attachment) };
+  assert.equal(peekOfficeReading(moved), ready, 'A verified write keeps a visible projection mounted');
+  assert.equal(peekOfficeReading({ ...short, attachment: { ...moved.attachment } }), undefined,
+    'A restored attachment has no proof of an inline handoff');
+  assert.equal(await read(moved), ready);
+  assert.equal(peekOfficeReading({ ...short, attachment: { ...moved.attachment } }), ready);
+
+  const draft = { ...stored, source: { access, revision: 'c'.repeat(64) } };
+  assert.equal(peekOfficeReading(draft), undefined);
+  assert.equal((await read(draft)).pdfFileRevision, draft.source.revision);
+  assert.equal(peekOfficeReading(stored), paper);
+  const replacement = { ...input, attachment: { ...input.attachment, content: 'modified-docx' } };
+  assert.equal(peekOfficeReading(replacement), undefined);
+  const changed = await read(replacement);
+  assert.notEqual(changed, paper);
+  assert.notEqual((await read(stored)).pdfFileRevision, changed.pdfFileRevision, 'Vault handoff compares actual content');
+  const saved = { ...stored, attachment: await internAttachment({ ...stored.attachment, editedDocxContent: 'new-revision' }) };
+  assert.equal(peekOfficeReading(saved), undefined);
+  await read(saved);
+  assert.equal(uploads.at(-1).content, 'new-revision');
+  for (const other of [{ ...saved, projectId: 'other' }, { ...saved, nodeId: 'elsewhere' }]) {
+    assert.equal(peekOfficeReading(other), undefined);
+    assert.notEqual(await read(other), peekOfficeReading(saved));
+  }
+  const retry = { ...input, nodeId: 'retry' };
+  fail = true;
+  await assert.rejects(read(retry), { status: 503 });
+  assert.equal(peekOfficeReading(retry), undefined);
+  fail = false;
+  assert.ok(await read(retry));
+  for (let i = 0; i < 8; i++) await read({ ...input, nodeId: 'entry-' + i });
+  assert.equal(peekOfficeReading(retry), undefined, 'The saved projection cache evicts idle entries');
+} finally { globalThis.fetch = originalFetch; }
+console.log('PASS one saved-package preview across canvas, chapters and vault transfer, isolated revisions, retries and eviction');

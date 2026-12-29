@@ -3,20 +3,16 @@
 // is reproducible from a clean checkout.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync, spawn } from 'node:child_process';
-const require_child = () => ({ spawn });
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, statSync, existsSync, rmSync, readFileSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
+import { copyFileSync, mkdirSync, writeFileSync, appendFileSync, statSync, existsSync, readFileSync, realpathSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { join, dirname, delimiter } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const CLI_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
-const CLI = join(CLI_DIR, 'dist', 'thoughtdag.mjs');
+import { CLI, home, openTarget, tmp } from './fixture.mjs';
 
 // ─── fixture stores ─────────────────────────────────────────────────
-const tmp = mkdtempSync(join(tmpdir(), 'td-why-'));
-const ccRoot = join(tmp, 'claude'); const cxRoot = join(tmp, 'codex'); const home = join(tmp, 'home');
-const proj = join(tmp, 'proj'); mkdirSync(join(proj, 'src', 'lib'), { recursive: true }); mkdirSync(join(proj, '.git'));
+const ccRoot = join(tmp, 'claude'); const cxRoot = join(tmp, 'codex');
+const proj = join(tmp, '项目 #1'); mkdirSync(join(proj, 'src', 'lib'), { recursive: true }); mkdirSync(join(proj, '.git'));
 const realProj = realpathSync(proj);
 const other = join(tmp, 'other'); mkdirSync(other, { recursive: true });
 mkdirSync(join(ccRoot, 'proj', 'sid-1', 'subagents'), { recursive: true }); mkdirSync(join(cxRoot, '2026/09/01'), { recursive: true });
@@ -91,24 +87,24 @@ writeFileSync(join(cxRoot, '2026/09/01', 'rollout-2026-09-01T12-00-00-cx-2.jsonl
 // a .jsonl that is not a session at all (a log some other tool left behind)
 writeFileSync(join(ccRoot, 'proj', 'not-a-session.jsonl'), '{"hello":"world"}\n{"ping":1}\n');
 
-const env = { ...process.env, THOUGHTDAG_HOME: home, THOUGHTDAG_SESSION_ROOTS: [ccRoot, cxRoot].join(delimiter) };
+const env = { ...process.env, THOUGHTDAG_SESSION_ROOTS: [ccRoot, cxRoot].join(delimiter) };
 const run = (...a) => execFileSync(process.execPath, [CLI, ...a], { env, cwd: proj, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-const runBoth = (...a) => { // stdout + stderr, for the refresh notice
-  const r = spawnSync(process.execPath, [CLI, ...a], { env, cwd: proj, encoding: 'utf8' });
-  return { out: r.stdout, err: r.stderr, status: r.status };
-};
-const mode = (f) => (statSync(f).mode & 0o777).toString(8);
+const runRaw = (...args) => spawnSync(process.execPath, [CLI, ...args], { env, cwd: proj, encoding: 'utf8' });
+const initialIndex = run('index');
 
 test('index parses both runners, the subagent file, the continued session; skips the stray file', () => {
-  const out = run('index');
-  assert.match(out, /indexed 7 sessions \(0 unchanged, 1 not sessions?, 0 gone\)/);
+  assert.match(initialIndex, /indexed 7 sessions \(0 unchanged, 1 not sessions?, 0 gone\)/);
 });
 
-test('the store is private: directory 0700, files 0600', () => {
-  assert.equal(mode(home), '700');
-  assert.equal(mode(join(home, 'fact-index.json')), '600');
-  assert.equal(mode(join(home, 'interpretation-cache.json')), '600');
-  assert.equal(mode(join(home, 'text-index.jsonl')), '600');
+test('index creates the store and its files with private POSIX modes', () => {
+  const dir = statSync(home);
+  assert.ok(dir.isDirectory());
+  if (process.platform !== 'win32') assert.equal(dir.mode & 0o777, 0o700);
+  for (const name of ['fact-index.json', 'interpretation-cache.json', 'text-index.jsonl', 'text-index.json']) {
+    const file = statSync(join(home, name));
+    assert.ok(file.isFile() && file.size > 0, name);
+    if (process.platform !== 'win32') assert.equal(file.mode & 0o777, 0o600, name);
+  }
 });
 
 test('facts hold no interpretation and no full answers; the workspace is the git root', () => {
@@ -122,9 +118,9 @@ test('facts hold no interpretation and no full answers; the workspace is the git
 
 test('a stray non-session .jsonl does not make every query refresh', () => {
   const before = JSON.parse(readFileSync(join(home, 'fact-index.json'), 'utf8')).builtAt;
-  const r = runBoth('why', 'src/lib/api.ts');
+  const r = runRaw('why', 'src/lib/api.ts');
   assert.equal(r.status, 0);
-  assert.ok(!/index refreshed/.test(r.err), `unexpected refresh: ${r.err}`);
+  assert.doesNotMatch(r.stderr, /index refreshed/);
   assert.equal(JSON.parse(readFileSync(join(home, 'fact-index.json'), 'utf8')).builtAt, before);
 });
 
@@ -143,12 +139,17 @@ test('why: reads hidden by default, every turn once with --include-read, evidenc
   assert.match(withReads, /\(subagent\)/);
 });
 
+test('status reports the evidence breakdown', () => {
+  const status = run('status');
+  assert.match(status, /6 sessions in 7 files · 9 turns · 6 files · 1 urls · 1 papers/);
+  assert.match(status, /12 touches · 7 edits\/writes, 7 with an observed change head/);
+  assert.match(status, /candidates only/);
+});
+
 test('a session split across files is one session: grouped, numbered through, recalled by that number', () => {
   const idx = JSON.parse(readFileSync(join(home, 'fact-index.json'), 'utf8'));
   assert.equal(Object.keys(idx.sessions).length, 7, 'facts are stored per source file');
   assert.equal(new Set(Object.values(idx.sessions).map((s) => s.id)).size, 6, 'six logical sessions');
-  const status = run('status');
-  assert.match(status, /6 sessions in 7 files/);
   const why = run('why', `${other}/frag.ts`);
   assert.match(why.split('\n')[0], /1 turn in 1 session/);
   assert.match(why, /#1\b/, 'the fragment\'s only turn is turn 1 of the logical session (turn 0 lives in the first file)');
@@ -191,20 +192,24 @@ test('a turn id reused after a compaction is two turns, not one swallowed', () =
   assert.match(why, /Δ a → b/); assert.match(why, /Δ b → c/);
 });
 
-test('every hit opens at its own turn; a session opened from a canvas says so', () => {
+const firstTarget = { session: 'sid-1', runner: 'claude-code', cwd: join(realProj, 'src'), turn: 'u1' };
+
+test('each JSON and text hit links to its original session and turn', () => {
   const json = JSON.parse(run('why', 'src/lib/api.ts', '--json'));
-  assert.ok(json.hits.every((h) => /^thoughtdag:\/\/open\?session=[^&]+&turn=[^&]+$/.test(h.open)), JSON.stringify(json.hits.map((h) => h.open)));
+  const edits = [firstTarget, { session: 'cx-1', runner: 'codex', cwd: realProj, turn: 'i0' }];
+  assert.deepEqual(json.hits.map(h => openTarget(h.open)), edits);
   const text = run('why', 'src/lib/api.ts', '--include-read');
-  const hitLines = text.split('\n').filter((l) => /^  \d{4}-\d{2}-\d{2} /.test(l));
-  assert.ok(hitLines.length >= 3 && hitLines.every((l) => /thoughtdag:\/\/open\?session=[^&\s]+&turn=\S+$/.test(l)), 'every hit line in the TEXT output ends with its own deep link');
-  assert.ok(text.includes('thoughtdag://open?session=sid-1&turn=u1'));
+  const hitLines = text.split('\n').filter(l => /^  \d{4}-\d{2}-\d{2} /.test(l));
+  assert.deepEqual(hitLines.map(l => openTarget(l.split(' ').at(-1))), [
+    { session: 'abc123', runner: 'claude-code', cwd: realProj, turn: 'x1' }, ...edits,
+  ]);
 });
 
 test('find: exact words asked (Q) or answered (A), anywhere in the text, newest first, with pointers', () => {
   const asked = run('find', '模型一用就崩');
   assert.match(asked.split('\n')[0], /^find "模型一用就崩"  ·  1 turn in 1 session$/);
   assert.match(asked, /Q: 免费档模型一用就崩，帮我查/);
-  assert.match(asked, /thoughtdag:\/\/open\?session=sid-1&turn=u1/);
+  assert.deepEqual(openTarget(asked.match(/thoughtdag:\/\/open\?\S+/)[0]), firstTarget);
   const said = run('find', 'OAuth');
   assert.match(said, /A: .*走 OAuth，服务端零改动/);
   assert.match(run('find', 'OAuth', '--in', 'q'), /0 turns/);
@@ -222,8 +227,37 @@ test('--json carries the evidence legend and per-hit fields', () => {
   const json = JSON.parse(run('why', 'src/lib/api.ts', '--json'));
   assert.equal(json.turns, 2); assert.equal(json.readsHidden, 1);
   assert.match(json.evidence.change, /^observed/);
-  assert.equal(json.artifact, `file://${realProj}/src/lib/api.ts`); assert.equal(json.file, `${realProj}/src/lib/api.ts`);
+  const file = join(realProj, 'src', 'lib', 'api.ts');
+  assert.equal(json.artifact, pathToFileURL(file).href);
+  assert.equal(json.file, file.replaceAll('\\', '/'));
   assert.ok(json.hits.every((h) => h.open.startsWith('thoughtdag://open?session=')));
+});
+
+test('the first why after a Windows v16 upgrade finds an unchanged edit and repairs the stored path', () => {
+  const store = join(tmp, 'upgrade');
+  const sessions = join(tmp, 'upgrade-sessions');
+  mkdirSync(sessions);
+  copyFileSync(mainFile, join(sessions, 'sid-1.jsonl'));
+  const cli = (...args) => execFileSync(process.execPath, [CLI, ...args], {
+    env: { ...env, THOUGHTDAG_HOME: store, THOUGHTDAG_SESSION_ROOTS: sessions },
+    cwd: proj, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  // Keep real source keys, sizes and mtimes. Reproduce the old encoded separators on any host.
+  cli('index');
+  const artifact = pathToFileURL(join(realProj, 'src', 'lib', 'api.ts')).href;
+  for (const name of ['fact-index.json', 'interpretation-cache.json', 'text-index.json']) {
+    const file = join(store, name);
+    const manifest = JSON.parse(readFileSync(file, 'utf8'));
+    manifest.version = 16;
+    writeFileSync(file, JSON.stringify(manifest).replaceAll(artifact, 'file:///C:%5Cproject%5Csrc%5Clib%5Capi.ts'));
+  }
+
+  const first = JSON.parse(cli('why', 'api.ts', '--json'));
+  assert.equal(first.artifact, artifact);
+  assert.deepEqual(first.hits.map(h => openTarget(h.open)), [firstTarget]);
+  assert.match(cli('why', 'src/lib/api.ts', '--no-refresh'), /Δ x = 1 → x = retry\(1\)/);
+  assert.match(cli('index'), /indexed 0 sessions \(1 unchanged,/);
 });
 
 test('deleted interpretation and text caches come back on the next index', () => {
@@ -242,46 +276,47 @@ test('a query refreshes a stale index on its own, and says so', () => {
     cc('r4', 'a6', 'user', [{ type: 'tool_result', tool_use_id: 't4', content: 'ok' }]),
     cc('a7', 'r4', 'assistant', [{ type: 'text', text: '写好了。' }]),
   ].join('\n'));
-  const r = runBoth('why', 'src/other.ts');
-  assert.match(r.err, /index refreshed: 1 session re-read/);
-  assert.match(r.out.split('\n')[0], /1 turn in 1 session/);
-  assert.match(r.out, /Δ new file/);
+  const r = runRaw('why', 'src/other.ts');
+  assert.equal(r.status, 0);
+  assert.match(r.stderr, /index refreshed: 1 session re-read/);
+  assert.match(r.stdout.split('\n')[0], /1 turn in 1 session/);
+  assert.match(r.stdout, /Δ new file/);
 });
 
 test('why --check: one cheap line, exit 0 with history and 1 without, from a recent index as-is', () => {
-  const yes = spawnSync(process.execPath, [CLI, 'why', '--check', 'src/lib/api.ts'], { env, cwd: proj, encoding: 'utf8' });
+  const yes = runRaw('why', '--check', 'src/lib/api.ts');
   assert.equal(yes.status, 0);
   assert.match(yes.stdout.trim(), /^src\/lib\/api\.ts: \d+ turns in \d+ sessions · \d+ edits\/writes · \d+ reads? · latest 2026-08-2\d  →  thoughtdag why src\/lib\/api\.ts$/, yes.stdout);
   assert.equal(yes.stderr, '', 'a recent index is read as-is: no refresh notice');
-  const no = spawnSync(process.execPath, [CLI, 'why', '--check', 'src/never.ts'], { env, cwd: proj, encoding: 'utf8' });
+  const no = runRaw('why', '--check', 'src/never.ts');
   assert.equal(no.status, 1); assert.equal(no.stdout.trim(), 'src/never.ts: no history');
-  const j = JSON.parse(spawnSync(process.execPath, [CLI, 'why', '--check', 'src/lib/api.ts', '--json'], { env, cwd: proj, encoding: 'utf8' }).stdout);
+  const j = JSON.parse(run('why', '--check', 'src/lib/api.ts', '--json'));
   assert.equal(j.history, true); assert.ok(j.changes >= 1);
 });
 
-test('concurrent queries against a stale index all succeed; one refreshes, the rest wait or answer', () => {
-  // make the index stale, then fire six queries at once
-  appendFileSync(mainFile, '\n' + cc('u9', 'a7', 'user', '并发前再问一句', { at: '2026-08-21T17:00:00.000Z' }) + '\n' + cc('a9', 'u9', 'assistant', [{ type: 'text', text: '好。' }]));
-  const procs = Array.from({ length: 6 }, () => spawnSync(process.execPath, [CLI, 'why', 'src/lib/api.ts', '--limit', '1'], { env, cwd: proj, encoding: 'utf8' }));
-  // spawnSync is sequential; the race needs real parallelism — use spawn and wait
-  const { spawn } = require_child();
-  return new Promise((resolve) => {
-    const children = Array.from({ length: 6 }, () => spawn(process.execPath, [CLI, 'why', 'src/lib/api.ts', '--limit', '1'], { env, cwd: proj }));
-    appendFileSync(mainFile, '\n' + cc('u10', 'a9', 'user', '再来一句制造过期', { at: '2026-08-21T17:10:00.000Z' }) + '\n' + cc('a10', 'u10', 'assistant', [{ type: 'text', text: '好。' }]));
-    const results = [];
-    for (const ch of children) {
-      let err = '';
-      ch.stderr.on('data', (d) => { err += d; });
-      ch.on('close', (code) => { results.push({ code, err }); if (results.length === children.length) done(); });
-    }
-    function done() {
-      assert.ok(results.every((r) => r.code === 0), `exit codes: ${results.map((r) => r.code).join(',')}\n${results.map((r) => r.err).join('---')}`);
-      assert.ok(!results.some((r) => /ENOENT/.test(r.err)), 'no rename race');
-      assert.ok(!existsSync(join(home, 'index.lock')), 'the lock is released');
-      assert.ok(procs.every((p) => p.status === 0));
-      resolve();
-    }
-  });
+test('six concurrent queries refresh a stale index and release the lock', async () => {
+  appendFileSync(mainFile, '\n' + [
+    cc('u9', 'a5', 'user', '再读一下 api.ts', { at: '2026-08-21T17:00:00.000Z' }),
+    cc('a9', 'u9', 'assistant', [{ type: 'tool_use', id: 't9', name: 'Read', input: { file_path: join(proj, 'src/lib/api.ts') } }]),
+    cc('r9', 'a9', 'user', [{ type: 'tool_result', tool_use_id: 't9', content: 'export const x = retry(1);' }]),
+    cc('a10', 'r9', 'assistant', [{ type: 'text', text: '现在用的是 retry(1)。' }]),
+    cc('u10', 'a10', 'user', '这次有写入吗', { at: '2026-08-21T17:10:00.000Z' }),
+    cc('a11', 'u10', 'assistant', [{ type: 'text', text: '只读了文件。' }]),
+  ].join('\n'));
+  const query = promisify(execFile);
+  const results = await Promise.allSettled(Array.from({ length: 6 }, () =>
+    query(process.execPath, [CLI, 'why', 'src/lib/api.ts', '--limit', '1'], { env, cwd: proj })));
+  let refreshed = false;
+  for (const result of results) {
+    if (result.status === 'rejected') throw result.reason;
+    const { stdout, stderr } = result.value;
+    refreshed ||= /index refreshed: 1 session re-read/.test(stderr);
+    assert.match(stdout, /2 turns in 2 sessions  \(2 reads hidden,/);
+    assert.doesNotMatch(stderr, /ENOENT/, 'no rename race');
+  }
+  assert.ok(refreshed, 'at least one query refreshed the stale session');
+  assert.ok(!existsSync(join(home, 'index.lock')), 'the lock is released');
+  assert.match(run('find', '这次有写入吗', '--no-refresh'), /1 turn in 1 session/);
 });
 
 test('recall prints the turn in full with its diff', () => {
@@ -289,21 +324,17 @@ test('recall prints the turn in full with its diff', () => {
   assert.ok(rec.includes('## Question') && rec.includes('免费档模型') && rec.includes('+++ new\n') && rec.includes('x = retry(1)'));
 });
 
-test('status reports the evidence breakdown', () => {
-  const status = run('status');
-  assert.match(status, /6 sessions in 7 files · 12 turns · 7 files · 1 urls · 1 papers/);
-  assert.match(status, /8 edits\/writes, 8 with an observed change head/);
-  assert.match(status, /candidates only/);
-});
-
 test('purge removes every stored file', () => {
   assert.match(run('purge'), /removed 4 files/);
   assert.ok(!existsSync(join(home, 'fact-index.json')) && !existsSync(join(home, 'interpretation-cache.json')) && !existsSync(join(home, 'text-index.jsonl')));
-  rmSync(tmp, { recursive: true, force: true });
 });
 
 test('npm pack ships the executable and the license from a clean tree', () => {
-  const out = execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: CLI_DIR, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const npm = process.env.npm_execpath || (process.platform === 'win32' && join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js'));
+  const args = ['pack', '--dry-run', '--json', '--ignore-scripts'];
+  const out = execFileSync(npm ? process.execPath : 'npm', npm ? [npm, ...args] : args, {
+    cwd: new URL('../', import.meta.url), encoding: 'utf8', env: { ...process.env, npm_config_cache: join(tmp, 'npm') },
+  });
   const files = JSON.parse(out)[0].files.map((f) => f.path);
-  for (const f of ['dist/thoughtdag.mjs', 'LICENSE', 'README.md', 'package.json']) assert.ok(files.includes(f), `missing ${f} in ${files.join(', ')}`);
+  for (const f of ['dist/thoughtdag.mjs', 'LICENSE', 'README.md', 'package.json', 'server.json']) assert.ok(files.includes(f), `missing ${f} in ${files.join(', ')}`);
 });

@@ -1,4 +1,5 @@
 // Revise an answered node through both real editors. Only the transports are fixtures.
+import { clickNodeAction } from './fixtures/node-header-actions.mjs';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
@@ -64,7 +65,7 @@ async function checkRevision(start) {
     assert.equal(saved.responseIndex, 0);
   }
   async function openEditor(surface) {
-    if (surface === 'panel' && !await panel.isVisible()) await card.locator('[data-node-details]').click();
+    if (surface === 'panel' && !await panel.isVisible()) await clickNodeAction(card, '[data-node-details]');
     if (surface === 'canvas' && await panel.isVisible()) await panel.locator('[data-node-details-close]').click();
     await frame(surface).locator('[data-edit-question]').click();
     assert.equal(await input(surface).inputValue(), question);

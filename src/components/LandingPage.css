@@ -38,21 +38,8 @@
 .landing-composer {
   container: landing-composer / inline-size;
   padding: 18px;
-  border: 1px solid var(--conversation-line, var(--color-line));
   border-radius: var(--radius-node);
-  background: var(--conversation-composer-bg, var(--color-wash));
 }
-.landing-composer:focus-within { border-color: var(--color-accent); }
-.landing-composer textarea {
-  display: block;
-  width: 100%;
-  resize: none;
-  padding: 0;
-  background: transparent;
-  color: var(--color-ink);
-  outline: none;
-}
-.landing-composer textarea::placeholder { color: var(--color-ink-faint); }
 .landing-execution, .landing-execution-options { display: flex; align-items: center; gap: var(--spacing-control-gap); }
 .landing-execution {
   flex: 1 1 16rem;
@@ -118,7 +105,8 @@
   .landing-composer-actions { flex: 0 1 auto; }
 }
 @container landing-composer (max-width: 360px) {
-  .landing-execution { flex-basis: 11rem; flex-flow: column nowrap; align-items: flex-end; }
+  /* Keep the two execution choices together and reserve the Send target. */
+  .landing-execution { flex-basis: 9rem; flex-flow: column nowrap; align-items: flex-end; }
 }
 .landing-send {
   display: inline-flex;
@@ -204,7 +192,8 @@
 @media (max-height: 580px) {
   .landing-page { pointer-events: auto; }
 }
-/* Keep the two creation menus reachable before the first node exists. */
+/* Equal gutters leave room for creation without moving the viewport center. */
 .landing-page:has(+ [data-content-palette]) {
-  padding-inline-start: max(6%, calc(2 * var(--spacing-canvas-inset) + 2 * var(--spacing-toolbar-inset) + var(--spacing-control-size) + 2px));
+  --palette-width: calc(2 * var(--spacing-toolbar-inset) + var(--spacing-control-size) + 2px);
+  padding-inline: max(clamp(28px, 6%, 112px), var(--spacing-canvas-inset) + var(--palette-width) + var(--spacing-related));
 }

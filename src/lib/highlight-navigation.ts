@@ -1,4 +1,7 @@
 import type { OverviewRulerMark } from './overview-ruler';
+import { markdownLabel } from './ruler-chapters';
+import { normalizeOfficePreviewText, officePreviewTextRange } from './office-preview-navigation';
+import type { SectionTarget } from './structure/ruler';
 
 const BLOCK = /^(?:P|DIV|BLOCKQUOTE|LI|PRE|TABLE|TR|TD|TH|H[1-6]|BR)$/;
 const HTML_BLOCK = /^(?:ARTICLE|ASIDE|SECTION|HEADER|FOOTER|MAIN|NAV|FIGURE|FIGCAPTION|HR|UL|OL|DL|DT|DD|ADDRESS|DETAILS|SUMMARY|CAPTION)$/;
@@ -50,8 +53,8 @@ function indexScope(scope: Element, html: boolean, selection?: Range) {
 
 /** Use the same block breaks for saving and rendering original pages. Browser
  * selection text can include CSS casing, table tabs and generated list labels. */
-export function htmlPassageText(range: Range, element: Element) {
-  return indexScope(element, true, range).content.trim();
+export function htmlPassageText(range: Range, element: Element, usePageStyles = true) {
+  return indexScope(element, usePageStyles, range).content.trim();
 }
 
 /** Index one snapshot of the reading DOM. Each lookup may span inline nodes
@@ -167,19 +170,119 @@ function showDestination(target: Range | Element, onClear?: () => void) {
   clearFeedback = () => { window.clearTimeout(timer); onClear?.(); clear(); clearFeedback = undefined; };
 }
 
+/** Resolve a confirmed boundary against raw text or the corresponding Markdown projection. */
+export function findSectionRange(scopes: Iterable<HTMLElement>, target: SectionTarget, index?: ReturnType<typeof indexHighlightedPassages>): Range | null {
+  const elements = Array.from(scopes);
+  const find = index ?? indexHighlightedPassages(elements);
+  const plain = (text: string) => markdownLabel(text).replace(/\s+/g, '').trim();
+  for (const text of new Set([target.line, markdownLabel(target.line)])) {
+    const matches = [...find(text)];
+    const range = matches.length === 1 ? matches[0] : matches.find(match => {
+      const host = elements.find(el => el.contains(match.startContainer));
+      if (!host || (!target.before && !target.after)) return false;
+      const before = host.ownerDocument.createRange(), after = host.ownerDocument.createRange();
+      before.selectNodeContents(host);
+      before.setEnd(match.startContainer, match.startOffset);
+      after.selectNodeContents(host);
+      after.setStart(match.endContainer, match.endOffset);
+      return (!target.before || plain(before.toString().slice(-220)).endsWith(plain(target.before)))
+        && (!target.after || plain(after.toString().slice(0, 220)).startsWith(plain(target.after)));
+    });
+    if (!range) continue;
+    if (!target.offset) return range;
+    const prefix = target.line.slice(0, target.offset);
+    let offset = normalizeOfficePreviewText(target.line === text ? prefix : markdownLabel(prefix)).length;
+    for (const { text: node, from, to } of highlightedTextRuns(range)) {
+      let pos = from;
+      for (const char of node.data.slice(from, to)) {
+        const size = normalizeOfficePreviewText(char).length;
+        if (size > offset) {
+          range.setStart(node, pos);
+          return range;
+        }
+        offset -= size;
+        pos += char.length;
+      }
+    }
+  }
+  return null;
+}
+
 /** A distant page has an estimated height until scrolling brings it into view.
  * Center its mark again when the reader measures the actual page. */
 export function revealMountedPdfHighlight(host: HTMLElement, mark: OverviewRulerMark): boolean {
-  if (!mark.attachmentId || !mark.documentMarkId || !mark.page) return false;
-  const selector = `[data-pdf-document="${CSS.escape(mark.attachmentId)}"]`;
+  if (!mark.attachmentId || !mark.page) return false;
+  const idSelector = CSS.escape(mark.attachmentId);
+  const selector = `[data-pdf-document="${idSelector}"], [data-office-preview="${idSelector}"] [data-pdf-document]`;
   const pdf = host.matches(selector) ? host : host.querySelector<HTMLElement>(selector);
   if (!pdf) return false;
   const pages = pdf.querySelector<HTMLElement>('.pdf-page-viewport');
   const scroller = pdf.classList.contains('pdf-document-compact') ? pages : pdf.closest<HTMLElement>('[data-reader-body]');
   if (!scroller || !pages) return false;
-  const id = CSS.escape(mark.documentMarkId);
-  const target = pdf.querySelector<HTMLElement>(`[data-pdf-fallback-annotation="${id}"], [data-pdf-annotation="${id}"]`);
-  if (!target) return false;
+  if (mark.section || mark.previewAnchor) {
+    const page = pdf.querySelector<HTMLElement>(`[data-pdf-page][data-page="${mark.page}"]`);
+    if (!page) return false;
+    const section = mark.section;
+    const count = page.closest('.pdf-document-pages')?.childElementCount ?? 1;
+    const y = mark.previewAnchor ? mark.previewAnchor.fraction * count - (mark.page - 1) : section?.y ?? 0;
+    const position = () => {
+      const box = page.getBoundingClientRect(), viewport = scroller.getBoundingClientRect();
+      const scale = viewport.height / scroller.offsetHeight;
+      if (scale && box.height) scroller.scrollTop += (box.top + y * box.height - viewport.top) / scale - scroller.clientHeight / 3;
+    };
+    const painted = () => {
+      const layer = page.querySelector<HTMLElement>('.tdag-textlayer');
+      if (!layer) return false;
+      if (!section) {
+        const range = findHighlightedPassage([layer], mark.text.slice(0, mark.previewAnchor?.firstPageLength), mark.occurrence);
+        if (range) revealHighlight(scroller, range);
+        return !!range;
+      }
+      const text = normalizeOfficePreviewText(section.line.slice(section.offset));
+      const all = normalizeOfficePreviewText(layer.textContent ?? '');
+      if (!text || all.indexOf(text) !== all.lastIndexOf(text)) return false;
+      const range = officePreviewTextRange(layer, { text, occurrence: 0 });
+      if (range) revealHighlight(scroller, range);
+      return !!range;
+    };
+    if (painted()) return true;
+    position();
+    const resize = new ResizeObserver(position);
+    const render = new MutationObserver(painted);
+    resize.observe(page);
+    render.observe(page, { subtree: true, childList: true });
+    const cancel = () => { resize.disconnect(); render.disconnect(); };
+    scroller.addEventListener('wheel', cancel, { once: true, passive: true });
+    scroller.addEventListener('pointerdown', cancel, { once: true });
+    showDestination(page, () => {
+      cancel();
+      scroller.removeEventListener('wheel', cancel);
+      scroller.removeEventListener('pointerdown', cancel);
+    });
+    return true;
+  }
+  if (!mark.documentMarkId) return false;
+  const id = CSS.escape(mark.pdfAnchorId ?? mark.documentMarkId);
+  const inkSelector = `[data-pdf-annotation="${id}"]`;
+  const target = pdf.querySelector<HTMLElement>(`[data-pdf-fallback-annotation="${CSS.escape(mark.documentMarkId)}"], ${inkSelector}`);
+  if (!target) {
+    // A distant, densely annotated page has no ink DOM until it enters the page window.
+    const sheet = pdf.querySelector<HTMLElement>(`[data-pdf-page][data-page="${mark.page}"]`);
+    if (!sheet || !mark.pdfRect) return false;
+    const [, y, , h] = mark.pdfRect;
+    const bounds = sheet.getBoundingClientRect(), pane = scroller.getBoundingClientRect();
+    const scale = pane.height / scroller.offsetHeight;
+    if (!scale || !bounds.height) return false;
+    const observer = new MutationObserver(() => {
+      if (!sheet.querySelector(inkSelector)) return;
+      observer.disconnect();
+      revealMountedPdfHighlight(host, mark);
+    });
+    observer.observe(sheet, { childList: true, subtree: true });
+    showDestination(sheet, () => observer.disconnect());
+    scroller.scrollTop += (bounds.top + bounds.height * (y + h / 2) - pane.top) / scale - scroller.clientHeight / 2;
+    return true;
+  }
   const page = target.closest<HTMLElement>('[data-pdf-page]');
   if (page) {
     const expected = Math.max(160, Math.min(900, pages.clientWidth - 32));

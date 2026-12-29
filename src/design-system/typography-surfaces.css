@@ -9,6 +9,10 @@
   --ui-vh: 1vh;
   --ui-dvh: 1dvh;
 }
+[data-visual-frame][data-type-surface='native-document'],
+[data-topic-office-stage][data-type-surface='native-document'] {
+  zoom: calc(1 / var(--ui-zoom));
+}
 /* The compatibility overlay starts in unscaled screen coordinates.
    Transform-only density compensation changes its device pixel ratio and can
    make the embedded editor rescale its own UI and pointer coordinates. */
@@ -34,6 +38,8 @@
    whole-canvas zoom those subtrees can contain entire documents and editors. */
 .react-flow__node:not(:has([data-node-overview-surface='summary'])) {
   --canvas-summary-compensation: initial;
+  --canvas-summary-divider: initial;
+  --canvas-summary-sample: initial;
   --canvas-summary-type-scale: initial;
 }
 .react-flow__node:not(:has([data-node-overview-surface='compact'])) {
@@ -60,6 +66,12 @@
   --overview-zoom: calc(var(--ui-scale, 1) * var(--canvas-compact-compensation, 1));
 }
 [data-type-surface='canvas-object'] { zoom: 1; }
+/* Native topic controls stay at screen size. The embedded document renders
+   its own page at the camera zoom within the unscaled frame. */
+[data-topic-body-editor][data-type-surface='native-document']:not([data-service])
+  :is(.topic-office-host, .topic-editor-bar, [data-topic-insert], [data-topic-insert-menu]) {
+  scale: var(--topic-ui, 1);
+}
 /* The original line boxes own wrapping and layout. Only the centered text
    and its editor follow the square root of the logical camera zoom. */
 [data-type-surface='topic-title'] {
@@ -68,34 +80,57 @@
 [data-type-surface='topic-title'] > :is(span, input) {
   transform: scale(var(--topic-title-scale));
 }
-[data-type-surface='topic-action'] {
-  transform: scale(min(var(--topic-action-limit, 1.4), calc(1 / var(--tdag-zoom, 1))));
-}
-/* An open chat shares the camera while sitting above the canvas controls. */
-[data-type-surface='canvas-geometry'][data-side-chat-projection] {
-  transform: scale(var(--side-chat-zoom));
-}
 /* Content-height measurements are saved in unscaled canvas units. */
-[data-type-surface='canvas-geometry'][data-measure-content-height] { --canvas-conversation-scale: 1; }
-[data-type-surface='side-chat-reading'],
-[data-node-detail-level='full'] > [data-type-surface='conversation'],
-[data-node-detail-level='full'] > .node-reading-frame > [data-type-surface='canvas-object'] {
+[data-type-surface='canvas-geometry'][data-measure-content-height] {
+  --canvas-conversation-scale: 1;
+  --canvas-node-control-scale: 1;
+}
+/* The shell owns layout, including container queries, disclosure rows and
+   actions. Keep the scale on the common parent so new controls inherit it. */
+[data-type-surface='canvas-geometry']:is([data-node-detail-level='full'], [data-side-placement]) {
+  --node-prose-ratio: calc(var(--canvas-conversation-scale, 1) / var(--node-interior-scale));
+}
+:is([data-node-detail-level='full'], [data-side-placement]) > [data-type-surface='conversation'],
+[data-node-detail-level='full'] > .node-reading-frame > [data-type-surface='canvas-object']:not(.material-content) {
+  zoom: var(--node-interior-scale, 1);
+}
+/* Compose with the parent exactly once. Prose keeps its mounted reading
+   scale, even when the controls that surround it follow the live camera. */
+:is([data-node-detail-level='full'], [data-side-placement]) > [data-type-surface='conversation'] [data-type-surface='node-prose']:is([data-thought-body] *, .branch-log) {
+  zoom: var(--node-prose-ratio, 1);
+}
+[data-node-detail-level='full'] > .node-reading-frame > .material-content[data-type-surface='canvas-object'] {
   zoom: var(--canvas-conversation-scale, 1);
   --office-host-zoom: var(--canvas-conversation-scale, 1);
+  --node-control-offset: calc(-1 * var(--node-inset-offset, 0px));
 }
-/* File metadata follows the reading curve. Original pages use their own
-   document coordinates inside the file card, independent of its type size. */
+.material-content[data-type-surface='canvas-object'][data-page-surface] {
+  --node-control-offset: 0px;
+}
+[data-node-detail-level='full'] .material-content[data-type-surface='canvas-object'] [data-type-surface='material-control'][data-node-control] {
+  zoom: calc(1 / var(--node-prose-ratio, 1));
+  --node-inset: var(--node-control-inset);
+}
+.material-content[data-type-surface='canvas-object'] [data-node-control='row'] {
+  margin-inline: var(--node-control-offset);
+}
+/* File controls follow the live curve. Original pages use document coordinates. */
 .material-content :is(.pdf-page-viewport, [data-document-rich-body], .docx-edit-preview-body)[data-type-surface='native-document'] {
   zoom: calc(1 / var(--canvas-conversation-scale, 1));
 }
-/* Node menus are siblings of the camera. Apply the camera and reading scales
+/* Node menus are siblings of the camera. Apply the camera and live control scales
    together so text, icons and hit targets match their opener. */
 [data-type-surface='node-model-menu'] {
-  zoom: calc(var(--app-zoom, 1) * var(--tdag-zoom, 1) * var(--canvas-conversation-scale, 1));
+  zoom: calc(var(--app-zoom, 1) * var(--tdag-zoom, 1) * var(--canvas-node-control-scale, var(--canvas-conversation-scale, 1)));
+}
+[data-type-surface='ruler-number'] {
+  font-size: calc(var(--text-meta) * var(--ruler-number-scale, 1));
 }
 [data-type-surface='node-input'],
 [data-type-surface='node-badge'] {
-  zoom: var(--overview-zoom, var(--canvas-conversation-scale, 1));
+  /* Border controls share the live curve even while document reflow is deferred. */
+  --node-interior-scale: var(--overview-zoom, var(--canvas-node-control-scale, var(--canvas-conversation-scale, 1)));
+  zoom: var(--node-interior-scale);
 }
 [data-node-overview-surface] [data-type-surface='overview'] { zoom: var(--overview-zoom, 1); }
 [data-node-overview-surface='summary'] [data-type-surface='overview'] :is(.node-overview-name, .node-summary-name) {

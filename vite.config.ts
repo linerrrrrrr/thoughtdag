@@ -106,7 +106,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
     optimizeDeps: {
       entries: ['index.html', 'design-system.html'],
       // Keep lazy document import/export in the same React generation as the client.
-      include: ['react-dom/client', 'react-dom/server', 'docx', 'mammoth'],
+      include: ['react-dom/client', 'react-dom/server', 'docx', 'docx/html', 'docx-preview', 'mammoth'],
     },
     server: {
       fs: {

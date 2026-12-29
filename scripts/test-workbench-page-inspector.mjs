@@ -1,3 +1,4 @@
+import { clickNodeAction } from './fixtures/node-header-actions.mjs';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
@@ -248,7 +249,7 @@ try {
   // Hover and commit must agree even when several elements share a React owner.
   const river = node('branch-river');
   const riverHeader = river.locator('[data-node-details-header]');
-  const readRiver = riverHeader.locator('[data-node-details]');
+  const riverActions = riverHeader.locator('[data-node-header-menu]');
   async function checkOutline(state,target) {
     const outline = product.locator(`[data-workbench-outline="${state}"]`);
     await outline.waitFor();
@@ -312,18 +313,20 @@ try {
   await details.getByRole('heading',{name:'问答节点 · 河岸路线',exact:true}).waitFor();
   assert.equal(await parentObject.innerText(),'画布分区 · 对话分支与汇合');
   await checkOutline('selection',river.locator('[data-node-overview-surface]'));
-  await pickSurface(riverHeader.getByText('API 聊天',{exact:true}),0.5,'节点执行方式标记');
-  await pickSurface(readRiver,0.5,'节点阅读入口 · 查看详情');
+  const badge = riverHeader.locator('[data-node-execution-kind="api"]');
+  assert.equal(await badge.getAttribute('data-execution-mode'), 'Chat');
+  await pickSurface(badge,0.5,'节点执行方式标记');
+  await pickSurface(riverActions,0.5,'顶栏操作区 · 节点操作');
   assert.equal(await region.count(),1);
   assert.deepEqual(await product.locator('.react-flow__node.selected').evaluateAll(nodes=>nodes.map(node=>node.dataset.id)),['branch-river']);
   assert.equal(await river.count(),1);
   assert.equal(await product.locator('[data-focus-panel]').count(),0);
-  console.log('PASS · conversation header, execution badge and reading entry resolve to their component cards without activating them');
+  console.log('PASS · conversation header, execution badge and node menu resolve to their component cards without activating them');
   for (const [action,theme] of [['切换为深色','dark'],['切换为浅色','light']]) {
     await page.getByRole('button',{name:new RegExp(action + '$')}).click();
     await outer.locator(`html[data-theme="${theme}"]`).waitFor();
     await product.locator(`html[data-theme="${theme}"]`).waitFor();
-    await details.getByRole('heading',{name:'节点阅读入口 · 查看详情',exact:true}).waitFor();
+    await details.getByRole('heading',{name:'顶栏操作区 · 节点操作',exact:true}).waitFor();
     assert.equal(await pick.getAttribute('aria-pressed'),'true');
     assert.equal(await region.count(),1);
   }
@@ -451,7 +454,8 @@ try {
 
   const palette = product.locator('[data-content-palette]');
   const existing = await nodes.evaluateAll(elements=>elements.map(el=>el.getAttribute('data-id')));
-  await palette.getByRole('button',{name:/^新建 Markdown 节点/}).click();
+  await palette.locator('[data-creation-trigger="document"]').click();
+  await palette.getByRole('menuitem',{name:'新建 Markdown 节点',exact:true}).click();
   const newNote = product.locator('.react-flow__node' + existing.map(id=>`:not([data-id="${id}"])`).join(''));
   await newNote.waitFor();
   const createdId = await newNote.getAttribute('data-id');
@@ -465,7 +469,14 @@ try {
     await focusNode(id);
     const card = node(id);
     await inView(card);
-    assert.ok((await card.locator('[data-canvas-question-editor]').inputValue()).trim(),'Each approval sample must be ready to send');
+    const question = card.locator('[data-canvas-question-editor]');
+    const draft = await question.inputValue();
+    assert.ok(draft.trim(),'Each approval sample must be ready to send');
+    // A camera jump does not clear selection. An outside press may only deselect.
+    // Review the draft before the single, explicit send in each scenario.
+    await question.click();
+    assert.equal(await question.inputValue(),draft);
+    assert.equal(await card.locator('[data-approval-card]').count(),0);
     await card.locator('[data-ask-submit]').click();
     const request = card.locator(`[data-approval-card][data-question-kind="${kind}"]`);
     await request.waitFor();
@@ -479,14 +490,14 @@ try {
       await request.locator('[data-question-submit]').click();
     }
     await request.waitFor({state:'detached'});
-    await card.locator('[data-node-details]').click();
+    await clickNodeAction(card, '[data-node-details]');
     const panel = product.locator(`[data-focus-panel][data-focus-node-id="${id}"]`);
     await panel.locator('[data-decisions-toggle]').click();
     await panel.locator('[data-approval-records] li').first().waitFor();
     await panel.locator('[data-node-details-close]').click();
   }
-  await focusNode('context-distilled');
-  await inView(node('context-distilled'));
+  await focusNode('context-summary');
+  await inView(node('context-summary'));
   await focusGroup('all');
   await inView(survey);
   await inView(node('source-first'));
@@ -504,9 +515,11 @@ try {
   const draftBefore = await editor.inputValue();
   await pick.click();
   await product.locator('[data-workbench-pick-surface]').waitFor();
-  await pickSurface(composer,0.5,'节点提问输入区');
+  // The center belongs to the textarea. Pick the actual gap above it.
+  const [composerBox, editorBox] = await Promise.all([composer.boundingBox(), editor.boundingBox()]);
+  assert.ok(editorBox.y > composerBox.y + 1);
+  await pickSurface(composer,0.5,'节点提问输入区',{y:(composerBox.y+editorBox.y)/2});
   assert.equal(await parentObject.innerText(),agentTitle);
-  const composerBox = await composer.boundingBox();
   const middleY = composerBox.y + composerBox.height / 2;
   await pickSurface(composer,0,'节点提问输入区',{x:Math.ceil(composerBox.x),y:middleY});
   await pickSurface(agentCard,0,agentTitle,{x:Math.floor(composerBox.x)-2,y:middleY});
@@ -519,6 +532,7 @@ try {
   await operate.click();
 
   // Open the real node popup so a point immediately outside it can hit the canvas.
+  await editor.click();
   await agentDraft.locator('[data-model-picker-trigger]').click();
   const modelPanel = product.locator('[data-model-picker-panel="agent-models"]');
   const titleBar = modelPanel.locator('.draft-source-heading');
@@ -652,16 +666,21 @@ try {
   await cardDialog.frameLocator('iframe').locator('[data-workbench-card="LandingPage"]').waitFor();
   await cardDialog.getByRole('button',{name:'返回检查结果',exact:true}).click();
   await details.getByRole('heading',{name:questionTitle,exact:true}).waitFor();
-  await pointAt(product.locator('[data-node-execution-option="codex"]'));
-  await details.getByRole('heading',{name:/^来源选择器 · Agent 执行/}).waitFor();
+  const agentSource = product.locator('[data-node-execution-option="codex"]');
+  assert.equal(await agentSource.getAttribute('aria-label'),'Agent');
+  await pointAt(agentSource);
+  await details.getByRole('heading',{name:'来源选择器 · Agent',exact:true}).waitFor();
   assert.equal(await product.locator('[data-draft-model-source]').count(),0);
   await operate.click();
-  await product.locator('[data-node-execution-option="codex"]').click();
+  await agentSource.click();
   const row = product.locator('[data-draft-model-source="agent/Codex"]');
   await row.waitFor();
+  const sourceName = await row.locator('.draft-source-option-name > :first-child').evaluate(el=>el.firstChild?.textContent?.trim());
+  assert.match(sourceName,/Codex/);
+  const sourceRowTitle = '来源选项行 · ' + sourceName;
   await pick.click();
   await pointAt(row,0.72);
-  await details.getByRole('heading',{name:'来源选项行 · Codex',exact:true}).waitFor();
+  await details.getByRole('heading',{name:sourceRowTitle,exact:true}).waitFor();
   assert.ok(await row.isVisible());
   assert.ok(!(await product.locator('[data-agent-model-options]').count()));
   const sourceCard = details.getByRole('link',{name:'查看「来源选项行」的说明卡'});
@@ -670,12 +689,12 @@ try {
   await sourceSample.getByRole('button',{name:'交互与位置',exact:true}).click();
   await page.keyboard.press('Escape');
   await cardDialog.waitFor({state:'hidden'});
-  await details.getByRole('heading',{name:'来源选项行 · Codex',exact:true}).waitFor();
+  await details.getByRole('heading',{name:sourceRowTitle,exact:true}).waitFor();
   await details.getByText('var(--radius-control)',{exact:true}).waitFor();
   await related.getByRole('button',{name:'来源选择器',exact:true}).click();
   await details.getByRole('heading',{name:'来源选择器',exact:true}).waitFor();
   await returnToPick.click();
-  await hierarchy.getByRole('button',{name:'来源选项行 · Codex',exact:true,pressed:true}).waitFor();
+  await hierarchy.getByRole('button',{name:sourceRowTitle,exact:true,pressed:true}).waitFor();
   assert.deepEqual(await details.locator('.pi-values dt').allTextContents(),['字号','行高','圆角']);
   await operate.click();
   await row.click();

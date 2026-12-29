@@ -1,21 +1,21 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
-import { FileDown } from 'lucide-react';
+import { FileDown, Loader2 } from 'lucide-react';
 import { fmt, useT } from '../../i18n';
 import { useStore } from '../../store';
+import { useTopicBodyEdit } from '../../lib/mind-map-editing';
 import { hasNativeOfficeSource } from '../../lib/office-formats';
 import { switchProject, useProjects } from '../../store/projects';
-import { exportOfficeSession, officeCloseReview, officeDocumentSnapshot, pendingOfficeSessions, requestOfficeClose, subscribeOfficeDocuments } from '../../lib/office-document-session';
+import { canRequestOfficeClose, exportOfficeSession, officeCloseReview, officeDocumentSnapshot, pendingOfficeSessions, requestOfficeClose, subscribeOfficeDocuments } from '../../lib/office-document-session';
 import { clearExitPdfFailures, getExitPdfFailures, getPendingPdfSaves, pdfDocumentKey, subscribePdfSaves } from '../../lib/pdf-document-cache';
 import { flushLocalSaves, flushQueuedCanvasWrites, getLocalSaveStatus, getLocalSaveVersion, subscribeLocalSaveStatus } from '../../lib/persistence';
 import { dismissModalsForNavigation, useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { toast, useUiStore } from '../../lib/ui-store';
 import { closeReviewedWindow, dismissExitReview, resumeWindowExit, type ExitRequest } from '../../lib/window-exit';
 
-const button = 'min-h-control-size rounded-control border border-line px-3 py-1.5 text-control hover:bg-wash disabled:opacity-50';
-
 // A discard decision covers only the versions the person reviewed. Native
 // writes and editor changes can still arrive behind a modal.
 function discardSnapshot() {
+  if (useTopicBodyEdit.getState().session) return null;
   if (getLocalSaveStatus() === 'saving' || getPendingPdfSaves().length || pendingOfficeSessions().length) return null;
   return getLocalSaveVersion();
 }
@@ -35,7 +35,8 @@ export default function WindowExitDialog({ request }: { request: ExitRequest }) 
   const officeDocs = pendingOfficeSessions();
   const saving = storage === 'saving' || officeDocs.some(doc => doc.saving || doc.closing) || pdfs.length > 0;
   const pdfFailures = useSyncExternalStore(subscribePdfSaves, getExitPdfFailures);
-  const ready = storage === 'saved' && !officeDocs.length && !pdfs.length && !pdfFailures.length;
+  const editingTopic = useTopicBodyEdit(s => !!s.session);
+  const ready = !editingTopic && storage === 'saved' && !officeDocs.length && !pdfs.length && !pdfFailures.length;
   const needsReview = storage === 'failed' || storage === 'conflict' || pdfFailures.length > 0
     || officeDocs.some(doc => !doc.saving && !doc.closing);
   const visible = confirming !== null || needsReview || (!ready && !!error);
@@ -99,16 +100,16 @@ export default function WindowExitDialog({ request }: { request: ExitRequest }) 
     void import('../../lib/export').then(module => module.exportActiveProjectJson())
       .catch(() => toast('error', t('library.actionFailed')));
   };
-  return <div data-window-exit data-cursor="neutral" className="fixed inset-0 z-[150] grid place-items-center bg-ink/30 p-4"
+  return <div data-window-exit data-cursor="neutral" data-scrim="viewport" className="fixed inset-0 z-[150] grid place-items-center p-4"
     onClick={event => { if (event.target === event.currentTarget) dismiss(); }}>
-    <div ref={dialog} role="alertdialog" aria-modal="true" aria-labelledby={title} tabIndex={-1}
-      className="max-h-full w-full max-w-md overflow-y-auto rounded-panel border border-line bg-card p-5 text-control text-ink shadow-lg">
+    <div ref={dialog} role="alertdialog" aria-modal="true" data-dialog-layout="flow" aria-labelledby={title} tabIndex={-1}
+      className="w-full max-w-md rounded-panel border border-line bg-card p-5 text-control text-ink shadow-lg">
       <h2 id={title} className="text-heading font-semibold">{t(confirming !== null ? 'exit.discardTitle' : 'exit.title')}</h2>
       {confirming !== null ? <>
         <p className="mt-2 text-body text-ink-muted">{t('exit.discardWarning')}</p>
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <button key="cancel-discard" type="button" autoFocus className={button} onClick={dismiss}>{t('common.cancel')}</button>
-          <button type="button" disabled={saving || busy} className="object-action-danger rounded-control border border-line px-3 py-1.5 disabled:opacity-50"
+        <div data-action-group="form" className="mt-5">
+          <button key="cancel-discard" type="button" autoFocus data-button="secondary" onClick={dismiss}>{t('common.cancel')}</button>
+          <button type="button" disabled={saving || busy} data-button="secondary" className="object-action-danger"
             onClick={discard}>{t('exit.discardClose')}</button>
         </div>
       </> : <>
@@ -125,13 +126,13 @@ export default function WindowExitDialog({ request }: { request: ExitRequest }) 
                 <p className="font-medium text-body">{name}</p>
                 <p className="text-ink-muted">{[project?.name, t(doc.saving ? 'officeDocument.saving' : doc.pendingInput ? 'officeDocument.sending' : 'officeDocument.draft')].filter(Boolean).join(' · ')}</p>
               </div>
-              <div className="flex items-center gap-1">
-                <button type="button" className="canvas-toolbar-button" disabled={busy || doc.saving || (doc.status !== 'ready' && !doc.recovery)}
+              <div data-action-group="tool">
+                <button type="button" data-button="quiet" data-icon-only disabled={busy || doc.saving || (doc.status !== 'ready' && !doc.recovery)}
                   aria-label={fmt(t('exit.exportDocument'), { name })} data-tooltip={t('officeDocument.export')} data-tooltip-icon-only
                   onClick={() => void run(() => exportOfficeSession(doc), t('richDocument.exportFailed'))}><FileDown size={16} /></button>
-                <button type="button" className={button} disabled={busy || switching || saving} aria-describedby={description}
+                <button type="button" data-button="secondary" disabled={busy || switching || !canRequestOfficeClose(doc)} aria-describedby={description}
                   onClick={() => void requestOfficeClose(doc)}>{t('officeDocument.close')}</button>
-                {available && <button type="button" className={button} disabled={busy || switching} aria-describedby={description}
+                {available && <button type="button" data-button="secondary" disabled={busy || switching} aria-describedby={description}
                   onClick={() => void run(() => review(doc.projectId, doc.nodeId, doc.attachment.id, true), t('exit.openFailed'))}>{t('exit.review')}</button>}
               </div>
               {!available && <p className="w-full text-ink-muted">{t('exit.documentUnavailable')}</p>}
@@ -141,22 +142,28 @@ export default function WindowExitDialog({ request }: { request: ExitRequest }) 
         {pdfs.map(pdf => <p key={pdfDocumentKey(pdf.projectId, pdf.nodeId, pdf.attachmentId)} className="mt-3 [overflow-wrap:anywhere]" role="status">{fmt(t('exit.savingFile'), { name: pdf.name })}</p>)}
         {pdfFailures.map(pdf => <div key={pdfDocumentKey(pdf.projectId, pdf.nodeId, pdf.attachmentId)} className="mt-3">
           <p role="alert" className="[overflow-wrap:anywhere]">{pdf.name} · {t(pdf.error)}</p>
-          <button type="button" className={button} disabled={busy || switching}
+          <button type="button" data-button="secondary" disabled={busy || switching}
             onClick={() => void run(() => review(pdf.projectId ?? 'default', pdf.nodeId, pdf.attachmentId), t('exit.openFailed'))}>{t('exit.review')}</button>
         </div>)}
-        {storage !== 'saved' && <div className="mt-3">
-          <p role="status" className="text-body text-ink-muted">{t(storage === 'saving' ? 'exit.savingLocal' : storage === 'conflict' ? 'storage.canvasConflict' : 'storage.writeFailed')}</p>
-          {(storage === 'conflict' || storage === 'failed') && <div className="mt-2 flex flex-wrap gap-2">
-            {storage === 'failed' && <button type="button" disabled={busy} className={button}
+        {(storage === 'conflict' || storage === 'failed') && <div className="mt-3">
+          <p role="status" className="text-body text-ink-muted">{t(storage === 'conflict' ? 'storage.canvasConflict' : 'storage.writeFailed')}</p>
+          <div data-action-group="form" className="mt-2 justify-start">
+            {storage === 'failed' && <button type="button" disabled={busy} data-button="secondary"
               onClick={() => void run(flushLocalSaves, t('storage.writeFailed'))}>{t('common.retry')}</button>}
-            <button type="button" disabled={busy} className={button} onClick={exportCanvas}>{t('share.exportCanvas')}</button>
-          </div>}
+            <button type="button" disabled={busy} data-button="secondary" onClick={exportCanvas}>{t('share.exportCanvas')}</button>
+          </div>
         </div>}
         {error && <p role="alert" className="mt-3 text-body">{error}</p>}
-        <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
-          {window.desktop?.closeWindow && !ready && !saving && !officeDocs.length && <button type="button" className="object-action-danger rounded-control px-3 py-1.5" disabled={busy}
+        <div data-action-group="form" className="mt-5">
+          <div role="status" data-action-status>
+            {storage === 'saving' && <span data-tooltip={t('exit.savingLocal')} className="flex w-fit max-w-full items-center gap-control-gap text-ink-muted">
+              <Loader2 size={16} aria-hidden className="shrink-0 animate-spin motion-reduce:animate-none" />
+              <span className="truncate @max-[10rem]:sr-only">{t('exit.savingLocal')}</span>
+            </span>}
+          </div>
+          {window.desktop?.closeWindow && !ready && !saving && !officeDocs.length && <button type="button" data-button="quiet" className="object-action-danger" disabled={busy}
             onClick={() => setConfirming(discardSnapshot())}>{t('exit.discardClose')}</button>}
-          <button key="stay" type="button" autoFocus disabled={busy} className={button} onClick={dismiss}>{t('exit.stay')}</button>
+          <button key="stay" type="button" autoFocus disabled={busy} data-button="secondary" onClick={dismiss}>{t('exit.stay')}</button>
         </div>
       </>}
     </div>

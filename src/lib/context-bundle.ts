@@ -1,5 +1,6 @@
 import type { Attachment, ThoughtNode, ThoughtEdge } from '../types';
 import { buildContext, type MessageSource } from '../store/context-builder';
+import { forwardedThinking } from './turn-insight';
 import { attachmentFingerprint } from './attachment-fingerprint';
 import { visibleHighlights } from './highlight-match';
 import { shownGuidance } from './prompt-queue/canvas-data';
@@ -147,8 +148,11 @@ export function semanticSnapshot(nodes: ThoughtNode[], edges: ThoughtEdge[]): un
     .map((n) => ({
       id: n.id,
       stepKind: n.data.stepKind,
+      mindMap: n.data.mindMap ? true : undefined,
+      graphReferenceIds: n.data.graphReferenceIds,
       question: n.data.question,
       response: n.data.response,
+      thinking: forwardedThinking(n.data),
       lastRun: n.data.runResult && {
         source: n.data.runResult.source, status: n.data.runResult.status, exitCode: n.data.runResult.exitCode,
       },
@@ -177,6 +181,8 @@ export function semanticSnapshot(nodes: ThoughtNode[], edges: ThoughtEdge[]): un
         source: e.source,
         target: e.target,
         isCrossLink: e.data?.isCrossLink || undefined,
+        graphBranch: e.data?.mindMap || undefined,
+        graphLabel: e.data?.mindMap ? e.data.label : undefined,
         isBidirectional: isBidirectionalEdge(e) || undefined,
         contextOrder: e.data?.contextOrder,
         reverseContextOrder: isBidirectionalEdge(e) ? e.data?.reverseContextOrder : undefined,

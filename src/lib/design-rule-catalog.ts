@@ -2,21 +2,24 @@ import { canvasTypeScale, COMPACT_MIN_ZOOM, SUMMARY_MIN_ZOOM, overviewLayoutScal
 import { layoutAxisGap } from './layout-spacing';
 import type { CanvasLayoutOptions } from './canvas-layout';
 import {
-  edgeHitWidth, edgeLabelScale, edgeOrderScale, edgeStrokeScale, nodeHorizontalInset, nodeInnerRadius,
+  edgeHitWidth, edgeLabelScale, edgeOrderScale, nodeHorizontalInset, nodeInnerRadius,
   nodeOuterRadius, projectLength, SHAPE_EDGE_HIT, SHAPE_CORNER_HIT, rulerGeometry, SELECTED_EDGE_WIDTH,
-  EDGE_HIT_MIN_ZOOM, EDGE_ORDER_MIN_ZOOM, EDGE_STROKE_MIN_ZOOM,
+  EDGE_HIT_MIN_ZOOM, EDGE_ORDER_MIN_ZOOM,
 } from './canvas-dimensions';
 import { canvasGrid } from './canvas-grid';
 import { frameHeaderScale } from './frame-sizing';
 import { typeRoles, type DesignRuleTokens, type TypeRole } from './design-rule-tokens';
 import type { RuleFamily } from './design-rule-families';
+import type { RulerAppearance } from './overview-ruler-style';
+import { DEFAULT_RULER_STYLE, rulerDesign, rulerSizeDefaults } from './ruler-design.ts';
+import { rulerGlyph } from './ruler-glyph';
 
 export { readDesignRuleTokens, type DesignRuleTokens } from './design-rule-tokens';
 
 export const defaultRulePreview = { width: 520, height: 300, zoomPercent: 100, pan: { x: 0, y: 0 } };
 
 const edgeRulePlateaus = {
-  edgeStroke: { side: 'below', zoom: EDGE_STROKE_MIN_ZOOM },
+  edgeStroke: undefined,
   edgeHit: { side: 'below', zoom: EDGE_HIT_MIN_ZOOM },
   edgeLabel: { side: 'above', zoom: 1 },
   edgeOrder: { side: 'above', zoom: EDGE_ORDER_MIN_ZOOM },
@@ -41,6 +44,7 @@ export interface RuleContext {
   settings: CanvasTypography;
   tokens: DesignRuleTokens;
   pair?: NodePairInputs;
+  ruler?: RulerAppearance;
   resolve?: (id: string, zoom: number) => number;
 }
 export interface DesignRule {
@@ -60,8 +64,9 @@ export interface DesignRule {
 
 /** Sample the actual renderer's value where this edge dimension stops changing. */
 export function edgePlateau(rule: DesignRule, context: RuleContext) {
-  if (!isEdgeRule(rule.id)) return undefined;
-  const { zoom, side } = edgeRulePlateaus[rule.id];
+  const plateau = isEdgeRule(rule.id) && edgeRulePlateaus[rule.id];
+  if (!plateau) return undefined;
+  const { zoom, side } = plateau;
   return { zoom, side, percent: Math.round(zoom * 100), size: rule.evaluate({ ...context, zoom }) };
 }
 
@@ -174,8 +179,9 @@ function typographyRules(space: 'reading' | 'interface', roles: readonly TypeRol
 function interfaceLength(family: 'toolbar' | 'rhythm' | 'corners' | 'collection', key: keyof DesignRuleTokens['length'], sample: RuleSample, zh: string, en: string) {
   return rule('interface-' + key, family, sample, wording(zh, en), screenLength, project('interface', c => c.tokens.length[key]));
 }
-function settingsGap(key: keyof DesignRuleTokens['settingsGap'], zh: string, en: string) {
-  return rule('settings-' + key, 'settings', 'gap', wording(zh, en), screenLength, project('interface', c => c.tokens.settingsGap[key]));
+// Keep saved preview IDs stable. These specimens show bare text, not framed controls.
+function settingsGap(id: string, role: keyof DesignRuleTokens['settingsGap'], zh: string, en: string) {
+  return rule('settings-' + id, 'settings', 'gap', wording(zh, en), screenLength, project('interface', c => c.tokens.settingsGap[role]));
 }
 function gridGap(key: keyof typeof canvasGrid, zh: string, en: string) {
   return rule('grid-' + key, 'coordinates', 'gap', wording(zh, en), wording('网格基础间距 × 画布倍率。', 'Grid gap × canvas zoom.'),
@@ -308,10 +314,10 @@ export const designRules: readonly DesignRule[] = [
     () => SHAPE_EDGE_HIT),
   rule('edgeStroke', 'edges', 'stroke', wording('选中连线的线宽', 'Selected edge stroke'),
     wording(
-      '选中线宽 × 倍率，缩小到 32% 后保持线宽。',
-      'Selected stroke × zoom, with a floor at 32%.',
+      '选中线宽随画布等比缩放。100% 时为 2.5 px，20% 时为 0.5 px。',
+      'The selected stroke scales with the canvas, from 2.5 px at 100% to 0.5 px at 20%.',
     ),
-    c => projectLength(SELECTED_EDGE_WIDTH * edgeStrokeScale(c.zoom), c.zoom)),
+    c => projectLength(SELECTED_EDGE_WIDTH, c.zoom)),
   rule('edgeHit', 'edges', 'hit', wording('连线命中宽度', 'Edge hit width'),
     wording(
       '默认命中带随画布缩放，屏幕宽度至少为 14 px。',
@@ -341,29 +347,36 @@ export const designRules: readonly DesignRule[] = [
   portDimension('portRadius', 'radius', '端口圆角', 'Port radius'),
   portDimension('portHit', 'hit', '完整节点端口命中宽度', 'Full node port hit width'),
   portDimension('overviewPortHit', 'hit', '概览端口命中宽度', 'Overview port hit width'),
-  rule('rulerGap', 'ruler', 'gap', wording('标尺中轴到节点的距离', 'Ruler axis offset'),
-    wording(
-      '节点右边缘到标尺中轴的画布距离 × 倍率。',
-      'Canvas distance from the right card edge to the ruler axis × zoom.',
-    ),
-    project('canvas', () => rulerGeometry.axisOffset)),
-  rule('rulerTick', 'ruler', 'width', wording('标尺刻度长度', 'Ruler tick length'),
-    wording(
-      '刻度的画布长度 × 倍率。章、节和高亮以中轴为中心，两侧等长。',
-      'Canvas tick length × zoom. Each chapter, section or highlight tick extends equally on either side of the axis.',
-    ),
-    project('canvas', () => rulerGeometry.tickWidth)),
-  rule('rulerThickness', 'ruler', 'stroke', wording('章、节刻度厚度', 'Chapter and section tick thickness'),
-    wording('章和节的刻度厚度为 1 个画布单位，屏幕厚度随画布倍率变化。',
-      'Chapter and section ticks are one canvas unit thick. Their screen thickness scales with zoom.'),
-    project('canvas', () => rulerGeometry.tickHeight)),
-  rule('rulerHighlightThickness', 'ruler', 'stroke', wording('高亮刻度厚度', 'Highlight tick thickness'),
-    wording('高亮刻度与选中的续接上文连线等粗。100% 时为 2.5 px，32% 及以下保持 0.8 px。',
-      'Highlights match the selected continuation stroke, measuring 2.5 px at 100% zoom and 0.8 px at or below 32%.'),
-    project('canvas', c => c.resolve ? c.resolve('edgeStroke', c.zoom) / c.zoom : rulerGeometry.highlightHeight * edgeStrokeScale(c.zoom))),
-  rule('rulerTrack', 'ruler', 'width', wording('标尺轴线宽度', 'Ruler track width'),
-    wording('轴线宽 2 个画布单位，是章、节刻度厚度的两倍。', 'The track is two canvas units wide, twice the thickness of a chapter or section tick.'),
-    project('canvas', () => rulerGeometry.trackWidth)),
+  rule('rulerGap', 'ruler', 'gap', wording('节刻度中心到节点的距离', 'Section tick offset'),
+    wording('节点右边缘到节刻度中心的画布距离 × 倍率。样本按两位章号测量。',
+      'Distance from the right card edge to the center of a section tick × zoom. The sample uses two-digit chapters.'),
+    project('canvas', c => {
+      const glyph = rulerGlyph(c.ruler?.style ?? DEFAULT_RULER_STYLE, 'section', c.ruler?.trackWidth, 2, c.ruler?.design);
+      return glyph.left + glyph.width / 2;
+    })),
+  rule('rulerTick', 'ruler', 'width', wording('节刻度长度', 'Section tick length'),
+    wording('以当前画法的节刻度长度为基准，乘节线长度比例和画布倍率。',
+      'The section tick length for the current style is scaled by the length setting and canvas zoom.'),
+    project('canvas', c => rulerGlyph(c.ruler?.style ?? DEFAULT_RULER_STYLE, 'section', c.ruler?.trackWidth, 2, c.ruler?.design).width)),
+  rule('rulerThickness', 'ruler', 'stroke', wording('节刻度厚度', 'Section tick thickness'),
+    wording('按节线粗细缩放当前画法的节刻度厚度，再乘画布倍率。',
+      'Section tick thickness follows the weight setting for the current style and the canvas zoom.'),
+    project('canvas', c => rulerGlyph(c.ruler?.style ?? DEFAULT_RULER_STYLE, 'section', c.ruler?.trackWidth, 2, c.ruler?.design).height)),
+  rule('rulerHighlightThickness', 'ruler', 'stroke', wording('高亮发线处厚度', 'Connected highlight thickness'),
+    wording('章号与短线以选中连线宽度的 104% 为基准，只留章号以 94% 为基准，轻量双轨以 8 个画布单位为基准。均再乘高亮线粗细比例。',
+      'Number + tick starts at 104% of the selected edge width, Number only at 94%, and dual tracks at eight canvas units. The highlight weight scales each base value.'),
+    project('canvas', c => {
+      const design = c.ruler && rulerDesign(c.ruler);
+      if (c.ruler && design && !design.point && (design.mark === 'ticks' || design.lanes !== 'shared')) {
+        return rulerGlyph(c.ruler.style, 'highlight', c.ruler.trackWidth, 2, design).height;
+      }
+      const base = c.resolve ? c.resolve('edgeStroke', c.zoom) / c.zoom : rulerGeometry.highlightHeight;
+      return base * (design?.point ? .94 : design?.mark === 'number' ? 1 : 1.04) * (design?.highlightWeight ?? rulerSizeDefaults.highlightWeight) / 100;
+    })),
+  rule('rulerTrack', 'ruler', 'width', wording('轻量双轨每轨宽度', 'Dual track width'),
+    wording('双轨样本沿用节点显示中设置的每轨宽度，默认 6 个画布单位。两轨上下各内收 8 个画布单位。',
+      'The sample uses your saved width per track, initially six canvas units. Both ends are inset by eight units.'),
+    project('canvas', c => c.ruler?.trackWidth ?? 6)),
   ...typographyRules('interface', Object.keys(typeRoles) as TypeRole[]),
   rule('interfacePageInset', 'settings', 'insetX', wording('当前设置页页边距', 'Current settings page margin'),
     wording(
@@ -393,10 +406,10 @@ export const designRules: readonly DesignRule[] = [
   interfaceLength('corners', 'contentRadius', 'radius', '内容块圆角', 'Content radius'),
   interfaceLength('corners', 'tagRadius', 'radius', '标签圆角', 'Tag radius'),
   interfaceLength('corners', 'controlRadius', 'radius', '控件圆角', 'Control radius'),
-  settingsGap('hint', '字段到说明的间距', 'Field to hint gap'),
-  settingsGap('heading', '设置标题到首项的间距', 'Settings heading to first field'),
-  settingsGap('row', '设置项行距', 'Settings row gap'),
-  settingsGap('section', '设置分区间距', 'Settings section gap'),
+  settingsGap('hint', 'text-hint', '设置名称到说明的间距', 'Setting label to description'),
+  settingsGap('heading', 'text-heading', '设置标题到首行文字的间距', 'Settings heading to first line of text'),
+  settingsGap('row', 'text-row', '相邻文字设置项的间距', 'Gap between text-only settings'),
+  settingsGap('section', 'section', '设置分区基础间距', 'Base gap between settings sections'),
 ];
 
 const byId = new Map(designRules.map(item => [item.id, item]));
@@ -414,8 +427,9 @@ export function designRuleValue(id: string, context: RuleContext) {
 /** Include both sides of inset changes so a line chart draws the step. Locate
  * thresholds through the live rule, including non-default reading exponents. */
 export function designRuleKnots(selected: DesignRule, context: RuleContext): number[] {
-  const points = new Set([.04, COMPACT_MIN_ZOOM, SUMMARY_MIN_ZOOM, EDGE_STROKE_MIN_ZOOM, EDGE_ORDER_MIN_ZOOM, 1, 2]);
-  if (isEdgeRule(selected.id)) points.add(edgeRulePlateaus[selected.id].zoom);
+  const points = new Set([.04, COMPACT_MIN_ZOOM, SUMMARY_MIN_ZOOM, EDGE_ORDER_MIN_ZOOM, 1, 2]);
+  const plateau = edgePlateau(selected, context);
+  if (plateau) points.add(plateau.zoom);
   if (selected.sample === 'rowGap' || selected.sample === 'compactInterior') {
     points.add(OVERVIEW_LAYOUT_MIN_ZOOM);
     points.add(OVERVIEW_LAYOUT_FULL_ZOOM);

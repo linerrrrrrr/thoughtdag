@@ -1,6 +1,7 @@
 // Unsent questions keep the same input state on the canvas and in node details.
 // Fresh browser storage, intercepted network access, and stubbed explicit sends.
 import assert from 'node:assert/strict';
+import { expectCursor } from './fixtures/cursor.mjs';
 import { readNodeDraft } from './fixtures/node-drafts.mjs';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -50,6 +51,19 @@ const panelInput = () => panel.locator('[data-conversation-question] textarea');
 const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 const pass = name => { checks.push(name); console.log('PASS', name); };
 const focused = locator => locator.evaluate(element => element === document.activeElement);
+const checkPanelComposer = async label => {
+  const { gap, inset, top, start } = await panel.evaluate(root => {
+    const page = root.querySelector('[data-conversation-scroll-page]');
+    const frame = page.querySelector('.question-composer').getBoundingClientRect();
+    return {
+      gap: root.getBoundingClientRect().bottom - frame.bottom,
+      inset: parseFloat(getComputedStyle(page).paddingBottom) * page.currentCSSZoom,
+      top: frame.top, start: page.querySelector('.focus-panel-prelude').getBoundingClientRect().bottom,
+    };
+  });
+  assert.ok(Math.abs(gap - inset) <= 1, `${label}: first question bottom gap ${gap}, expected ${inset}`);
+  assert.ok(top >= start - 1, `${label}: the editor must stay below the metadata`);
+};
 const data = (id = nodeId) => page.evaluate(id => window.__store.getState().nodes.find(node => node.id === id).data, id);
 const draft = (id = nodeId) => readNodeDraft(page, 'question-edit', id);
 const openPanel = async (id = nodeId) => {
@@ -108,6 +122,9 @@ try {
       await settle();
       assert.equal(await canvasInput(id).count(), 1, `${id}/${owner}: canvas must remain an input`);
       assert.equal(await panelInput().count(), 1, `${id}/${owner}: details must remain an input`);
+      await checkPanelComposer(`${id}/${owner}`);
+      await expectCursor(card(id).locator('.node-question-composer'), 'text');
+      await expectCursor(panel.locator('.focus-message-editor'), 'text');
       assert.equal(await card(id).locator('.conversation-user-message').count(), 0);
       assert.equal(await panel.locator('[data-conversation-user-message]').count(), 0);
       assert.equal(await card(id).locator('[data-node-execution-picker]').count(), 1);
@@ -115,6 +132,35 @@ try {
     }
   }
   pass('API and agent drafts render inputs in both surfaces for canvas, panel, and idle editor ownership');
+
+  await openPanel();
+  await panel.screenshot({ path: `${output}/first-question.png`, animations: 'disabled' });
+  await page.setViewportSize({ width: 1680, height: 420 });
+  const longDraft = '多行首问草稿\n'.repeat(60);
+  await panelInput().fill(longDraft);
+  await settle();
+  await checkPanelComposer('Long draft in a short window');
+  const scrollport = panel.locator('.question-composer-viewport');
+  assert.ok(await scrollport.evaluate(el => el.scrollHeight > el.clientHeight));
+  await panelInput().press('Control+Home');
+  await settle();
+  const lineHeight = await panelInput().evaluate(input => parseFloat(getComputedStyle(input).lineHeight));
+  assert.ok(await scrollport.evaluate(el => el.scrollTop) < lineHeight / 2, 'Home reveals the first line');
+  await panelInput().press('Control+End');
+  await settle();
+  assert.ok(await scrollport.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop) < lineHeight / 2,
+    'End reveals the last line');
+  await checkPanelComposer('End of a long draft');
+  await panel.locator('[data-focus-tab="materials"]').click();
+  await panel.locator('[data-focus-tab="conversation"]').click();
+  await settle();
+  await checkPanelComposer('Returning to a long draft');
+  assert.equal(await panelInput().inputValue(), longDraft);
+  await panelInput().fill('');
+  await page.setViewportSize({ width: 1680, height: 1000 });
+  await settle();
+  await checkPanelComposer('Cleared draft');
+  pass('The first question grows upward and keeps its toolbar at the bottom across tab and size changes');
 
   await page.evaluate(() => window.__ui.getState().setPanelOpen(false));
   await setViewport();
@@ -239,7 +285,7 @@ try {
 
   await panelInput().fill('凝练期间保留这个草稿');
   await page.evaluate(() => window.__ui.getState().setCondenseRun({
-    status: 'building', current: 0, total: 1, streaming: '', originalIds: ['draft-api', 'draft-agent'], distillIds: [],
+    status: 'building', current: 0, total: 1, streaming: '', originalIds: ['draft-api', 'draft-agent'], resultIds: [],
   }));
   await panel.locator('[data-question-send]').click();
   await panelInput().press('Control+Enter');
@@ -248,13 +294,23 @@ try {
   assert.equal(await draft(), '凝练期间保留这个草稿');
   await card(nodeId).locator('[data-ask-submit]').click();
   await canvasInput().press('Control+Enter');
+  await settle();
+  const checkFeedback = async () => {
+    const feedback = await page.locator('[data-feedback-stack]').boundingBox();
+    const panelFrame = await panel.locator('.question-composer').boundingBox();
+    assert.ok(feedback && feedback.y + feedback.height <= panelFrame.y, 'Feedback leaves the first question and send action clear');
+  };
+  await checkFeedback();
+  await panel.locator('[data-node-details-close]').click();
+  await openPanel();
+  await checkFeedback();
   assert.equal(await panelInput().inputValue(), '凝练期间保留这个草稿');
   assert.equal(await canvasInput().inputValue(), '凝练期间保留这个草稿');
   assert.equal(await draft(), '凝练期间保留这个草稿');
   assert.equal((await data()).question, '');
   assert.equal(await page.evaluate(() => window.__draftSurfaceSends.length), 0);
   await page.evaluate(() => window.__ui.getState().setCondenseRun({
-    status: 'idle', current: 0, total: 0, streaming: '', originalIds: [], distillIds: [],
+    status: 'idle', current: 0, total: 0, streaming: '', originalIds: [], resultIds: [],
   }));
   pass('Blocked sends during condense preserve the shared draft from both buttons and keyboard shortcuts');
 

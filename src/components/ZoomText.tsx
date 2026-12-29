@@ -15,6 +15,7 @@ import { useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
 import type { Ladder } from '../types';
 import { LEVEL_FONT, ladderPieces, needsSpace, type LadderLevel } from '../lib/ladder-core';
 import { useLadderLevel } from '../lib/use-map-mode';
+import { prefersReducedMotion } from '../lib/motion';
 
 const DUR = 320;
 const EASE = 'cubic-bezier(.2,.7,.2,1)';
@@ -39,7 +40,7 @@ export function LadderMorph({ ladder, level, detail, ink = true, weight = 'font-
     // long level just switches. Hundreds of plaques morphing at once was the zoom's CPU spike.
     const r = el.getBoundingClientRect();
     const onScreen = r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth && r.width > 0;
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reducedMotion = prefersReducedMotion();
     if (before && before.level !== level && onScreen && spans.length <= 140 && !reducedMotion) {
       for (const s of spans) {
         const b = before.rects.get(s.dataset.id ?? '');

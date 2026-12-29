@@ -8,6 +8,7 @@
   }
 
   [data-editor='field'], [data-editor-frame='field'] {
+    min-block-size: var(--spacing-control-size);
     padding: var(--spacing-control-gap) var(--spacing-related);
     border-radius: var(--radius-control);
     font-size: var(--text-control);
@@ -29,7 +30,18 @@
     background: var(--color-card);
   }
 
-  [data-editor-frame='composer'] { background: var(--color-wash); }
+  /* Only framed values in tools receive the inset fill. Embedded inputs,
+     writing surfaces, and question composers keep their own backgrounds. */
+  :where(.workspace-settings, .canvas-tool-panel, .focus-panel-inspect)
+    :is([data-editor='field'], [data-editor='body'], [data-editor-frame='field']) {
+    border-color: var(--color-divider);
+    background: var(--color-field);
+  }
+
+  [data-editor-frame='composer'] {
+    border-color: var(--conversation-line, var(--color-line));
+    background: var(--conversation-composer-bg, var(--color-wash));
+  }
 
   [data-editor='prose'], [data-editor='embedded'] {
     padding: 0;
@@ -38,11 +50,11 @@
     background: transparent;
   }
   [data-editor='embedded'] { font: inherit; }
-  textarea[data-editor] { display: block; width: 100%; resize: vertical; }
+  textarea[data-editor]:where(:not([hidden])) { display: block; width: 100%; resize: vertical; }
   textarea[data-editor='embedded'] { resize: none; }
-  [data-editor]::placeholder { color: var(--color-ink-faint); font-weight: 400; opacity: 1; }
+  [data-editor]::placeholder { color: var(--color-ink-faint); font-weight: var(--font-weight-normal); opacity: 1; }
 
-  :is([data-editor='field'], [data-editor='body']):enabled:read-write:hover,
+  :is([data-editor='field'], [data-editor='body']):enabled:is(:read-write, select):hover,
   [data-editor-frame]:has([data-editor='embedded']:enabled:read-write):hover {
     border-color: var(--color-line-strong);
   }
@@ -51,8 +63,9 @@
     outline-offset: -1px;
   }
 
-  [data-editor]:read-only { color: var(--color-ink-muted); }
-  :is([data-editor='field'], [data-editor='body']):read-only { background: var(--color-surface); }
+  /* Selects match :read-only even when their options are editable. */
+  [data-editor]:where(:not(select)):read-only { color: var(--color-ink-muted); }
+  :is([data-editor='field'], [data-editor='body']):where(:not(select)):read-only { background: var(--color-surface); }
   [data-editor]:disabled, [data-editor-frame]:has([data-editor='embedded']:disabled) {
     color: var(--color-ink-faint);
     background: var(--color-wash);
@@ -60,30 +73,7 @@
   }
   [data-editor-frame] [data-editor='embedded']:disabled { opacity: 1; background: transparent; }
 
-  .editor-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--spacing-related);
-    flex-shrink: 0;
-  }
   .editor-actions > .editor-hint { flex: 1 1 8ch; }
-  [data-editor-action] {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--spacing-control-gap);
-    padding: var(--spacing-control-gap) var(--spacing-section-gap);
-    border-radius: var(--radius-control);
-    font-size: var(--text-control);
-    line-height: var(--text-control--line-height);
-  }
-  [data-editor-action='save'] { color: white; background: var(--color-action); }
-  [data-editor-action='save']:enabled:hover { background: var(--color-action-strong); }
-  [data-editor-action='cancel'] { color: var(--color-ink-muted); }
-  [data-editor-action='cancel']:enabled:hover { color: var(--color-ink); background: var(--color-wash); }
-  [data-editor-action]:disabled { opacity: .5; }
   .editor-hint, .editor-error {
     min-width: 0;
     overflow-wrap: anywhere;

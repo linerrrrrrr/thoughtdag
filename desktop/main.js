@@ -346,7 +346,7 @@ async function boot() {
   });
   serverProc.stdout?.on('data', (d) => console.log('[server]', String(d).trimEnd()));
   serverProc.on('message', message => {
-    if (message?.type === 'plan-sign-out') runtimes.get('codex')?.signOut(message.id);
+    if (message?.type === 'plan-sign-out') runtimes.get(message.id.startsWith('copilot_') ? 'copilot' : 'codex')?.signOut(message.id);
   });
   serverProc.stderr?.on('data', (d) => console.error('[server]', String(d).trimEnd()));
 
@@ -683,6 +683,11 @@ const RUNTIME_FACTORIES = {
     const accounts = createPlanAccounts({ directory: credentialRoot(packagedHome || ROOT) });
     return require(path.join(RUNTIME_DIR, 'agents', 'plan-codex.cjs')).createAccountCodex({ log: (line) => console.log(line), accounts });
   },
+  copilot: () => {
+    const { createCopilotAccounts } = require(path.join(RUNTIME_DIR, 'copilot-accounts.mjs'));
+    const accounts = createCopilotAccounts({ installation: packagedHome || ROOT });
+    return require(path.join(RUNTIME_DIR, 'agents', 'copilot.cjs')).createCopilotRuntime({ accounts });
+  },
   'claude-code': () => require(path.join(RUNTIME_DIR, 'agents', 'claude.cjs')).createClaudeRuntime({ log: (line) => console.log(line) }),
 };
 const runtimes = new Map();
@@ -717,6 +722,8 @@ function setupAgents() {
   ipcMain.handle('agents:run', async (_e, req) => {
     const r = req && typeof req === 'object' ? req : {};
     const name = RUNTIME_FACTORIES[r.runtime] ? r.runtime : 'pi';
+    const { agentSourceAllowed } = require(path.join(RUNTIME_DIR, 'api-model-sources.mjs'));
+    if (!agentSourceAllowed(name, r.model?.provider)) throw new Error('connection:invalid');
     const { prepareManagedRun } = require(path.join(RUNTIME_DIR, 'managed-documents.cjs'));
     const request = await prepareManagedRun(agentWorkspaceRoot, r);
     const runId = await agentsRuntime(name).run(request, (payload) => { if (win && !win.isDestroyed()) win.webContents.send('agents:event', payload); });

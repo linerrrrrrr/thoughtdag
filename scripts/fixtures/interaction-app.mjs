@@ -5,7 +5,7 @@ import { initNodePickerFixture } from './node-picker.mjs';
 
 /** Isolated browser, synthetic data only. Allow only static files from the
  * local Vite server. Never call the user's models or disk backend. */
-export async function withInteractionApp(test, onApi, { init, ...pageOptions } = {}) {
+export async function withInteractionApp(test, onApi, { init, officeAssetOrigin, ...pageOptions } = {}) {
   const origin = new URL(process.env.APP_URL ?? 'http://127.0.0.1:5173').origin;
   assert.match(origin, /^http:\/\/(127\.0\.0\.1|localhost):\d+$/);
   const executablePath = process.env.CHROME_PATH ?? [chromium.executablePath(),
@@ -26,7 +26,7 @@ export async function withInteractionApp(test, onApi, { init, ...pageOptions } =
         if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) writes.push(url.pathname);
         return route.fulfill({ json: { models: [], providers: [], sessions: [], topics: [], items: [] } });
       }
-      return url.origin === origin && ['GET', 'HEAD'].includes(request.method()) ? route.continue() : route.abort();
+      return (url.origin === origin || url.origin === officeAssetOrigin) && ['GET', 'HEAD'].includes(request.method()) ? route.continue() : route.abort();
     });
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(initNodePickerFixture);

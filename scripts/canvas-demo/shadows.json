@@ -1,0 +1,9 @@
+{
+  "title": "节点阴影",
+  "initial": 1,
+  "variants": [
+    { "name": "无阴影", "shadow": [0, 0, 0, 0] },
+    { "name": "当前产品", "shadow": "auto" },
+    { "name": "深阴影", "shadow": [5, 15, 17, 50] }
+  ]
+}

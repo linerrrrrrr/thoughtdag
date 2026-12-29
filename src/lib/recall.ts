@@ -49,7 +49,7 @@ export async function citeHit(hit: Pick<WhyFindHit, 'session' | 'turn' | 'open'>
   const r = await bridge.recall(hit.session, hit.turn);
   const st = useStore.getState();
   const target = targetNodeId ? st.nodes.find((n) => n.id === targetNodeId) : undefined;
-  const node = buildContentNode('markdown', { x: 0, y: 0 }, { question: recalledMarkdown(r) }, st.nodes);
+  const node = buildContentNode('markdown', { x: 0, y: 0 }, { question: recalledMarkdown(r) });
   if (target) {
     node.position = { x: target.position.x - node.width - 60, y: target.position.y };
   } else if (st.nodes.length) {

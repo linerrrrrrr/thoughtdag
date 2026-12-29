@@ -1,0 +1,34 @@
+/* The positioned blocker already owns stacking and hit testing. A separate
+   paint layer keeps fixed descendants in their original containing block. */
+:is([data-scrim='viewport'], [data-scrim='surface']):not(dialog)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+:is([data-scrim='viewport'], [data-scrim='surface']):not(dialog)::before,
+dialog[data-scrim='viewport']::backdrop {
+  background-color: var(--color-scrim);
+  backdrop-filter: var(--scrim-filter, none);
+  transition-property: none;
+}
+
+/* Preserve existing light artwork. New dialogs use the default scrim. */
+:root:not([data-theme='dark']) [data-scrim-light='soft']::before { --color-scrim: rgb(32 38 50 / 25%); }
+:root:not([data-theme='dark']) [data-scrim-light='muted']::before { --color-scrim: rgb(32 38 50 / 18%); }
+:root:not([data-theme='dark']) [data-scrim-light='faint']::before { --color-scrim: rgb(32 38 50 / 13%); }
+:root:not([data-theme='dark']) [data-scrim-light='neutral']::before { --color-scrim: rgb(0 0 0 / 25%); }
+:root:not([data-theme='dark']) [data-scrim-light='dim']::before { --color-scrim: rgb(0 0 0 / 40%); }
+:root:not([data-theme='dark']) [data-scrim-light='strong']::before { --color-scrim: rgb(0 0 0 / 70%); }
+:root:not([data-theme='dark']) [data-scrim-light='cool']::before { --color-scrim: rgb(10 15 24 / 40%); }
+
+:root[data-theme='dark'] { --scrim-filter: blur(2.5px); }
+:root[data-theme='dark'] [data-scrim-covered]::before {
+  content: none;
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :root[data-theme='dark'] { --scrim-filter: none; }
+}

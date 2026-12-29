@@ -1,10 +1,9 @@
-import { Check, ChevronDown, ChevronRight, FoldVertical, Minus, Plus, RotateCcw, Scan, UnfoldVertical, Unlink2 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { Check, FoldVertical, Minus, Plus, RotateCcw, Scan, UnfoldVertical, Unlink2 } from 'lucide-react';
 import { fmt, useT } from '../i18n';
 import type { MindMapTopicData, ThoughtNode } from '../types';
 import { useStore } from '../store';
-import { arrangeTopics, detachTopic, foldTopic, formatTopics, useTopicEdit } from '../lib/mind-map';
-import { mindMapIndex } from '../lib/mind-map-layout';
+import { arrangeTopics, detachTopic, foldTopic, foldTopicBody, formatTopics, useTopicEdit } from '../lib/mind-map';
+import { mindMapBranchIds, mindMapIndex, mindMapRootId } from '../lib/mind-map-layout';
 import { topicInsets, topicShapes, topicSizes, topicSpacings } from '../lib/mind-map-geometry';
 import { MIND_MAP_COLORS } from '../lib/mind-map-colors';
 import './MindMapProperties.css';
@@ -56,12 +55,22 @@ export function TopicInset({ axis, topics, ids }: {
 }
 
 /** Topic-specific settings share the inspector's selection, focus and scroll boundary. */
-export default function MindMapProperties({ nodes, children }: { nodes: ThoughtNode[]; children: ReactNode }) {
+export default function MindMapProperties({ nodes }: { nodes: ThoughtNode[] }) {
   const t = useT();
-  const [expanded, setExpanded] = useState(false);
   const single = nodes.length === 1 ? nodes[0] : undefined;
   const branch = useStore(s => !!single && mindMapIndex(s.edges).parent.has(single.id));
+  const root = useStore(s => {
+    if (!single || !branch) return single?.data.mindMap;
+    const id = mindMapRootId(s.edges, single.id);
+    return s.nodes.find(n => n.id === id)?.data.mindMap;
+  });
   const hasChildren = useStore(s => !!single && mindMapIndex(s.edges).children.has(single.id));
+  const bodyAction = useStore(s => {
+    if (!single || branch) return;
+    const tree = mindMapBranchIds(s.edges, single.id);
+    const bodies = s.nodes.filter(n => n.data.mindMap?.body && tree.has(n.id));
+    if (bodies.length) return bodies.some(n => !n.data.mindMap!.bodyFolded) ? 'collapse' : 'expand';
+  });
   const ids = nodes.map(n => n.id);
   const topics = nodes.map(n => n.data.mindMap!);
   const first = topics[0];
@@ -72,10 +81,9 @@ export default function MindMapProperties({ nodes, children }: { nodes: ThoughtN
   const color = common(topic => topic.color.toUpperCase());
   const filled = common(topic => !!topic.filled);
   const Fold = first.folded ? UnfoldVertical : FoldVertical;
-  const Toggle = expanded ? ChevronDown : ChevronRight;
   const reset = t('map.resetInsets');
   return <div className="topic-properties" data-mindmap-properties>
-    <section className="px-4 py-3 space-y-3">
+    <section className="px-4 py-3 space-y-3 border-t border-line">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-title font-semibold text-ink">{single ? t(branch ? 'map.branch' : 'map.root') : t('map.style')}</h3>
         <button type="button" className="topic-property-action" aria-pressed={filled ?? 'mixed'}
@@ -111,21 +119,24 @@ export default function MindMapProperties({ nodes, children }: { nodes: ThoughtN
         <TopicInset axis="paddingY" topics={topics} ids={ids} />
         <TopicInset axis="paddingX" topics={topics} ids={ids} />
       </div>
-      <p className="text-control">{t('map.height')}</p>
     </section>
-    {single && !branch && <section className="px-4 py-3 space-y-3 border-t border-line" data-topic-arrangement>
+    {single && root && <section className="px-4 py-3 space-y-3 border-t border-line" data-topic-arrangement>
       <div className="flex items-center justify-between">
         <h3 className="text-title font-semibold text-ink">{t('map.layout')}</h3>
         <button type="button" className="topic-property-action" data-topic-fit-map
           aria-label={t('map.fitMap')} data-tooltip={t('map.fitMap')}
-          onClick={() => useTopicEdit.setState({ fitRoot: { id: single.id, enlarge: true } })}>
+          onClick={() => useTopicEdit.setState({ fitRoot: { id: mindMapRootId(useStore.getState().edges, single.id), enlarge: true } })}>
           <Scan size={16} aria-hidden="true" />
         </button>
       </div>
-      <TopicOptions label={t('map.direction')} values={directions} current={first.layout ?? 'right'}
+      <TopicOptions label={t('map.direction')} values={directions} current={root.layout ?? 'right'}
         name={value => t(`map.${value}`)} choose={mode => arrangeTopics(single.id, mode)} />
-      <TopicOptions label={t('map.spacing')} values={topicSpacings} current={first.spacing ?? 'standard'}
-        name={value => t(`canvasLayout.${value}`)} choose={spacing => arrangeTopics(single.id, first.layout ?? 'right', spacing)} />
+      <TopicOptions label={t('map.spacing')} values={topicSpacings} current={root.spacing ?? 'standard'}
+        name={value => t(`canvasLayout.${value}`)} choose={spacing => arrangeTopics(single.id, root.layout ?? 'right', spacing)} />
+      {bodyAction && <button type="button" data-topic-bodies className="topic-property-action"
+        onClick={() => foldTopicBody(single.id, bodyAction === 'collapse', true)}>
+        {t(bodyAction === 'collapse' ? 'map.collapseBodies' : 'map.expandBodies')}
+      </button>}
     </section>}
     {single && (hasChildren || branch) && <div className="flex flex-wrap gap-1 px-2 py-2 border-t border-line">
       {hasChildren && <button type="button" className="topic-property-action" onClick={() => foldTopic(single.id)}>
@@ -135,12 +146,5 @@ export default function MindMapProperties({ nodes, children }: { nodes: ThoughtN
         <Unlink2 size={15} aria-hidden="true" />{t('map.detach')}
       </button>}
     </div>}
-    <div className="flex items-center justify-between gap-1 border-t border-line px-2 py-2">
-      <button type="button" className="topic-property-action" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        <Toggle size={15} aria-hidden="true" />{t('map.geometry')}
-      </button>
-      <button type="button" className="topic-property-action" data-topic-fit onClick={() => formatTopics(ids, {}, true)}>{t('map.fitWidth')}</button>
-    </div>
-    {expanded && children}
   </div>;
 }

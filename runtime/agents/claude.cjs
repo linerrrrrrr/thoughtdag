@@ -48,6 +48,23 @@ function effortsOf(bin) {
   return effortsPromise;
 }
 
+// Older binaries may not expose JSON auth status. Keep discovery usable in that case.
+function accountOf(bin) {
+  return new Promise(resolve => {
+    execFile(bin, ['auth', 'status'], { env: childEnv(), timeout: 4000, maxBuffer: 1 << 17, windowsHide: true }, (_err, stdout) => {
+      try {
+        const info = JSON.parse(stdout);
+        if (info.loggedIn === false || info.authMethod === 'none') return resolve({ kind: 'signedOut' });
+        if (['claude.ai', 'oauth_token'].includes(info.authMethod)) {
+          return resolve({ kind: 'account', service: 'Claude', plan: info.subscriptionType, email: info.email });
+        }
+        if (['api_key', 'api_key_helper', 'third_party'].includes(info.authMethod)) return resolve({ kind: 'api', service: 'Claude' });
+      } catch { /* No status on this version. */ }
+      resolve(undefined);
+    });
+  });
+}
+
 const MODELS = [
   { provider: 'claude-code', id: 'fable', name: 'Fable', reasoning: true, vision: true },
   { provider: 'claude-code', id: 'opus', name: 'Opus', reasoning: true, vision: true },
@@ -153,8 +170,8 @@ function createClaudeRuntime({ log } = {}) {
       const found = await findClaude();
       const b = found.path;
       if (!b) return { installed: false, models: [], default: null, searched: found.searched, failures: found.failures, ...(found.error ? { error: found.error } : {}) };
-      const [efforts, defaultEffort] = await Promise.all([effortsOf(b), configuredEffort()]);
-      return { installed: true, models: MODELS.map((m) => ({ ...m, efforts, defaultEffort })), default: 'claude/claude-code/opus' };
+      const [efforts, defaultEffort, connection] = await Promise.all([effortsOf(b), configuredEffort(), accountOf(b)]);
+      return { installed: true, connection, models: MODELS.map((m) => ({ ...m, efforts, defaultEffort })), default: 'claude/claude-code/opus' };
     },
 
     async run(req, onEvent) {

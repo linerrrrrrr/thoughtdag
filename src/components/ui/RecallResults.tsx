@@ -7,6 +7,7 @@ import { useStore } from '../../store';
 import { useUiStore } from '../../lib/ui-store';
 import { usesRecall } from '../../lib/context-policy';
 import { useT, fmt } from '../../i18n';
+import RecallSourceMeta from './RecallSourceMeta';
 
 // The answer to "what did we say about X": the dossier of a topic named
 // by the phrase comes first; then the why layer's hits grouped by
@@ -51,11 +52,16 @@ function useHitCards(hits: WhyFindHit[]): Record<string, string> {
 }
 
 /** A list of hits with their two actions; shared by the topic browser and the side panel's related conversations. */
-export function HitCards({ hits, onOpened, extra, cards }: { hits: WhyFindHit[]; onOpened?: () => void; extra?: (h: WhyFindHit) => ReactNode; cards?: Record<string, string> }) {
+export function HitCards({ hits, onOpened, extra, cards, inDetails, grouped }: {
+  hits: WhyFindHit[]; onOpened?: () => void; extra?: (h: WhyFindHit) => ReactNode;
+  cards?: Record<string, string>; inDetails?: boolean; grouped?: boolean;
+}) {
   const t = useT();
   const selectedNodeId = useStore((s) => s.selectedNodeId);
   const [unfolded, setUnfolded] = useState<Record<string, WhyRecalledTurn | 'loading'>>({});
   const [citing, setCiting] = useState<string | null>(null);
+  // A shared date only replaces per-hit dates when every hit belongs to the same day.
+  const showHitDates = grouped && hits.some(h => when(h.at) !== when(hits[0].at));
   const unfold = async (h: WhyFindHit) => {
     const k = keyOf(h);
     if (unfolded[k]) { setUnfolded((u) => { const n = { ...u }; delete n[k]; return n; }); return; }
@@ -72,28 +78,51 @@ export function HitCards({ hits, onOpened, extra, cards }: { hits: WhyFindHit[];
     try { await citeHit(h, selectedNodeId); } finally { setCiting(null); }
   };
   return (
-    <div className="space-y-1">
+    <div className={grouped ? 'border-t border-divider divide-y divide-divider' : inDetails ? 'space-y-2' : 'space-y-1'}>
       {hits.map((h) => {
         const k = keyOf(h);
         const u = unfolded[k];
         const card = cards?.[k];
+        const location = t(h.where === 'Q' ? 'panel.question' : h.where === 'A' ? 'panel.response' : 'panel.materials');
+        const indicator = h.kind === 'memory' ? (u ? <ChevronDown size={11} /> : <ChevronRight size={11} />) : <ExternalLink size={11} />;
         return (
-          <div key={k} className="border border-line rounded-content px-3 py-2 bg-card hover:bg-wash/60 transition-colors" data-recall-hit={h.kind}>
-            <div className="flex items-start gap-2">
-              <button onClick={() => void open(h)} className="flex-1 min-w-0 text-left" aria-expanded={h.kind === 'memory' ? !!u : undefined} data-tooltip={h.kind === 'memory' ? h.file : undefined} data-recall-open>
-                <div className="text-control text-ink break-words">{card ?? <><span className="text-ink-faint">{h.where}: </span>{h.snippet}</>}</div>
-                <div className="text-control text-ink-faint font-mono flex items-center gap-1.5 flex-wrap mt-0.5">
+          <div key={k} className={grouped
+            ? 'px-section-gap pt-related pb-section-gap hover:bg-wash'
+            : `border border-line rounded-content px-3 bg-card hover:bg-wash/60 transition-colors ${inDetails ? 'pt-1 pb-3' : 'py-2'}`} data-recall-hit={h.kind}>
+            <div className={inDetails ? 'focus-material-entry' : 'flex items-start gap-2'}>
+              <button type="button" onClick={() => void open(h)} className={`flex-1 min-w-0 text-left ${grouped ? 'grid gap-control-gap pt-[5px] wrap-anywhere' : ''}`}
+                aria-expanded={h.kind === 'memory' ? !!u : undefined} data-tooltip={h.kind === 'memory' ? h.file : undefined} data-recall-open>
+                <div className={`text-control text-ink ${grouped ? '[&:lang(zh)]:[text-autospace:normal]' : 'break-words'}`}>
+                  {!grouped && card == null && (inDetails
+                    ? <span className="text-meta text-ink-faint mr-1.5">{location}</span>
+                    : <span className="text-ink-faint">{h.where}: </span>)}
+                  {card ?? h.snippet}
+                </div>
+                {grouped ? (
+                  <span className="flex flex-wrap items-center gap-related text-meta text-ink-faint">
+                    <span>{location}</span>
+                    <span className="font-mono">#{h.turn}</span>
+                    {showHitDates && h.at && <time dateTime={when(h.at)}>{when(h.at)}</time>}
+                    {indicator}
+                  </span>
+                ) : inDetails ? (
+                  <RecallSourceMeta runner={h.runner} at={h.at} origin={`${h.title} · #${h.turn}`}>
+                    {extra?.(h)}
+                    {indicator}
+                  </RecallSourceMeta>
+                ) : <div className="text-control text-ink-faint font-mono flex items-center gap-1.5 flex-wrap mt-0.5">
                   <span className="border border-line rounded-tag px-1 py-px">{h.runner}</span>
                   <span>#{h.turn}</span>
                   {h.at && <span>{when(h.at)}</span>}
                   {extra?.(h)}
-                  {h.kind === 'memory' ? (u ? <ChevronDown size={11} /> : <ChevronRight size={11} />) : <ExternalLink size={11} />}
-                </div>
+                  {indicator}
+                </div>}
               </button>
               <button
+                type="button"
                 onClick={() => void cite(h)}
                 disabled={citing === k}
-                className="shrink-0 flex items-center gap-1 text-control text-accent hover:bg-accent/10 px-2 py-1 rounded-tag transition-colors disabled:opacity-50"
+                className={`shrink-0 flex items-center gap-1 text-control text-accent hover:bg-accent/10 px-2 py-1 rounded-tag transition-colors disabled:opacity-50 ${grouped ? 'min-h-control-size' : ''}`}
                 data-recall-cite
               >
                 {citing === k ? <Loader2 size={11} className="animate-spin" /> : <Quote size={11} strokeWidth={1.75} />} {t('recall.cite')}
@@ -172,36 +201,45 @@ export default function RecallResults({ phrase, onOpened, dossiers, onOpenDossie
           ))}
         </div>
       )}
-      <div className="flex items-center gap-3 text-control text-ink-faint px-1 pb-1.5">
+      <div className="flex flex-wrap items-center gap-x-section-gap gap-y-control-gap text-control text-ink-faint px-1 pb-1.5">
         {busy ? <span className="flex items-center gap-1.5"><Loader2 size={11} className="animate-spin" /> {t('recall.searching')}</span>
-          : result ? <><span data-recall-summary>{fmt(t('recall.groupSummary'), { s: groups.length, n: result.turns })}</span><span>{t('recall.groupedHint')}</span></> : null}
+          : result ? <><span className="font-medium text-ink-muted" data-recall-summary>{fmt(t('recall.groupSummary'), { s: groups.length, n: result.turns })}</span><span>{t('recall.groupedHint')}</span></> : null}
         {error && <span className="text-danger">{error}</span>}
       </div>
       {result && result.hits.length === 0 && !busy && (
         <p className="text-control text-ink-faint italic px-1 py-2" data-recall-none>{t('recall.none')}</p>
       )}
-      <div className="space-y-1.5 max-w-[720px]">
+      <div className="space-y-related max-w-[720px]">
         {groups.map((g) => {
           const open = !!expanded[g.session];
+          const Arrow = open ? ChevronDown : ChevronRight;
           const lead = cards[keyOf(g.hits[0])];
           return (
             <div key={g.session} className="border border-line rounded-content bg-card overflow-hidden" data-recall-group={g.kind}>
-              <div data-cursor="action" className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] gap-2.5 items-center px-3 py-2 hover:bg-wash/60" onClick={() => setExpanded((e) => ({ ...e, [g.session]: !open }))} data-recall-group-head>
-                <span className="text-control font-mono text-ink-faint border border-line rounded-tag px-1 py-px">{g.kind === 'memory' ? 'memory' : g.runner}</span>
-                <div className="min-w-0">
-                  <div className="text-control font-medium text-ink truncate">{g.title}</div>
-                  <div className="text-control text-ink-muted truncate">{lead ?? g.hits[0].snippet}</div>
-                </div>
-                <span className="text-meta font-mono text-ink-faint whitespace-nowrap">{g.hits.length} · {when(g.at)}</span>
-                {g.kind === 'turn' ? (
-                  <button onClick={async (e) => { e.stopPropagation(); if (await openHit(g.hits[0])) onOpened?.(); }} className="text-control text-accent hover:bg-accent/10 px-2 py-1 rounded-tag" data-recall-group-open>{t('recall.openSession')}</button>
-                ) : <span className="w-8" />}
+              <div className={`grid grid-cols-[13px_minmax(0,1fr)_auto] gap-x-related px-section-gap pt-related pb-section-gap hover:bg-wash ${open ? 'bg-panel-head' : ''}`}>
+                <button type="button" className="col-span-full row-start-1 grid grid-cols-subgrid items-center gap-y-control-gap text-left"
+                  data-recall-group-head data-tooltip={g.title} data-tooltip-overflow aria-expanded={open}
+                  onClick={() => setExpanded((prev) => ({ ...prev, [g.session]: !prev[g.session] }))}>
+                  <Arrow size={13} strokeWidth={1.75} className="text-ink-faint" aria-hidden="true" />
+                  <span className="min-h-control-size flex items-center min-w-0">
+                    <span className="text-control text-ink font-semibold truncate">{g.title}</span>
+                  </span>
+                  {!open && <span className="col-start-2 col-end-4 mb-control-gap text-control text-ink-muted wrap-anywhere [&:lang(zh)]:[text-autospace:normal]">{lead ?? g.hits[0].snippet}</span>}
+                  <div className="col-start-2 col-end-4 min-w-0 [&_[data-recall-source-tag]]:bg-card [&_[data-recall-source-tag]]:text-ink-muted">
+                    <RecallSourceMeta runner={g.runner} at={g.at}>
+                      {g.kind === 'memory' && <span>{t('memory.managerTitle')}</span>}
+                      <span>{fmt(t(g.hits.length === 1 ? 'recall.oneMatch' : 'recall.matches'), { n: g.hits.length })}</span>
+                    </RecallSourceMeta>
+                  </div>
+                </button>
+                {g.kind === 'turn' && (
+                  <button type="button" onClick={async () => { if (await openHit(g.hits[0])) onOpened?.(); }}
+                    className="relative col-start-3 row-start-1 self-start min-h-control-size min-w-control-size text-control text-accent hover:bg-accent/10 px-related rounded-control" data-recall-group-open>
+                    {t('recall.openSession')}
+                  </button>
+                )}
               </div>
-              {open && (
-                <div className="border-t border-line px-3 py-2 bg-surface">
-                  <HitCards hits={g.hits} onOpened={onOpened} cards={cards} />
-                </div>
-              )}
+              {open && <HitCards grouped hits={g.hits} onOpened={onOpened} cards={cards} />}
             </div>
           );
         })}

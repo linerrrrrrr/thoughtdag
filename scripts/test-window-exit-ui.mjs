@@ -145,6 +145,19 @@ try {
   });
   assert.ok(dialogFits, 'The dialog and its actions fit a narrow viewport');
   await page.screenshot({ path: output + '/browser-en-narrow.png' });
+  const download = row('Research canvas').getByRole('button', { name: 'Export draft of ' + name });
+  await download.hover();
+  const hint = page.getByRole('tooltip');
+  await hint.waitFor({ timeout: 3000 });
+  assert.equal(await hint.innerText(), 'Download file');
+  assert.ok(await hint.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    // Probe the painted stack without permanently changing pointer behavior.
+    el.style.pointerEvents = 'auto';
+    const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    el.style.removeProperty('pointer-events');
+    return top === el;
+  }), 'The draft action hint is visible above the exit dialog');
   await review('Research canvas').click();
   await exit.waitFor({ state: 'detached' });
   await page.locator('[data-settings-panel]').waitFor({ state: 'detached' });

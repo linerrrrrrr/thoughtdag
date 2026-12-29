@@ -656,8 +656,10 @@ export default function FunctionCurveEditor({
         {editing ? <>
           <button type="button" className="function-curve-editor__quiet" onClick={editing.onReset}
             data-function-reset disabled={!!activePoint}>{labels.resetFunction}</button>
-          <button type="button" data-editor-action="cancel" disabled={!view.canRevert || !!activePoint} onClick={editing.onRevert}>{labels.revert}</button>
-          <button type="button" data-editor-action="save" disabled={!view.canApply || !!activePoint} onClick={editing.onApply}>{labels.apply}</button>
+          <div data-action-pair>
+            <button type="button" data-editor-action="cancel" disabled={!view.canRevert || !!activePoint} onClick={editing.onRevert}>{labels.revert}</button>
+            <button type="button" data-editor-action="save" disabled={!view.canApply || !!activePoint} onClick={editing.onApply}>{labels.apply}</button>
+          </div>
         </> : footerAction}
       </div>
     </footer>

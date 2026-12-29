@@ -95,7 +95,7 @@ const SEGMENTS: Segment[] = [
     title: ['材料不连线', '就不进上下文'],
     subtitle: '论文、笔记和引用也能进入画布。没有连线的材料，不会被偷偷塞进提示词。',
     seconds: 7.02907,
-    proof: '圈选原文 · 就地提问 · 页码随答案回到画布',
+    proof: '选中原文 · 摘到画布 · 点击页码返回原文',
     footage: { file: 'scene1-zh.mp4', startFrom: 20, playbackRate: 0.72, crop: 'left' },
   },
   {

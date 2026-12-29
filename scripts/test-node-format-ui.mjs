@@ -115,7 +115,7 @@ const enclose = async (id, padding = 14) => {
 };
 const commit = async (name, value) => { await expandInspector(); await field(name).fill(String(value)); await field(name).press('Enter'); await page.waitForTimeout(100); };
 const blur = () => page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-const assertPanelFits = async ({ allowLabelWrap = false } = {}) => {
+const assertPanelFits = async () => {
   await page.waitForFunction(() => {
     const box = document.querySelector('[data-selection-properties]')?.getBoundingClientRect();
     return box && box.x >= 0 && box.y >= 0 && box.right <= innerWidth + 1 && box.bottom <= innerHeight + 1;
@@ -133,18 +133,21 @@ const assertPanelFits = async ({ allowLabelWrap = false } = {}) => {
       return { top: box.top, bottom: box.bottom, left: box.left, right: box.right, width: box.width,
         overflow: control.scrollWidth - control.clientWidth };
     }));
-  assert.equal(actions.length, 3);
-  const [lock, ratio, fit] = actions;
-  assert.ok(lock.bottom < Math.min(ratio.top, fit.top), 'The ratio lock has its own row above both size buttons');
+  assert.equal(actions.length, 4);
+  const [lock, golden, paired, fit] = actions;
+  assert.deepEqual(await page.locator('[data-node-format-golden-ratio]').allTextContents(), ['1.618', '1.236']);
+  assert.ok(lock.bottom < Math.min(golden.top, paired.top, fit.top), 'The ratio lock has its own row above all size buttons');
   const fieldRight = await field('height').evaluate(input => input.closest('[data-editor-frame]').getBoundingClientRect().right);
-  closeTo(ratio.left, lock.left, 'The first button aligns with the left edge of the lock');
-  closeTo(fit.right, fieldRight, 'The second button aligns with the right edge of the dimensions');
-  closeTo(ratio.top, fit.top, 'Both buttons start on the same row');
-  closeTo(ratio.bottom, fit.bottom, 'Both buttons have the same height');
-  assert.ok(fit.left > ratio.right, 'A gap separates the two actions');
-  closeTo(fit.width, ratio.width * 1.25, 'The two size actions fill the row in a 4:5 ratio');
+  closeTo(golden.left, lock.left, 'The first button aligns with the left edge of the lock');
+  closeTo(fit.right, fieldRight, 'Fit aligns with the right edge of the dimensions');
+  for (const ratio of [golden, paired]) {
+    closeTo(ratio.top, fit.top, 'All size buttons start on the same row');
+    closeTo(ratio.bottom, fit.bottom, 'All size buttons have the same height');
+    closeTo(ratio.width, fit.width * 1.25, 'Size actions fill the row in a 5:5:4 ratio');
+  }
+  assert.ok(paired.left > golden.right && fit.left > paired.right, 'Gaps separate the three actions');
   await assertControlLayout(page.locator('[data-node-format-geometry]'), 'Size actions',
-    { selector: buttons, singleRow: allowLabelWrap ? undefined : buttons });
+    { selector: buttons, singleRow: buttons });
   assert.ok(actions.every(action => action.overflow <= 0), 'No size control clips its label');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'No horizontal page overflow');
 };
@@ -518,7 +521,7 @@ try {
   await screenshot('english-multi');
   await screenshot('english-content');
   await page.setViewportSize({ width: 210, height: 844 });
-  await assertPanelFits({ allowLabelWrap: true });
+  await assertPanelFits();
   await page.setViewportSize({ width: 1600, height: 1000 });
   await openSettingsSection(page, 'general');
   await page.locator('[data-menu-language]').getByRole('button', { name: '中文', exact: true }).click();

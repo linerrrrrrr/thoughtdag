@@ -55,8 +55,8 @@ try {
       builder.onLoad({ filter: /.*/, namespace: 'stub' }, args => ({ contents: stubs[args.path], loader: 'js' }));
     } }],
   });
-  const { applySelectionGeometry: apply, createResizeGesture, effectiveNodeGeometry, nodeMaximumHeight, resizeSelectionBy,
-    resizeFromEdge, restoreResizeGeometry, resizeEdges, newNodeWidth, registerNodeContentHeightMeasure,
+  const { applySelectionGeometry: apply, createResizeGesture, effectiveNodeGeometry, nextRatioOrientation, nodeMaximumHeight, resizeSelectionBy,
+    resizeFromEdge, restoreResizeGeometry, resizeEdges, newQuestionWidth, registerNodeContentHeightMeasure,
     measureConversationContentHeight, contentHeightKey, repeatsNodeMeasurements, onlyObservedDimensions, editedNodesChanged, makeStore } = await import(pathToFileURL(bundle).href);
   const node = (id, width = 600, height = 300, data = {}, x = 0, y = 0) => ({ id, type: 'thought', position: { x, y }, width, height, data: {
     question: id, response: 'answer', responses: ['answer'], responseIndex: 0,
@@ -65,11 +65,71 @@ try {
   } });
   const sizes = nodes => nodes.map(({ width, height }) => [width, height]);
 
-  test('topics resize their insets without inheriting material heights or affecting blank Markdown widths', () => {
+  test('folds respect zoom and explicit detail locks without moving descendants or overwriting fit', () => {
+    for (const tier of ['work', 'map', 'glyph']) for (const detailLevel of [undefined, 'summary', 'compact', 'full']) {
+      for (const isCollapsed of [false, true]) for (const stepKind of [undefined, 'todo']) {
+        const store = makeStore();
+        const source = node('a', 600, 500, { isCollapsed, detailLevel, stepKind, fitContentHeight: true,
+          heightBeforeFit: { height: 420, lockAspectRatio: true }, overviewResizeHeight: 115 });
+        source.height = undefined;
+        source.measured = { width: 600, height: 843.75 };
+        const child = node('b', 480, 240, {}, 240, 950);
+        const nodes = [source, child], edges = [{ id: 'ab', source: 'a', target: 'b', data: {} }];
+        store.setState({ nodes, edges, history: [{ nodes, edges }], historyIndex: 0 });
+        const auto = !detailLevel && tier === 'work';
+        const initial = auto ? isCollapsed : detailLevel !== 'full';
+        const toggle = store.getState().toggleCollapse;
+        toggle('a', { tier, collapsed: initial });
+        assert.equal(store.getState().nodes, nodes, 'Dismissing a temporary editor never reverses its new state');
+        toggle('a', { tier });
+        const [next, other] = store.getState().nodes;
+        const change = auto ? { isCollapsed: !initial } : { detailLevel: initial ? 'full' : 'summary' };
+        assert.deepEqual(next, { ...source, data: { ...source.data, ...change } });
+        assert.equal(other, child);
+        assert.equal(store.getState().historyIndex, 1);
+        const reading = ({ data }) => [data.isCollapsed, data.detailLevel, data.fitContentHeight, data.heightBeforeFit, data.overviewResizeHeight];
+        store.getState().undo();
+        assert.deepEqual(reading(store.getState().nodes[0]), reading(source));
+        store.getState().redo();
+        assert.deepEqual(reading(store.getState().nodes[0]), reading(next));
+      }
+    }
+  });
+  test('folding while streaming restores the reading state and retains the latest answer after settlement', () => {
+    const store = makeStore();
+    const nodes = [node('a', 600, 380, { isLoading: true })], edges = [];
+    store.setState({ nodes, edges, history: [{ nodes, edges }], historyIndex: 0 });
+    store.getState().toggleCollapse('a');
+    const stream = store.getState().nodes[0];
+    store.setState({ nodes: [{ ...stream, data: { ...stream.data, response: 'new text' } }] });
+    store.getState().undo();
+    assert.equal(store.getState().nodes[0].data.isCollapsed, false);
+    assert.equal(store.getState().nodes[0].data.response, 'new text');
+    store.getState().redo();
+    const live = store.getState().nodes[0];
+    assert.equal(live.data.isCollapsed, true);
+    store.setState({ nodes: [{ ...live, data: { ...live.data, isLoading: false, response: 'done', responses: ['done'] } }] });
+    store.getState().settleNode('a');
+    store.getState().undo();
+    assert.equal(store.getState().nodes[0].data.isCollapsed, false);
+    assert.equal(store.getState().nodes[0].data.response, 'done');
+    store.getState().redo();
+    assert.equal(store.getState().nodes[0].data.isCollapsed, true);
+  });
+  test('nodes without a body toggle and pending approvals ignore collapse commands', () => {
+    const store = makeStore();
+    const nodes = [node('approval', 500, 300, { isLoading: true, pendingApprovals: [{ id: 'pending' }] }),
+      ...['frame', 'python', 'file', 'link', 'markdown'].map(stepKind => node(stepKind, 500, 300, { stepKind }))];
+    store.setState({ nodes, edges: [] });
+    for (const n of nodes) store.getState().toggleCollapse(n.id);
+    assert.equal(store.getState().nodes, nodes);
+    assert.equal(store.getState().historyIndex, 0);
+  });
+
+  test('topics resize their insets without inheriting material heights', () => {
     const topic = { ...node('topic', 160, 120, { stepKind: 'markdown', mindMap: { color: '#123456' } }),
       height: undefined, measured: { width: 160, height: 43 } };
     const card = node('card', 560, 240, { stepKind: 'markdown' });
-    assert.equal(newNodeWidth([topic, card], 'markdown'), 560);
     const [tall, other] = apply([topic, card], ['topic', 'card'], { height: 100 });
     assert.equal(tall.height, undefined);
     assert.equal(tall.data.mindMap.paddingY, 12);
@@ -95,6 +155,31 @@ try {
     }
     state = bottom.project(state, live, 0, -2, { x: 0, y: -2 });
     assert.equal(state.get(topic.id).node.data.mindMap.paddingY, 11);
+  });
+
+  test('topic pages resize from corners, preserve manual height across width changes and return to fit', () => {
+    const topic = { ...node('topic', 360, 250, { stepKind: 'markdown',
+      mindMap: { color: '#123456', body: 'A long note', paddingY: 7 } }), height: undefined,
+      measured: { width: 360, height: 250 } };
+    const [pinned] = apply([topic], ['topic'], { height: 250 });
+    assert.equal(pinned.data.mindMap.canvasHeight, 250, 'Entering the natural height explicitly pins it');
+    const drag = createResizeGesture([topic], 'bottom');
+    const raised = drag.advance([topic], 0, 30);
+    assert.equal(drag.advance(raised, 0, -30)[0].data.mindMap.canvasHeight, undefined);
+    const [smaller] = createResizeGesture([topic], 'top-left').advance([topic], 65, 100);
+    assert.equal(smaller.width, 295);
+    assert.equal(smaller.height, undefined);
+    assert.equal(smaller.data.mindMap.paddingY, 7);
+    assert.equal(smaller.data.mindMap.canvasHeight, 150);
+    assert.deepEqual(smaller.position, { x: 65, y: 100 });
+    const [wide] = apply([smaller], ['topic'], { width: 700 });
+    assert.equal(wide.data.mindMap.canvasHeight, 150);
+    const [tall] = apply([wide], ['topic'], { height: 800 });
+    assert.equal(tall.data.mindMap.canvasHeight, 800);
+    const [auto] = apply([tall], ['topic'], { autoHeight: true });
+    assert.equal(auto.width, 700);
+    assert.equal(auto.data.mindMap.canvasHeight, undefined);
+    assert.equal(auto.data.mindMap.body, 'A long note');
   });
 
   test('repeated content limits do not schedule another persisted write', () => {
@@ -196,45 +281,19 @@ try {
     assert.equal(store.getState().nodes[0].measured.height, 481);
   });
 
-  test('blank cards average only their own kind across the canvas, including offscreen cards', () => {
-    const frame = node('frame', 3000, 1000, { stepKind: 'frame' });
-    const cards = [node('far', 1300, 300, {}, 20000), frame, node('material', 401, 300, { stepKind: 'file' }),
-      node('middle', 608), node('near', 450.5)];
-    assert.equal(newNodeWidth([]), 700);
-    assert.equal(newNodeWidth([frame]), 700);
-    assert.equal(newNodeWidth(cards), (1300 + 608 + 450.5) / 3);
-    assert.equal(newNodeWidth(cards, 'file'), 401);
-    assert.equal(newNodeWidth(cards, 'markdown'), 700);
-    assert.equal(newNodeWidth(cards.slice(1, 3)), 700);
-    assert.deepEqual(cards.map(card => card.id), ['far', 'frame', 'material', 'middle', 'near']);
+  test('independent questions start at 800 and follow-ups match the source without clamping', () => {
+    assert.equal(newQuestionWidth(), 800);
+    assert.equal(newQuestionWidth(node('wide', 1300)), 1300);
+    assert.equal(newQuestionWidth(node('narrow', 250.5, 300, { stepKind: 'file' })), 250.5);
   });
-  test('ordinary questions keep inherited narrow widths and do not mix with condensed turns', () => {
-    const cards = [node('question', 220), node('condensed', 800, 300, { condensedFrom: ['a', 'b'] })];
-    assert.equal(newNodeWidth(cards), 220);
-    assert.equal(newNodeWidth(cards, 'distill'), 800);
-  });
-  test('legacy cards contribute saved, style, or measured widths in working canvas units', () => {
+  test('follow-ups resolve legacy saved, style, or measured widths in working canvas units', () => {
     const saved = { ...node('saved', 810), style: { width: '710px' }, measured: { width: 470 } };
     const style = { ...saved, width: undefined };
     const measured = { ...style, style: undefined };
-    assert.equal(newNodeWidth([saved]), 810);
-    assert.equal(newNodeWidth([style]), 710);
-    assert.equal(newNodeWidth([measured]), 470);
-    assert.equal(newNodeWidth([{ ...measured, width: NaN, style: { width: 'auto' }, measured: { width: 0 } }]), 520);
-    assert.equal(newNodeWidth([node('old-note', 290, 300, { stepKind: 'markdown' }),
-      node('note', 600, 300, { stepKind: 'markdown' })], 'markdown'), 445);
-  });
-  test('each material and runnable kind samples its own widths', () => {
-    const materials = ['markdown', 'link', 'file'];
-    const kinds = [...materials, 'python', 'cli', 'notebook-cell'];
-    const cards = kinds.map((stepKind, i) => node(stepKind, 400 + i * 30, 300, { stepKind }));
-    for (const card of cards) assert.equal(newNodeWidth(cards, card.data.stepKind), card.width);
-    for (const kind of [undefined, ...kinds]) {
-      assert.equal(newNodeWidth([node('wide', 1400, 300, { stepKind: kind })], kind), 1400);
-    }
-    for (const stepKind of kinds) {
-      assert.equal(newNodeWidth([node('narrow', 185.5, 300, { stepKind })], stepKind), materials.includes(stepKind) ? 185.5 : 360);
-    }
+    assert.equal(newQuestionWidth(saved), 810);
+    assert.equal(newQuestionWidth(style), 710);
+    assert.equal(newQuestionWidth(measured), 470);
+    assert.equal(newQuestionWidth({ ...measured, width: NaN, style: { width: 'auto' }, measured: { width: 0 } }), 520);
   });
 
   test('left-edge drags follow reversals immediately and keep the right edges fixed', () => {
@@ -425,6 +484,7 @@ try {
     const answer = { querySelector: () => answerContent };
     const split = { offsetHeight: 600, querySelector: selector => selector.includes('question') ? question : selector.includes('answer') ? answer : { offsetHeight: 12 } };
     const root = { isConnected: true, dataset: { nodeDetailLevel: 'full' }, style,
+      hasAttribute(name) { return name === 'data-short-reading' && 'shortReading' in this.dataset; },
       get offsetWidth() { return parseFloat(style.width); }, offsetHeight: 800,
       querySelector: selector => selector.includes('split=') ? split : null };
     assert.equal(measureConversationContentHeight(root), 413);
@@ -432,8 +492,16 @@ try {
     assert.equal(measureConversationContentHeight(root), 413);
     assert.equal(measureConversationContentHeight(root, 300), 613);
     assert.equal(style.width, '600px');
+    root.dataset.shortReading = '';
+    style.height = '348px';
+    assert.equal(measureConversationContentHeight(root, 300), 613);
+    assert.equal(style.height, '348px');
+    assert.equal(style.width, '600px');
+    assert.equal('measureContentHeight' in root.dataset, false);
     split.offsetHeight = 0;
     assert.equal(measureConversationContentHeight(root), undefined, 'A transient unlaid-out split cannot define a content ceiling');
+    assert.equal(style.height, '348px');
+    assert.equal('measureContentHeight' in root.dataset, false);
     split.offsetHeight = 600;
     root.dataset.nodeDetailLevel = 'summary';
     assert.equal(measureConversationContentHeight(root), undefined);
@@ -557,25 +625,46 @@ try {
     const locked = apply(nodes, ['a'], { lockAspectRatio: true })[0];
     assert.equal(locked.data.fitContentHeight, undefined);
     assert.equal(locked.height, 720);
+    assert.equal(apply([{ ...fitted, measured: { width: 640, height: 174 } }], ['a'], { lockAspectRatio: true })[0].height, 240);
     assert.equal(locked.data.lockAspectRatio, true);
     assert.equal(apply(nodes, ['a'], { autoHeight: true })[0].data.fitContentHeight, undefined);
   });
-  test('golden ratio uses each saved width, respects minimum heights and leaves frames alone', () => {
-    const nodes = [node('a', 800, 300, { lockAspectRatio: true }), node('b', 600, 380, { stepKind: 'python' }),
-      node('m', 80, 250, { stepKind: 'markdown' }), node('f', 800, 600, { stepKind: 'frame' })];
-    const ids = nodes.map(n => n.id);
-    const preset = { heightPreset: 'goldenRatio' };
-    const next = apply(nodes, ids, preset);
-    assert.deepEqual(next.map(n => n.width), nodes.map(n => n.width));
-    assert.deepEqual(next.map(n => n.position), nodes.map(n => n.position));
-    assert.equal(next[0].data.lockAspectRatio, true);
-    for (const n of next.slice(0, 2)) assert.ok(Math.abs(n.width / n.height - (1 + Math.sqrt(5)) / 2) < 1e-10);
-    assert.equal(next[2].height, 120);
-    assert.equal(next[3], nodes[3]);
-    assert.equal(apply(next, ids, preset), next);
-    const resized = apply(next, ['a'], { width: 680 });
-    assert.equal(resized[0].height, next[0].height * .85);
-  });
+  for (const [heightPreset, expectedRatio] of [['goldenRatio', (1 + Math.sqrt(5)) / 2], ['pairedGoldenRatio', Math.sqrt(5) - 1]]) {
+    for (const orientation of ['portrait', 'landscape']) test(`${heightPreset} ${orientation} uses each saved width, respects minimum heights and leaves frames alone`, () => {
+      const nodes = [node('a', 800, 300, { lockAspectRatio: true }), node('b', 600, 380, { stepKind: 'python' }),
+        node('m', 60, 250, { stepKind: 'markdown' }), node('f', 800, 600, { stepKind: 'frame' })];
+      const ids = nodes.map(n => n.id);
+      const preset = { heightPreset, orientation };
+      const next = apply(nodes, ids, preset);
+      assert.deepEqual(next.map(n => n.width), nodes.map(n => n.width));
+      assert.deepEqual(next.map(n => n.position), nodes.map(n => n.position));
+      assert.equal(next[0].data.lockAspectRatio, true);
+      for (const n of next.slice(0, 2)) {
+        const ratio = orientation === 'portrait' ? n.height / n.width : n.width / n.height;
+        assert.ok(Math.abs(ratio - expectedRatio) < 1e-10);
+      }
+      assert.equal(next[2].height, 120);
+      assert.equal(next[3], nodes[3]);
+      assert.equal(apply(next, ids, preset), next);
+      const resized = apply(next, ['a'], { width: 680 });
+      assert.equal(resized[0].height, next[0].height * .85);
+    });
+    test(`${heightPreset} toggles the selection as a group using fixed sizes, including rounded and minimum heights`, () => {
+      const nodes = [node('a', 700, Number((700 / expectedRatio).toFixed(2))), node('b', 360, 320)];
+      const ids = nodes.map(n => n.id);
+      const direction = selection => nextRatioOrientation(selection, heightPreset);
+      assert.equal(direction([nodes[0]]), 'portrait');
+      assert.equal(direction(nodes), 'landscape');
+      const wide = apply(nodes, ids, { heightPreset, orientation: direction(nodes) });
+      assert.equal(direction(wide), 'portrait');
+      const tall = apply(wide, ids, { heightPreset, orientation: direction(wide) });
+      assert.equal(direction(tall), 'landscape');
+      assert.deepEqual(sizes(apply(tall, ids, { heightPreset, orientation: direction(tall) })), sizes(wide));
+      const auto = { ...wide[0], height: undefined, measured: { height: wide[0].height } };
+      assert.equal(direction([auto]), 'landscape');
+      assert.equal(direction(apply(wide, ids, { heightPreset: 'toggleFit' })), 'landscape');
+    });
+  }
   test('mixed fits retain individual return heights, automatic sizing and live content across serialization', () => {
     const toggle = { heightPreset: 'toggleFit' };
     const first = { ...node('a', 620, 345, { lockAspectRatio: true, keepOverviewHeight: true,
@@ -614,7 +703,7 @@ try {
     assert.equal(apply(apply(shorter, ['a'], toggle), ['a'], toggle)[0].height, 700);
     const cancelled = restoreResizeGeometry(shorter[0], measured[0]);
     assert.equal(apply([cancelled], ['a'], toggle)[0].height, 320);
-    for (const patch of [{ height: 400 }, { lockAspectRatio: true }, { heightPreset: 'goldenRatio' }]) {
+    for (const patch of [{ height: 400 }, { lockAspectRatio: true }, { heightPreset: 'goldenRatio', orientation: 'portrait' }]) {
       const fixed = apply(measured, ['a'], patch)[0];
       assert.equal(fixed.data.fitContentHeight, undefined);
       assert.equal(fixed.data.heightBeforeFit, undefined);

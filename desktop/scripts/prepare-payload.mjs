@@ -22,6 +22,7 @@ const SERVER_DEPS = [
   'jose',
   'proper-lockfile',
   'eventsource-parser',
+  '@microsoft/copilot-sdk',
   'ai',
   'zod',
   'zhipu-ai-provider',
@@ -50,6 +51,13 @@ for (const name of SERVER_DEPS) {
   }
 }
 
+// The Windows and Linux installers target x64. Pin the SDK and its single
+// matching host explicitly because the payload omits optional dependencies.
+// Mac shares one payload for two builds. Attach the matching host in afterPack.
+const sdkPlatform = process.platform === 'win32' ? 'win32-x64' : process.platform === 'linux' ? 'linux-x64' : null;
+const sdkRuntime = sdkPlatform && '@microsoft/copilot-sdk-' + sdkPlatform;
+if (sdkRuntime) dependencies[sdkRuntime] = dependencies['@microsoft/copilot-sdk'];
+
 // An installed copy can start with browser storage. A local checkout's disk-only
 // preference must not become a requirement for every installation it packages.
 await ensureSourceBuild({
@@ -67,7 +75,7 @@ await ensureSourceBuild({
   },
 });
 cpSync(path.join(root, 'server.mjs'), path.join(payload, 'server.mjs'));
-// the shared agent runtime (Pi today), used by the shell's main process
+// Shared agent runtimes used by the main process and the local server.
 cpSync(path.join(root, 'runtime'), path.join(payload, 'runtime'), { recursive: true });
 // the one-command handoff files the app can install into agents
 mkdirSync(path.join(payload, 'commands'), { recursive: true });
@@ -92,10 +100,11 @@ execSync('npm install --omit=dev --omit=optional --ignore-scripts --no-audit --n
 // absolute or dangling links (npm sometimes writes absolute ones) would
 // point outside the .app, so they must not survive either. Plain fs
 // walking, because this also runs on the Windows builder.
+const sdkHost = sdkRuntime && path.join(payload, 'node_modules', sdkRuntime, 'prebuilds', sdkPlatform, 'runtime.node');
 const pruneUnsafe = (dir) => {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const fp = path.join(dir, e.name);
-    if (e.name.endsWith('.node')) throw new Error('Native binary in desktop payload: ' + fp);
+    if (e.name.endsWith('.node') && fp !== sdkHost) throw new Error('Native binary in desktop payload: ' + fp);
     if (e.isSymbolicLink()) {
       let ok = !path.isAbsolute(readlinkSync(fp));
       if (ok) { try { statSync(fp); } catch { ok = false; } }

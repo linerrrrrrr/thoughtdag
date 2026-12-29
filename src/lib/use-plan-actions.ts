@@ -2,13 +2,13 @@ import { useState } from 'react';
 import { fmt, t } from '../i18n';
 import { API_BASE } from './constants';
 import { planAccountLabel } from '../../runtime/api-model-sources.mjs';
-import { PLAN_USAGE_URL, planMessage } from './plan-chat';
+import { planUsage, planMessage } from './plan-chat';
 import { storedProviders, pushProviders } from './runtime-providers';
 import { confirmDialog, toast } from './ui-store';
 import { setModelsCache } from './use-models';
 
-type Attempt = { ticket: string; url: string };
-type Result = { status: 'waiting' | 'connected' | 'failed'; error?: string; first?: boolean };
+type Attempt = { ticket: string; url: string; userCode?: string };
+type Result = { status: 'waiting' | 'connected' | 'failed'; id?: string; error?: string; first?: boolean };
 
 async function command<T>(action: string, body: object): Promise<T> {
   const response = await fetch(API_BASE + '/api/plan-chat/' + action, {
@@ -36,14 +36,15 @@ export function usePlanActions() {
     setModelsCache(await pushProviders(storedProviders()));
   }
 
-  async function signIn(id?: string) {
-    const next = await command<Attempt>('start', { id });
+  async function signIn(id?: string, onConnected?: (id: string) => void, service?: 'copilot') {
+    const next = await command<Attempt>('start', { id, service });
     const url = new URL(next.url);
-    if (url.origin !== 'http://127.0.0.1:' + url.port || url.pathname !== '/open/' + next.ticket) {
+    if (next.userCode ? url.href !== 'https://github.com/login/device'
+      : url.origin !== 'http://127.0.0.1:' + url.port || url.pathname !== '/open/' + next.ticket) {
       throw new Error(t('plan.unavailable'));
     }
     setAttempt(next);
-    window.open(next.url, '_blank', 'noopener,noreferrer');
+    if (!next.userCode) window.open(next.url, '_blank', 'noopener,noreferrer');
     for (;;) {
       await new Promise(resolve => setTimeout(resolve, 1200));
       const result = await command<Result>('poll', { ticket: next.ticket });
@@ -52,12 +53,13 @@ export function usePlanActions() {
       if (result.status !== 'connected') throw new Error(planMessage(result.error));
       setAttempt(undefined);
       await refresh();
+      if (result.id) onConnected?.(result.id);
       if (result.first) {
         const manage = await confirmDialog({
           title: t('plan.connected'), message: t('plan.welcome'), initialFocus: 'cancel',
           cancelLabel: t('tutorial.close'), confirmLabel: t('plan.usage'),
         });
-        if (manage) window.open(PLAN_USAGE_URL, '_blank', 'noopener,noreferrer');
+        if (manage) window.open(planUsage(result.id), '_blank', 'noopener,noreferrer');
       } else toast('success', t('plan.connected'));
       return;
     }
@@ -76,7 +78,7 @@ export function usePlanActions() {
 
   return {
     busy, attempt,
-    signIn: (id?: string) => run(() => signIn(id)),
+    signIn: (id?: string, onConnected?: (id: string) => void, service?: 'copilot') => run(() => signIn(id, onConnected, service)),
     signOut: (id: string) => run(() => signOut(id)),
     retry: () => run(refresh),
     cancel: () => attempt && command('cancel', { ticket: attempt.ticket }).catch(() => toast('error', t('plan.unavailable'))),

@@ -54,10 +54,16 @@ await withInteractionApp(async (page, settle) => {
   });
   const output = () => port('a', 'source', 'right');
   const input = () => port('b', 'target', 'left');
+  const subjectDrag = async (id, destination, action = 'associate') => {
+    await page.evaluate(id => window.__store.getState().setSelectedNodeId(id), id);
+    await settle();
+    await drag(page.locator('[data-topic-action="' + action + '"]'), destination);
+  };
   const expectDrag = async (from, to, expected, hit = 'body', mode = 'free') => {
     await reset(from, to, mode);
     const destination = hit === 'port' ? input() : hit === 'body' ? card('b') : hit === 'blank' ? null : card('b').locator(hit);
-    await drag(output(), destination);
+    if (from === 'topic') await subjectDrag('a', destination);
+    else await drag(output(), destination);
     const wires = await edges();
     const name = `${from} to ${to} (${mode}, ${hit})`;
     assert.deepEqual(wires.map(e => e.role), expected ? [expected] : [], name);
@@ -73,15 +79,36 @@ await withInteractionApp(async (page, settle) => {
   const roles = ['chat', 'agent', 'python', 'notebook-cell', 'cli', ...materials, 'topic'];
   for (const from of roles) {
     for (const to of roles) {
-      const expected = from === 'topic' && to === 'topic' ? 'bidirectional'
+      const forbidden = (from === 'topic' && ['agent', 'chat'].includes(to))
+        || (to === 'topic' && ['agent', 'chat'].includes(from));
+      const expected = forbidden ? null
         : from === 'topic' || to === 'topic' || materials.includes(to) ? 'association' : 'reference';
       await expectDrag(from, to, expected);
     }
   }
   console.log('PASS all', roles.length ** 2, 'directed pairs including distinct nodes of the same role');
-  assert.equal((await edges())[0].data.mindMap, true);
-  await drag(port('b', 'source', 'left'), card('a'));
-  assert.equal((await edges()).length, 1, 'reverse hierarchy gestures cannot create cycles');
+  assert.ok(!(await edges())[0].data.mindMap);
+  await subjectDrag('b', card('a'));
+  assert.equal((await edges()).length, 1, 'association cannot be duplicated in reverse');
+  await reset('topic', 'topic');
+  await subjectDrag('b', card('a'), 'reparent');
+  const joined = await edges();
+  assert.equal(joined.length, 1);
+  assert.equal(joined[0].data.mindMap, true);
+  assert.equal(joined[0].role, 'bidirectional');
+  assert.equal(joined[0].source, 'a');
+  assert.equal(joined[0].target, 'b');
+  await subjectDrag('a', card('b').locator('.mind-map-topic-label'), 'associate');
+  assert.deepEqual(await edges(), joined, 'a branch must not also become an association');
+  const reverse = await page.evaluate(async () => {
+    const { reparentTopic } = await window.__importLive('/src/lib/mind-map.ts');
+    const { topicLinkTargets } = await window.__importLive('/src/lib/mind-map-links.ts');
+    const { nodes, edges } = window.__store.getState();
+    reparentTopic('a', 'b');
+    return topicLinkTargets(nodes, edges, 'a', 'reparent')('b').error;
+  });
+  assert.equal(reverse, 'childCycle');
+  assert.deepEqual(await edges(), joined, 'reverse hierarchy gestures cannot create cycles');
   console.log('PASS ordinary and runnable cards, materials, topics and hierarchy cycles');
 
   await expectDrag('chat', 'file', 'association', 'port');
@@ -97,17 +124,14 @@ await withInteractionApp(async (page, settle) => {
     return buildIncomingContext(id, nodes, edges).messages.map(m => m.content).join('\n');
   }, id);
   assert.doesNotMatch(await incoming('b'), /SOURCE_a/);
-  assert.ok((await change('bidirectional')).ok);
+  assert.equal((await change('bidirectional')).error, 'restricted');
+  assert.ok((await change('continue')).ok);
   await settle();
-  assert.equal(await page.locator('[data-edge-purpose="bidirectional"] .react-flow__edge-path').count(), 1);
-  assert.equal(await page.locator('[data-edge-direction]').count(), 0);
-  assert.match(await incoming('a'), /FILE_b/);
+  assert.doesNotMatch(await incoming('a'), /FILE_b/);
   assert.match(await incoming('b'), /SOURCE_a/);
-  await drag(port('b', 'source', 'left'), card('a'));
-  assert.equal((await edges()).length, 1, 'one two-way connection covers both directions');
   await page.evaluate(() => window.__store.getState().undo());
   assert.equal((await edges())[0].role, 'association');
-  console.log('PASS material target ports, both directions, duplicate prevention and undo');
+  console.log('PASS material target ports, one-way context and undo');
 
   await expectDrag('chat', 'frame', null, '[data-frame-header]');
   assert.equal(await card('b').locator('[data-connection-role]').count(), 0);
@@ -115,8 +139,8 @@ await withInteractionApp(async (page, settle) => {
   await expectDrag('chat', 'file', null, 'body', 'fixed');
   await expectDrag('chat', 'file', 'association', 'port', 'fixed');
   await expectDrag('topic', 'chat', null, 'body', 'fixed');
-  await expectDrag('topic', 'chat', 'association', '[data-node-input-region]', 'fixed');
-  await expectDrag('chat', 'topic', 'association', 'body', 'fixed');
+  await expectDrag('topic', 'chat', null, '[data-node-input-region]', 'fixed');
+  await expectDrag('chat', 'topic', null, 'body', 'fixed');
   await expectDrag('chat', 'python', 'reference', 'port', 'fixed');
   assert.ok((await change('continue')).ok);
   assert.equal((await edges())[0].role, 'continue');
@@ -142,6 +166,10 @@ await withInteractionApp(async (page, settle) => {
       assert.equal(wire.sourceHandle, handle);
       assert.equal(wire.data[key], handle);
       assert.doesNotMatch(await incoming('b'), /OUTSIDE_SECTION|CHOSEN_PASSAGE|SECTION_TAIL/);
+      if (target === 'topic') {
+        for (const role of ['reference', 'continue', 'bidirectional']) assert.equal((await change(role)).error, 'restricted');
+        continue;
+      }
       assert.ok((await change('reference')).ok);
       const text = await incoming('b');
       assert.match(text, /CHOSEN_PASSAGE/);

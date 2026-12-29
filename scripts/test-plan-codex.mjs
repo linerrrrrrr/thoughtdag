@@ -74,6 +74,9 @@ try {
   await assert.rejects(starting, /plan:reauthorize/);
   await assert.rejects(run(a), /plan:reauthorize/);
   await assert.rejects(run('plan_missing'), /plan:reauthorize/);
+  await assert.rejects(run('copilot_1_' + randomUUID()), /plan:reauthorize/);
+  await assert.rejects(run('copilot_missing'), /plan:reauthorize/);
+  await assert.rejects(run('thoughtdag_api_missing'), /connection:invalid/);
   assert.deepEqual(children.filter(child => child.closed).map(c => c.tag).sort(), ['first', 'renewed']);
   assert.equal(runtime.answer(second), 'second');
   assert.equal(runtime.steer(local), 'native');

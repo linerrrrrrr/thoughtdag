@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useT } from '../i18n';
 import type { Attachment } from '../types';
 import { useStore } from '../store';
@@ -70,7 +70,6 @@ function AttachmentDetails({ nodeId, ...props }: FileViewProps & { nodeId?: stri
   useEffect(() => { panel.current?.focus({ preventScroll: true }); }, []);
   return <ReadingPanelShell ref={panel} tabIndex={-1} data-export-omit="attachment" data-attachment-details={attachment.id} aria-label={attachment.name}>
     <header className="focus-panel-header reader-heading flex items-center gap-related shrink-0">
-      <button type="button" className="question-attachment-icon" data-attachment-back aria-label={t('attach.back')} onClick={onClose}><ArrowLeft size={16} /></button>
       <div className="min-w-0 flex-1">
         <h2 className="focus-panel-title" data-cursor="neutral" tabIndex={0} data-tooltip={attachment.name} data-tooltip-overflow>
           <span className="flex whitespace-nowrap"><FileName name={attachment.name} /></span>
@@ -78,7 +77,7 @@ function AttachmentDetails({ nodeId, ...props }: FileViewProps & { nodeId?: stri
         {office && <span ref={setOfficeStatus} className="reader-heading-status block truncate" />}
       </div>
       {office && <div className="reader-office-tools" ref={setOfficeActions} />}
-      <button type="button" className="question-attachment-icon" aria-label={t('common.close')} onClick={onClose}><X size={16} /></button>
+      <button type="button" className="question-attachment-icon" data-attachment-back aria-label={t('common.close')} onClick={onClose}><X size={16} /></button>
     </header>
     <div data-reader-body className={`min-h-0 flex-1 overflow-auto overscroll-contain ${paged ? '' : 'p-4'}`}>
       {draftKey !== null ? <AttachmentEditFields {...props} draftKey={draftKey} /> :

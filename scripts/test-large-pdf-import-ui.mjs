@@ -124,6 +124,42 @@ try {
   assert.equal(read.originalText, true);
   assert.equal(read.cachedImages, 0);
   console.log('PASS explicit recognition: two pages rendered in order, two single-image model requests, cancellation preserved the complete text');
+  const replacement = await page.evaluate(async () => {
+    const { recognizePdfPages } = await import('/src/lib/content.ts');
+    const { documentCopyText } = await import('/src/lib/document-copy.ts');
+    const state = window.__store.getState;
+    const pageImage = document.createElement('canvas').toDataURL('image/png').split(',')[1];
+    const current = () => state().nodes[0].data.attachments[0];
+    const update = patch => state().setAttachmentData('book-node', current().id, patch);
+    const originalId = current().contentVaultId;
+    update({ pageImages: [pageImage, pageImage], editedText: 'Proofread body', editedHtml: '<p>Proofread body</p>' });
+    const fetch = window.fetch;
+    let results;
+    window.fetch = async (resource, options) => {
+      const path = new URL(resource instanceof Request ? resource.url : resource, location.href).pathname;
+      if (path !== '/api/claude') return fetch(resource, options);
+      const text = results.shift();
+      if (text == null) throw new TypeError('Recognition failed');
+      return Response.json({ text });
+    };
+    const run = async (pages, onProgress = () => {}) => {
+      results = pages;
+      await recognizePdfPages('book-node', current().id, onProgress, () => false);
+      return documentCopyText(current());
+    };
+    try {
+      const partial = await run(['First', null]);
+      const empty = await run([' ', '']);
+      const changed = await run(['First', 'Second'], () => update({ editedText: 'More recent changes' }));
+      const complete = await run(['First', 'Second']);
+      return { partial, empty, changed, complete, sameFile: current().contentVaultId === originalId };
+    } finally {
+      window.fetch = fetch;
+    }
+  });
+  assert.deepEqual(replacement, { partial: 'Proofread body', empty: 'Proofread body', changed: 'More recent changes',
+    complete: '<!-- tdag-page:1 -->\n\nFirst\n\n<!-- tdag-page:2 -->\n\nSecond', sameFile: true });
+  console.log('PASS replacement updates the displayed PDF body only after successful recognition and preserves intervening edits');
 } finally {
   await close();
 }

@@ -29,12 +29,12 @@ export function isInterruptedResponse(data: Partial<ThoughtData>, index = data.r
 
 const runtimePrefix = (model?: string | null): string | undefined => {
   if (!model) return undefined;
-  return ['codex/', 'pi/', 'claude/', 'harness/', 'dsh/'].find(prefix => model.startsWith(prefix));
+  return ['codex/', 'copilot/', 'pi/', 'claude/', 'harness/', 'dsh/'].find(prefix => model.startsWith(prefix));
 };
 
 const sourcePrefix = (data: NodeData): string | undefined => {
   const runtime = data?.agentSession?.runtime ?? data?.importSource?.runner;
-  return runtime === 'codex' ? 'codex/' : runtime === 'pi' ? 'pi/'
+  return runtime === 'codex' ? 'codex/' : runtime === 'copilot' ? 'copilot/' : runtime === 'pi' ? 'pi/'
     : runtime === 'claude-code' ? 'claude/' : runtime === 'dsh' ? 'dsh/' : undefined;
 };
 
@@ -52,6 +52,16 @@ export function displayedAgentContinuation(data: ThoughtData): 'forked' | 'same'
 export function modelExecutionKind(model?: string | null): NodeExecutionKind {
   const prefix = runtimePrefix(model);
   return prefix === 'codex/' ? 'codex' : prefix ? 'legacy-agent' : 'api';
+}
+
+/** Trust only the displayed version. A pin or the latest session can belong to a different turn. */
+export function recordedAnswerModel(data: Partial<ThoughtData>) {
+  const index = data.responseIndex ?? 0;
+  if (data.isLoading || data.insertedAnswers?.[index] || (!data.response && !data.responses?.length)) return;
+  const model = data.generatedBy?.[index];
+  if (!model) return;
+  const effort = data.generatedEfforts?.[index]?.trim();
+  return { model, effort };
 }
 
 /** Explicit node intent outranks its last run's provenance and the global picker. */
@@ -101,14 +111,15 @@ export function questionExecutionPatch(
   const { model, agentOptions } = selection;
   const previousKind = nodeExecutionKind(data);
   const kind = model ? modelExecutionKind(model) : previousKind;
-  const effectiveModel = kind === 'codex' ? resolveNodeModel({ ...data, model, executionKind: kind }, globalModel, models) : model;
+  const effectiveModel = kind === 'legacy-agent' ? model : resolveNodeModel({ ...data, model, executionKind: kind }, globalModel, models);
   const prefix = runtimePrefix(effectiveModel);
-  const localAgent = kind === 'codex' || prefix === 'pi/' || prefix === 'claude/';
+  const localAgent = kind === 'codex' || prefix === 'copilot/' || prefix === 'pi/' || prefix === 'claude/';
+  const choice = models.find(item => item.id === effectiveModel);
   const sameRuntime = !model || !data.agentSession || runtimePrefix(model) === sourcePrefix({ agentSession: data.agentSession });
   return {
     model,
     executionKind: kind === 'legacy-agent' ? undefined : kind,
-    agentOptions: localAgent ? supportedAgentOptions(agentOptions, models.find(choice => choice.id === effectiveModel)) : undefined,
+    agentOptions: localAgent || choice?.efforts?.length ? supportedAgentOptions(agentOptions, choice) : undefined,
     agentSession: kind === previousKind && sameRuntime ? data.agentSession : undefined,
   };
 }

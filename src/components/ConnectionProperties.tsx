@@ -19,7 +19,6 @@ type ConnectionPropertiesProps = { selected: ThoughtEdge[]; onLocateNode: (nodeI
 type ConnectionPatch = Partial<EdgeEditSettings>;
 const errorKeys: Record<EdgeEditError, MessageKey> = {
   'missing-node': 'edgeEditor.error.missingNode', 'self-loop': 'edgeEditor.error.selfLoop',
-  duplicate: 'edgeEditor.error.duplicate',
   cycle: 'edgeEditor.error.cycle', restricted: 'edgeEditor.error.restricted', 'invalid-settings': 'edgeEditor.error.invalidSettings',
 };
 
@@ -41,8 +40,13 @@ function ConnectionForm({ selected, onLocateNode }: ConnectionPropertiesProps) {
   const continuationCheck = useMemo(() => applyBatchEdgeSettings(nodes, edges, ids, { relation: 'continue' }), [nodes, edges, ids]);
   const single = selected.length === 1 ? selected[0] : undefined;
   const restrictions = selected.map(edge => edgeEditRestriction(edge, nodes));
-  const fixedPurpose = restrictions.includes('frame') || restrictions.includes('mindMap');
+  const fixedPurpose = restrictions.includes('frame') || restrictions.includes('mindMap') || restrictions.includes('graphAssociation');
   const allBranches = restrictions.every(restriction => restriction === 'mindMap');
+  const allAssociations = restrictions.every(restriction => restriction === 'graphAssociation');
+  const fixedLabel = allBranches ? 'edgeEditor.bidirectional'
+    : allAssociations ? 'edgeEditor.association' : single ? 'edgeEditor.frame' : 'selection.keepEach';
+  const fixedHint = allBranches ? 'edgeEditor.mindMapHint'
+    : allAssociations ? 'edgeEditor.associationHint' : single ? 'edgeEditor.frameHint' : 'selection.restrictedEdges';
   const rangeKind = restrictions.every(restriction => restriction === 'chapter') ? 'chapter'
     : restrictions.every(restriction => restriction === 'chapter' || restriction === 'excerpt') ? 'excerpt' : undefined;
   const choices = EDGE_RELATIONS.filter(relation =>
@@ -105,8 +109,7 @@ function ConnectionForm({ selected, onLocateNode }: ConnectionPropertiesProps) {
       <fieldset className="edge-inspector-section">
         <legend>{t('edgeEditor.relation')}{!fixedPurpose && !relationValue && mixed}</legend>
         {fixedPurpose ? <div className="edge-inspector-fixed-purpose"><LockKeyhole size={16} aria-hidden="true" />
-          <div><strong>{t(allBranches ? 'edgeEditor.bidirectional' : single ? 'edgeEditor.frame' : 'selection.keepEach')}</strong>
-            <p>{t(allBranches ? 'edgeEditor.mindMapHint' : single ? 'edgeEditor.frameHint' : 'selection.restrictedEdges')}</p></div>
+          <div><strong>{t(fixedLabel)}</strong><p>{t(fixedHint)}</p></div>
         </div> : <>
           <EdgeRelationOptions batch={multiple} value={relationValue} choices={choices} rangeKind={rangeKind}
             canContinue={continuationCheck.ok} onChange={relation => change({ relation })} />

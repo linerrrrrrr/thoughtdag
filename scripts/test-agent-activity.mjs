@@ -39,6 +39,7 @@ try {
   await build({
     stdin: { contents: `export * from './lib/agent-activity'; export * from './lib/codex-visuals'; export {captureImportedCodexVisuals} from './lib/codex-visual-host'; export {agentCallStream} from './lib/agents/agent-runtime'; export {installAgentsHttpBridge} from './lib/agents/http-bridge'; export {runNodeGeneration} from './store/streaming'; export {visibleHighlights} from './lib/highlight-match';`, resolveDir: join(root, 'src'), loader: 'ts' },
     bundle: true, platform: 'node', format: 'esm', outfile: bundle, logLevel: 'silent',
+    define: { 'import.meta.env.VITE_API_BASE': '""', 'import.meta.env.DEV': 'false' },
     plugins: [{ name: 'isolated-host', setup(b) {
       b.onResolve({ filter: /.*/ }, (args) => {
         let contents;

@@ -215,8 +215,26 @@ try {
   await send('confirm', 'short', { toolName: 'codex', query: '', rule: 'codex:short' });
   win = await popup();
   await review(win);
-  await win.locator('[data-approval-options]').click();
-  await win.locator('.codex-approval-menu button').first().click({ trial: true });
+  const options = win.locator('[data-approval-options]');
+  const measure = () => win.evaluate(() => {
+    const popup = document.querySelector('[data-waiting-popup]');
+    const header = popup.querySelector('header').getBoundingClientRect();
+    const button = popup.querySelector('[data-approval-options]').getBoundingClientRect();
+    const menu = document.querySelector('[data-approval-menu]')?.getBoundingClientRect();
+    return { fits: popup.scrollHeight <= popup.clientHeight + 1,
+      inset: innerHeight - button.bottom, clear: !!menu && menu.top >= header.bottom && menu.bottom <= button.top };
+  });
+  await until(async () => (await measure()).fits, 'Short reminder failed to settle');
+  const before = await measure();
+  await options.click();
+  await until(async () => {
+    const state = await measure();
+    return state.fits && state.clear;
+  }, 'Scope menu must stay open and clear of the reminder header and trigger');
+  assert.ok(Math.abs((await measure()).inset - before.inset) <= 1, 'Native resize must preserve the bottom-anchored trigger');
+  for (const button of await win.locator('[data-approval-menu] button').all()) await button.click({ trial: true });
+  await win.locator('[data-waiting-dismiss]').click({ trial: true });
+  assert.equal((await answers()).length, 3);
   await capture(win, 'short');
   await closingAction(win, win.locator('[data-waiting-dismiss]').click());
   await send('form', 'long', { questions: Array.from({ length: 12 }, (_, i) => ({

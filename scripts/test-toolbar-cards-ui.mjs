@@ -1,4 +1,5 @@
 // Toolbar replacement, retained drafts, and responsive placement; no model calls.
+import { clickNodeAction } from './fixtures/node-header-actions.mjs';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
@@ -53,7 +54,7 @@ const assertFieldFocus = async (input, target, position) => {
 };
 const none = async () => {
   await page.waitForTimeout(400);
-  assert.equal(await page.locator('.canvas-tool-panel:visible, [data-settings-panel], [data-canvas-chat], [data-side-chat]').count(), 0,
+  assert.equal(await page.locator('.canvas-tool-panel:visible, [data-settings-panel], [data-canvas-chat]').count(), 0,
     'replaced panels must stay closed after their replacement closes');
 };
 const selectFormat = async () => {
@@ -73,6 +74,8 @@ const selectConnection = async () => {
 const openConnection = async () => {
   await openModelConnection(page, 'api');
   await one('settings-panel');
+  await page.locator('[data-api-preset="custom"]').click();
+  await card('api-editor').waitFor();
 };
 try {
   await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5193');
@@ -167,18 +170,21 @@ try {
   check('search result navigation keeps search open; explicit canvas selection replaces it');
 
   await openConnection();
-  await card('provider-add').click();
-  await page.locator('[data-preset="custom"]').click();
-  await card('provider-url').fill('https://draft.invalid/v1');
+  const url = page.locator('[data-api-editor] input[name="baseURL"]');
+  await url.fill('https://draft.invalid/v1');
   await clickSettingsBackdrop(page);
   await card('canvas-detail-trigger').click(); await one('canvas-detail-panel');
   await openConnection();
-  assert.equal(await card('provider-url').inputValue(), 'https://draft.invalid/v1');
-  await card('provider-url').fill('');
+  assert.equal(await url.inputValue(), 'https://draft.invalid/v1');
+  await url.fill('');
   await clickSettingsBackdrop(page);
   await card('toolbar-more').click(); await one('toolbar-more-panel');
   await openConnection();
-  assert.equal(await card('provider-url').inputValue(), '');
+  assert.equal(await url.inputValue(), '');
+  await page.keyboard.press('Escape');
+  await card('api-editor').waitFor({ state: 'detached' });
+  await one('settings-panel');
+  await page.locator('[data-api-preset="custom"]:focus').waitFor();
   await page.keyboard.press('Escape'); await none();
   check('backdrop dismissal and opening another tool preserve connection drafts, including empty values');
 
@@ -246,14 +252,8 @@ try {
   assert.equal(chat.x + chat.width, toolbar.x + toolbar.width);
   assert.equal(chat.y, header.y + header.height + 16 * uiScale);
   await card('chat-input').fill('保留画布问答草稿');
-  const sideChat = page.locator('[data-side-chat-entry="toolbar"]');
-  await sideChat.click();
-  await card('side-chat').waitFor();
-  assert.equal(await sideChat.getAttribute('aria-expanded'), 'true');
-  assert.equal(await card('canvas-chat').count(), 0);
-  assert.deepEqual(await card('top-toolbar').boundingBox(), toolbar);
   await card('toolbar-more').click(); await one('toolbar-more-panel');
-  assert.equal(await sideChat.getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(await card('top-toolbar').boundingBox(), toolbar);
   assert.equal(await card('canvas-chat').count(), 0);
   assert.equal(await card('chat-entry').getAttribute('aria-pressed'), 'false');
   await page.keyboard.press('Escape');
@@ -296,7 +296,7 @@ try {
   check('switching projects does not reopen the replaced chat');
 
   await selectFormat();
-  await page.locator('.react-flow__node[data-id="a"] [data-node-details="a"]').click();
+  await clickNodeAction(page.locator('.react-flow__node[data-id="a"]'), '[data-node-details="a"]');
   await card('focus-panel').waitFor();
   for (const width of [1760, 760, 390]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -355,6 +355,18 @@ try {
   await card('layout-entry').click(); await one('canvas-layout-panel');
   await card('task-monitor-trigger').click(); await one('task-monitor-panel');
   assert.equal(await card('running-task').count(), 0);
+  const heading = card('task-monitor-panel').locator(':scope > header');
+  await heading.getByRole('heading', { level: 2 }).waitFor();
+  assert.ok(await heading.evaluate(el => {
+    const style = getComputedStyle(el);
+    const gap = style.getPropertyValue('--spacing-control-gap').trim();
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--color-panel-head)';
+    el.append(probe);
+    const same = style.backgroundColor === getComputedStyle(probe).color;
+    probe.remove();
+    return same && style.paddingBlockStart === gap && style.paddingBlockEnd === gap;
+  }), 'Task heading keeps the shared panel fill and balanced insets');
   await card('task-usage-window').first().waitFor();
   assert.match(await card('task-usage-window').first().innerText(), /0%/);
   assert.match(await card('task-usage-window').last().innerText(), /63%/);

@@ -85,11 +85,19 @@ async function verify(deviceScaleFactor) {
     const settle = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
     async function drag(root, n, start, end) {
       const target = sheet(root, n);
-      await target.locator('.tdag-textlayer span').first().waitFor();
+      const inset = Math.sign(end - start) * .16;
+      // Zoom can leave a stale text layer mounted until the new bitmap arrives.
+      // Wait for a hit at the printed coordinate without deriving it from the text layer.
+      await page.waitForFunction(({ sheet, at }) => {
+        const layer = sheet.querySelector('.tdag-textlayer');
+        if (!layer || layer.style.width !== sheet.style.width) return false;
+        const box = sheet.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width * at, box.top + box.height / 2);
+        return sheet.contains(hit) && hit?.matches('.tdag-textlayer span[data-pdf-advance]');
+      }, { sheet: await target.elementHandle(), at: edge(start + inset) / width });
       const box = await target.boundingBox();
       const x = i => box.x + edge(i) * box.width / width;
       const y = box.y + box.height / 2;
-      const inset = Math.sign(end - start) * .16;
       await page.mouse.move(x(start + inset), y);
       await page.mouse.down();
       await page.mouse.move(x(end - inset), y, { steps: 10 });
@@ -101,6 +109,8 @@ async function verify(deviceScaleFactor) {
     const checkBox = async root => {
       const target = sheet(root, 2);
       await target.locator('.tdag-textlayer span').first().waitFor();
+      // React reconciles legacy marks after the text layer is attached.
+      await settle();
       const box = await target.boundingBox();
       const rect = await target.locator('[data-pdf-annotation="legacy"]').boundingBox();
       const start = (rect.x - box.x) / box.width * width, end = start + rect.width / box.width * width;
@@ -128,9 +138,13 @@ async function verify(deviceScaleFactor) {
     assert.deepEqual(await marks(), node.data.attachments[0].pdfAnnotations, 'Reading cannot write corrections');
     const at = await checkBox(card);
     await page.mouse.click(at.x, at.y);
-    const editor = card.locator('[data-pdf-comment-editor="legacy"]');
+    assert.equal(await page.locator('[data-pdf-comment-editor]').count(), 0);
+    await card.locator('[data-pdf-mode="comment"]').click();
+    await page.mouse.click(at.x, at.y);
+    const editor = page.locator('[data-pdf-comment-editor="legacy"]');
     await editor.waitFor();
-    assert.equal(await editor.locator('blockquote').innerText(), quote);
+    assert.equal(await editor.locator('blockquote').count(), 0);
+    assert.equal(await card.locator('[data-pdf-annotation="legacy"]').first().getAttribute('aria-label'), quote);
     await page.keyboard.press('Escape');
     await editor.waitFor({ state: 'hidden' });
     await page.evaluate(() => window.__ui.getState().setReaderNodeId('pdf-cjk', { attachmentId: 'cjk' }));
@@ -139,18 +153,17 @@ async function verify(deviceScaleFactor) {
       await changeZoom(factor);
       await settle();
       await drag(reader, 1, line.length - 8, line.length - 2);
-      const ask = page.locator('[data-reader-askbar] textarea');
-      await ask.waitFor();
-      await ask.press('Escape');
+      await page.locator('[data-reader-clip-markdown]').waitFor();
+      await page.keyboard.press('Escape');
     }
     await drag(reader, 2, 7, 1);
-    await page.locator('[data-reader-askbar]').waitFor();
+    await page.locator('[data-reader-clip-markdown]').waitFor();
     await reader.locator('[data-pdf-mode="highlight"]').click();
     const created = (await marks()).at(-1);
     assert.equal(created.text, quote);
     assert.equal(created.page, 2);
     assert.ok(Math.abs(created.rects[0][0] * width - edge(1)) < .15 * cell);
-    await reader.locator('[data-pdf-save]').click();
+    await page.locator('[data-reader-heading] [data-pdf-save]').click();
     await page.waitForFunction(() => window.__store.getState().nodes[0].data.attachments[0].pdfSavedAnnotations?.length === 4);
     const [saved, ambiguous, missing] = await marks();
     assert.deepEqual([ambiguous, missing], node.data.attachments[0].pdfAnnotations.slice(1), 'Uncertain quotes keep their original geometry');

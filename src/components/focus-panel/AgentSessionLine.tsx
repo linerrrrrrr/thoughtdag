@@ -2,15 +2,13 @@ import { FolderOpen, SquareTerminal, Pin } from 'lucide-react';
 import { useT } from '../../i18n';
 import { useProjects, setProjectAgentCwd } from '../../store/projects';
 import { toast } from '../../lib/ui-store';
-import { openCanvasSession } from '../../lib/source-navigation';
+import { openCanvasSession, sourceName } from '../../lib/source-navigation';
 import { displayedAgentContinuation } from '../../lib/node-execution';
 import type { ThoughtData } from '../../types';
 
 // Where an agent turn ran, kept in view: the runtime, the working directory,
 // whether the turn continued a session. The directory is a fact of the turn
 // and stays accurate for sessions imported from a different directory.
-
-const RUNTIME_LABEL: Record<string, string> = { pi: 'Pi', dsh: 'DeepSeek Harness', 'claude-code': 'Claude Code', codex: 'Codex' };
 
 export default function AgentSessionLine({ data }: { data: ThoughtData }) {
   const t = useT();
@@ -31,7 +29,7 @@ export default function AgentSessionLine({ data }: { data: ThoughtData }) {
 
   return (
     <div className="rounded-content border border-line bg-card px-3 py-2 flex items-center gap-2 text-control min-w-0" data-agent-session-line>
-      <span className="text-control font-medium text-ink-muted bg-wash rounded-tag px-1.5 py-0.5 shrink-0">{RUNTIME_LABEL[runner] ?? runner}</span>
+      <span className="text-control font-medium text-ink-muted bg-wash rounded-tag px-1.5 py-0.5 shrink-0">{sourceName(runner)}</span>
       {data.agentSession?.effort && <span className="text-meta font-mono text-ink-faint shrink-0"  data-agent-session-effort>{data.agentSession.effort}</span>}
       <FolderOpen size={13} strokeWidth={1.75} className="text-ink-faint shrink-0" />
       <span className="font-mono text-ink-muted truncate flex-1 min-w-0" data-tooltip={cwd} data-tooltip-overflow={short === normalized || undefined} data-agent-session-cwd={cwd}>{short}</span>

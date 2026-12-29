@@ -25,7 +25,8 @@ const request = async body => {
 const start = (source, extra = {}) => request({ op: 'start', namespace, canvasId, nodeId: 'node', kind: 'python', source, ...extra });
 const terminal = new Set(['success', 'error', 'cancelled', 'timeout', 'truncated']);
 async function finished(runId) {
-  for (let count = 0; count < 150; count++) {
+  const deadline = Date.now() + 60000;
+  while (Date.now() < deadline) {
     const value = await request({ op: 'status', runId });
     if (terminal.has(value.status)) return value;
     await delay(25);

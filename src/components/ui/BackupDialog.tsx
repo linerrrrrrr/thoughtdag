@@ -1,7 +1,7 @@
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FolderSync, X } from 'lucide-react';
+import { FolderSync, Loader2, X } from 'lucide-react';
 import { useUiStore, toast } from '../../lib/ui-store';
 import { backupCapable, enableAutoBackup, disableAutoBackup, backupActiveProject } from '../../lib/local-backup';
 import { useT, fmt } from '../../i18n';
@@ -27,13 +27,13 @@ export default function BackupDialog() {
     : t('backup.lastNever');
 
   return createPortal((
-    <div className="fixed inset-0 z-[80] bg-ink/25 flex items-center justify-center animate-fade-in" data-type-surface="portal" data-backup-dialog>
-      <div ref={layerRef} role="dialog" aria-modal="true" aria-label={t('backup.dialogTitle')} tabIndex={-1} className="bg-surface rounded-panel shadow-lg border border-line w-[min(440px,calc(92*var(--ui-vw)))] p-5" onClick={(e) => e.stopPropagation()}>
+    <div data-scrim="viewport" data-scrim-light="soft" className="fixed inset-0 z-[80] flex items-center justify-center animate-fade-in" data-type-surface="portal" data-backup-dialog>
+      <div ref={layerRef} role="dialog" aria-modal="true" data-dialog-layout="flow" aria-label={t('backup.dialogTitle')} tabIndex={-1} className="bg-surface rounded-panel shadow-lg border border-line w-[min(440px,calc(92*var(--ui-vw)))] p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between mb-1">
           <div className="text-title font-semibold text-ink flex items-center gap-2">
             <FolderSync size={15} strokeWidth={1.75} className={dir ? 'text-success' : 'text-accent'} /> {t('backup.dialogTitle')}
           </div>
-          <button onClick={close} aria-label={fmt(t('common.closeNamed'), { name: t('backup.dialogTitle') })} className="w-7 h-7 rounded-control text-ink-faint hover:bg-wash hover:text-ink flex items-center justify-center transition-colors">
+          <button onClick={close} aria-label={fmt(t('common.closeNamed'), { name: t('backup.dialogTitle') })} data-button="quiet" data-icon-only className="-my-0.5">
             <X size={15} strokeWidth={1.75} />
           </button>
         </div>
@@ -45,19 +45,20 @@ export default function BackupDialog() {
               <div className="text-ink"><span className="text-ink-faint">{t('backup.folder')}</span> {dir}</div>
               <div className="text-ink-muted">{rel}</div>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div data-action-group="form" className="justify-start">
               <button
                 onClick={() => { setBusy(true); void backupActiveProject().then((name) => { if (name) toast('success', fmt(t('backup.wroteActive'), { name })); }).catch((err) => { toast('error', String(err?.message ?? err)); }).finally(() => setBusy(false)); }}
-                disabled={busy}
-                className="text-control bg-action hover:bg-action-strong text-white px-4 py-2 rounded-control transition-colors disabled:opacity-40"
+                disabled={busy} aria-busy={busy || undefined}
+                data-button="primary"
                 data-backup-now
               >
-                {t('backup.now')}
+                <span data-button-label>{t('backup.now')}</span>
+                {busy && <Loader2 size={16} aria-hidden data-button-progress className="motion-safe:animate-spin" />}
               </button>
-              <button onClick={() => void enableAutoBackup()} className="text-control border border-line text-ink-muted hover:bg-wash px-3 py-2 rounded-control transition-colors">
+              <button onClick={() => void enableAutoBackup()} data-button="secondary">
                 {t('backup.changeFolder')}
               </button>
-              <button onClick={() => { void disableAutoBackup(); }} className="text-control border border-line text-ink-muted hover:bg-wash hover:text-danger px-3 py-2 rounded-control transition-colors">
+              <button onClick={() => { void disableAutoBackup(); }} data-button="secondary" className="hover:text-danger">
                 {t('backup.stop')}
               </button>
             </div>
@@ -65,7 +66,7 @@ export default function BackupDialog() {
         ) : (
           <button
             onClick={() => void enableAutoBackup().then((ok) => { if (ok) close(); })}
-            className="text-control bg-action hover:bg-action-strong text-white px-4 py-2 rounded-control transition-colors"
+            data-button="primary"
           >
             {t('backup.autoSetup')}
           </button>

@@ -10,28 +10,168 @@
 .overview-ruler .overview-ruler-mark {
   transition-property: none;
 }
-.overview-ruler > [data-overview-ruler-track] {
+.overview-ruler > :is([data-overview-ruler-track], [data-ruler-highlight-track]) {
   position: absolute;
-  inset: 0 auto 0 50%;
-  width: var(--ruler-track-width);
-  transform: translateX(-50%);
-  background: var(--ruler-track-color);
+  inset: 0 auto 0 0;
+  width: 2px;
+  border-radius: var(--ruler-track-width);
+}
+.overview-ruler :is([data-ruler-lane], [data-ruler-projection]) {
+  position: absolute;
+  inset-block: 0;
+  pointer-events: none;
+  border-radius: 3px;
+}
+.overview-ruler [data-ruler-lane][data-ruler-solid] { background: var(--ruler-chapter-track); }
+.overview-ruler [data-ruler-highlight-track][data-ruler-solid] { background: var(--ruler-highlight-track); }
+.overview-ruler [data-reading-band] { position: absolute; inset: 0 0 auto; }
+.overview-ruler [data-ruler-span] {
+  position: absolute;
+  width: calc(2px * var(--ruler-drawing-scale));
+  background: color-mix(in srgb, var(--ruler-chapter-color) 35%, transparent);
+  border-radius: 1px;
+}
+.overview-ruler-mark:is(:hover, [aria-current='true']) [data-ruler-span] { background: var(--color-accent); }
+.overview-ruler [data-ruler-lines] {
+  position: absolute;
+  inset: 0;
+  stroke: color-mix(in srgb, var(--ruler-section-color) 48%, var(--ruler-chapter-track));
+  fill: none;
 }
 .overview-ruler .react-flow__handle.overview-ruler-mark {
+  --ruler-base-ink: var(--ruler-highlight-color);
+  --ruler-ink: var(--reading-ink, var(--ruler-base-ink));
+  --ruler-painted-height: var(--ruler-tick-height);
   min-width: 0;
-  height: var(--ruler-tick-height);
+  height: var(--ruler-painted-height);
   min-height: 0;
-  margin-top: calc(-.5 * var(--ruler-tick-height));
+  margin-top: calc(-.5 * var(--ruler-painted-height));
   right: auto;
   transform: none;
   border: 0;
-  border-radius: 0;
-  background: var(--ruler-highlight-color);
+  border-radius: 2px;
+  background: var(--ruler-ink);
+  color: var(--ruler-ink);
   pointer-events: auto;
+  outline: none;
+  touch-action: none;
+  user-select: none;
 }
-.overview-ruler .overview-ruler-mark[data-ruler-kind='chapter'] { background: var(--ruler-chapter-color); }
-.overview-ruler .overview-ruler-mark[data-ruler-kind='section'] { background: var(--ruler-section-color); }
-.overview-ruler .overview-ruler-mark[data-ruler-kind='highlight'] { --ruler-tick-height: var(--ruler-highlight-height); }
+.overview-ruler .overview-ruler-mark[data-ruler-kind='chapter'] { --ruler-base-ink: var(--ruler-chapter-color); }
+.overview-ruler .overview-ruler-mark[data-ruler-kind='section'] { --ruler-base-ink: var(--ruler-section-color); }
+.overview-ruler .overview-ruler-mark[aria-current='true'] { --ruler-base-ink: var(--color-accent-strong); }
+.overview-ruler .ruler-number {
+  position: absolute;
+  top: 50%;
+  left: var(--ruler-number-x);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 520;
+  line-height: 1;
+  white-space: nowrap;
+}
+.overview-ruler[data-ruler-label='dash'] .overview-ruler-mark[data-ruler-kind='highlight'][data-ruler-main] {
+  --ruler-painted-height: calc(var(--ruler-highlight-height) * 1.04 * var(--ruler-highlight-scale));
+}
+.overview-ruler[data-ruler-label='number'] .overview-ruler-mark[data-ruler-kind='highlight'][data-ruler-main] {
+  --ruler-painted-height: calc(var(--ruler-highlight-height) * var(--ruler-highlight-scale));
+}
+.overview-ruler[data-ruler-label='number'] .overview-ruler-mark[data-ruler-kind='chapter'] {
+  background: none;
+  --ruler-painted-height: min(var(--ruler-neighbor-gap, var(--ruler-tick-height)), var(--ruler-tick-height));
+}
+/* Short cards keep every endpoint at its real coordinates. Give only the
+   numbers that would collide a temporary substitute at the outgoing tip. */
+.overview-ruler .overview-ruler-mark[data-ruler-condensed]:not(:hover, :focus-visible, [aria-current='true']) .ruler-number {
+  visibility: hidden;
+}
+.overview-ruler[data-ruler-label='number'] .overview-ruler-mark[data-ruler-condensed]:not(:hover, :focus-visible, [aria-current='true']) {
+  --ruler-painted-height: min(var(--ruler-neighbor-gap, 1.6px), 1.6px);
+  background: linear-gradient(currentColor, currentColor) right center / calc(5px * var(--ruler-drawing-scale)) 100% no-repeat;
+}
+.overview-ruler .overview-ruler-mark[data-ruler-condensed] .ruler-number {
+  z-index: 2;
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
+  border-radius: var(--radius-tag);
+}
+.overview-ruler .overview-ruler-mark[data-ruler-condensed]:is(:hover, :focus-visible) .ruler-number { z-index: 3; }
+.overview-ruler[data-ruler-dot] .overview-ruler-mark[data-ruler-kind='highlight']:not([data-ruler-linked], .connectingfrom) {
+  --ruler-painted-height: calc(2 * var(--ruler-dot-radius));
+  min-width: var(--ruler-painted-height);
+  margin-left: min(0px, calc(var(--ruler-tick-width) - var(--ruler-painted-height)));
+  background: radial-gradient(circle at calc(100% - var(--ruler-dot-radius)) 50%,
+    var(--ruler-ink) calc(.88 * var(--ruler-dot-radius)), transparent var(--ruler-dot-radius));
+}
+.overview-ruler[data-ruler-dot] .overview-ruler-mark[data-ruler-kind='highlight']:is([data-ruler-linked], .connectingfrom) {
+  --ruler-painted-height: calc(var(--ruler-highlight-height) * .94 * var(--ruler-highlight-scale));
+  border-radius: 0;
+}
+.overview-ruler[data-ruler-reading="slant"] [data-ruler-main] .ruler-number {
+  background-image: var(--reading-digits, var(--reading-cut, linear-gradient(currentColor, currentColor)));
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+@media (forced-colors: none) {
+  .overview-ruler[data-ruler-reading]:not([data-ruler-reading="slant"]) [data-ruler-main]:not([data-ruler-condensed]) .ruler-number {
+    background-image: var(--reading-digits, linear-gradient(currentColor, currentColor));
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+}
+.overview-ruler[data-ruler-reading="slant"] [data-ruler-main]:not([data-ruler-number]),
+.overview-ruler[data-ruler-reading="slant"][data-ruler-label="dash"] [data-ruler-main][data-ruler-number] {
+  background-image: var(--reading-cut, linear-gradient(currentColor, currentColor));
+}
+.overview-ruler [data-ruler-linked], .overview-ruler .connectingfrom {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.overview-ruler .overview-ruler-mark[data-ruler-stacked] {
+  box-shadow: 0 -3px 0 color-mix(in srgb, var(--ruler-ink) 55%, transparent);
+}
+/* Only decorate the port. Its measured bounds and ::after hit target stay intact. */
+.overview-ruler-mark > [data-pdf-highlight-number] {
+  position: absolute;
+  pointer-events: none;
+  left: max(calc(var(--ruler-hit-start) + 2px), calc(50% - 1em));
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 2em;
+  padding-inline: 3px;
+  border-radius: var(--radius-tag);
+  background: var(--passage-badge);
+  color: var(--passage-number);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--passage-edge) 55%, transparent);
+  font-size: var(--text-meta);
+  line-height: var(--text-meta--line-height);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.overview-ruler-mark:is(:hover, :focus-visible, [aria-current='true']) > [data-pdf-highlight-number],
+.overview-ruler-mark > [data-pdf-highlight-number][data-highlight-paired] {
+  background: var(--passage-hover);
+}
+.overview-ruler-mark:focus-visible > [data-pdf-highlight-number] {
+  outline: 1px solid var(--color-accent);
+}
+.overview-ruler-mark[data-pdf-count]::before {
+  content: attr(data-pdf-count);
+  pointer-events: auto;
+  position: absolute;
+  left: var(--ruler-count-x);
+  top: 50%;
+  transform: translateY(-50%);
+  padding-inline: 3px;
+  border-radius: var(--radius-control);
+  background: var(--color-card);
+  color: var(--color-ink-muted);
+  font-size: var(--text-meta);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.overview-ruler .overview-ruler-mark[data-ruler-alias]::after { display: none; }
 /* Grow the hit area away from the card. Centering a screen-sized target on
    a zoomed-out tick would cover the entire right border and its side port. */
 .overview-ruler .overview-ruler-mark::after {
@@ -39,27 +179,36 @@
   position: absolute;
   z-index: -1;
   top: 50%;
-  left: 0;
-  width: max(100%, calc(var(--ruler-hit-width) / var(--tdag-zoom, 1)));
-  height: max(100%, calc(var(--ruler-hit-height) / var(--tdag-zoom, 1)));
+  left: var(--ruler-hit-start);
+  width: max(var(--ruler-row-width), calc(var(--ruler-hit-width) / var(--tdag-zoom, 1)));
+  height: var(--ruler-neighbor-gap, max(100%, calc(var(--ruler-hit-height) / var(--tdag-zoom, 1))));
   transform: translateY(-50%);
+  border-radius: var(--radius-tag);
 }
-.overview-ruler-mark:is(:hover, :focus-visible, .connectingfrom) {
-  outline: 1px solid var(--color-accent);
-  outline-offset: 1px;
+.overview-ruler-mark:hover::after {
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+}
+.overview-ruler-mark:is(:active, .connectingfrom, [aria-current='true'])::after {
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+}
+.overview-ruler-mark:focus-visible::after {
+  background: color-mix(in srgb, var(--color-accent) 24%, transparent);
+  box-shadow: inset 0 0 0 calc(1px / var(--tdag-zoom, 1)) var(--color-accent);
+}
+@media (forced-colors: active) {
+  .overview-ruler .overview-ruler-mark { forced-color-adjust: none; --ruler-ink: CanvasText; }
+  .overview-ruler-mark:focus-visible::after { outline: 2px solid Highlight; }
 }
 body.tdag-connecting .overview-ruler .overview-ruler-mark { pointer-events: none; }
 .react-flow__node:has([data-node-resizing]) .overview-ruler .overview-ruler-mark,
-.react-flow:has([data-selection-gesture]:not([data-selection-gesture='move'])) .overview-ruler .overview-ruler-mark {
+.react-flow[data-group-resizing] .overview-ruler .overview-ruler-mark {
   pointer-events: none;
 }
 
 ::highlight(ruler-destination) {
-  background-color: color-mix(in srgb, var(--color-accent) 26%, var(--color-card));
-  text-decoration: underline solid var(--color-accent) 2px;
+  background-color: color-mix(in srgb, var(--color-accent) 16%, transparent);
 }
 [data-ruler-destination] {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
+  background-color: color-mix(in srgb, var(--color-accent) 16%, transparent);
 }
 body.tdag-connecting .overview-ruler .overview-ruler-mark.connectingfrom { pointer-events: auto; }

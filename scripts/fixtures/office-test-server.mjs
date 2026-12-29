@@ -39,7 +39,7 @@ export async function createOfficeTestServer({ cacheDir, output, native = true }
       host = createOfficeRuntime({ dataRoot, nativeOrigin: assets.origin, nativeConvert: assets.convert, env: {} });
       await host.start();
     }
-    return { origin, assetOrigin: assets?.origin, close };
+    return { origin, assetOrigin: assets?.origin, dataRoot, close };
   } catch (error) {
     await close();
     throw error;

@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { assertControlLayout } from './fixtures/control-layout.mjs';
+import { assertUnclippedLabel } from './fixtures/visual-spacing.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -120,8 +122,9 @@ const screenshot = async name => {
 };
 
 try {
-  await page.goto(sampleUrl.href, { waitUntil: 'networkidle' });
-  await page.locator('[data-design-system]').waitFor();
+  // Isolate cold Vite startup from the timeout for each user interaction.
+  await page.goto(sampleUrl.href, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.locator('[data-design-system]').waitFor({ timeout: 60000 });
   await page.evaluate(() => document.fonts.ready);
   assert.equal(await page.locator('[data-specimen]').count(), 4, 'Four independent surface specimens render');
   const colors = new Map();
@@ -141,7 +144,26 @@ try {
         await font(specimen('editing').locator('textarea'), 16, 28, `${label} body input`);
         await font(specimen('tools').locator('.canvas-toolbar-button'), 14, 21, `${label} control`);
         await font(specimen('reader').locator('.focus-panel-title'), 16, 24, `${label} title`);
-        await font(specimen('conversation').locator('.node-token-total'), 12, 18, `${label} metadata`);
+        await font(specimen('conversation').locator('.node-token-total'), 12, 18, `${label} token unit`);
+        await font(specimen('conversation').locator('.node-token-amount'), 13, 19.5, `${label} token count`);
+        const card = specimen('conversation');
+        const mode = await font(card.locator('[data-execution-mode]'), 14, 21, `${label} mode`);
+        assert.equal(mode.weight, '700');
+        await font(card.locator('[data-node-header-model] .truncate'), 13, 19.5, `${label} model`);
+        await font(card.locator('[data-node-header-effort]'), 12, 18, `${label} effort`);
+        const rows = await card.locator('.node-metadata-toggle').evaluateAll(elements => elements.map(el => ({
+          height: el.offsetHeight, fill: getComputedStyle(el.closest('.node-metadata, .node-highlights')).backgroundColor,
+        })));
+        assert.deepEqual(rows.map(row => row.height), [40, 40], `${label} paired disclosures`);
+        assert.equal(rows[0].fill, rows[1].fill, `${label} metadata and highlights share a fill`);
+        if (width === '520') {
+          const sample = await specimen('conversation').locator('.node-token-bar').evaluate(el => ({
+            height: getComputedStyle(el).height,
+            dividers: getComputedStyle(el, '::after').backgroundImage,
+          }));
+          assert.equal(sample.height, '6px', label);
+          assert.match(sample.dividers, /^linear-gradient\(/, label);
+        }
         assert.equal(await specimen('conversation').locator('.node-token-usage').isVisible(), width === '520',
           `${label}: node width controls visibility of the complete usage group`);
         const surfaces = await page.evaluate(() => {
@@ -158,7 +180,7 @@ try {
         assert.equal(surfaces.cardRadius, '14px', `${label}: node corner baseline`);
         assert.equal(surfaces.readerRadius, '0px', `${label}: docked readers have square corners`);
         const inset = width === '520' ? '16px' : '12px';
-        assert.deepEqual(surfaces.bodyPadding, ['16px', inset, '16px', inset], `${label}: reading rhythm and responsive inline insets`);
+        assert.deepEqual(surfaces.bodyPadding, ['12px', inset, '12px', inset], `${label}: reading rhythm and responsive inline insets`);
         assert.deepEqual(surfaces.readingInset, ['16px', '16px'], `${label}: reader inline inset`);
         colors.set(theme, surfaces.cardBackground);
         measurements.push({ label, layout: result, surfaces });
@@ -166,11 +188,62 @@ try {
     }
   }
   assert.notEqual(colors.get('light'), colors.get('dark'), 'Theme selection actually changes shared surface colors');
-  for (const [role, size, line] of [['meta', 12, 18], ['control', 14, 21], ['body', 16, 28], ['title', 16, 24],
+  for (const [role, size, line] of [['meta', 12, 18], ['metadata-value', 13, 19.5], ['inline-action', 12, 18],
+    ['control', 14, 21], ['body', 16, 28], ['title', 16, 24],
     ['heading', 18, 27], ['section', 20, 28], ['page', 24, 32]]) {
     await font(page.locator(`[data-type-role="${role}"]`), size, line, `reference ${role}`);
   }
   check('12 language/theme/preview-width combinations preserve typography, shared surfaces, baseline corners and responsive card insets');
+
+  const conversation = specimen('conversation');
+  const metadata = conversation.locator('.node-metadata');
+  const titleField = metadata.locator('[data-node-title-input]');
+  const trigger = metadata.locator('[data-disclosure]');
+  for (const [lang, width, theme] of [['zh', '520', 'light'], ['en', '320', 'dark']]) {
+    await choose('language', lang);
+    await choose('preview-width', width);
+    await choose('theme', theme);
+    await trigger.click();
+    await settle();
+    assert.equal(await titleField.evaluate(el => el === document.activeElement), true);
+    await metadata.locator('[data-node-metadata-generate]').click();
+    assert.ok((await titleField.inputValue()).length > 0);
+    const heading = trigger.locator('[data-disclosure-label]');
+    await assertUnclippedLabel(heading, lang + ' reference heading');
+    const crop = await page.addStyleTag({ content: '.node-metadata [data-disclosure-label] { clip-path: inset(42% 0); }' });
+    try {
+      await assert.rejects(assertUnclippedLabel(heading, 'Deliberate crop'), /clips painted text/);
+    } finally { await crop.evaluate(el => el.remove()); }
+    const save = metadata.locator('[data-node-metadata-save]');
+    const compact = await font(save, 12, 18, 'Compact save');
+    assert.equal(compact.weight, '500');
+    await assertControlLayout(metadata, width + ' reference form', {
+      selector: 'input, textarea, button', singleRow: '[data-action-group="inline"] button',
+      required: ['[data-node-metadata-cancel]', '[data-node-metadata-generate]', '[data-node-metadata-save]'],
+    });
+    await titleField.fill('Saved title ' + lang);
+    // An associated label must keep naming the field once its placeholder is gone.
+    for (const label of await metadata.locator('label.node-metadata-field').all()) {
+      const text = await label.locator('span').innerText();
+      assert.ok(text.trim());
+      assert.equal(await label.getByRole('textbox', { name: text, exact: true }).count(), 1);
+    }
+    await save.click();
+    await trigger.click();
+    assert.equal(await titleField.inputValue(), 'Saved title ' + lang);
+    await titleField.fill('Discard');
+    await titleField.press('Escape');
+    await trigger.click();
+    assert.equal(await titleField.inputValue(), 'Saved title ' + lang);
+    await metadata.locator('[data-node-metadata-cancel]').click();
+    const highlights = conversation.locator('.node-highlights');
+    await highlights.locator('[data-disclosure]').click();
+    const modes = highlights.locator('[aria-pressed]');
+    await modes.last().click();
+    assert.equal(await modes.last().getAttribute('aria-pressed'), 'true');
+    await highlights.locator('[data-disclosure]').click();
+  }
+  check('Interactive disclosure examples use real fields and footer controls, with local fill, save, cancel and Escape');
 
   await choose('language', 'zh');
   await choose('theme', 'light');
@@ -184,6 +257,32 @@ try {
   const state = specimen('editing').getByLabel('字段状态');
   for (const theme of ['light', 'dark']) {
     await choose('theme', theme);
+    await kind.selectOption('field');
+    await state.focus();
+    await page.mouse.move(4, 4);
+    await settle();
+    const fieldStyle = locator => locator.evaluate(el => {
+      const style = getComputedStyle(el);
+      return { ink: style.color, fill: style.backgroundColor, stroke: style.borderColor,
+        radius: style.borderRadius, type: style.fontSize, min: style.minBlockSize, opacity: style.opacity };
+    });
+    // Selects match the CSS read-only pseudo-class even when enabled.
+    const ready = await fieldStyle(kind);
+    assert.deepEqual(ready, await fieldStyle(input), theme + ' / selector is an enabled field');
+    await kind.hover();
+    await settle();
+    assert.notEqual((await fieldStyle(kind)).stroke, ready.stroke, 'A native selector has hover feedback');
+    await kind.focus();
+    assert.notEqual((await fieldStyle(kind)).stroke, ready.stroke, 'Focus reaches the field edge');
+    await page.mouse.move(4, 4);
+    await state.selectOption('disabled');
+    await kind.evaluate(el => { el.disabled = true; });
+    await settle();
+    assert.deepEqual(await fieldStyle(kind), await fieldStyle(input), theme + ' / disabled selector and input');
+    await kind.evaluate(el => { el.disabled = false; });
+    await state.selectOption('writable');
+    await settle();
+    assert.deepEqual(await fieldStyle(kind), ready, 'Re-enabling restores the choice');
     for (const role of ['field', 'body', 'prose', 'composer']) {
       await kind.selectOption(role);
       const owner = role === 'composer' ? specimen('editing').locator('[data-editor-frame]') : input;
@@ -284,6 +383,11 @@ try {
   assert.equal(await preview.innerText(), preservedPreview, 'The danger sample does not delete the preview');
   const disabled = editing.locator('button:disabled');
   assert.equal(await disabled.count(), 2, 'Disabled and busy examples use native disabled buttons');
+  const busy = editing.locator('button[aria-busy="true"]');
+  const waitingLabel = busy.locator('[data-button-label]');
+  assert.ok((await waitingLabel.textContent()).trim().length > 0);
+  assert.equal(await waitingLabel.evaluate(el => getComputedStyle(el).opacity), '0');
+  assert.equal(await busy.locator('[data-button-progress]').evaluate(el => getComputedStyle(el).position), 'absolute');
   const statusBefore = await editing.locator('[role="status"]').innerText();
   for (const button of await disabled.all()) {
     await button.scrollIntoViewIfNeeded();
@@ -296,6 +400,9 @@ try {
   check('Danger is a status-only sample; disabled and busy buttons cannot dispatch clicks');
 
   await input.click();
+  await page.keyboard.press('Tab');
+  assert.equal(await editing.locator('[data-action-group="form"] [data-button="quiet"]').evaluate(el =>
+    document.activeElement === el), true, 'Reset precedes preview in the keyboard order');
   await page.keyboard.press('Tab');
   const measureFocus = (element, useLabel) => {
     const target = useLabel ? element.nextElementSibling : element;

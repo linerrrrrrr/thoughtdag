@@ -36,7 +36,7 @@ function bounds(element: HTMLElement) {
 
 /** Resolve literal text only within its AST element. Generated labels, math
  * and folded content fall back to the enclosing syntax's original bounds. */
-function literalRuns(block: HTMLElement, source: string) {
+export function literalRuns(block: HTMLElement, source: string) {
   const { start, end } = bounds(block);
   const runs: { node: Text; start: number; end: number; positions?: number[] }[] = [];
   const sourceBlock = source.slice(start, end);

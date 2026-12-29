@@ -9,7 +9,14 @@ const project = fileURLToPath(new URL('../', import.meta.url));
 const table = 'src/design-system/settings-spacing.json';
 const runtimeCss = 'src/design-system/settings-spacing.css';
 const sourceManifest = 'vendor/design-references/manifest.json';
-const roleOrder = ['hint', 'heading', 'row', 'section'];
+// Compare like edges only. A bare label and a framed input can be peers
+// without sharing the same distance to their respective hints.
+const roleOrders = [
+  ['hint', 'heading', 'row', 'slider-row', 'section'],
+  ['field-hint', 'field-heading', 'row', 'section'],
+  ['text-hint', 'text-heading', 'text-row', 'section'],
+  ['switch-hint', 'switch-heading', 'switch-row', 'section'],
+];
 const token = role => '--settings-space-' + role;
 const read = (root, file) => fs.readFileSync(path.join(root, file), 'utf8');
 const readJson = (root, file) => JSON.parse(read(root, file));
@@ -21,6 +28,10 @@ function styleSheet(roles) {
 }
 
 function checkRules(registry, sources, report) {
+  const { boundary, tolerancePx } = registry.measurement ?? {};
+  if (boundary !== 'painted' || !Number.isFinite(tolerancePx) || tolerancePx < 0 || tolerancePx > 2) {
+    report(table + ': expected painted edges and a tolerance of at most 2 logical pixels');
+  }
   const usedPrinciples = new Set();
   for (const [id, principle] of Object.entries(registry.principles)) {
     if (!sources[principle.source]?.sections?.includes(principle.section) || !principle.guidance || !principle.adaptation) {
@@ -41,9 +52,11 @@ function checkRules(registry, sources, report) {
   for (const id of Object.keys(registry.principles)) {
     if (!usedPrinciples.has(id)) report(table + ': unused principle ' + id);
   }
-  const values = roleOrder.map(role => registry.roles[role]?.px);
-  if (!values.every((px, i) => Number.isFinite(px) && (!i || px > values[i - 1]))) {
-    report(table + ': expected hint < heading < row < section');
+  for (const order of roleOrders) {
+    const values = order.map(role => registry.roles[role]?.px);
+    if (!values.every((px, i) => Number.isFinite(px) && (!i || px > values[i - 1]))) {
+      report(table + ': expected ' + order.join(' < '));
+    }
   }
 }
 

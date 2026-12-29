@@ -39,14 +39,22 @@ export async function docxRevisionPatch(attachment: Attachment, blob: Blob): Pro
 
 function mergePdfMarks(current: PdfAnnotation[], saved: PdfAnnotation[], incoming: PdfAnnotation[]) {
   const base = new Map(saved.map(mark => [mark.id, mark]));
-  const remote = new Map(incoming.map(mark => [mark.id, mark]));
-  return current.flatMap(mark => {
-    // Preserve locally added or edited overlays. Untouched overlays follow
-    // the ordinary PDF editor, including its deletions and page changes.
-    if (JSON.stringify(base.get(mark.id)) !== JSON.stringify(mark)) return [mark];
-    const updated = remote.get(mark.id);
-    return updated ? [updated] : [];
+  const local = new Map(current.map(mark => [mark.id, mark]));
+  const seen = new Set(incoming.map(mark => mark.id));
+  // Follow the file's paint order. Retain local edits and tombstones while
+  // allowing new annotations from the external editor into the node.
+  const merged = incoming.flatMap(mark => {
+    const prior = base.get(mark.id), edit = local.get(mark.id);
+    if (!prior) return [mark];
+    if (!edit) return [];
+    if (JSON.stringify(prior) === JSON.stringify(edit)) return [mark];
+    return [{ ...mark, comment: edit.comment }];
   });
+  for (const mark of current) {
+    if (seen.has(mark.id) || JSON.stringify(base.get(mark.id)) === JSON.stringify(mark)) continue;
+    merged.push(mark.native ? { ...mark, native: undefined } : mark);
+  }
+  return merged;
 }
 
 async function pdfRevisionPatch(attachment: Attachment, content: string): Promise<Partial<Attachment>> {
@@ -65,7 +73,7 @@ async function pdfRevisionPatch(attachment: Attachment, content: string): Promis
     const incoming = await readSavedCanvasMarks(bytes, doc, saved);
     return {
       pdfFileRevision: await savePdfFileRevision(content), pdfFileContent: undefined, size: bytes.length,
-      pdfSavedAnnotations: incoming, pdfAnnotations: mergePdfMarks(attachment.pdfAnnotations ?? [], saved, incoming),
+      pdfHighlightsIndexed: true, pdfSavedAnnotations: incoming, pdfAnnotations: mergePdfMarks(attachment.pdfAnnotations ?? [], saved, incoming),
       numPages: doc.numPages, extractedText: pages.join('\n\n').trim(), editedText: undefined,
       editedHtml: undefined, extractedBy: undefined, digest: undefined, digestBy: undefined,
       pageImages: undefined, isExtracting: false,

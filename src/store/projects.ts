@@ -6,6 +6,7 @@ import type { StoreState } from './types';
 import { abortCanvasRuns } from './running-tasks';
 import { discardCanvas, getCanvasStore, onBackgroundCanvasIdle } from './canvas-sessions';
 import { flushPendingWrites } from '../lib/persistence';
+import { finishActiveTopic } from '../lib/mind-map-editing';
 import { finishCanvasGeometry } from '../lib/canvas-geometry-session';
 import { resetMemoryWriteCaps } from '../lib/memory';
 import { toast } from '../lib/ui-store';
@@ -227,6 +228,7 @@ export const beforeSwitchHooks: Array<() => Promise<void>> = [];
 
 export async function switchProject(id: string): Promise<void> {
   const source = useProjects.getState();
+  if (source.activeId !== id && !await finishActiveTopic()) return;
   if (!source.switching && source.activeId !== id && source.projects.some(project => project.id === id)) finishCanvasGeometry(true);
   for (const hook of beforeSwitchHooks) await hook().catch(() => undefined);
   const { activeId, switching, projects } = useProjects.getState();

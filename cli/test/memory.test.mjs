@@ -6,14 +6,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname, delimiter } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mkdirSync, writeFileSync, realpathSync } from 'node:fs';
+import { join, delimiter } from 'node:path';
+import { CLI, tmp } from './fixture.mjs';
 
-const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'thoughtdag.mjs');
-const tmp = mkdtempSync(join(tmpdir(), 'td-memory-'));
-const home = join(tmp, 'home');
 const sessions = join(tmp, 'sessions'); mkdirSync(sessions);
 const proj = join(tmp, 'solarisnet'); mkdirSync(proj);
 const other = join(tmp, 'elsewhere'); mkdirSync(other);
@@ -102,7 +98,6 @@ writeFileSync(join(cxMem, 'extensions', 'ad_hoc', 'instructions.md'), '# Ad hoc\
 
 const env = {
   ...process.env,
-  THOUGHTDAG_HOME: home,
   THOUGHTDAG_SESSION_ROOTS: sessions,
   THOUGHTDAG_MEMORY_ROOTS: [`claude-code=${ccProjects}`, `codex=${cxMem}`].join(delimiter),
 };
@@ -127,22 +122,17 @@ test('find: memory entries are hits of kind memory, carrying the project they ar
   assert.ok(cc, 'the Claude Code fact is found');
   assert.equal(cc.cwd, realProj, 'its project comes from the sibling session file');
   assert.match(cc.open, /^thoughtdag:\/\/open\?memory=.*&entry=0$/);
-  const cxTask = r.hits.find((h) => h.runner === 'codex' && /Task Group: Solaris data pipeline › Task 1/.test(h.title + h.snippet + JSON.stringify(h)));
   const cxHits = r.hits.filter((h) => h.runner === 'codex');
   assert.ok(cxHits.length >= 3, `codex hits: MEMORY.md task, raw thread, ad-hoc (got ${cxHits.length})`);
   assert.ok(cxHits.every((h) => h.cwd === realProj || h.cwd === ''), 'the CV group (another cwd) is not among the solaris hits: ' + JSON.stringify(cxHits.map((h) => h.cwd)));
-  void cxTask;
   const text = run('find', 'solaris');
   assert.match(text, /codex memory  「memory · Codex · MEMORY.md」/);
 });
 
-test('find --cwd style filtering is available to hosts through the JSON api (per-entry cwd on Codex task groups)', async () => {
-  const lib = await import(new URL('../dist/thoughtdag.mjs', import.meta.url).href).catch(() => null);
-  // the CLI bundle has no exports; the check that matters here is the data the JSON already carries
+test('find reports the working directory of each Codex task group', () => {
   const r = JSON.parse(run('find', 'CV', '--json'));
   assert.equal(r.hits.length, 1);
   assert.equal(r.hits[0].cwd, realOther, 'a Codex task group entry names its own cwd');
-  void lib;
 });
 
 test('recall: a memory entry comes back in full, by its memory id and entry number', () => {
@@ -160,11 +150,12 @@ test('recall: a memory entry comes back in full, by its memory id and entry numb
 
 test('a store that names its session roots but no memory roots indexes no memories', () => {
   const home2 = join(tmp, 'home2');
-  const out = execFileSync(process.execPath, [CLI, 'status'], { env: { ...process.env, THOUGHTDAG_HOME: home2, THOUGHTDAG_SESSION_ROOTS: sessions }, cwd: tmp, encoding: 'utf8' });
-  assert.match(out, /no index yet/);
-  execFileSync(process.execPath, [CLI, 'index'], { env: { ...process.env, THOUGHTDAG_HOME: home2, THOUGHTDAG_SESSION_ROOTS: sessions }, cwd: tmp, encoding: 'utf8' });
-  const st = execFileSync(process.execPath, [CLI, 'status'], { env: { ...process.env, THOUGHTDAG_HOME: home2, THOUGHTDAG_SESSION_ROOTS: sessions }, cwd: tmp, encoding: 'utf8' });
-  assert.doesNotMatch(st, /memories:/);
+  const runWithoutMemory = command => execFileSync(process.execPath, [CLI, command], {
+    env: { ...process.env, THOUGHTDAG_HOME: home2, THOUGHTDAG_SESSION_ROOTS: sessions }, cwd: tmp, encoding: 'utf8',
+  });
+  assert.match(runWithoutMemory('status'), /no index yet/);
+  runWithoutMemory('index');
+  assert.doesNotMatch(runWithoutMemory('status'), /memories:/);
 });
 
 test('suggest: a mistyped term finds the frequent near word in the indexed text, built from the parsed text', () => {

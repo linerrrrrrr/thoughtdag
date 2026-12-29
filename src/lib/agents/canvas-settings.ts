@@ -29,14 +29,14 @@ export function agentDirectories(project?: ProjectMeta, workspace?: string | nul
 
 /** A stored "native" explicitly clears an inherited legacy canvas override. */
 export function agentPermission(project: ProjectMeta | undefined, runtime: AgentRuntime): AgentPermissionMode {
-  const mode = project?.agentPermissionModes?.[runtime] ?? project?.agentGuard?.mode;
+  const mode = project?.agentPermissionModes?.[runtime] ?? (runtime === 'copilot' ? undefined : project?.agentGuard?.mode);
   if (mode === 'auto') return runtime === 'pi' ? 'ask' : 'auto';
   return mode === 'allow' || mode === 'ask' ? mode : 'native';
 }
 
 function sharedDirectories(agentDirectories: string[]) {
   const revision = crypto.randomUUID();
-  const agentWorkspaceRevisions: Record<AgentRuntime, string> = { codex: revision, pi: revision, 'claude-code': revision };
+  const agentWorkspaceRevisions: Record<AgentRuntime, string> = { codex: revision, copilot: revision, pi: revision, 'claude-code': revision };
   return { agentDirectories, agentWorkspaceRevisions };
 }
 

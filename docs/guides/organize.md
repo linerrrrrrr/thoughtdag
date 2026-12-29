@@ -36,12 +36,14 @@ Saved prompts take effect the next time you send a question or regenerate an ans
 
 ## Condense a path
 
-Open **Condense** to scan consecutive, non-branching conversation segments. Choose the segments to distill. ThoughtDAG creates a **condensed copy** to the right while leaving the original path unchanged.
+Choose **Condense** from the **More** menu. ThoughtDAG finds runs of at least three consecutive turns and keeps the last three turns on each path, forks, joins, decisions and pivots separate.
 
-<img src="../condense-en.gif" alt="Selecting a seven-turn run in the real ThoughtDAG interface, generating a condensed copy, and comparing the original and shorter paths" width="100%" loading="lazy"/>
+Check the estimated savings, select the runs and click **Build condensed copy**. Scanning happens locally. Only generation calls the model. Closing the window lets the task continue. Cancel to stop it.
 
-The recording shows: **open Condense → inspect candidate runs and estimated savings → build the copy → inspect the distill node → compare the original and condensed graphs**. Candidate runs are found by a local structural scan; only writing the distillate calls the selected model.
+The copy appears to the right of the original. Each selected run becomes an ordinary Q&A node. The first and last questions form the title. The answer contains the conclusions and quotes your highlights.
 
-The condensed copy replaces selected stretches with distilled nodes, keeps protected decisions and pivots, and estimates the resulting token size. The provenance chip on a distill node returns to its source run. After checking the copy, you can [archive](/guides/context-control#change-what-enters-the-request) the original path if it is no longer needed.
+<img src="../condense-turn-en.png" alt="A regular Q&A node with the meeting time and place in the answer and the highlighted text quoted below" width="520" loading="lazy"/>
 
-Merge, weave, and condense create new representations. Moving or aligning nodes only changes layout.
+Select **View the copy** to see it on the canvas. Edit any turn or ask the same follow-up on both sides to compare answers. One undo removes the copy. You can [archive](/guides/context-control#change-what-enters-the-request) the original path separately.
+
+Moving or aligning nodes only changes their layout.

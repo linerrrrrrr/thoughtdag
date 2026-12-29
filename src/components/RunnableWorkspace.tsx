@@ -18,8 +18,8 @@ import { AttachmentImage } from './AttachmentMenu';
 import RunnableEnvironmentPanel from './RunnableEnvironmentPanel';
 import './RunnableNode.css';
 
-const geometryControl = (target: EventTarget | null) => target instanceof Element
-  && !!target.closest('[data-runnable-divider], .react-flow__resize-control, .react-flow__controls, [data-panel-resize]');
+const editorControl = (target: EventTarget | null) => target instanceof Element
+  && !!target.closest('[data-runnable-divider], [data-runnable-environment], [data-runnable-repair], .react-flow__resize-control, .react-flow__controls, [data-panel-resize]');
 /** Only inert, bounded representations of a kernel's MIME bundle enter the page. */
 export function RunnableOutput({ output, fallback }: { output?: RunOutput[]; fallback: string }) {
   const t = useT();
@@ -65,6 +65,7 @@ export default function RunnableWorkspace({ id, data, kind, surface, editable, e
   const [historyRun, setHistoryRun] = useState('latest');
   const [interrupting, setInterrupting] = useState(false);
   const environment = data.runnableEnvironment;
+  const disconnected = useRunnableTasks(state => environment?.type === 'jupyter' && state.disconnected.has(environment.connectionId));
   const ratio = previewRatio ?? runnableSourceRatio(data.runnableSourceRatio);
   const fitted = surface === 'node' && !editing && data.fitContentHeight;
   const result = historyRun === 'latest' ? data.runResult : data.runHistory?.find(record => (record.runId ?? record.ranAt) === historyRun);
@@ -72,6 +73,8 @@ export default function RunnableWorkspace({ id, data, kind, surface, editable, e
   const live = historyRun === 'latest' ? task : undefined;
   const shown = live ?? result;
   const status = shown?.status;
+  const preparing = task?.status === 'queued' ? task.notebookPhase : undefined;
+  const phase = live && preparing;
   const output = live?.output ?? result?.output ?? (historyRun === 'latest' ? data.response : '') ?? '';
   const stale = !!shown && shown.source !== source;
   const oldEnvironment = shown?.environment;
@@ -79,11 +82,13 @@ export default function RunnableWorkspace({ id, data, kind, surface, editable, e
     || environment?.type === 'jupyter' && oldEnvironment.type === 'jupyter' && (oldEnvironment.kernelId !== environment.kernelId || oldEnvironment.connectionId !== environment.connectionId)
     || environment?.type === 'local' && oldEnvironment.type === 'local' && !!environment.pythonPath && oldEnvironment.pythonPath !== environment.pythonPath);
   const remote = environment?.type === 'jupyter';
+  const environmentLabel = remote ? (environment.kernelName || 'Python') + ' · ' + environment.kernelId.slice(0, 8)
+    : t(kind === 'notebook-cell' ? 'runnable.managedNotebook' : 'runnable.localEnvironment');
   const cancelEdit = () => { useUiStore.getState().setDraft(draftKey, ''); onEditingChange(false); };
   const edit = useInlineEditDismiss({
-    active: editing, ref: editorRef, actionsRef, onOutside: () => onEditingChange(false), onCancel: cancelEdit,
+    active: editing && !environmentOpen, ref: editorRef, actionsRef, onOutside: () => onEditingChange(false), onCancel: cancelEdit,
     restoreFocusRef: editButton, independentOutside: surface === 'node',
-    ignoreOutside: event => geometryControl(event.target), ignoreFocusOutside: geometryControl,
+    ignoreOutside: event => editorControl(event.target), ignoreFocusOutside: editorControl,
   });
   useEffect(() => {
     if (!editable || !project) return;
@@ -115,6 +120,7 @@ export default function RunnableWorkspace({ id, data, kind, surface, editable, e
   };
   const save = () => { if (editable && saveRunnableSource(id, kind, source)) cancelEdit(); };
   const run = () => {
+    if (disconnected) { setEnvironmentOpen(true); return; }
     if (editable && runRunnableNode(id, kind, source)) { setHistoryRun('latest'); if (editing) cancelEdit(); }
   };
   const stop = async () => {
@@ -126,19 +132,20 @@ export default function RunnableWorkspace({ id, data, kind, surface, editable, e
   };
 
   return <div className="runnable-workspace" data-runnable-workspace={surface}>
-    <div className="runnable-workspace-toolbar" data-export-omit="edit">
-      <button type="button" className="runnable-button runnable-environment-button" data-runnable-environment
+    <div data-type-surface="material-control" data-node-control className="runnable-workspace-toolbar" data-export-omit="edit" inert={environmentOpen}>
+      <button type="button" data-button="quiet" className="runnable-environment-button" data-runnable-environment
+        data-tooltip={environmentLabel} data-tooltip-overflow
         disabled={!editable || !local || !!task && task.status !== 'unknown' || kind === 'cli'} aria-expanded={environmentOpen}
-        onClick={() => { onEditingChange(false); setEnvironmentOpen(value => !value); }}>
-        <Settings2 size={14} /><span>{remote ? environment.kernelName || t('runnable.remoteKernel') : t('runnable.localEnvironment')}</span>
+        onClick={() => setEnvironmentOpen(true)}>
+        <Settings2 size={14} /><span>{environmentLabel}</span>
       </button>
-      <span className="text-meta text-ink-muted runnable-execution-mode">{t(remote ? 'runnable.sharedKernel' : kind === 'notebook-cell' ? 'runnable.sharedCanvas' : 'runnable.independentProcess')}</span>
+      <span className="text-meta text-ink-muted runnable-execution-mode">{t(disconnected ? 'runnable.disconnected' : remote ? 'runnable.sharedKernel' : kind === 'notebook-cell' ? 'runnable.sharedCanvas' : 'runnable.independentProcess')}</span>
     </div>
     {environmentOpen && <RunnableEnvironmentPanel nodeId={id} kind={kind} environment={environment} locked={!!task} onClose={() => setEnvironmentOpen(false)} />}
-    <div ref={panesRef} className="runnable-panes">
+    <div ref={panesRef} className="runnable-panes" inert={environmentOpen}>
       <div ref={editorRef} onBlur={edit.onBlur} className="runnable-source-pane" style={{ flexGrow: ratio }} id={`${domId}-source`}>
         {sourceEdit && editable && !editing && <details className="runnable-source-diff" data-runnable-diff data-export-omit="edit">
-          <summary className="text-control text-ink-muted">{t('runnable.agentChanges')}</summary>
+          <summary data-type-surface="material-control" data-node-control className="text-control text-ink-muted">{t('runnable.agentChanges')}</summary>
           <pre className="runnable-code text-body" tabIndex={0}>{sourceEdit.lines.map((line, index) => <span key={index}
             className={line.startsWith('+') ? 'activity-diff-add' : line.startsWith('-') ? 'activity-diff-remove' : 'text-ink-muted'}>{line}{'\n'}</span>)}</pre>
         </details>}
@@ -148,7 +155,7 @@ export default function RunnableWorkspace({ id, data, kind, surface, editable, e
           languageContext={remote ? 'remote' : 'local'} projectKey={project ?? undefined} documentId={id}
           ariaLabel={t(kind === 'cli' ? 'runnable.command' : 'runnable.code')} />
       </div>
-      {!fitted && <div ref={dividerRef} className="runnable-divider nodrag nopan nowheel" data-runnable-divider data-cursor="resize-height"
+      {!fitted && <div ref={dividerRef} data-type-surface="material-control" data-node-control className="runnable-divider nodrag nopan nowheel" data-runnable-divider data-cursor="resize-height"
         role="separator" tabIndex={editable ? 0 : -1} aria-orientation="horizontal" aria-label={t('runnable.resize')}
         aria-controls={`${domId}-source ${domId}-output`} aria-valuemin={15} aria-valuemax={85} aria-valuenow={Math.round(ratio * 100)}
         aria-disabled={!editable || undefined} aria-valuetext={fmt(t('runnable.resizeValue'), { code: Math.round(ratio * 100), output: Math.round((1 - ratio) * 100) })}
@@ -168,50 +175,60 @@ export default function RunnableWorkspace({ id, data, kind, surface, editable, e
           event.preventDefault(); event.stopPropagation(); setRunnableSourceRatio(id, next);
         }} />}
       <section className="runnable-output-pane" style={{ flexGrow: 1 - ratio }} id={`${domId}-output`}>
-        <div className="runnable-output-heading">
+        <div data-type-surface="material-control" data-node-control className="runnable-output-heading">
           <span className="text-control font-medium">{t('runnable.output')}</span>
           <span className={`text-meta ${status === 'error' || status === 'timeout' ? 'text-danger' : 'text-ink-muted'}`}
-            role="status" data-runnable-status={status ?? 'idle'}>
+            role="status" data-runnable-status={status ?? 'idle'} data-notebook-phase={phase}>
             {live && status !== 'unknown' && <Loader2 size={13} className="inline animate-spin me-1" />}
-            {status ? status === 'error' && shown?.exitCode != null ? fmt(t('runnable.exitCode'), { code: shown.exitCode }) : t(`runnable.${status}`) : t('runnable.notRun')}
+            {phase ? t(`runnable.notebookPhase.${phase}`)
+              : status === 'error' && shown?.exitCode != null ? fmt(t('runnable.exitCode'), { code: shown.exitCode })
+              : status ? t(`runnable.${status}`) : t('runnable.notRun')}
           </span>
           {!!data.runHistory?.length && <label className="runnable-history text-meta">
-            <History size={13} /><select aria-label={t('runnable.history')} value={historyRun} onChange={event => setHistoryRun(event.target.value)}>
+            <History size={13} /><select data-editor="field" aria-label={t('runnable.history')} value={historyRun} onChange={event => setHistoryRun(event.target.value)}>
               <option value="latest">{t('runnable.latestRun')}</option>
               {data.runHistory.map(record => <option key={record.runId ?? record.ranAt} value={record.runId ?? record.ranAt}>{new Date(record.ranAt).toLocaleString(dateLocale)} · {t(`runnable.${record.status}`)}</option>)}
             </select>
           </label>}
         </div>
-        {(stale || environmentChanged) && <p className="text-meta text-warning runnable-output-notice" data-runnable-stale>{t(environmentChanged ? 'runnable.environmentStale' : 'runnable.stale')}</p>}
-        {status === 'unknown' && <p className="text-meta text-warning runnable-output-notice">{t(result?.observationDismissed && !live ? 'runnable.trackingEndedHint' : 'runnable.unknownHint')}</p>}
-        {shown?.outputTruncated && <p className="text-meta text-warning runnable-output-notice">{t('runnable.outputTruncatedHint')}</p>}
-        {shown?.outputIncomplete && <p className="text-meta text-warning runnable-output-notice">{t('runnable.outputIncompleteHint')}</p>}
-        {shown?.kernelGeneration !== undefined && <p className="text-meta text-ink-muted runnable-output-notice">{fmt(t('runnable.generation'), { n: shown.kernelGeneration })}</p>}
+        {(stale || environmentChanged) && <p data-type-surface="material-control" data-node-control className="text-meta text-warning runnable-output-notice" data-runnable-stale>{t(environmentChanged ? 'runnable.environmentStale' : 'runnable.stale')}</p>}
+        {status === 'unknown' && <p data-type-surface="material-control" data-node-control className="text-meta text-warning runnable-output-notice">{t(result?.observationDismissed && !live ? 'runnable.trackingEndedHint' : 'runnable.unknownHint')}</p>}
+        {shown?.outputTruncated && <p data-type-surface="material-control" data-node-control className="text-meta text-warning runnable-output-notice">{t('runnable.outputTruncatedHint')}</p>}
+        {shown?.outputIncomplete && <p data-type-surface="material-control" data-node-control className="text-meta text-warning runnable-output-notice">{t('runnable.outputIncompleteHint')}</p>}
+        {shown?.kernelGeneration !== undefined && <p data-type-surface="material-control" data-node-control className="text-meta text-ink-muted runnable-output-notice">{fmt(t('runnable.generation'), { n: shown.kernelGeneration })}</p>}
         <div className="runnable-output-scroll nodrag nopan nowheel" data-cursor="text" data-runnable-output tabIndex={0}
           onKeyDown={event => { if (event.key !== 'Escape') event.stopPropagation(); }}>
-          <RunnableOutput output={shown?.outputs} fallback={output} />
+          {remote && !environmentChanged && historyRun === 'latest' && (shown?.reason || status === 'unknown') &&
+            <div data-type-surface="material-control" data-node-control className="runnable-output-notice">
+              {shown?.reason && <p className="text-control text-danger">{t(`runnable.serverError.${shown.reason}`)}</p>}
+              {editable && local && <button type="button" data-button="quiet" data-runnable-repair
+                onClick={() => setEnvironmentOpen(true)}>{t('runnable.checkConnection')}</button>}
+            </div>}
+          {shown?.notebookError && <p data-type-surface="material-control" data-node-control className="text-control text-danger runnable-output-notice"
+            data-notebook-error={shown.notebookError}>{t(`runnable.notebookError.${shown.notebookError}`)}</p>}
+          {!phase && <RunnableOutput output={shown?.outputs} fallback={output} />}
         </div>
-        {shown?.cwd && <p className="runnable-run-directory text-meta text-ink-faint" data-tooltip={shown.cwd} data-tooltip-overflow>{shown.cwd}</p>}
+        {shown?.cwd && <p data-type-surface="material-control" data-node-control className="runnable-run-directory text-meta text-ink-faint" data-tooltip={shown.cwd} data-tooltip-overflow>{shown.cwd}</p>}
       </section>
     </div>
-    {editable && <div ref={actionsRef} className="runnable-workspace-footer" data-export-omit="edit">
-      <div className="runnable-actions">
-        {editing ? <>
+    {editable && <div ref={actionsRef} data-type-surface="material-control" data-node-control className="runnable-workspace-footer" data-export-omit="edit" inert={environmentOpen}>
+      <div className="runnable-actions" data-action-group="tool">
+        {editing ? <div className="editor-actions max-w-full">
           <button type="button" data-editor-action="cancel" onClick={cancelEdit}>{t('common.cancel')}</button>
           <button type="button" data-editor-action="save" data-runnable-save onClick={save}>{t('common.save')}</button>
-        </> : <button type="button" ref={editButton} data-runnable-edit onClick={() => onEditingChange(true)} className="runnable-button">
+        </div> : <button type="button" ref={editButton} data-runnable-edit onClick={() => onEditingChange(true)} data-button="quiet">
           <Pencil size={14} />{t(draft !== undefined ? 'edit.resumeDraft' : 'runnable.edit')}
         </button>}
-        {task?.status === 'unknown' && <button type="button" className="runnable-button" data-runnable-dismiss-observation
+        {task?.status === 'unknown' && <button type="button" data-button="quiet" data-runnable-dismiss-observation
           onClick={() => { void (async () => {
             if (project && await confirmDialog({ title: t('runnable.endTracking'), message: t('runnable.endTrackingConfirm'),
               confirmLabel: t('runnable.endTracking'), danger: true })) dismissRunnableObservation(project, id);
           })(); }}>{t('runnable.endTracking')}</button>}
-        {task ? <button type="button" data-runnable-interrupt className="runnable-button runnable-primary ms-auto"
+        {task ? <button type="button" data-runnable-interrupt data-button="primary" className="ms-auto"
           disabled={interrupting || task.status === 'interrupting'} onClick={() => { void stop(); }}>
-          <Square size={13} />{t(task.status === 'queued' ? 'runnable.cancelQueued' : 'runnable.stop')}
-        </button> : <button type="button" data-runnable-run className="runnable-button runnable-primary ms-auto"
-          disabled={!source.trim() || !local || !project} onClick={run}><Play size={14} />{t(editing ? 'runnable.saveRun' : 'runnable.run')}</button>}
+          <Square size={13} />{t(preparing ? 'runnable.cancelPreparing' : task.status === 'queued' ? 'runnable.cancelQueued' : 'runnable.stop')}
+        </button> : <button type="button" data-runnable-run data-button="primary" className="ms-auto"
+          disabled={!source.trim() || !local || !project} onClick={run}><Play size={14} />{t(disconnected ? 'runnable.reconnectServer' : editing ? 'runnable.saveRun' : 'runnable.run')}</button>}
       </div>
       <p className="runnable-hint text-meta text-ink-muted">{t(local === false ? 'runnable.localOnly' : remote ? 'runnable.remoteExecutionHint'
         : kind === 'notebook-cell' ? 'runnable.cellHint' : kind === 'cli' ? 'runnable.cliHint' : 'runnable.workspaceHint')}</p>

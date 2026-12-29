@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { Document, Packer, Paragraph, TextRun } from 'docx';
 import JSZip from 'jszip';
 import { documentBrowser, dropFixtureFiles } from './fixtures/original-file-browser.mjs';
+import { clickDocumentAction } from './fixtures/node-header-actions.mjs';
 import { createOfficeTestServer } from './fixtures/office-test-server.mjs';
 
 const folder = 'local-tests/overview-ruler';
@@ -135,12 +136,12 @@ try {
   console.log('PASS native editor save moves the ruler ticks while preserving the identities of duplicate passages');
 
   await node.locator('[data-office-dirty="false"][data-office-saving="false"]').waitFor();
-  await node.locator('[data-document-freeze]').click();
+  await clickDocumentAction(node, '[data-document-freeze]');
   await node.locator('[data-office-readonly="true"]').waitFor();
   await ticks.nth(1).click();
   await hitInView(1);
   assert.deepEqual(await handles(), originalHandles);
-  await node.locator('[data-document-freeze]').click();
+  await clickDocumentAction(node, '[data-document-freeze]');
   console.log('PASS a frozen projection uses the second marked occurrence and preserves the original handles');
 
   await page.evaluate(id => {

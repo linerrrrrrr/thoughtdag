@@ -5,15 +5,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { CLI, tmp } from './fixture.mjs';
 
-const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'thoughtdag.mjs');
-const tmp = mkdtempSync(join(tmpdir(), 'td-pi-'));
 const proj = join(tmp, 'proj'); mkdirSync(join(proj, 'src'), { recursive: true }); mkdirSync(join(proj, '.git'));
-const home = join(tmp, 'home'); const piRoot = join(tmp, 'pi');
+const piRoot = join(tmp, 'pi');
 const dir = join(piRoot, '--proj--'); mkdirSync(dir, { recursive: true });
 const file = join(dir, '2026-09-06T10-00-00-000Z_pi-1.jsonl');
 const L = (o) => JSON.stringify(o);
@@ -39,7 +36,7 @@ writeFileSync(file, [
   L({ type: 'message', id: 'u3', parentId: 'a1', timestamp: T, message: { role: 'user', content: [{ type: 'text', text: '换个思路：不要退避，加熔断' }] } }),
   L({ type: 'message', id: 'a5', parentId: 'u3', timestamp: T, message: { role: 'assistant', content: [{ type: 'text', text: '熔断方案如下。' }] } }),
 ].join('\n') + '\n');
-const env = { ...process.env, THOUGHTDAG_HOME: home, THOUGHTDAG_SESSION_ROOTS: piRoot };
+const env = { ...process.env, THOUGHTDAG_SESSION_ROOTS: piRoot };
 const run = (...a) => execFileSync(process.execPath, [CLI, ...a], { env, cwd: proj, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
 test('index reads a Pi v3 session as one session of three turns', () => {
@@ -75,4 +72,4 @@ test('find and recall reach the words and the diff', () => {
   assert.ok(rec.includes('把 api.ts 的重试改成退避') && rec.includes('+++ new\n') && rec.includes('x = backoff(1)'));
 });
 
-test('purge, then the fixture goes', () => { run('purge'); rmSync(tmp, { recursive: true, force: true }); });
+test('purge removes the index', () => { assert.match(run('purge'), /removed 4 files/); });

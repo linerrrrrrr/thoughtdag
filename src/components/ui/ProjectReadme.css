@@ -1,0 +1,110 @@
+.settings-page-scroll [data-interface-preferences] {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+[data-interface-preferences] > section { flex-shrink: 0; }
+[data-interface-preferences] [data-project-readme] {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 224px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+[data-project-readme] .settings-api-heading { flex-wrap: wrap; }
+.project-readme-body {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 25%;
+  column-gap: var(--spacing-surface-inset);
+  align-content: start;
+  align-items: start;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  padding-inline-end: var(--spacing-related);
+  color: var(--color-ink);
+  font-size: var(--text-metadata-value);
+  line-height: var(--text-metadata-value--line-height);
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.project-readme-body:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+.project-readme-body > * { grid-column: 1 / -1; min-width: 0; }
+.project-readme-body :is(h1, h2, h3) {
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
+  font-weight: 600;
+}
+.project-readme-body :is(h2, h3) { margin-block: var(--spacing-surface-inset) var(--spacing-tight); }
+.project-readme-body h3 { font-size: var(--text-control); }
+.project-readme-body :is(p, ul, pre) { margin-block: var(--spacing-control-gap); }
+.project-readme-body :is(a, button) { color: var(--color-accent-strong); text-underline-offset: .16em; }
+.project-readme-body :is(a, button):is(:hover, :focus-visible) { text-decoration: underline; }
+.project-readme-body ul { list-style: disc; padding-inline-start: 1.3em; }
+.project-readme-body li + li { margin-top: var(--spacing-control-gap); }
+.project-readme-body code {
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  background: var(--color-wash);
+  border-radius: var(--radius-control);
+  padding-inline: .24em;
+}
+.project-readme-body pre {
+  padding: var(--spacing-related);
+  background: var(--color-wash);
+  border-radius: var(--radius-control);
+  white-space: pre-wrap;
+}
+.project-readme-body table {
+  table-layout: fixed;
+  width: 100%;
+  text-align: start;
+  border-collapse: collapse;
+}
+.project-readme-body :is(th, td) {
+  border: 1px solid var(--color-divider);
+  padding: var(--spacing-tight) var(--spacing-related);
+  vertical-align: top;
+  text-align: start;
+}
+.project-readme-body th { background: var(--color-wash); font-weight: 600; }
+.project-readme-body tr > :first-child { width: 26%; }
+.project-readme-body hr { margin-block: var(--spacing-section-gap); border-color: var(--color-divider); }
+.project-readme-body img { max-width: 100%; height: auto; }
+
+/* The README opens with a centered introduction, a demo and its video link. */
+.project-readme-body > div:first-child { grid-area: 1 / 1 / 3 / 2; text-align: start; }
+.project-readme-body > div:first-child > img {
+  float: inline-start;
+  width: 1.65em;
+  margin-inline-end: var(--spacing-related);
+}
+.project-readme-body > div:first-child > p:nth-last-child(-n + 2) {
+  display: inline-block;
+  color: var(--color-ink-muted);
+  font-size: var(--text-meta);
+  margin: 0 var(--spacing-related) 0 0;
+}
+.project-readme-body > img {
+  grid-area: 1 / 2;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-control);
+}
+.project-readme-body > img + p { grid-area: 2 / 2; text-align: center; }
+
+@container settings-fields (width < 43rem) {
+  .project-readme-body { grid-template-columns: 25% minmax(0, 1fr); }
+  .project-readme-body > div:first-child { grid-area: 1 / 1 / 2 / -1; }
+  .project-readme-body > img { grid-area: 2 / 1; }
+  .project-readme-body > img + p { text-align: start; align-self: center; }
+  .project-readme-body tr > :first-child { width: 32%; }
+}

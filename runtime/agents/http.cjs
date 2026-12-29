@@ -6,11 +6,13 @@
 'use strict';
 const path = require('node:path');
 const os = require('node:os');
+const { agentSourceAllowed } = require('../api-model-sources.mjs');
 const ops = require('./ops.cjs');
 const terminal = require('../terminal.cjs');
 const { createGuidanceService, guidanceCapabilities } = require('./guidance.cjs');
 
 const RUNTIME_FACTORIES = {
+  copilot: (_log, _accounts, accounts) => require('./copilot.cjs').createCopilotRuntime({ accounts }),
   pi: (log) => require('./pi.cjs').createPiRuntime({ log }),
   codex: (log, accounts) => require('./plan-codex.cjs').createAccountCodex({ log, accounts }),
   'claude-code': (log) => require('./claude.cjs').createClaudeRuntime({ log }),
@@ -23,7 +25,7 @@ function createAgentsHttp({ workspaceRoot = path.join(process.env.THOUGHTDAG_HOM
   const clients = new Set();     // SSE responses
   const runtime = (name = 'pi') => {
     const key = RUNTIME_FACTORIES[name] ? name : 'pi';
-    if (!runtimes.has(key)) runtimes.set(key, RUNTIME_FACTORIES[key](log, planChat?.accounts));
+    if (!runtimes.has(key)) runtimes.set(key, RUNTIME_FACTORIES[key](log, planChat?.accounts, planChat?.copilot));
     return runtimes.get(key);
   };
   const broadcast = (payload) => {
@@ -52,11 +54,20 @@ function createAgentsHttp({ workspaceRoot = path.join(process.env.THOUGHTDAG_HOM
     try {
       if (p === '/agents/available' && method === 'GET') {
         const out = {};
-        for (const name of Object.keys(RUNTIME_FACTORIES)) out[name] = await runtime(name).available().catch(() => null);
+        for (const name of Object.keys(RUNTIME_FACTORIES)) {
+          if (name === 'copilot' && !planChat?.allowed(req)) continue;
+          out[name] = await runtime(name).available().catch(() => null);
+        }
         return json(res, 200, out), true;
       }
       if (p === '/agents/models' && method === 'GET') {
-        try { return json(res, 200, await runtime(url.searchParams.get('runtime') ?? 'pi').models()), true; }
+        try {
+          const name = url.searchParams.get('runtime') ?? 'pi';
+          if (name === 'copilot' && !planChat?.allowed(req)) return json(res, 403, { error: 'plan:unavailable' }), true;
+          const catalog = await runtime(name).models();
+          if (!planChat?.allowed(req)) return json(res, 200, { ...catalog, connection: undefined, apiConnections: false }), true;
+          return json(res, 200, catalog), true;
+        }
         catch (e) { return json(res, 200, { installed: false, models: [], default: null, error: e instanceof Error ? e.message : String(e) }), true; }
       }
       if (p === '/agents/codex-usage' && method === 'GET') return json(res, 200, await runtime('codex').usage()), true;
@@ -70,7 +81,12 @@ function createAgentsHttp({ workspaceRoot = path.join(process.env.THOUGHTDAG_HOM
       if (p === '/agents/run' && method === 'POST') {
         const r = body && typeof body === 'object' ? body : {};
         const name = RUNTIME_FACTORIES[r.runtime] ? r.runtime : 'pi';
-        if (String(r.model?.provider).startsWith('plan_') && (name !== 'codex' || !planChat?.allowed(req))) {
+        if (name === 'copilot' && !planChat?.allowed(req)) return json(res, 403, { error: 'plan:unavailable' }), true;
+        if (r.apiConnection && (!['codex', 'pi'].includes(name) || !planChat?.allowed(req))) {
+          return json(res, 403, { error: 'connection:invalid' }), true;
+        }
+        if (!agentSourceAllowed(name, r.model?.provider)
+          || (String(r.model?.provider).startsWith('plan_') && !planChat?.allowed(req))) {
           return json(res, 403, { error: 'plan:unavailable' }), true;
         }
         const request = await require('../managed-documents.cjs').prepareManagedRun(workspaceRoot, r);
@@ -114,7 +130,7 @@ function createAgentsHttp({ workspaceRoot = path.join(process.env.THOUGHTDAG_HOM
   }
 
   const shutdown = () => { clearInterval(heartbeat); for (const r of runtimes.values()) r.shutdown(); for (const res of clients) { try { res.end(); } catch { /* gone */ } } };
-  return { handle, shutdown, signOut: id => runtimes.get('codex')?.signOut(id) };
+  return { handle, shutdown, signOut: id => runtimes.get(id.startsWith('copilot_') ? 'copilot' : 'codex')?.signOut(id) };
 }
 
 module.exports = { createAgentsHttp };

@@ -36,7 +36,10 @@ const { jobs, checks } = select();
 console.log('Checks:', checks.join(', ') || 'none');
 console.log('CI groups:', Object.keys(jobs).filter(name => jobs[name]).join(', ') || 'none');
 if (values.github) {
-  appendFileSync(process.env.GITHUB_OUTPUT, 'plan=' + JSON.stringify({ jobs, checks, runChecks: checks.length > 0 }) + '\n');
+  // Standalone core tests also launch browsers. A design-only diff can select
+  // rendered contracts without selecting the application build.
+  const prepareBrowser = jobs.core || checks.some(name => sharedServer.has(name));
+  appendFileSync(process.env.GITHUB_OUTPUT, 'plan=' + JSON.stringify({ jobs, checks, runChecks: checks.length > 0, prepareBrowser }) + '\n');
   process.exit(0);
 }
 if (values.plan || !checks.length) process.exit(0);
@@ -44,6 +47,13 @@ if (values.plan || !checks.length) process.exit(0);
 const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts;
 const browser = [];
 delete process.env.APP_URL;
+// Standalone scripts allow captures or a single assertion during diagnosis.
+// A combined PASS must always mean that the entire selected path ran.
+for (const flag of ['BASELINE', 'CONTEXT_SOURCES_CAPTURE_ONLY', 'FORMAT_ONLY', 'CHECK_MATCH', 'FIDELITY_THEME']) {
+  if (!process.env[flag]) continue;
+  console.log('Running complete checks without the standalone option', flag);
+  delete process.env[flag];
+}
 for (const name of checks) {
   if (!Object.hasOwn(scripts, name) && !/^test-[a-z0-9-]+\.mjs$/.test(name)) throw new Error('Unknown check: ' + name);
   const script = name.endsWith('.mjs') ? 'scripts/' + name : undefined;

@@ -5,12 +5,15 @@ import { observeDesignRuleTokens, readDesignRuleTokens } from './design-rule-tok
 import { useCanvasTypographyPreferences } from './canvas-typography-preferences';
 import { useZoomTier } from './use-map-mode';
 import { canvasZoom } from './ui-scale';
+import { useCanvasStateAttribute } from './use-canvas-state-attribute';
 
 /** Publish camera-dependent styles once per React Flow viewport. */
 export function useCanvasViewportStyles() {
   const tier = useZoomTier();
   const flow = useStoreApi();
   const canvas = useStore(s => s.domNode);
+  const snapped = useStore(s => s.connection.inProgress && s.connection.isValid === true);
+  useCanvasStateAttribute(canvas, 'data-connection-snapped', snapped);
   const typography = useCanvasTypographyPreferences(s => s.document);
   useLayoutEffect(() => {
     canvas?.setAttribute('data-zoom-tier', tier);
@@ -23,15 +26,15 @@ export function useCanvasViewportStyles() {
     } : undefined);
     let variables = snapshot();
     let zoomTimer: ReturnType<typeof setTimeout> | undefined;
-    let pendingReadingScale: [string, string] | undefined;
+    let pendingReading: ['--canvas-conversation-scale', string] | undefined;
     const finishZoom = () => {
       zoomTimer = undefined;
       // A pan can start before the final zoom step has settled. The same
       // painted pages stay under the pointer until that drag is released.
       if (flow.getState().paneDragging) return;
-      if (pendingReadingScale !== undefined) {
-        canvas.style.setProperty(...pendingReadingScale);
-        pendingReadingScale = undefined;
+      if (pendingReading !== undefined) {
+        canvas.style.setProperty(...pendingReading);
+        pendingReading = undefined;
         canvas.removeAttribute('data-reading-zoom-pending');
       }
     };
@@ -40,7 +43,7 @@ export function useCanvasViewportStyles() {
       zoomTimer = setTimeout(finishZoom, 140);
     };
     const onWheel = (event: WheelEvent) => {
-      if (pendingReadingScale !== undefined && event.target instanceof Node && canvas.contains(event.target)) deferReadingScale();
+      if (pendingReading && event.target instanceof Node && canvas.contains(event.target)) deferReadingScale();
     };
     const publish = (projectedZoom: number, changing = false) => {
       const zoom = canvasZoom(projectedZoom);
@@ -48,11 +51,14 @@ export function useCanvasViewportStyles() {
         canvas.setAttribute('data-reading-zoom-pending', '');
       }
       canvas.style.setProperty('--tdag-zoom', String(zoom));
-      for (const [name, value] of Object.entries(variables(zoom))) {
-        // The current layout follows the camera through wheel, pinch and
-        // animated zoom. Publish the final reading scale after motion settles.
-        if (name === '--canvas-conversation-scale' && changing) pendingReadingScale = [name, String(value)];
-        else canvas.style.setProperty(name, String(value));
+      const styles = variables(zoom);
+      for (const [name, value] of Object.entries(styles)) {
+        // This is the only deferred property. Never republish controls at rest.
+        if (changing && name === '--canvas-conversation-scale') {
+          pendingReading = [name, String(value)];
+          continue;
+        }
+        canvas.style.setProperty(name, String(value));
       }
       if (changing) deferReadingScale();
     };
@@ -62,7 +68,7 @@ export function useCanvasViewportStyles() {
     document.addEventListener('wheel', onWheel, { capture: true, passive: true });
     const stopObservingTokens = customized ? observeDesignRuleTokens(document.documentElement, () => {
       variables = snapshot();
-      publish(flow.getState().transform[2], pendingReadingScale !== undefined);
+      publish(flow.getState().transform[2], !!pendingReading);
     }) : undefined;
     const unsubscribe = flow.subscribe((state, previous) => {
       if (state.transform[2] !== previous.transform[2]) publish(state.transform[2], true);

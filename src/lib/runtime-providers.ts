@@ -12,10 +12,14 @@ import type { ModelData } from './use-models';
 // Keys live in local application settings; the configured backend may store
 // those settings on disk. Requests supply the selected provider at runtime.
 
-export interface RuntimeModel { id: string; vision?: boolean; created?: number; contextLength?: number }
+export interface RuntimeModel { id: string; efforts?: string[]; defaultEffort?: string; vision?: boolean; created?: number; contextLength?: number }
 export interface RuntimeProvider {
   id: string;
   connectionName?: string;
+  protocol?: 'chat' | 'responses';
+  access?: 'key' | 'oauth' | 'none';
+  /** Model IDs that passed an explicit tool-call probe for each executor. */
+  verifiedModels?: Partial<Record<'codex' | 'pi', string[]>>;
   preset: string; // preset id or 'custom'
   name: string;   // display name (also the provider tag on models)
   baseURL: string;
@@ -24,7 +28,7 @@ export interface RuntimeProvider {
 }
 
 export interface ProviderPreset {
-  /** Region twin: shown only when the UI language matches (undefined = always). */
+  /** Region twin. The interface language chooses the initial region. */
   region?: 'zh' | 'en';
   id: string;
   name: string;
@@ -238,30 +242,26 @@ export function contextLengthFor(modelId: string): number | undefined {
   return Math.max(selected.contextLength, idWindowHint(selected.id) ?? 0);
 }
 
-/** Re-probe every stored provider: picked models kept, metadata updated,
-    delisted ids dropped; small catalogs adopt new models automatically. */
+/** A catalog refresh never enables a model or removes a manual selection. */
+export async function refreshProvider(provider: RuntimeProvider): Promise<RuntimeProvider> {
+  if (PROVIDER_PRESETS.find(x => x.baseURL === provider.baseURL)?.fixedModels) return provider;
+  const fresh = new Map((await probeModels(provider.baseURL, provider.apiKey)).map(item => [item.id, item]));
+  return { ...provider, models: provider.models.map(m => ({
+    ...m, ...fresh.get(m.id), ...(m.vision === undefined ? {} : { vision: m.vision }),
+  })) };
+}
+
+export function sameEndpoint(a: RuntimeProvider, b: RuntimeProvider): boolean {
+  return a.id === b.id && a.baseURL === b.baseURL && a.apiKey === b.apiKey && (a.protocol ?? 'chat') === (b.protocol ?? 'chat');
+}
+
 export async function refreshStoredProviders(): Promise<ModelData | null> {
   const stored = storedProviders();
-  if (stored.length === 0) return null;
-  const next: RuntimeProvider[] = [];
-  for (const p of stored) {
-    // fixed-catalog endpoints have nothing to probe: keep the entry as-is
-    if (PROVIDER_PRESETS.find((x) => x.baseURL === p.baseURL)?.fixedModels) { next.push(p); continue; }
-    try {
-      const fresh = await probeModels(p.baseURL, p.apiKey);
-      const had = new Map(p.models.map((m) => [m.id, m]));
-      const rec = new Set(PROVIDER_PRESETS.find((x) => x.baseURL === p.baseURL)?.recommend ?? []);
-      const small = fresh.length <= 40;
-      const models = fresh
-        .filter((m) => had.has(m.id) || rec.has(m.id) || small)
-        .map((m) => {
-          const cl = m.contextLength ?? had.get(m.id)?.contextLength;
-          return { id: m.id, ...(m.vision !== undefined ? { vision: m.vision } : had.get(m.id)?.vision ? { vision: true } : {}), ...(cl ? { contextLength: cl } : {}) };
-        });
-      next.push(models.length > 0 ? { ...p, models } : p);
-    } catch { next.push(p); } // unreachable endpoint: keep the stored entry
-  }
+  if (!stored.length) return null;
+  const next = await Promise.all(stored.map(provider => refreshProvider(provider).catch(() => provider)));
+  if (JSON.stringify(storedProviders()) !== JSON.stringify(stored)) return null;
   const data = await pushProviders(next);
+  if (JSON.stringify(storedProviders()) !== JSON.stringify(stored)) return null;
   saveProviders(next);
   return data;
 }

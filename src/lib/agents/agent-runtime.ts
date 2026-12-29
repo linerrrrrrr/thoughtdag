@@ -31,6 +31,7 @@ import { sha256Hex } from '../context-bundle';
 import type { AppServerThread } from '../adapters/codex-appserver';
 import { ensureCanvasWorkspace } from '../canvas-workspace';
 import { resolveNodeNumberReferences } from '../node-numbers';
+import { mindMapReferenceBlocks } from '../mind-map-context';
 import { agentDirectories, agentPermission } from './canvas-settings';
 import { rulesBody, withCanvasRules } from './canvas-rule-source';
 import { normalizedHostPath, sameHostPath } from './cwd-path';
@@ -48,16 +49,18 @@ import { flushPendingWrites } from '../persistence';
 import type { createCanvasNodeTools } from './canvas-node-tools';
 import { incomingContextEdges, isBidirectionalEdge, isStructuralEdge } from '../graph';
 import { compileCodexHistory, selectCodexBase, scopeNativeItems, historyFingerprint, nodeHistoryRevision, toolAttachmentsFingerprint, type CodexNativeHistory } from './codex-history';
-import { LOCAL_CHAT_PREFIX, planModel, planModelId } from '../../../runtime/api-model-sources.mjs';
+import { agentApiBinding } from './api-connection';
+import { AGENT_API_PREFIX, LOCAL_CHAT_PREFIX, agentSourceAllowed, planModel, planModelId } from '../../../runtime/api-model-sources.mjs';
 
 /** The runtimes the shell can run, keyed by the prefix of their picker ids. */
 export const AGENT_RUNTIMES: Record<AgentRuntime, { prefix: string; label: string; rootKey: string }> = {
   pi: { prefix: 'pi/', label: 'Pi', rootKey: 'pi-sessions' },
   codex: { prefix: 'codex/', label: 'Codex', rootKey: 'codex-sessions' },
+  copilot: { prefix: 'copilot/', label: 'Copilot', rootKey: 'copilot-sessions' },
   'claude-code': { prefix: 'claude/', label: 'Claude Code', rootKey: 'claude-projects' },
 };
 /** The runtimes the shell implements today. */
-export const LIVE_RUNTIMES: AgentRuntime[] = ['pi', 'codex', 'claude-code'];
+export const LIVE_RUNTIMES: AgentRuntime[] = ['pi', 'codex', 'claude-code', 'copilot'];
 
 
 /** The provider key the picker groups every agent-run model under. */
@@ -92,7 +95,15 @@ export function agentTarget(id: string): { runtime: AgentRuntime; provider: stri
 /** Every live runtime's configured models as picker entries; a runtime
  *  that is not installed contributes nothing. */
 /** What a runtime said when asked for its catalog: present or not, and where the host looked when not. */
-export type RuntimeStatus = { installed: boolean; localChat?: boolean; searched?: string[]; error?: string };
+export type RuntimeStatus = {
+  installed: boolean;
+  localChat?: boolean;
+  bundled?: boolean;
+  connection?: AgentConnectionStatus;
+  apiConnections?: boolean;
+  searched?: string[];
+  error?: string;
+};
 
 function catalogDefault(runtime: AgentRuntime, models: DesktopAgentModel[], selected: string | null) {
   const bare = models.filter(model => model.id === selected);
@@ -107,19 +118,21 @@ export async function agentCatalog(): Promise<{ models: ModelInfo[]; runtimes: P
   const bridge = window.desktopAgents;
   if (!bridge) return { models: [], runtimes: {} };
   // the runtimes answer side by side: one slow catalog does not queue the others
-  const answers = await Promise.all(LIVE_RUNTIMES.map((runtime) => bridge.models(runtime).catch((e: unknown) => ({ installed: false, models: [], default: null, error: e instanceof Error ? e.message : String(e) }))));
+  const enabled = LIVE_RUNTIMES.filter(runtime => runtime !== 'copilot' || bridge.capabilities?.copilot);
+  const answers = await Promise.all(enabled.map((runtime) => bridge.models(runtime).catch((e: unknown) => ({ installed: false, models: [], default: null, error: e instanceof Error ? e.message : String(e) }))));
   const models: ModelInfo[] = [];
   const runtimes: Partial<Record<AgentRuntime, RuntimeStatus>> = {};
-  LIVE_RUNTIMES.forEach((runtime, i) => {
+  enabled.forEach((runtime, i) => {
     const def = AGENT_RUNTIMES[runtime];
     const r = answers[i];
-    const note = r as { searched?: string[]; error?: string; localChat?: boolean } | null;
-    runtimes[runtime] = { installed: !!r?.installed, ...(note?.localChat && { localChat: true }),
+    const note = r as RuntimeStatus | null;
+    runtimes[runtime] = { installed: !!r?.installed, ...(note?.bundled && { bundled: true }), connection: note?.connection, apiConnections: note?.apiConnections, ...(note?.localChat && { localChat: true }),
       ...(note?.searched ? { searched: note.searched } : {}), ...(note?.error ? { error: note.error } : {}) };
-    if (!r?.installed) return; // not installed, or it did not answer: it stays out of the list
+    if (!r?.installed || note?.connection?.kind === 'signedOut') return; // not installed, or it did not answer: it stays out of the list
     const entries = r.models ?? [];
     const byVendor = new Map<string, (typeof entries)[number][]>();
     for (const entry of entries) {
+      if (entry.provider.startsWith(AGENT_API_PREFIX)) continue;
       const group = byVendor.get(entry.provider);
       if (group) group.push(entry);
       else byVendor.set(entry.provider, [entry]);
@@ -130,7 +143,7 @@ export async function agentCatalog(): Promise<{ models: ModelInfo[]; runtimes: P
       for (const m of group) {
         const id = `${def.prefix}${provider}/${m.id}`;
         models.push({ id, name: `${def.label} · ${m.name}${vendor ? ` (${vendor})` : ''}`, vendor, provider: AGENT_PROVIDER, vision: m.vision,
-          sourceDefault: m === defaultModel,
+          sourceDefault: m === defaultModel, authKind: m.authKind ?? (note?.connection?.kind === 'account' ? 'account' : note?.connection?.kind === 'api' ? 'api' : undefined),
           efforts: m.efforts ?? [], defaultEffort: m.defaultEffort ?? null, supportsFast: m.supportsFast, defaultFast: m.defaultFast });
       }
     }
@@ -156,7 +169,10 @@ export function deriveFollowupModel(data: Partial<ThoughtData> | undefined, glob
   if (!runtime) return undefined;
   const previous = data?.generatedBy?.[data.responseIndex ?? 0];
   if (runtimeOf(previous) === runtime) return previous ?? undefined;
-  if (runtime === 'codex' && planModel(globalModel)) return planModelId(globalModel, 'codex');
+  if ((runtime === 'codex' || runtime === 'copilot') && planModel(globalModel)) {
+    const paired = planModelId(globalModel, runtime);
+    if (paired) return paired;
+  }
   if (runtimeOf(globalModel) === runtime) return globalModel ?? undefined;
   return `${AGENT_RUNTIMES[runtime].prefix}${runtime}/default`;
 }
@@ -276,7 +292,10 @@ async function routeForParent(model: string | undefined, parentId?: string, chil
   if (!cwd) return undefined;
   const fresh = { cwd };
   const settings = useUiStore.getState();
-  if (settings.explicitContextOnly || hasPriorAnswer(child?.data)) return fresh;
+  if (runtime === 'copilot' || settings.explicitContextOnly || child?.data.graphReferenceIds?.length || hasPriorAnswer(child?.data)) return fresh;
+  const previous = tail?.data.generatedBy?.[tail.data.responseIndex] ?? tail?.data.model;
+  if (runtime === 'pi' && (agentTarget(model ?? '')?.provider.startsWith(AGENT_API_PREFIX)
+    || agentTarget(previous ?? '')?.provider.startsWith(AGENT_API_PREFIX))) return fresh;
   const workspaceRevision = meta?.agentWorkspaceRevisions?.[runtime];
   if (!tail || typeof sessionCwd !== 'string' || !sameHostPath(sessionCwd, cwd)
     || tail.data.agentSession?.workspaceRevision !== workspaceRevision) return fresh;
@@ -312,7 +331,7 @@ async function routeForParent(model: string | undefined, parentId?: string, chil
     const node = nodes.find((n) => n.id === id);
     if (!node) continue;
     const data = node.data;
-    if (runtime !== 'codex' && !canResumeTextTurn(settings, data)) return fresh;
+    if (data.graphReferenceIds?.length || (runtime !== 'codex' && !canResumeTextTurn(settings, data))) return fresh;
     const recordedModel = data.generatedBy?.[data.responseIndex];
     if (anchor && (data.generationFailed || isInterruptedResponse(data) || data.includedAttachmentIds?.length
       || (recordedModel && runtimeOf(recordedModel) !== runtime)
@@ -423,6 +442,33 @@ function runningTurnNote(canvasId: string, nodeId: string | undefined, question:
   ].join('\n') : '';
 }
 
+// Mid-run instructions bypass the normal question compiler. Resolve only
+// explicit anchors on the same canvas, without granting editable node access.
+function additionalGraphInputs(canvasId: string, nodeId: string, prompt: string) {
+  const state = getCanvasStore(canvasId)?.getState();
+  if (!state) return [];
+  const { nodes, edges } = state;
+  const existing = new Set(nodes.find(n => n.id === nodeId)?.data.graphReferenceIds);
+  const ids = resolveNodeNumberReferences(prompt, nodes, edges).nodes
+    .filter(n => n.data.mindMap && !existing.has(n.id)).map(n => n.id);
+  return mindMapReferenceBlocks(ids, nodes, edges);
+}
+
+/** An acknowledgement may arrive just after the answer was committed. */
+function acceptedGraphs(data: ThoughtData, graphs: { id: string }[], versionKey?: string) {
+  if (!graphs.length) return {};
+  const index = versionKey ? data.promptVersions?.indexOf(versionKey) ?? -1
+    : data.isLoading ? -1 : data.responseIndex;
+  if (index < 0 && versionKey && data.livePromptVersion !== versionKey) return {};
+  const previous = index < 0 ? data.graphReferenceIds : data.graphReferenceVersions?.[index];
+  const ids = [...new Set([...(previous ?? []), ...graphs.map(block => block.id)])];
+  return {
+    ...((index < 0 || (!data.isLoading && index === data.responseIndex)) && { graphReferenceIds: ids }),
+    ...(index >= 0 && { graphReferenceVersions: data.responses.map((_, i) =>
+      i === index ? ids : data.graphReferenceVersions?.[i] ?? []) }),
+  };
+}
+
 export async function sendPromptGuidance(lookup: GuidanceLookup, prompt: string,
   files: { ref: AttachmentRef; attachment: Attachment }[], admissible: () => boolean): Promise<GuidanceReceipt> {
   const rejected = (reason: string): GuidanceReceipt => ({ ...lookup, version: 1, outcome: 'not-accepted', reason });
@@ -447,7 +493,14 @@ export async function sendPromptGuidance(lookup: GuidanceLookup, prompt: string,
     }
   } catch { return rejected('attachment-unavailable'); }
   if (!admissible() || nodeRuns.get(key) !== active) return rejected('run-unavailable');
-  return bridge.guidanceSend({ ...lookup, nativeRunId: active.runId, prompt, files: refs });
+  const graphs = additionalGraphInputs(active.canvasId, lookup.target.nodeId, prompt);
+  const input = [...graphs.map(block => block.content), prompt].join('\n\n');
+  const receipt = await bridge.guidanceSend({ ...lookup, nativeRunId: active.runId, prompt: input, files: refs });
+  if (graphs.length && receipt.outcome === 'accepted') {
+    getCanvasStore(active.canvasId)?.setState(state => ({ nodes: state.nodes.map(node => node.id === lookup.target.nodeId
+      ? { ...node, data: { ...node.data, ...acceptedGraphs(node.data, graphs, lookup.target.versionKey) } } : node) }));
+  }
+  return receipt;
 }
 
 /** Retryable native stop, independent of an already-aborted browser signal. */
@@ -473,11 +526,12 @@ export async function steerAgentNode(nodeId: string, text: string, projectId?: s
   const explicitOnly = active.explicitOnly || useUiStore.getState().explicitContextOnly;
   const files: AgentFileContext = explicitOnly ? { note: '', targets: [] }
     : await agentFileContext(nodeId, prompt, new Set(), false, active.cwd, active.canvasId);
-  const input = files.note ? files.note + '\n\n' + prompt : prompt;
+  const graphs = additionalGraphInputs(active.canvasId, nodeId, prompt);
+  const input = [files.note, ...graphs.map(block => block.content), prompt].filter(Boolean).join('\n\n');
   if (nodeRuns.get(key) !== active || !await window.desktopAgents.steer(active.runId, input)) throw new Error('The agent did not accept these instructions. Keep the draft and retry.');
   const store = getCanvasStore(active.canvasId);
   if (!store || !store.getState().nodes.some(n => n.id === nodeId)) return;
-  if (!explicitOnly && nodeRuns.get(key) === active) active.canvasTools?.grantReferences(prompt);
+  if (!explicitOnly && nodeRuns.get(key) === active) active.canvasTools?.grantReferences(prompt, graphs);
   for (const f of files.targets) {
     const index = active.files.targets.findIndex(x => x.nodeId === f.nodeId && x.attachmentId === f.attachmentId);
     if (index < 0) active.files.targets.push(f);
@@ -492,7 +546,7 @@ export async function steerAgentNode(nodeId: string, text: string, projectId?: s
     const questions = !node.data.isLoading && node.data.responseIndex >= 0
       ? Object.assign([...(node.data.questions ?? node.data.responses.map(() => node.data.question))], { [node.data.responseIndex]: question })
       : node.data.questions;
-    return { ...node, data: { ...node.data, question, questions } };
+    return { ...node, data: { ...node.data, question, questions, ...acceptedGraphs(node.data, graphs) } };
   }) }));
 }
 
@@ -551,7 +605,7 @@ function replayEvents(runId: string, stop: () => void) {
  * No file lookup, canvas tools, approval state, session or agent callbacks. */
 export async function localChatStream(
   modelId: string, messages: ContextMessage[], images: ImageAttachment[] | undefined,
-  onChunk: (chunk: string, full: string) => void, signal?: AbortSignal, callbacks?: StreamCallbacks, explicitContextOnly = false,
+  onChunk: (chunk: string, full: string) => void, signal?: AbortSignal, callbacks?: StreamCallbacks, explicitContextOnly = false, effort?: string,
 ): Promise<string> {
   const bridge = window.desktopAgents;
   if (!bridge) throw new Error(t('model.localChatUnavailable'));
@@ -564,7 +618,7 @@ export async function localChatStream(
     // An empty cwd is intentional. Older hosts reject it before starting a turn.
     void bridge.run({
       runtime: 'codex', cwd: '', prompt: '', model: { provider: 'codex-chat', id: modelId.slice(LOCAL_CHAT_PREFIX.length) },
-      codexChat: { messages, explicitContextOnly },
+      codexChat: { messages, explicitContextOnly, ...(effort && { effort }) },
       images: images?.map(({ data, mimeType }) => ({ type: 'image', data, mimeType })),
     }).then(runId => {
       let text = '';
@@ -594,6 +648,7 @@ export async function localChatStream(
         } else if (event.type === 'run_end') {
           if (event.how === 'aborted') return finish(new DOMException('The operation was aborted.', 'AbortError'));
           if (event.how !== 'end') return finish(new Error(t('model.localChatIncomplete')));
+          if (typeof event.effort === 'string') callbacks?.onEffortResolved?.(event.effort);
           if (typeof event.text === 'string' && event.text !== text) { text = event.text; onChunk('', text); }
           finish(text.trim() ? undefined : new Error(t('model.localChatIncomplete')));
         }
@@ -630,7 +685,9 @@ function canvasToolResponder(tools: CanvasTools | undefined, isCurrent: () => bo
     try {
       const name = event.tool;
       if (!tools || typeof name !== 'string' || !isCurrent()) throw new Error('Canvas tools are unavailable for this turn.');
-      const write = name === 'canvas_create_node' || name === 'canvas_edit_node' || name === 'canvas_propose_office';
+      const write = name === 'canvas_create_node' || name === 'canvas_edit_node' || name === 'canvas_propose_office'
+        || name === 'canvas_edit_mindmap'
+        || (name === 'canvas_research' && (event.arguments as { action?: unknown } | undefined)?.action === 'locate');
       if (write) await flushPendingWrites();
       if (!isCurrent()) throw new Error('The canvas turn has ended.');
       const result = await tools.execute(name, event.arguments, () => {
@@ -690,8 +747,16 @@ export async function agentCallStream(
   const guidance = target.runtime === 'codex' && queueRun && bridge.guidanceSend && bridge.guidanceReceipt
     ? bridge.guidanceCapabilities?.().catch(() => null) : undefined;
   let resolvedDefault: DesktopAgentModel | undefined;
-  const account = planModel(modelId)?.sourceId;
-  if (!account && target.id === 'default') {
+  if (!agentSourceAllowed(target.runtime, target.provider)) throw new Error(t('connections.unavailable'));
+  const scopedSource = (id: string) => {
+    const provider = agentTarget(id)?.provider;
+    return provider?.startsWith(AGENT_API_PREFIX) ? provider : planModel(id)?.sourceId;
+  };
+  const account = scopedSource(modelId);
+  if (target.runtime === 'copilot' && (!account || !bridge.capabilities?.copilot)) throw new Error(t('connections.unavailable'));
+  const apiConnection = target.provider.startsWith(AGENT_API_PREFIX) ? agentApiBinding(target) : undefined;
+  if (target.provider.startsWith(AGENT_API_PREFIX) && !apiConnection) throw new Error(t('connections.unavailable'));
+  if (!account && !apiConnection && target.id === 'default') {
     const catalog = await bridge.models(target.runtime);
     signal?.throwIfAborted();
     if (!catalog.installed) throw new Error(catalog.error || 'The local agent runtime is not available. Check its installation and connection.');
@@ -752,12 +817,12 @@ export async function agentCallStream(
   // The resolved canvas text can cross an explicit account switch. Native
   // tool records, resumable sessions and grants must stay with their owner.
   const sameAccountNodes = () => store.getState().nodes.filter(({ data }) =>
-    planModel(data.generatedBy?.[data.responseIndex])?.sourceId === account);
+    scopedSource(data.generatedBy?.[data.responseIndex] ?? data.model ?? '') === account);
   const native = target.runtime === 'codex' ? await compileCodexHistory(turnMessages, explicitOnly ? [] : sameAccountNodes(), nodeId, images) : undefined;
   const { question, context } = native ? { question: native.question, context: '' } : compileForAgent(turnMessages, explicitOnly);
   if (target.runtime === 'pi') await writePiGuard(cwd, project);
   signal?.throwIfAborted();
-  const continuing = !native && !!route?.continue && !!route?.sessionPath;
+  const continuing = !native && target.runtime !== 'copilot' && !!route?.continue && !!route?.sessionPath;
   const inlineImages = new Set((images ?? []).flatMap(image => image.canvasSource?.attachmentId ? [image.canvasSource.attachmentId] : []));
   const materialIds = new Set([...messages.flatMap((m) => m.canvasSource?.attachmentIds ?? (m.canvasSource?.attachmentId ? [m.canvasSource.attachmentId] : [])),
     ...inlineImages]);
@@ -816,6 +881,7 @@ export async function agentCallStream(
       }),
       images: (native?.images ?? images ?? []).map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType })),
       model: { provider: target.provider, id: target.id },
+      ...(apiConnection && { apiConnection }),
       ...(effort !== undefined ? { effort } : {}),
       ...(codexOptions?.fast !== undefined ? { fast: codexOptions.fast } : {}),
       ...(allowRules.length ? { allowRules } : {}),
@@ -983,6 +1049,8 @@ export async function agentCallStream(
 /** Attach the completed agent turn's recorded activity and provenance to its node. */
 export async function adoptAgentTurn(nodeId: string, session: NonNullable<ThoughtData['agentSession']>, question: string,
   isCurrent: () => boolean = () => true, projectId = useProjects.getState().activeId): Promise<boolean> {
+  // Copilot sends the finished turn and tool activity directly, without an importable session file.
+  if (session.runtime === 'copilot') return true;
   const why = (reason: string): false => { console.warn('[agent] turn not adopted:', reason, session.runtime, session.sessionFile); return false; };
   const bridge = window.desktopSessions;
   if (!bridge) return why('no sessions bridge');

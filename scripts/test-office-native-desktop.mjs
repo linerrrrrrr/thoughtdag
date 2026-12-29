@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { _electron } from 'playwright-core';
+import { clickDocumentAction } from './fixtures/node-header-actions.mjs';
 import JSZip from 'jszip';
 import { digest } from '../runtime/embedded-office.mjs';
 import { nativeCatalogDigest, readNativeCatalog } from '../runtime/native-office.mjs';
@@ -198,7 +199,7 @@ async function save(home, format, text, name = 'saved') {
 }
 
 async function close() {
-  await page.locator('[data-office-close]').first().click();
+  await clickDocumentAction(page.locator('.material-file-header').first(), '[data-office-close]');
   await page.locator('[data-office-open]').first().waitFor();
 }
 

@@ -1,0 +1,52 @@
+.st-head button.st-depth{gap:6px;white-space:nowrap;padding-inline:9px}
+.st-head button.st-depth .down{width:14px;height:14px}
+.st-head button.st-depth[aria-expanded=true]{color:var(--color-accent-strong);background:color-mix(in srgb,var(--color-accent) 9%,var(--color-card))}
+.st-head button.st-depth[aria-expanded=true] .down{transform:rotate(180deg)}
+.st-ruler{position:absolute;top:calc(100% + 6px);right:12px;z-index:12;margin:0;box-sizing:border-box;width:min(379.6px,100% - 24px);max-height:calc(100cqh - 78px);background:var(--color-card);color:var(--color-ink);border:1px solid var(--color-line);padding:var(--spacing-related);border-radius:var(--radius-panel);box-shadow:var(--shadow-lg);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;container-type:inline-size}
+.st-ruler button.ruler-master{display:flex;align-items:center;justify-content:space-between;min-height:40px;padding:0 10px;color:var(--color-ink);width:100%;border-radius:var(--radius-control)}
+.st-ruler button.ruler-master b{font-size:var(--text-title);font-weight:600}
+.st-ruler button.ruler-master i{flex:none;width:36px;height:20px;display:flex;align-items:center;padding:2px;border-radius:999px;background:var(--color-line-strong)}
+.st-ruler button.ruler-master i:before{content:"";width:16px;height:16px;background:white;border-radius:50%}
+.st-ruler button.ruler-master[aria-checked=true] i{background:var(--color-accent)}
+.st-ruler button.ruler-master[aria-checked=true] i:before{transform:translateX(16px)}
+.st-ruler .ruler-body{display:grid;grid-template-columns:minmax(0,1fr) 86px;gap:12px;align-items:center;padding:12px 10px 6px 0;margin-top:5px;position:relative}
+.st-ruler .ruler-body:before{content:"";position:absolute;inset:0 10px auto;height:1px;background:color-mix(in srgb,var(--color-line) 74%,transparent)}
+.st-levels{display:grid;align-content:center;gap:var(--spacing-control-gap)}
+.st-levels label{position:relative;display:flex;align-items:center;gap:10px;min-height:36px;padding:6px 10px;border-radius:var(--radius-control);color:var(--color-ink);white-space:nowrap}
+.st-levels input{position:absolute;inset:0;height:100%;width:100%;margin:0;opacity:0;accent-color:var(--color-accent)}
+.st-levels .ruler-check{flex:none;display:grid;place-items:center;height:16px;width:16px;border:1px solid var(--color-line-strong);border-radius:4px;background:var(--color-card);color:transparent;pointer-events:none}
+.st-levels input:checked+.ruler-check{background:var(--color-accent);border-color:var(--color-accent);color:white}
+.st-levels label:has(:enabled):hover{background:var(--color-wash)}
+.st-levels label:has(:enabled:checked){background:color-mix(in srgb,var(--color-accent) 7%,var(--color-card))}
+.st-levels label:has(:enabled:checked):hover{background:color-mix(in srgb,var(--color-accent) 12%,var(--color-card))}
+.st-levels label:has(:enabled:checked) small{color:var(--color-accent-strong)}
+.st-levels .ruler-check svg{stroke-width:3.15}
+html[data-theme=dark] .st-levels input:checked+.ruler-check{color:var(--color-card)}
+.st-levels label:has(:enabled):hover .ruler-check{border-color:var(--color-accent)}
+.st-levels label:has(:focus-visible){outline:2px solid var(--color-accent);outline-offset:-2px}
+.st-levels label:has(:disabled){opacity:.5}
+.st-levels small{font-size:var(--text-metadata-value);color:var(--color-ink-muted);font-variant-numeric:tabular-nums;margin-inline-start:auto}
+.st-levels .no-depths{padding:10px;color:var(--color-ink-muted)}
+.st-ruler .ruler-preview{display:grid;justify-items:center;gap:var(--spacing-related);margin:0;font-size:var(--text-meta);font-variant-numeric:tabular-nums;color:var(--color-ink-muted)}
+.st-ruler .ruler-preview svg{display:block;width:86px;height:auto;max-height:118px}
+.st-ruler .ruler-sheet{fill:color-mix(in srgb,var(--color-surface) 32%,var(--color-card));stroke:var(--color-line)}
+.st-ruler .ruler-copy{stroke:color-mix(in srgb,var(--color-ink-muted) 39%,var(--color-card))}
+.st-ruler .ruler-preview[data-hidden=true] svg{opacity:.58}
+@container (max-width:268px){
+ .st-ruler .ruler-body{gap:6px;padding-right:5px}
+ .st-levels label{gap:7px;padding-inline:7px}
+}
+@container (max-width:205px){
+ .st-ruler .ruler-body{grid-template-columns:minmax(0,1fr)}
+ .st-ruler .ruler-preview{display:flex;justify-content:center}
+ .st-ruler .ruler-preview svg{width:86px}
+}
+@media(forced-colors:active){
+ .st-levels input{position:static;opacity:1;width:16px;height:16px}
+ .st-levels .ruler-check{display:none}
+}
+@media(prefers-reduced-motion:no-preference){
+ .st-ruler button.ruler-master i,.st-levels .ruler-check{transition:background-color .15s,border-color .15s}
+ .st-ruler button.ruler-master i:before{transition:transform .15s}
+ .st-ruler .ruler-preview path{transition:opacity .12s}
+}

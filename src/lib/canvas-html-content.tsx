@@ -36,9 +36,9 @@ import { htmlPagePictures, officePagePictures } from './canvas-html-document-pag
 import { remarkFileCitations } from './remark-file-citations';
 import { remarkSourceListNumbers } from './remark-source-list-numbers';
 import { rehypeQuestionLines } from './rehype-question-lines';
-import { findHighlightedPassage, highlightedTextRuns } from './highlight-navigation';
+import { findHighlightedPassage, findSectionRange, highlightedTextRuns } from './highlight-navigation';
 import { findRichHighlightRange } from './document-highlights';
-import { overviewRulerMarks } from './overview-ruler';
+import { rulerDisplay } from './overview-ruler';
 import { isMarkdownAttachment } from './ruler-chapters';
 import { indexRulerHeadings, remarkRulerHeadings, rulerHeadingAttributes } from './ruler-heading-navigation';
 import { attachmentHighlights, conversationHighlights, visibleHighlights } from './highlight-match';
@@ -358,7 +358,7 @@ export async function renderNodeReadingHtml({ id, data }: ThoughtNode, assets: R
   const summary = data.displaySummary ?? activeSummary(data);
   if (summary?.trim()) body = disclosure(t('node.summaryLabel'), `<p class="reading-summary">${escapeHtml(summary)}</p>`) + body;
   if (!body) return `<p>${escapeHtml(t('reader.empty'))}</p>`;
-  const marks = overviewRulerMarks(data);
+  const marks = rulerDisplay(data).visible;
   // Resolve the anchors while exporting, using the same passage matching as
   // the canvas. The standalone viewer only has to open and scroll to an anchor.
   const template = document.createElement('template');
@@ -371,6 +371,21 @@ export async function renderNodeReadingHtml({ id, data }: ThoughtNode, assets: R
         : data.stepKind === 'link' ? '[data-reading-markdown]'
         : data.stepKind === 'markdown' ? '[data-reading-primary]'
         : mark.source === 'question' ? '[data-reading-question]' : '[data-reading-answer]';
+      if (mark.section) {
+        const scopes = template.content.querySelectorAll<HTMLElement>(selector);
+        const page = mark.page && scopes[0]?.querySelector<HTMLElement>(`[data-pdf-page][data-page="${mark.page}"]`);
+        const anchor = document.createElement('span');
+        anchor.dataset.rulerTarget = String(index);
+        if (page) {
+          Object.assign(anchor.style, { position: 'absolute', top: 100 * (mark.section.y ?? 0) + '%', left: '0' });
+          page.append(anchor);
+        } else {
+          const range = findSectionRange(scopes, mark.section);
+          range?.collapse(true);
+          range?.insertNode(anchor);
+        }
+        return;
+      }
       let find = headingScopes.get(selector);
       if (!find) {
         find = indexRulerHeadings(template.content.querySelectorAll<HTMLElement>(selector));

@@ -7,7 +7,9 @@ import SelectionInspector from '../../src/components/SelectionInspector';
 import SelectionRegion from '../../src/components/SelectionRegion';
 import SelectionResizeControls from '../../src/components/SelectionResizeControls';
 import SelectionTargetControl, { PickedSelectionControl } from '../../src/components/SelectionTargetControl';
-import SelectionToolbar from '../../src/components/SelectionToolbar';
+import SelectionToolbar, { TodoProperties } from '../../src/components/SelectionToolbar';
+import { buildContentNode } from '../../src/lib/content';
+import { emptyTodo, todoText } from '../../src/lib/todo';
 import NodeContextMenu from '../../src/components/NodeContextMenu';
 import { useCanvasEditing } from '../../src/lib/canvas-editing';
 import { regionCandidates } from '../../src/lib/canvas-selection';
@@ -67,6 +69,20 @@ export function SelectionInspectorExample() {
 export function SelectionToolbarExample() {
   const selection = useFixtureSelection();
   return <SelectionToolbar selection={selection} getViewportRect={viewportRect} />;
+}
+export function TodoPropertiesExample() {
+  const node = useFixtureNode('reading-plan');
+  useLayoutEffect(() => {
+    const groups = [{ id: 'chapter', title: '阅读笔记', items: [
+      { id: 'read', title: '阅读章节', done: true },
+      { id: 'write', title: '整理问题', done: false },
+    ] }];
+    const plan = buildContentNode('todo', { x: 0, y: 0 }, { displayName: '本周阅读', question: todoText(groups) });
+    plan.id = 'reading-plan';
+    plan.data.todo = { ...emptyTodo(), groups };
+    useStore.setState({ nodes: [plan], edges: [], selectedNodeId: plan.id, selectedNodeIds: [plan.id] });
+  }, []);
+  return node && <TodoProperties nodes={[node]} />;
 }
 function SetRegion() {
   const { fitBounds } = useReactFlow();

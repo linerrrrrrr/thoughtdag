@@ -6,11 +6,19 @@
   const view = () => document.querySelector('iframe')?.contentWindow;
   const api = () => view()?.Asc?.editor || view()?.editor;
   let port, ready, editable, format, media, anchor, composing, editingCell, acceptingCell;
+  let resizeId, resumeOpen;
+  let topicBody, topicImage, topicInsertion, topicViewport, updateTopic, measureTopic;
   const send = type => port.postMessage({ type });
   const invalidate = () => { anchor = undefined; };
   const changed = () => {
     invalidate();
     if (editable && ready && !acceptingCell) send('changed');
+    if (topicBody) measureTopic?.();
+    if (topicInsertion) {
+      clearTimeout(topicInsertion);
+      topicInsertion = undefined;
+      send('topicInserted');
+    }
   };
   const noop = () => {};
 
@@ -39,8 +47,12 @@
     return URL.createObjectURL(new Blob([header, new Uint8Array(bytes)], { type: 'application/octet-stream' }));
   }
 
-  function installDesktop({ buffer, title }) {
+  function installDesktop(data) {
+    const { title } = data;
     const win = view();
+    // The SDK focuses #editor_sdk while booting. An inert outer iframe
+    // doesn't prevent its child document from blurring the canvas mid-drag.
+    if (topicBody && !data.buffer) win.document.documentElement.inert = true;
     // Translate only the SDK's virtual font slots and this document's media.
     // No filesystem URL or document-serving endpoint is exposed to the SDK.
     const names = [];
@@ -82,6 +94,11 @@
     }
     function pickImages(type, multiple, callback) {
       if (type !== 'images' || !editable) return callback([]);
+      if (topicBody && topicImage) {
+        const name = addImage(topicImage);
+        topicImage = undefined;
+        return callback(name ? [name] : []);
+      }
       const picker = document.createElement('input');
       picker.type = 'file';
       picker.accept = 'image/png,image/jpeg,image/gif,image/webp';
@@ -106,12 +123,17 @@
     }
     win.AscDesktopEditor = {
       LocalStartOpen() {
-        setTimeout(() => {
-          try { win.DesktopOfflineAppDocumentEndLoad('/thoughtdag', 'binary_content://local', buffer.byteLength); }
+        const load = () => setTimeout(() => {
+          try { win.DesktopOfflineAppDocumentEndLoad('/thoughtdag', 'binary_content://local', data.buffer.byteLength); }
           catch { send('error'); }
         }, 0);
+        if (data.buffer) load();
+        else {
+          resumeOpen = load;
+          win.AscCommon?.yI?.xud?.(['Cambria Math', 'Times New Roman', 'SimHei'], noop);
+        }
       },
-      GetOpenedFile: () => buffer,
+      GetOpenedFile: () => data.buffer,
       CheckUserId: () => 'local',
       IsLocalFile: () => true,
       IsLocalFileExist: () => false,
@@ -150,7 +172,30 @@
     win.addEventListener('compositionstart', () => { composing = true; invalidate(); }, true);
     win.addEventListener('compositionend', () => { composing = false; }, true);
     win.addEventListener('keydown', event => {
+      if (resizeId && event.key === 'Escape' && event.isTrusted && !composing && !event.isComposing && event.keyCode !== 229) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        port.postMessage({ type: 'cancelResize', id: resizeId });
+        return;
+      }
       invalidate();
+      if (topicBody && editable && ready && event.isTrusted && !composing && !event.isComposing && event.keyCode !== 229) {
+        if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'Equal') {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          if (!event.repeat) startEquation();
+          return;
+        }
+        const cancel = event.key === 'Escape' &&
+          ![...win.document.querySelectorAll('.modal.in, .dropdown-menu, .menu-shown, .asc-window')]
+            .some(el => el.offsetHeight && win.getComputedStyle(el).visibility !== 'hidden');
+        if (cancel || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          send(cancel ? 'topicCancel' : 'save');
+          return;
+        }
+      }
       if (!editable || !event.isTrusted || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey
         || composing || event.isComposing || event.keyCode === 229 || event.code !== 'KeyS') return;
       event.preventDefault();
@@ -243,13 +288,544 @@
     }, () => respond(), true);
   }
 
+  function startEquation() {
+    const ribbon = view().DE.getController('Toolbar').toolbar;
+    if (ribbon.lastPanel !== 'ins') ribbon.setTab('ins');
+    api().asc_AddMath();
+  }
+
+  // Run the native ribbon commands on the focused document, including the
+  // same blank equation as Alt+=. Space builds up native linear math.
+  function topicAction({ action, image }) {
+    if (!topicBody || !ready || composing) return send('topicActionFailed');
+    const editor = api();
+    topicInsertion = setTimeout(() => {
+      topicInsertion = undefined;
+      send('topicActionFailed');
+    }, 8000);
+    if (action === 'formula') startEquation();
+    else if (action === 'table') editor.put_Table(3, 3);
+    else if (action === 'image' && typeof image === 'string' && image) {
+      topicImage = image;
+      try { editor.AddImage(); } finally { topicImage = undefined; }
+    }
+    if (!view().document.hasFocus()) {
+      view().frameElement.focus({ preventScroll: true });
+      editor.asc_enableKeyEvents(true);
+      editor.pluginMethod_FocusEditor();
+    }
+  }
+
+  // Keep the editor's tab strip, panels, split buttons and galleries intact.
+  // Page layout, headers and collaboration have no role on a continuous note.
+  function bindTopic(data) {
+    const win = view(), doc = win.document, editor = api();
+    // The pinned SDK snaps 165% to its 150% preset, then shrinks the whole
+    // UI to 10/11. The host clips and positions the toolbar in CSS pixels.
+    // Give this document's drawing and hit testing the same pixel ratio.
+    const common = win.AscCommon;
+    if (typeof common?.A_i === 'function' && typeof common.Lc?.tKd === 'function') {
+      common.A_i = () => ({ zoom: 1, devicePixelRatio: win.devicePixelRatio, CGd: win.devicePixelRatio, XKd: false });
+      common.Lc.tKd();
+    }
+    const style = doc.createElement('style');
+    style.textContent = `
+      html { zoom:1!important }
+      #viewport-vbox-layout>.middle, #viewport-hbox-layout { position:static!important }
+      #editor-container {
+        position:absolute!important;
+        top:calc(var(--top) - 19px)!important; left:calc(var(--td-paper-left) + 8px)!important;
+        width:calc(var(--td-paper-width) - 2px)!important; height:calc(var(--td-paper-height) + 19px)!important
+      }
+      #toolbar {
+        position:fixed!important; inset:var(--td-dock-top) auto auto var(--td-dock-left)!important;
+        zoom:var(--td-ui); margin:0!important; padding:0!important;
+        width:var(--ribbon)!important; min-width:0!important; height:var(--td-height)!important; z-index:970!important;
+        box-sizing:border-box; background:var(--td-card)!important; border:0!important;
+        border-radius:0!important; color:var(--td-ink); box-shadow:none!important;
+        --background-toolbar:var(--td-card); --background-toolbar-controls:var(--td-card);
+        --background-toolbar-header-word:var(--td-card); --background-toolbar-tab:var(--td-wash);
+        --text-normal:var(--td-ink); --text-normal-pressed:var(--td-accent);
+        --border-control:var(--td-line); --border-toolbar:var(--td-line); --border-divider:var(--td-line);
+        --shadow-toolbar:none; --border-radius-toolbar:0
+      }
+      #toolbar>.toolbar, #toolbar .box-tabs, #toolbar .box-controls, #toolbar .tabs, #toolbar .extra.left {
+        background:transparent!important; box-shadow:none!important; border-radius:0!important
+      }
+      #toolbar[data-collapsed], #toolbar[data-collapsed] ~ .middle #equation-container { visibility:hidden!important }
+      #toolbar .box-tabs, #toolbar .box-controls, #toolbar .tabs {
+        width:var(--ribbon)!important; min-width:0!important; padding:0!important; margin:0!important;
+      }
+      #toolbar .box-tabs, #toolbar .tabs, #toolbar .tabs ul, #toolbar .ribtab { height:44px!important }
+      #toolbar .tabs { overflow-x:auto!important; scrollbar-width:thin }
+      #toolbar .tabs ul {
+        display:flex!important; align-items:stretch; width:max-content!important; min-width:100%;
+        margin:0!important; padding:0 10px!important; left:0!important; transform:none!important
+      }
+      #toolbar .ribtab { flex:1 0 auto; align-content:center; text-align:center; margin:0!important }
+      #toolbar .ribtab a, #toolbar .caption { color:var(--td-ink)!important }
+      #toolbar .ribtab a { font-size:var(--td-control); font-weight:500; padding-inline:10px!important }
+      #toolbar .ribtab.active a { color:var(--td-accent)!important; font-weight:600 }
+      #toolbar .ribtab.active:after, #toolbar .ribtab.active a:after { background-color:var(--td-accent)!important }
+      #toolbar .separator { background-color:var(--td-line)!important }
+      #toolbar .btn-toolbar:not(.disabled):hover { background:var(--td-wash)!important }
+      #toolbar .box-tabs .extra, #toolbar .tabs .scroll, #toolbar .panel.static .no-mask.small,
+      #toolbar .tabs li:not(:has(:is(#home,#ins,#draw,#layout,#view,#headerfooter,#charttab))),
+      #toolbar .panel>.separator, #toolbar .more-box { display:none!important }
+      #toolbar>.toolbar, #toolbar .box-panels {
+        width:100%!important; min-width:0!important; height:auto!important;
+        padding:0!important; margin:0!important; display:block!important; overflow:visible!important
+      }
+      #toolbar .box-controls {
+        height:calc(var(--td-height) - 44px)!important; border-top:1px solid var(--td-line)!important;
+        display:block!important; overflow:hidden auto!important; overscroll-behavior:contain; scrollbar-width:thin
+      }
+      #toolbar .panel.static, #toolbar .panel.active {
+        display:flex!important; flex-wrap:wrap; align-items:center; width:calc(var(--ribbon) - 10px)!important;
+        min-width:0!important; height:auto!important; margin:0!important; white-space:normal; padding:0 12px!important
+      }
+      #toolbar .panel.static { justify-content:space-between; padding-block:10px!important; border-bottom:1px solid var(--td-line) }
+      #toolbar .panel.static>.group {
+        display:flex; flex-wrap:wrap; height:auto!important; align-items:center; gap:16px; padding:0 6px!important;
+      }
+      #toolbar .panel.static>.group>.elset { display:flex; gap:16px; margin:0!important }
+      #toolbar .panel.active>.group {
+        display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0; max-width:100%;
+        height:auto!important; margin:0!important; padding:12px 6px!important
+      }
+      #toolbar .panel.active>.group.small, #toolbar .panel[data-tab=home]>.group {
+        width:100%!important; flex-direction:column; align-items:flex-start; gap:14px;
+      }
+      #toolbar .panel.active>.group>.elset {
+        display:flex; flex-wrap:wrap; gap:6px; align-items:center; height:auto!important;
+        width:100%!important; max-width:100%; margin:0!important; padding:0!important
+      }
+      #toolbar .panel .btn-slot { margin-inline:0!important; vertical-align:middle }
+      #toolbar .panel.active>.group>.elset>.btn-slot { float:none!important }
+      #toolbar .panel[data-tab=home] #slot-field-fontname { flex:1; min-width:90px }
+      #toolbar #slot-field-fontname .combobox { width:100%!important }
+      #toolbar .panel.active { padding:0 14px 16px!important; align-items:flex-start; row-gap:10px }
+      #toolbar .panel.active>.group { padding:0 2px!important; gap:8px 4px }
+      #toolbar .panel.active>.group>.elset { gap:10px 6px; justify-content:space-between }
+      #toolbar .panel.active .btn-slot.text { text-align:center; min-width:54px }
+      #toolbar .panel.active .btn-slot.text > .btn-group { min-width:48px }
+      #toolbar .panel.active .btn-slot.text .caption { font-size:calc(var(--td-control) - 1px); white-space:normal }
+      #toolbar .panel.active>.group>.elset input { font-size:var(--td-control) }
+      #toolbar .panel.active>.group:not([style*="display: none"]):has(#slot-btn-replace) {
+        flex-direction:row; gap:12px
+      }
+      #toolbar .panel.active>.group:has(#slot-btn-replace) .elset { width:auto!important }
+      #toolbar .panel[data-tab=home] #slot-field-styles { height:56px!important; min-width:0!important }
+      #toolbar .panel[data-tab=home] #slot-field-styles>.combo-styles { width:100%!important }
+      #toolbar .td-group-name {
+        flex:0 0 100%; padding:16px 2px 0; margin:6px 0 2px;
+        border-top:1px solid var(--td-line); font-size:var(--td-control);
+        font-weight:600; line-height:1.5; color:var(--td-ink); text-align:start
+      }
+      #toolbar .td-group-name[data-first] { border:0; margin-top:0 }
+      #toolbar .panel[data-tab=layout]>.group.small { gap:10px; padding-inline:4px!important }
+      #toolbar .panel[data-tab=layout] .elset .btn-slot, #toolbar .panel[data-tab=view] .elset .btn-slot {
+        font-size:var(--td-control); text-align:start
+      }
+      #toolbar .panel[data-tab=view]>.group.small { gap:12px; margin-block:4px!important }
+      #toolbar .panel[data-tab=view] .elset { padding:0 4px!important }
+      #toolbar .panel[data-tab=view]>.group:has(.slot-field-zoom) {
+        flex-direction:row-reverse; align-items:center; flex-wrap:nowrap; gap:8px
+      }
+      #toolbar .panel[data-tab=view] .elset:has(.slot-lbl-zoom) { width:auto!important }
+      #toolbar .panel[data-tab=view] .elset:has(.slot-field-zoom) { flex:1; min-width:0 }
+      #toolbar .panel[data-tab=view]>.group.small:not(:has(.slot-field-zoom)) {
+        flex:1 1 48%; min-width:min(100%, 160px); align-items:flex-start
+      }
+      #toolbar .panel[data-tab=view] .elset:has(.slot-field-zoom)>.btn-slot { width:100% }
+      #toolbar .panel[data-tab=ins]>.group { align-content:flex-start; gap:8px 4px }
+      #toolbar .panel[data-tab=ins]>.group:has(#slot-btn-insequation) { width:100% }
+      #toolbar .panel[data-tab=ins]>.group[aria-labelledby=td-ins-text]:not([style*="display: none"]) {
+        display:contents
+      }
+      #toolbar .panel[data-tab=ins]>.group[aria-labelledby=td-ins-text]>.btn-slot {
+        order:inherit; margin-inline:2px!important
+      }
+      #toolbar .panel .btn-toolbar:not(.disabled).active, #toolbar .btn-toolbar:not(.disabled).pressed {
+        background-color:color-mix(in srgb, var(--td-accent) 18%, transparent)!important
+      }
+      #equation-container {
+        position:fixed!important; zoom:var(--td-ui); top:calc(var(--td-dock-top) + 48px)!important;
+        left:calc(var(--td-dock-left) + 7px)!important; width:min(400px, var(--ribbon) - 14px)!important;
+        background:var(--td-card)!important; border-color:var(--td-line)!important; box-shadow:none!important;
+        z-index:971!important; margin:0!important; white-space:nowrap!important;
+        overflow:auto hidden!important; scrollbar-width:thin
+      }
+      #equation-container>.btn-slot, #equation-container>*>.btn-group>button {
+        min-width:0!important; width:clamp(26px, (var(--ribbon) - 22px) / 13, 30px)!important
+      }
+      #equation-container .dataview { max-height:min(450px, 100vh - 112px)!important }
+      #viewport-vbox-layout:has(#equation-container:not([style*="display: none"])) #toolbar:has(.ribtab.active #ins) .box-controls {
+        margin-top:42px!important; height:calc(var(--td-height) - 86px)!important
+      }
+      #toolbar:not(:has(.ribtab.active #ins)) ~ .middle #equation-container { visibility:hidden }
+      /* The SDK positions fixed popups from screen coordinates. */
+      :is(#toolbar, #equation-container) .dropdown-menu:not(.dropdown-menu .dropdown-menu) {
+        zoom:calc(1 / var(--td-ui))
+      }
+      #toolbar .btn-slot.compactwidth .inner-box-caption .caption { display:inline!important }
+      #toolbar .btn-slot.compactwidth .compact-caret { display:none!important }
+      .dropdown-menu { background-color:var(--td-card)!important; border-color:var(--td-line)!important }
+      .dropdown-menu .menu-item { color:var(--td-ink)!important }
+      html:not([data-topic-view]) :is(#left-menu,#right-menu,#statusbar,#id_panel_right) { visibility:hidden }
+      html[data-topic-view] { --td-status:32px }
+      html[data-topic-view]:has(#statusbar[style*="display: none"]) { --td-status:0px }
+      html[data-topic-view] #viewport-vbox-layout>.middle {
+        position:fixed!important; inset:var(--td-view-y) auto auto var(--td-view-x)!important;
+        width:var(--td-view-width)!important; height:calc(var(--td-view-height) - var(--td-status))!important;
+        padding:0!important; margin:0!important; border:1px solid var(--td-line); overflow:hidden
+      }
+      html[data-topic-view] #toolbar .box-controls {
+        margin-top:var(--td-view-inset)!important;
+        height:calc(var(--td-height) - 44px - var(--td-view-inset))!important
+      }
+      html[data-topic-view] #viewport-vbox-layout>.middle, html[data-topic-view] #statusbar { z-index:971!important }
+      html[data-topic-view] #viewport-hbox-layout {
+        position:relative!important; inset:auto!important; width:100%!important; height:100%!important; display:flex
+      }
+      html[data-topic-view] :is(#left-menu,#right-menu,#editor-container) {
+        position:relative!important; inset:auto!important; height:100%!important; flex:none
+      }
+      html[data-topic-view] #editor-container { width:auto!important; flex:1; min-width:0 }
+      html[data-topic-view] :is(#left-menu,#right-menu) { max-width:42%; overflow:hidden }
+      html[data-topic-view] #statusbar {
+        position:fixed!important; left:var(--td-view-x)!important; width:var(--td-view-width)!important;
+        top:calc(var(--td-view-y) + var(--td-view-height) - var(--td-status))!important; overflow:hidden
+      }
+    `;
+    doc.head.append(style);
+    const toolbar = doc.getElementById('toolbar');
+    const controller = win.DE.getController('Toolbar');
+    const ribbon = controller.toolbar;
+    // The native horizontal layout moves entire command groups to More.
+    // Return them once and let only this instance wrap them vertically.
+    if (typeof ribbon.moveAllFromMoreButton === 'function') {
+      for (const panel of toolbar.querySelectorAll('.box-panels>.panel[data-tab]')) {
+        ribbon.moveAllFromMoreButton(panel.dataset.tab);
+      }
+      ribbon.resizeToolbar = () => {
+        const tab = toolbar.querySelector('.box-panels>.panel.active')?.dataset.tab;
+        if (tab && ribbon.getMorePanel?.(tab)?.children().length) ribbon.moveAllFromMoreButton(tab);
+      };
+    }
+    for (const slot of toolbar.querySelectorAll('.btn-slot.compactwidth')) slot.classList.remove('compactwidth');
+    const addGroups = (tab, sections) => {
+      const panel = toolbar.querySelector('.box-panels>.panel[data-tab="' + tab + '"]');
+      if (!panel || !data.groups) return;
+      const groups = [...panel.children].filter(el => el.classList.contains('group'));
+      for (const [index, [key, targets]] of sections.entries()) {
+        const items = targets.map(target => panel.querySelector(target)?.closest('.group')).filter(el => groups.includes(el));
+        if (!items.length || !data.groups[key]) continue;
+        const label = doc.createElement('div');
+        label.className = 'td-group-name';
+        label.id = 'td-' + tab + '-' + key;
+        label.toggleAttribute('data-first', index === 0);
+        label.textContent = data.groups[key];
+        label.style.order = String(2 * index);
+        panel.insertBefore(label, items[0]);
+        for (const item of items) {
+          item.style.order = String(2 * index + 1);
+          item.setAttribute('role', 'group');
+          item.setAttribute('aria-labelledby', label.id);
+        }
+      }
+    };
+    addGroups('home', [
+      ['font', ['#slot-field-fontname']], ['paragraph', ['#slot-btn-markers']],
+      ['styles', ['#slot-field-styles']], ['edit', ['#slot-btn-replace']],
+    ]);
+    addGroups('ins', [
+      ['math', ['#slot-btn-insequation']], ['media', ['#slot-btn-instable', '#slot-btn-insshape']],
+      ['text', ['#slot-btn-instext', '#slot-btn-controls']],
+      ['pages', ['#slot-btn-blankpage', '.slot-comment', '.slot-headerfooter']],
+    ]);
+    addGroups('draw', [['draw', ['#slot-btn-draw-select']]]);
+    addGroups('layout', [
+      ['paper', ['#slot-btn-pagemargins']], ['paragraph', ['#slot-spin-ind-left', '#slot-spin-space-before']],
+      ['arrange', ['#slot-img-align']], ['background', ['#slot-btn-watermark', '#slot-btn-colorschemas']],
+    ]);
+    addGroups('view', [
+      ['view', ['.slot-field-zoom', '.slot-btn-ftp', '#slot-btn-zoom-100', '#slot-btn-navigation']],
+      ['theme', ['#slot-btn-interface-theme']], ['display', ['#slot-chk-toolbar', '#slot-chk-leftmenu', '#slot-chk-rulers']],
+    ]);
+    // The native View tab controls this document only. Keep its preferences
+    // inside this disposable frame, including changes made in the side panels.
+    win.Common.localStorage.save = () => {};
+    const themes = win.Common.UI.Themes;
+    const setTheme = dark => {
+      // Scope the editor theme to this embedded view. Do not write the
+      // desktop user's preference or change any other open documents.
+      const storage = win.Common.localStorage;
+      const read = storage.getItem;
+      try {
+        storage.getItem = key => key === 'ui-theme-id' ? (dark ? 'theme-night' : 'theme-white') : read.call(storage, key);
+        themes.refreshTheme(true);
+      } finally { storage.getItem = read; }
+      themes.setContentTheme(dark ? 'dark' : 'light', true, false);
+      editor.asc_setContentDarkMode(dark);
+      const paper = doc.getElementById('id_viewer');
+      paper.style.filter = dark ? 'brightness(.78) contrast(1.32)' : 'none';
+      paper.style.mixBlendMode = dark ? 'lighten' : 'multiply';
+    };
+
+    // The host is click-through between the ribbon and the paper. Expose
+    // only the live portions of native dropdowns and their nested galleries.
+    const overlays = '.dropdown-menu, .asc-window, .tooltip, .modal, .dropdown-submenu > .menu';
+    let menuFrame, lastMenus = '';
+    const shifts = new WeakMap();
+    const popupRect = el => {
+      // Combo boxes normally position their menus relative to a scrolling
+      // group. Use the same screen space as other native dropdowns instead.
+      if (el.matches('#toolbar .combobox>.dropdown-menu, #toolbar .combo-dataview>.dropdown-menu')) {
+        const trigger = el.parentElement.getBoundingClientRect();
+        if (el.style.position !== 'fixed') el.style.position = 'fixed';
+        const left = trigger.left + 'px', top = trigger.bottom + 'px';
+        if (el.style.left !== left) el.style.left = left;
+        if (el.style.top !== top) el.style.top = top;
+      }
+      const box = el.getBoundingClientRect();
+      if (!el.matches('.dropdown-menu, .tooltip')) return box;
+      const [lastX, lastY] = shifts.get(el) || [0, 0];
+      const left = box.x - lastX, top = box.y - lastY;
+      const parent = el.parentElement?.closest('.dropdown-menu');
+      let x = left;
+      if (parent && x + box.width > win.innerWidth - 4) x = parent.getBoundingClientRect().left - box.width;
+      const dx = Math.max(4, Math.min(x, win.innerWidth - box.width - 4)) - left;
+      const dy = Math.max(4, Math.min(top, win.innerHeight - box.height - 4)) - top;
+      if (Math.abs(dx - lastX) < .5 && Math.abs(dy - lastY) < .5) return box;
+      shifts.set(el, [dx, dy]);
+      el.style.translate = dx || dy ? dx + 'px ' + dy + 'px' : '';
+      return el.getBoundingClientRect();
+    };
+    const syncMenus = () => {
+      menuFrame = undefined;
+      const rects = [];
+      for (const el of doc.querySelectorAll(overlays)) {
+        if (!el.offsetHeight || win.getComputedStyle(el).visibility === 'hidden') continue;
+        const { x, y, width, height } = popupRect(el);
+        if (x + width <= 0 || y + height <= 0 || x >= win.innerWidth || y >= win.innerHeight) continue;
+        rects.push([x, y, width, height]);
+      }
+      const next = JSON.stringify(rects);
+      if (lastMenus !== next) {
+        lastMenus = next;
+        port.postMessage({ type: 'topicMenus', rects });
+      }
+    };
+    const scheduleMenus = () => { menuFrame ??= win.requestAnimationFrame(syncMenus); };
+    new MutationObserver(changes => {
+      if (changes.some(change => change.target.matches?.(overlays + ', .btn-group, .dropdown-submenu, [aria-expanded]')
+        || [...change.addedNodes, ...change.removedNodes].some(n => n.matches?.(overlays)))) scheduleMenus();
+    }).observe(doc.body, { attributes: true, attributeFilter: ['class', 'style', 'aria-expanded'], childList: true, subtree: true });
+    win.addEventListener('resize', scheduleMenus);
+    toolbar.querySelector('.box-controls')?.addEventListener('scroll', scheduleMenus);
+    doc.addEventListener('pointerdown', () => send('topicPointer'), true);
+    const caret = doc.getElementById('id_target_cursor');
+    let lastTop, lastLeft, lastHeight, scheduled = false, lastDark, lastZoom, lastPageWidth, lastOffset, lastFrame;
+    const viewTab = toolbar.querySelector('.panel[data-tab=view]');
+    let viewing = false;
+    const syncView = () => {
+      const active = !!viewTab?.classList.contains('active') && !toolbar.hasAttribute('data-collapsed');
+      if (active !== viewing) port.postMessage({ type: 'topicView', active });
+      viewing = active;
+    };
+    if (viewTab) new MutationObserver(syncView).observe(viewTab, { attributeFilter: ['class'] });
+    const nativeSize = new win.ResizeObserver(() => {
+      if (topicViewport.documentView) editor.Resize();
+    });
+    nativeSize.observe(doc.getElementById('editor-container'));
+    const resizePaper = (width, height) => {
+      // Canvas geometry has its own undo history. In the pinned 10.0 engine,
+      // suspend document undo for this synchronous change and recalculate
+      // from the start (no new history point to invalidate the first line).
+      const history = win.AscCommon?.History;
+      const document = editor.wa?.La;
+      const separate = typeof history?.ZB === 'function' && typeof history.DA === 'function'
+        && typeof document?.g7a === 'function';
+      if (separate) history.ZB();
+      try {
+        if (editor.XYb === false) editor.change_DocSize(height, width);
+        else editor.change_DocSize(width, height);
+      } finally {
+        if (separate) history.DA();
+      }
+      if (separate) document.g7a(true);
+      if (ready) send('changed');
+    };
+    // Desktop Editors 10.0 exposes the last block's layout in millimetres.
+    // Fall back to the native cursor on a runtime without layout metrics.
+    const report = () => {
+      scheduled = false;
+      if (topicViewport.documentView) return;
+      const size = editor.asc_getPageSize(0);
+      if (!size) return;
+      if (editor.getCountPages() > 1 && size.H < 20000 && !composing) {
+        resizePaper(size.W, Math.min(20000, size.H * Math.max(2, editor.getCountPages())));
+        return measureTopic();
+      }
+      const bottom = editor.wa?.La?.aa?.at(-1)?.Ta?.at(-1)?.Gb?.ab;
+      const origin = editor.wa?.Ec?.dl?.[0]?.zp?.top;
+      const offset = topicViewport.offset ?? 0;
+      const visibleOffset = Number.isFinite(origin) ? 20 - origin : offset;
+      const cursor = caret?.getBoundingClientRect();
+      const top = Math.round(((cursor?.top ?? 0) + (cursor?.height ?? 0) / 2 - topicViewport.top + visibleOffset) / topicViewport.zoom);
+      const { paperLeft = 0, frameWidth, pageWidth, zoom } = topicViewport;
+      const left = cursor && pageWidth ? Math.round((cursor.left - paperLeft - (frameWidth - pageWidth * zoom) / 2) / zoom) : 0;
+      const height = Math.round(Number.isFinite(bottom) ? bottom * 96 / 25.4 + 4 : ((cursor?.bottom ?? 0) - topicViewport.top + visibleOffset) / topicViewport.zoom + 6);
+      if (Math.abs(visibleOffset - offset) > 1) editor.ViewScrollToY(offset);
+      if (height !== lastHeight && height > 0) port.postMessage({ type: 'topicHeight', height });
+      if (lastTop === undefined || Math.abs(top - lastTop) > 1 || Math.abs(left - lastLeft) > 1) {
+        port.postMessage({ type: 'topicCaret', top, left });
+        lastTop = top;
+        lastLeft = left;
+      }
+      lastHeight = height;
+    };
+    measureTopic = () => {
+      if (scheduled) return;
+      scheduled = true;
+      view().requestAnimationFrame(report);
+    };
+    updateTopic = () => {
+      const { top, zoom, dark, paper, ribbon: span, pageWidth, palette, radius, ribbonHeight } = topicViewport;
+      const root = doc.documentElement.style;
+      const { ui = 1, dockLeft = 0, dockTop = 0, paperLeft = 0, frameWidth, height } = topicViewport;
+      root.setProperty('--td-ui', String(ui));
+      root.setProperty('--td-control', topicViewport.controls || '14px');
+      root.setProperty('--td-dock-left', dockLeft / ui + 'px');
+      root.setProperty('--td-dock-top', dockTop / ui + 'px');
+      root.setProperty('--td-paper-left', paperLeft + 'px');
+      root.setProperty('--td-paper-width', frameWidth + 'px');
+      root.setProperty('--td-paper-height', height + 'px');
+      for (const [key, value] of Object.entries(palette ?? {})) root.setProperty('--td-' + key, value);
+      root.setProperty('--td-radius', (radius ?? 12) + 'px');
+      root.setProperty('--td-height', (ribbonHeight ?? 112) + 'px');
+      // Blend the paper inside the frame, leaving the ribbon and popups opaque.
+      if (paper) doc.getElementById('id_main_view').style.backgroundColor = paper;
+      root.setProperty('--top', top + 'px');
+      root.setProperty('--ribbon', (span || 414) + 'px');
+      toolbar.toggleAttribute('data-collapsed', !span);
+      if (lastDark !== dark) {
+        setTheme(dark);
+        lastDark = dark;
+      }
+      // One native instance owns both projections. Never report the full
+      // document's scroll, caret or zoom as canvas geometry.
+      if (!span && viewing) ribbon.setTab('home');
+      const page = topicViewport.documentView;
+      const switching = doc.documentElement.hasAttribute('data-topic-view') !== !!page;
+      doc.documentElement.toggleAttribute('data-topic-view', !!page);
+      if (page) {
+        for (const [key, value] of Object.entries(page)) root.setProperty('--td-view-' + key, value + 'px');
+        if (switching) {
+          editor.asc_SetViewRulers(!!toolbar.querySelector('#slot-chk-rulers [aria-checked=true]'));
+          editor.Resize();
+          if (doc.getElementById('id_viewer').offsetWidth < pageWidth) editor.zoomFitToWidth();
+          else editor.zoom(100);
+        }
+        return;
+      }
+      if (switching) {
+        lastFrame = lastZoom = lastOffset = undefined;
+        if (ribbon.isFolded) controller.onChangeCompactView(null, false, true);
+        setTheme(dark);
+      }
+      if (lastZoom === undefined) editor.asc_SetViewRulers(false);
+      if (pageWidth && pageWidth !== lastPageWidth) {
+        const size = editor.asc_getPageSize(0);
+        const mm = pageWidth * 25.4 / 96;
+        if (size && Math.abs(size.W - mm) > .1) resizePaper(mm, size.H);
+        lastPageWidth = pageWidth;
+      }
+      // The viewer remains centered in the same backing canvas across
+      // most width changes. Reallocate only when its host actually changes.
+      const frame = [frameWidth, height].join('/');
+      if (lastFrame !== frame || lastZoom !== zoom) {
+        editor.Resize();
+        if (lastZoom !== zoom) editor.zoom(100 * zoom);
+        lastFrame = frame;
+        lastZoom = zoom;
+      }
+      // Scroll the native drawing surface so distant lines are actually
+      // painted. Moving the frame would expose empty pixels past its bitmap.
+      const offset = topicViewport.offset ?? 0;
+      if (offset !== lastOffset) {
+        editor.ViewScrollToY(offset);
+        lastOffset = offset;
+      }
+      measureTopic();
+    };
+    topicViewport ??= { frameWidth: win.innerWidth, height: win.innerHeight, top: 180, zoom: 1, ribbon: 576, dark: !!data.dark };
+    updateTopic();
+    if (ribbon.isFolded) controller.onChangeCompactView(null, false, true);
+    ribbon.setTab('home');
+    doc.querySelector('#tlbtn-insertequation .inner-box-icon')?.setAttribute('aria-keyshortcuts', 'Alt+=');
+    if (caret) new MutationObserver(measureTopic).observe(caret, { attributes: true, attributeFilter: ['style'] });
+    view().addEventListener('resize', measureTopic);
+    view().addEventListener('keyup', event => {
+      // The user can scroll away from a stationary caret, then type on
+      // that same line. Reveal it even if its vertical position is unchanged.
+      if (!event.isComposing && !event.target.closest?.(overlays + ', #toolbar, #equation-container')) lastTop = undefined;
+      measureTopic();
+    }, true);
+    view().addEventListener('wheel', event => {
+      if (topicViewport.documentView || event.target.closest?.(overlays + ', #toolbar, #equation-container')) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? view().innerHeight : 1;
+      port.postMessage({ type: 'topicWheel', delta: [event.deltaX * unit, event.deltaY * unit] });
+    }, { passive: false, capture: true });
+    if (!doc.hasFocus()) win.focus();
+    editor.asc_enableKeyEvents(true);
+    editor.pluginMethod_FocusEditor();
+  }
+
   function open(data) {
     format = data.fileType;
     media = data.media;
     editable = data.mode === 'edit';
+    topicBody = data.topicBody === true && editable && format === 'docx';
     if (!types.has(format) || !media || !['edit', 'view'].includes(data.mode)) return send('error');
     port.onmessage = ({ data: request }) => {
       try {
+        if (topicBody && !data.buffer && request?.type === 'topicSource' && request.buffer instanceof ArrayBuffer) {
+          data.buffer = request.buffer;
+          media = request.media;
+          if (view()?.document.documentElement) view().document.documentElement.inert = false;
+          resumeOpen?.();
+          resumeOpen = undefined;
+          return;
+        }
+        if (request?.type === 'topicInline' && topicBody && ready && !composing) {
+          view().DE.getController('Toolbar').toolbar.setTab('home');
+          return;
+        }
+        if (request?.type === 'topicFocus' && topicBody && ready && !composing) {
+          const win = view();
+          if (!win.document.hasFocus()) win.focus();
+          api().asc_enableKeyEvents(true);
+          api().pluginMethod_FocusEditor();
+          return;
+        }
+        if (request?.type === 'resize') { resizeId = request.id; return; }
+        if (request?.type === 'topicViewport' && topicBody) {
+          topicViewport = request;
+          updateTopic?.();
+          return;
+        }
+        if (request?.type === 'topicAction') {
+          try { topicAction(request); } catch {
+            clearTimeout(topicInsertion);
+            topicInsertion = undefined;
+            send('topicActionFailed');
+          }
+          return;
+        }
         if (['selection', 'replace', 'navigate'].includes(request?.type)) return selection(request);
         if (!editable || !ready || request?.type !== 'export' || request.format !== format) return send('error');
         if (composing || (editingCell && request.purpose !== 'commit')) {
@@ -277,7 +853,8 @@
       editorConfig: {
         mode: data.mode, lang: data.lang, user: { id: 'local', name: 'ThoughtDAG' },
         customization: { autosave: false, plugins: false, macros: false, help: false,
-          compactHeader: true, compactToolbar: true, toolbarHideFileName: true },
+          ...(!topicBody && { layout: { leftMenu: { mode: false }, rightMenu: { mode: false } } }),
+          compactHeader: true, compactToolbar: !topicBody, toolbarHideFileName: true },
       },
       events: {
         onAppReady() {
@@ -287,19 +864,32 @@
           if (ready) return;
           if (editable) api().asc_registerCallback('asc_onDocumentChanged', changed);
           ready = true;
-          send('ready');
+          const loaded = () => port.postMessage({ type: 'ready', resizeEscape: true });
+          if (!topicBody) return loaded();
+          bindTopic(data);
+          // Load the math font before accepting the first keystroke. Otherwise
+          // the next characters can land in the paragraph before the equation.
+          const fonts = view().AscCommon?.yI;
+          if (fonts?.xud) fonts.xud(['Cambria Math'], loaded);
+          else loaded();
         },
         onDocumentStateChange(event) { if (event.data) changed(); },
         onRequestClose() { send('close'); },
         onError() { send('error'); },
       },
     });
+    if (topicBody && !data.buffer) {
+      document.querySelector('iframe')?.addEventListener('load', () => {
+        if (!data.buffer) view().document.documentElement.inert = true;
+      }, { once: true });
+    }
   }
 
   window.addEventListener('message', event => {
     if (port || event.data?.type !== 'open' || event.source !== parent || parent !== top || parent === window
       || !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(event.origin)
-      || event.ports.length !== 1 || !(event.data.buffer instanceof ArrayBuffer)) return;
+      || event.ports.length !== 1 || (!(event.data.buffer instanceof ArrayBuffer)
+        && !(event.data.topicBody === true && event.data.fileType === 'docx' && event.data.mode === 'edit'))) return;
     port = event.ports[0];
     try { open(event.data); } catch { send('error'); }
   });

@@ -22,8 +22,12 @@ export function nativeStatusPages(): Plugin {
     configureServer(server) {
       // The Storybook builder serves only its own iframe as HTML middleware.
       server.middlewares.use(async (req, res, next) => {
-        const pathname = (req.url ?? '').split('?')[0];
+        const [pathname, query] = (req.url ?? '').split('?', 2);
         if (!pathname.startsWith(prefix)) return next();
+        // Source evidence imports the same file as text. Vite owns module
+        // requests, while the native preview needs a rendered HTML document.
+        const params = new URLSearchParams(query);
+        if (['import', 'raw', 'url', 'html-proxy'].some(key => params.has(key))) return next();
         const name = pathname.slice(prefix.length);
         if (path.basename(name) !== name || !name.endsWith('.html')) return next();
         try {

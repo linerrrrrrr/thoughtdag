@@ -1,4 +1,4 @@
-import { canvasHtmlAssets } from './canvas-html-assets';
+import { canvasHtmlAssets, isBundledFace } from './canvas-html-assets';
 import { htmlInkOverlay } from './html-highlights';
 
 // Material, graph geometry and camera navigation are supplied by the exporter.
@@ -171,13 +171,15 @@ export async function clonePassiveElement(source: Element, assets = canvasHtmlAs
   return copy as Element | null;
 }
 
-async function stylesFor(sheets: CSSStyleSheet[], assets: Assets): Promise<string> {
+async function stylesFor(sheets: CSSStyleSheet[], assets: Assets, app = false): Promise<string> {
   const css = await Promise.all(sheets.filter(sheet => !sheet.disabled).map(async sheet => {
     const base = sheet.href || document.baseURI;
     let rules: string;
     try {
       // CSSOM includes dynamically inserted rules and retains @layer order.
-      rules = Array.from(sheet.cssRules, rule => rule.cssText).join('\n');
+      // Do not include a second, network-dependent copy of a bundled font.
+      // Authored document and shadow styles retain their own font faces.
+      rules = Array.from(sheet.cssRules, rule => app && isBundledFace(rule) ? '' : rule.cssText).join('\n');
       rules = await assets.inlineCss(rules, base);
     } catch {
       rules = sheet.href ? await assets.stylesheet(sheet.href) ?? '' : '';
@@ -188,7 +190,7 @@ async function stylesFor(sheets: CSSStyleSheet[], assets: Assets): Promise<strin
 }
 
 function outerAttributes(el: HTMLElement): string {
-  const attrs = [...el.attributes].filter(a => /^(?:class|style|dir|lang|data-theme|data-paper|data-type-surface)$/i.test(a.name));
+  const attrs = [...el.attributes].filter(a => /^(?:class|style|dir|lang|data-theme|data-paper|data-node-shadow|data-selection-shadow|data-type-surface)$/i.test(a.name));
   return attrs.map(({ name, value }) => name + '="' + value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;') + '"').join(' ');
 }
 
@@ -207,7 +209,7 @@ export async function captureCanvasSurface(assets = canvasHtmlAssets(document.do
   const htmlAttributes = outerAttributes(document.documentElement), bodyAttributes = outerAttributes(document.body);
   const [copy, css] = await Promise.all([
     passiveCopy(surface, { document: doc, assets, shell: true }),
-    stylesFor([...document.styleSheets, ...document.adoptedStyleSheets], assets),
+    stylesFor([...document.styleSheets, ...document.adoptedStyleSheets], assets, true),
   ]);
   if (!copy) return null;
   const wrapper = doc.importNode(root, false);

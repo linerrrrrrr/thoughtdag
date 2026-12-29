@@ -26,10 +26,10 @@ export default function ReleaseNotesDialog() {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] bg-black/25 flex items-center justify-center animate-fade-in p-6">
+    <div data-scrim="viewport" data-scrim-light="neutral" className="fixed inset-0 z-[100] flex items-center justify-center animate-fade-in p-6">
       <div
-        ref={layerRef} aria-modal="true" tabIndex={-1}
-        className="bg-card border border-line rounded-panel shadow-lg w-[680px] max-w-full max-h-[calc(85*var(--ui-vh))] overflow-y-auto"
+        ref={layerRef} aria-modal="true" data-dialog-layout="split" tabIndex={-1}
+        className="bg-card border border-line rounded-panel shadow-lg w-[680px] max-w-full max-h-[min(100%,calc(85*var(--ui-vh)))]"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-labelledby="release-notes-title"
@@ -39,7 +39,7 @@ export default function ReleaseNotesDialog() {
           <div className="text-control uppercase tracking-wide text-ink-faint">ThoughtDAG</div>
           <h2 id="release-notes-title" className="text-section font-semibold text-ink mt-0.5">{t('releaseNotes.title')}</h2>
         </div>
-        <ol className="px-6 divide-y divide-line">
+        <ol data-dialog-body tabIndex={0} data-cursor="neutral" aria-labelledby="release-notes-title" className="px-6 divide-y divide-line">
           {WHATS_NEW.map((entry) => {
             const current = appVersion === entry.version;
             return (
@@ -57,16 +57,16 @@ export default function ReleaseNotesDialog() {
             );
           })}
         </ol>
-        <div className="sticky bottom-0 bg-card px-6 py-4 border-t border-line flex items-center justify-between gap-4">
+        <div data-action-group="dialog" className="px-6 py-4 border-t border-line">
           {/* the history's two doors back to the repository: the full notes, and the star */}
-          <div className="flex items-center gap-2 text-control min-w-0 flex-wrap">
+          <div className="me-auto flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-control">
             <a href={`${REPO_URL}/releases`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-ink-muted hover:text-ink hover:underline" data-release-notes-github>{t('releaseNotes.onGithub')}<ExternalLink size={13} strokeWidth={1.75} aria-hidden="true" /></a>
-            <span className="text-ink-faint" aria-hidden>｜</span>
-            <a href={REPO_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-accent hover:underline whitespace-nowrap" data-release-notes-star><Star size={14} strokeWidth={1.75} aria-hidden="true" /><span>{t('whatsNew.starLink')}？</span></a>
+
+            <a href={REPO_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-accent hover:underline" data-release-notes-star><Star size={14} strokeWidth={1.75} aria-hidden="true" /><span>{t('whatsNew.starLink')}？</span></a>
           </div>
           <button
             onClick={() => setOpen(false)}
-            className="text-control text-ink px-4 py-2 rounded-control border border-line hover:bg-wash transition-colors"
+            data-button="secondary"
           >
             {t('common.close')}
           </button>

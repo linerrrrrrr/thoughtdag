@@ -15,7 +15,7 @@ export async function installAgentsHttpBridge(apiBase: string): Promise<boolean>
     const r = await fetch(api + '/agents/available', { credentials: 'same-origin' });
     if (!r.ok) return false;
     available = await r.json();
-    if (!available || !['pi', 'codex', 'claude-code'].some(name => Object.hasOwn(available, name)
+    if (!available || !['pi', 'codex', 'claude-code', 'copilot'].some(name => Object.hasOwn(available, name)
       && (available[name] === null || typeof available[name] === 'string'))) return false;
   } catch { return false; }
   // Preparing a canvas writes complete files. Only offer that capability
@@ -81,7 +81,7 @@ export async function installAgentsHttpBridge(apiBase: string): Promise<boolean>
   // in-app browser when reached remotely), and the canvas asks for it by
   // message. On a plain local server the field stays a typed path.
   const embedded = IN_HARNESS_FRAME;
-  const capabilities = { nativePicker: embedded, additionalDirectories: localFiles };
+  const capabilities = { nativePicker: embedded, additionalDirectories: localFiles, copilot: available.copilot === 'bundled' };
   const pickThroughHarness = (): Promise<string | null> => new Promise((resolve) => {
     if (!embedded) return resolve(null);
     const requestId = `cwd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;

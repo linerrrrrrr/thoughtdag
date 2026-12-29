@@ -62,6 +62,8 @@ try {
   const editor = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
   await editor.route('**/*', route => {
     const url = new URL(route.request().url());
+    // The dark export must work with the web host's font fetches unavailable.
+    if (dark && route.request().resourceType() === 'fetch' && /\.(?:woff2?|ttf)$/i.test(url.pathname)) return route.abort();
     if (native && (url.origin === server.assetOrigin
       || (url.origin === appUrl && url.pathname.startsWith('/api/office/')))) return route.continue();
     if (url.origin === new URL(appUrl).origin && url.pathname === '/export-test-image.png') {
@@ -165,14 +167,22 @@ try {
       };
       const flow = group.closest('.react-flow'), style = getComputedStyle(flow);
       const compact = flow.querySelector('[data-id="compact-display"] .node-overview-name');
+      const weight = Number(style.getPropertyValue('--reading-divider-width'));
       return { stroke: screen(path), hit: screen(group.querySelector('.react-flow__edge-interaction')),
         ruler: flow.querySelector('[data-ruler-kind=highlight]').getBoundingClientRect().height,
         reading: Number(style.getPropertyValue('--canvas-conversation-scale')) * scale * 16,
+        divider: weight * Number(style.getPropertyValue('--canvas-conversation-divider')),
+        summaryRule: weight * Number(style.getPropertyValue('--canvas-summary-divider')),
         ...(compact && { compact: parseFloat(getComputedStyle(compact).fontSize) * compact.currentCSSZoom * scale }) };
     });
-    const stroke = (customFunctions ? 3 : 2.5) * Math.max(customFunctions ? .5 : .32, zoom);
+    const stroke = customFunctions ? 3 * Math.max(.5, zoom) : 2.5 * zoom;
+    const reading = Math.min(1, zoom) ** (customFunctions ? .6 : 1);
+    const summaryRule = (dark ? .5 : .7) * Math.min(8 / 7, Math.max(6 / 7, zoom ** .2));
+    // The live fixture zooms in from compact to summary to full. The offline
+    // file retains the full-size ports that were captured at export.
+    const rulerScale = surface === app ? 1 / Math.min(1, Math.max(.22, zoom)) : 1;
     const expected = { stroke: stroke * (selected ? 1 : 3 / 2.5), hit: customFunctions ? 42 : Math.max(20 * zoom, 14),
-      ruler: stroke, reading: 16 * Math.min(1, zoom) ** (customFunctions ? .6 : 1),
+      ruler: stroke * 1.04 * .6 * rulerScale, reading: 16 * reading, summaryRule, divider: summaryRule / Math.max(.32, reading),
       compact: customFunctions ? 8 + 3 * zoom : 10.5 * Math.min(1, zoom / .22) };
     for (const key of Object.keys(actual)) assert.ok(Math.abs(actual[key] - expected[key]) < .09,
       `${key} at ${zoom}×: ${actual[key]} vs ${expected[key]}`);
@@ -333,7 +343,7 @@ try {
       linkSnapshotHtml: '<link rel="stylesheet" href="' + location.origin + '/export-test-style.css"><article class="original-layout"><p>网页中的<strong>原始段落</strong>。</p><div class="end-band"></div></article>', question: '网页中的原始段落。',
       highlights: [{ id: 'quote', text: '网页中的原始段落。' }] });
     const note = node('offscreen-note', 4200, 40, { stepKind: 'markdown', displayName: '远处的笔记', detailLevel: 'full',
-      question: ['# 记录', Array(12).fill('- 事项').join('\n'), '## 数据',
+      question: ['# 记录', Array(18).fill('- 事项').join('\n'), '## 数据',
         '| 名称 | 数量 |\n| --- | ---: |\n| 已复核 | 42 |', '补充说明。'.repeat(500)].join('\n\n') });
     note.width = 240;
     const section = overviewRulerMarks(note.data).find(mark => mark.chapter?.kind === 'section');
@@ -348,7 +358,7 @@ try {
     // so the export consistently exercises both distant materials.
     window.__store.getState().setNodes([reviewer, link, note, legacy, distantReview, evidence]);
     window.__store.getState().setEdges([
-      { id: 'review', source: evidence.id, target: reviewer.id, data: { label: '复核', isBidirectional: true } },
+      { id: 'review', source: evidence.id, target: reviewer.id, data: { label: '复核' } },
       { id: 'source', source: link.id, target: reviewer.id }, { id: 'notes', source: reviewer.id, target: note.id },
       { id: 'distant-source', source: note.id, sourceHandle: section.id, target: distantReview.id, data: { label: '远处的连线', isAssociation: true } },
     ]);
@@ -362,9 +372,18 @@ try {
   await app.waitForFunction(selector => {
     const tick = document.querySelector(selector);
     const path = document.querySelector('.react-flow__edge[data-id="distant-source"] .react-flow__edge-path');
-    if (!tick || !path) return false;
+    const pane = tick?.closest('.react-flow__node')?.querySelector('[data-content-body]');
+    const heading = pane?.querySelector('h2');
+    if (!tick || !path || !heading) return false;
+    // At 100% the ruler projects the wrapped heading into the scrollable
+    // reading area. Its distance from the top depends on the column width.
+    const range = document.createRange();
+    range.selectNodeContents(heading);
+    const text = range.getBoundingClientRect();
+    const top = pane.getBoundingClientRect().top + pane.clientTop;
+    const expected = top + (text.top + text.height / 2 - top + pane.scrollTop) * pane.clientHeight / pane.scrollHeight;
     const box = tick.getBoundingClientRect(), port = path.getPointAtLength(0).matrixTransform(path.getScreenCTM());
-    return box.top - tick.parentElement.getBoundingClientRect().top > 30
+    return text.height > 0 && Math.abs(box.top + box.height / 2 - expected) < .5
       && Math.hypot(box.right - port.x, box.top + box.height / 2 - port.y) < .5;
   }, remoteTick);
   const positionOnRail = el => {
@@ -456,10 +475,31 @@ try {
   await page.locator('.react-flow__controls-zoomin').click();
   assert.ok((await discussion.boundingBox()).width > width);
   await page.locator('.react-flow__controls-fitview').click();
+  const zoomControl = page.locator('.react-flow__controls-zoomin');
+  const hint = page.getByRole('tooltip');
+  await zoomControl.hover();
+  await hint.waitFor({ timeout: 3000 });
+  assert.equal(await hint.innerText(), await zoomControl.getAttribute('aria-label'));
+  assert.ok(await hint.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    return getComputedStyle(el).position === 'fixed' && box.left >= 12 * Number(getComputedStyle(document.body).zoom) - 1;
+  }), 'Offline controls use the app hint surface and viewport inset');
+  await page.keyboard.press('Escape');
+  await hint.waitFor({ state: 'detached' });
+  await zoomControl.focus();
+  await page.keyboard.press('Tab');
+  await hint.waitFor({ timeout: 3000 });
+  assert.equal(await hint.innerText(), await page.locator('.react-flow__controls-zoomout').getAttribute('aria-label'));
+  await page.mouse.move(360, 250);
+  await hint.waitFor({ state: 'detached' });
+  const zoomCursor = () => zoomControl.evaluate(el => getComputedStyle(el).cursor);
+  assert.equal(await zoomCursor(), 'pointer');
   await page.mouse.move(82, 135);
-  await page.mouse.down();
+  await page.mouse.down({ button: 'middle' });
   await page.mouse.move(132, 155, { steps: 5 });
-  await page.mouse.up();
+  assert.equal(await zoomCursor(), 'grabbing');
+  await page.mouse.up({ button: 'middle' });
+  assert.equal(await zoomCursor(), 'pointer');
   assert.deepEqual(await geometry(discussion), before, 'Camera navigation leaves the saved node geometry intact');
 
   // Check the application's visible ruler and edge, using the exported mark ID.
@@ -485,22 +525,27 @@ try {
     const ruler = await pdfTick.evaluate(el => {
       const tick = el.getBoundingClientRect(), host = el.closest('[data-overview-ruler]');
       const card = host.parentElement.getBoundingClientRect();
-      const rail = host.querySelector('[data-overview-ruler-track]').getBoundingClientRect();
-      const axis = rail.left + rail.width / 2;
+      const axis = tick.left + tick.width / 2;
       const path = document.querySelector('.react-flow__edge[data-id="connection"] .react-flow__edge-path');
       const tip = path.getPointAtLength(0).matrixTransform(path.getScreenCTM());
-      return { left: axis - tick.left, right: tick.right - axis, height: tick.height, trackWidth: rail.width, offset: axis - card.right,
+      return { width: tick.width, height: tick.height, offset: axis - card.right,
         edgeGap: Math.hypot(tick.right - tip.x, tick.top + tick.height / 2 - tip.y) };
     });
-    for (const [dimension, expected] of Object.entries({ left: 10 * targetZoom, right: 10 * targetZoom,
-      height: (customFunctions ? 3 : 2.5) * Math.max(customFunctions ? .5 : .32, targetZoom), trackWidth: 2 * targetZoom, offset: 18 * targetZoom })) {
+    assert.deepEqual(await pdfTick.evaluate(el => {
+      const host = el.closest('[data-overview-ruler]');
+      return [host.dataset.rulerStyle, host.hasAttribute('data-ruler-reading'), host.querySelectorAll('[data-ruler-lane]').length];
+    }), ['number-line', false, 1]);
+    for (const [dimension, expected] of Object.entries({ width: 15 * targetZoom,
+      height: customFunctions ? 1.872 * Math.max(.5, targetZoom) : 1.56 * targetZoom,
+      offset: (10 + 17 * 8 / 12 + 1 + 12 * .45 - 15 / 2) * targetZoom })) {
       assert.ok(Math.abs(ruler[dimension] - expected) < .1,
         `Exported ruler ${dimension} at ${targetZoom}: ${JSON.stringify(ruler)}`);
     }
     for (const kind of ['chapter', 'section']) {
       const tick = discussion.locator(`[data-ruler-kind="${kind}"]`);
       const height = await tick.evaluate(el => el.getBoundingClientRect().height);
-      assert.ok(Math.abs(height - targetZoom) < .02, `Exported ${kind} at ${targetZoom}×: expected ${targetZoom}px, received ${height}px`);
+      const thickness = (kind === 'chapter' ? .56 : .72) * targetZoom;
+      assert.ok(Math.abs(height - thickness) < .04, `Exported ${kind} at ${targetZoom}×: expected ${thickness}px, received ${height}px`);
     }
     assert.ok(ruler.edgeGap < 1, 'The exported reference edge starts at the right tip of its PDF tick: ' + ruler.edgeGap);
   }
@@ -544,18 +589,14 @@ try {
   }));
   await closeReader();
 
-  async function verifyDockAndExpand() {
-    const docked = page.locator('[data-offline-reader][data-reader-docked]');
-    await docked.waitFor();
-    await panel.locator('[data-reader-expand]').click();
-    await panel.getByRole('dialog').waitFor();
-    await panel.locator('[data-reader-dock]').click();
-    await docked.waitFor();
+  async function verifyDockedReading() {
+    await page.locator('[data-offline-reader][data-reader-docked]').waitFor();
+    assert.equal(await panel.locator('[data-reader-expand], [data-reader-dock]').count(), 0);
   }
   await read(discussion);
   assert.deepEqual(await reader.locator('[data-reading-answer] input[type="checkbox"]').evaluateAll(
     boxes => boxes.map(box => [box.checked, box.disabled])), [[false, true], [true, true]]);
-  await verifyDockAndExpand();
+  await verifyDockedReading();
   assert.equal(await panel.locator(authoring).count(), 0);
   const listNumbers = list => {
     let next = list.start;
@@ -571,7 +612,17 @@ try {
   assert.deepEqual(await reader.locator('.conversation-answer ol').evaluate(listNumbers), [1, 2]);
   assert.equal(await reader.locator('table td').last().textContent(), '18');
   assert.equal(await reader.locator('.katex .katex-html').count(), 1);
-  assert.ok(await page.evaluate(async () => (await document.fonts.load('16px KaTeX_Main', 'a')).some(face => face.status === 'loaded')));
+  const fonts = await page.evaluate(async () => {
+    const result = {};
+    for (const family of ['KaTeX_Main', 'Inter Variable', 'JetBrains Mono Variable']) {
+      const faces = await document.fonts.load('16px "' + family + '"', 'a');
+      result[family] = faces.map(face => face.status);
+    }
+    return result;
+  });
+  assert.deepEqual(fonts, {
+    KaTeX_Main: ['loaded'], 'Inter Variable': ['loaded'], 'JetBrains Mono Variable': ['loaded'],
+  }, 'Each offline glyph has one working font face, without duplicate host sources');
   assert.ok(await reader.locator('code .hljs-keyword').count());
   const diagram = reader.locator('img.reading-diagram');
   await diagram.scrollIntoViewIfNeeded();
@@ -606,6 +657,7 @@ try {
     }, color);
   }
   await read(files);
+  await verifyDockedReading();
   const file = id => reader.locator('[data-reading-file="' + id + '"]');
   assert.equal(await panel.locator(authoring).count(), 0);
   assert.equal(await file('pdf').locator('.pdf-sheet img').count(), 2);
@@ -641,6 +693,10 @@ try {
   });
   assert.equal(await panel.getByRole('dialog').evaluate(el => getComputedStyle(el).backgroundColor),
     exportedPalette.card[0], 'The mobile offline reader uses the exported card surface');
+  assert.deepEqual(await panel.getByRole('dialog').evaluate(el => {
+    const paint = getComputedStyle(el.parentElement, '::before');
+    return [el.parentElement.dataset.scrim, paint.content !== 'none', paint.backdropFilter];
+  }), ['viewport', true, dark ? 'blur(2.5px)' : 'none'], 'Offline scrims use the exported theme');
   assert.ok(await panel.locator('[data-material-reader-close]').isVisible());
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: resolve(output, 'mobile-reader.png') });
@@ -685,9 +741,9 @@ try {
   const association = offlineFlow.locator('.react-flow__edge[data-id="distant-source"]');
   await association.locator('.react-flow__edge-path').waitFor({ state: 'attached' });
   assert.equal(await association.locator('[data-edge-direction]').count(), 0, 'The exported association has no context arrow');
-  const review = offlineFlow.locator('[data-graph-edge="review"][data-edge-purpose="bidirectional"]');
+  const review = offlineFlow.locator('[data-graph-edge="review"][data-edge-purpose="continue"]');
   assert.equal(await review.locator('.react-flow__edge-path').count(), 1);
-  assert.equal(await review.locator('[data-edge-direction], [marker-start], [marker-end]').count(), 0);
+  assert.equal(await review.locator('[data-edge-direction="review"][data-edge-end="target"]').count(), 1);
   const exportedSection = page.locator(remoteTick);
   for (const [id, width] of [['offscreen-note', 240], ['offscreen-document', 1040]]) {
     assert.equal(await card(id).locator('.content-card').evaluate(el => el.offsetWidth), width,
@@ -737,7 +793,7 @@ try {
     const factor = customFunctions ? 11 / 12 : Math.min(1, target / .6);
     assert.ok(Math.abs(measurements.width - 22 * factor) < .2, 'Offline inspection badge follows its bounded scale');
     assert.ok(Math.abs(measurements.distance - 16 * factor) < 1, 'Offline inspection badge offset follows the same scale');
-    assert.equal(await review.locator('[data-edge-direction], [marker-start], [marker-end]').count(), 0);
+    assert.equal(await review.locator('[data-edge-direction="review"][data-edge-end="target"]').count(), 1);
     assert.ok(measurements.arrowGap < measurements.tolerance, 'The one-way arrow follows its exported route at each zoom');
   }
   await page.reload();
@@ -786,7 +842,7 @@ try {
     await exportCamera.dispatchEvent('wheel', { deltaX: origin.x - 150, deltaY: origin.y - 180 });
     await verifyFocusPanel();
     await read(discussion);
-    await verifyDockAndExpand();
+    await verifyDockedReading();
     assert.match(await reader.textContent(), /End of the complete answer/);
     assert.equal(await reader.locator('.katex .katex-html').count(), 1);
     assert.equal(await reader.locator('img.reading-diagram').count(), 1);

@@ -16,11 +16,11 @@ function OfficeReview({ review }: { review: NonNullable<ReturnType<typeof office
   const cancel = () => review.resolve([]);
   useDismissableLayer({ open: true, refs: [ref], modal: true, priority: 110, dismissOnOutside: false, onDismiss: cancel });
   const count = selected.filter(Boolean).length;
-  return <div className="fixed inset-0 z-[170] grid place-items-center bg-ink/30 p-4" data-cursor="neutral" data-office-review>
-    <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={title} tabIndex={-1}
-      className="flex flex-col max-h-full min-h-0 w-full max-w-2xl rounded-panel border border-line shadow-lg bg-card p-5 text-control text-ink">
+  return <div data-scrim="viewport" className="fixed inset-0 z-[170] grid place-items-center p-4" data-cursor="neutral" data-office-review>
+    <div ref={ref} role="dialog" aria-modal="true" data-dialog-layout="split" aria-labelledby={title} tabIndex={-1}
+      className="w-full max-w-2xl rounded-panel border border-line shadow-lg bg-card p-5 text-control text-ink">
       <h2 id={title} className="text-heading font-semibold">{t('officeReview.title')}</h2>
-      <div className="my-3 min-h-0 overflow-auto divide-y divide-line">
+      <div data-dialog-body className="my-3 divide-y divide-line">
         {review.rows.map((row, index) => <label key={index} className="flex items-start gap-related py-3">
           <input type="checkbox" className="mt-1 shrink-0" checked={selected[index]}
             onChange={event => setSelected(current => current.map((value, i) => i === index ? event.target.checked : value))} />
@@ -34,9 +34,9 @@ function OfficeReview({ review }: { review: NonNullable<ReturnType<typeof office
           </span>
         </label>)}
       </div>
-      <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" autoFocus className="min-h-control-size rounded-control px-3 hover:bg-wash" onClick={cancel}>{t('common.cancel')}</button>
-        <button type="button" data-office-apply className="min-h-control-size rounded-control bg-action px-3 text-white hover:bg-action-strong disabled:opacity-50"
+      <div data-action-group="form">
+        <button type="button" autoFocus data-button="quiet" onClick={cancel}>{t('common.cancel')}</button>
+        <button type="button" data-office-apply data-button="primary"
           disabled={!count} onClick={() => review.resolve(selected.flatMap((value, index) => value ? [index] : []))}>
           {fmt(t('officeReview.apply'), { n: count })}
         </button>

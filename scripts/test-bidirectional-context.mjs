@@ -6,6 +6,8 @@ import { build } from 'esbuild';
 const { outputFiles } = await build({
   stdin: {
     contents: `export * from './src/lib/graph';
+      export { normalizeMindMapLinks, mindMapReferenceBlocks, isMindMapAnchor } from './src/lib/mind-map-context';
+      export { resolveNodeNumberReferences } from './src/lib/node-numbers';
       export { overviewRulerMarks, referenceExcerpt } from './src/lib/overview-ruler';
       export { runDiagnostics } from './src/lib/diagnostics';
       export { contextFocusForSelection } from './src/lib/context-focus';
@@ -16,6 +18,7 @@ const { outputFiles } = await build({
   define: { 'import.meta.env': '{}' }, loader: { '.css': 'empty' },
 });
 const {
+  normalizeMindMapLinks, mindMapReferenceBlocks, isMindMapAnchor, resolveNodeNumberReferences,
   branchDeletionScope, buildContext, buildIncomingContext, buildQuestionContext, contextFocusForSelection,
   directedContextEdges, edgeRelation, getContextPath, getDescendantIds, incomingContextEdges, inheritedAttachments,
   isConversationStart, overviewRulerMarks, partitionContext, referenceExcerpt, runDiagnostics, upstreamFingerprint, walkUpAncestors,
@@ -26,82 +29,106 @@ const node = (id, extra = {}) => ({ id, data: {
 } });
 const topic = id => node(id, { stepKind: 'markdown', response: '', mindMap: { color: '#019283' } });
 const edge = (source, target, data) => ({ id: source + '-' + target, source, target, data });
-const shared = { isBidirectional: true };
+const shared = { isBidirectional: true, mindMap: true };
 const single = { isCrossLink: true };
 const visual = { isAssociation: true };
 const ids = list => list.map(item => item.id);
 const text = result => result.messages.map(item => item.content);
 
-test('one physical edge has two independently ordered inputs and no mirrored source selection', () => {
+test('the two directions of one mind map branch retain independent input order', () => {
   const wire = { ...edge('a', 'b', { ...shared, contextOrder: 2, reverseContextOrder: 0, highlightPrompt: 'A' }),
     sourceHandle: 'ruler/text//choice/0' };
-  const edges = [wire, edge('c', 'b', { contextOrder: 1 }), edge('d', 'a', { contextOrder: 1 }), edge('e', 'b', visual)];
-  const nodes = [...'abcde'].map(id => node(id));
+  const edges = [wire, edge('b', 'c', shared), edge('a', 'd', shared)];
+  const nodes = [...'abcd'].map(topic);
   const snapshot = structuredClone(edges);
-  assert.deepEqual(ids(directedContextEdges(edges)), ['a-b', 'a-b', 'c-b', 'd-a']);
+  assert.deepEqual(ids(directedContextEdges(edges)), ['a-b', 'a-b', 'b-c', 'b-c', 'a-d', 'a-d']);
   const reverse = incomingContextEdges('a', edges)[0];
   assert.deepEqual([reverse.id, reverse.source, reverse.target, reverse.data.contextOrder], ['a-b', 'b', 'a', 0]);
   assert.equal(reverse.sourceHandle, undefined);
   assert.equal(reverse.data.highlightPrompt, undefined);
   assert.equal(incomingContextEdges('b', edges)[0], wire);
-  assert.deepEqual(ids(getContextPath('a', nodes, edges)), ['c', 'b', 'd', 'a']);
-  assert.deepEqual(ids(getContextPath('b', nodes, edges)), ['c', 'd', 'a', 'b']);
+  for (const id of 'abcd') assert.deepEqual(ids(getContextPath(id, nodes, edges)).sort(), [...'abcd']);
   assert.deepEqual(edges, snapshot);
 });
 
-test('a shortcut connecting two direct inputs respects their independent order at the merge', () => {
-  const nodes = [...'abcd'].map(id => node(id));
-  const edges = [edge('a', 'b', shared), edge('a', 'd', { contextOrder: 0 }), edge('c', 'b'),
-    edge('d', 'b', { ...shared, reverseContextOrder: 1 })];
-  assert.deepEqual(ids(getContextPath('d', nodes, edges)), ['a', 'c', 'b', 'd']);
-  edges[1].data.contextOrder = 2;
-  assert.deepEqual(ids(getContextPath('d', nodes, edges)), ['c', 'b', 'a', 'd']);
-});
-
-test('shared turns pass full upstream inputs to either end, but never reopen a quoted node or visual neighbor', () => {
+test('legacy two-way conversation wires become visual links without leaking files or earlier turns', () => {
   const file = { id: 'file', name: 'note.txt', type: 'text/plain', content: 'source file' };
-  const nodes = [node('parent'), node('chat'), node('agent', { executionKind: 'codex', attachments: [file] }),
-    node('other'), node('quoted'), node('hidden'), node('visual')];
-  const edges = [edge('parent', 'chat'), edge('chat', 'agent', shared), edge('other', 'agent'),
-    edge('hidden', 'quoted', shared), edge('quoted', 'agent', single), edge('visual', 'chat', visual)];
-  const chat = buildQuestionContext(nodes[1], nodes, edges, [], false);
-  const agent = buildQuestionContext(nodes[2], nodes, edges, [], false);
-  assert.deepEqual(text(chat), ['[Reference: q-quoted]\nQ: q-quoted\nA: a-quoted', 'q-parent', 'a-parent',
-    'q-other', 'a-other', '[File: note.txt]\nsource file', 'q-agent', 'a-agent']);
-  assert.ok(text(agent).includes('a-chat'));
-  assert.ok(!text(agent).includes('a-agent'));
-  assert.deepEqual(inheritedAttachments('chat', nodes, edges).map(item => item.attachment.id), ['file']);
-  assert.deepEqual(ids(walkUpAncestors('chat', nodes, edges).ordered), ['quoted', 'parent', 'other', 'agent', 'chat']);
-  const focus = contextFocusForSelection(['chat'], nodes, edges);
-  assert.deepEqual(focus.ctx, new Set(['parent', 'other', 'agent', 'quoted']));
-  assert.deepEqual(focus.pathEdgeIds, new Set(['parent-chat', 'chat-agent', 'other-agent']));
-  assert.deepEqual(focus.refEdgeIds, new Set(['quoted-agent']));
-  assert.ok(focus.down.has('agent'));
+  const nodes = [node('parent'), node('chat'), node('agent', { executionKind: 'codex', attachments: [file] })];
+  const edges = [edge('parent', 'chat'), edge('chat', 'agent', { isBidirectional: true })];
+  const normalized = normalizeMindMapLinks(nodes, edges);
+  assert.deepEqual(normalized[1].data, visual);
+  assert.equal(normalizeMindMapLinks(nodes, normalized), normalized);
+  for (const wires of [edges, normalized]) {
+    assert.deepEqual(text(buildQuestionContext(nodes[1], nodes, wires, [], false)), ['q-parent', 'a-parent']);
+    assert.doesNotMatch(text(buildQuestionContext(nodes[2], nodes, wires, [], false)).join(), /chat|parent/);
+    assert.deepEqual(inheritedAttachments('chat', nodes, wires), []);
+    assert.deepEqual(ids(walkUpAncestors('chat', nodes, wires).ordered), ['parent', 'chat']);
+  }
 });
 
-test('legacy and current map branches share the complete tree exactly once, even through a folded root', () => {
-  assert.equal(edgeRelation(edge('root', 'out', { ...shared, ...visual })), 'association');
-  const nodes = [topic('root'), topic('left'), topic('right'), node('out')];
-  nodes[0].data.mindMap.folded = true;
-  const branches = [edge('root', 'left', { mindMap: true, isAssociation: true }),
-    edge('root', 'right', { mindMap: true })];
-  for (const branch of branches) assert.equal(edgeRelation(branch), 'bidirectional');
-  for (const entry of ['root', 'left', 'right']) {
-    const edges = [...branches, edge(entry, 'out')];
-    const part = partitionContext('out', nodes, edges);
-    assert.deepEqual(ids(part.materials).sort(), ['left', 'right', 'root']);
-    assert.deepEqual(ids(part.mainline), ['out']);
-    assert.equal(buildIncomingContext('out', nodes, edges).messages.length, 3);
-    assert.deepEqual(text(buildIncomingContext('out', nodes, [...branches, edge(entry, 'out', single)])),
-      ['[Markdown]\nq-' + entry]);
-    assert.deepEqual(text(buildIncomingContext('out', nodes, [...branches, edge(entry, 'out', visual)])), []);
+test('mind map anchors alone grant one live, complete graph for this turn, without a wire', () => {
+  const topics = ['root', 'left', 'leaf', 'right', 'other'].map(topic);
+  topics.forEach((n, i) => Object.assign(n.data, { nodeNumber: i + 1, mindMap: { ...n.data.mindMap, folded: true } }));
+  const ask = node('chat', { graphReferenceIds: ['leaf', 'root', 'root', 'missing'] });
+  const nodes = [...topics, ask, node('next'), node('agent', { executionKind: 'codex' }), node('outside', { stepKind: 'file' })];
+  const edges = normalizeMindMapLinks(nodes, [
+    edge('root', 'left', { mindMap: true, isAssociation: true }), edge('root', 'right', shared),
+    edge('left', 'leaf', { ...shared, label: 'owns' }), edge('chat', 'next'),
+    edge('outside', 'root', single), edge('other', 'root', visual),
+    edge('leaf', 'root', { ...visual, label: 'VISUAL_ONLY' }),
+  ]);
+  assert.equal(edgeRelation(edges[0]), 'bidirectional');
+  assert.equal(isMindMapAnchor(topics[0], edges), true);
+  assert.equal(isMindMapAnchor(topics[2], edges), false);
+  const refs = resolveNodeNumberReferences('#1 #2 ＃３ #1', nodes, edges);
+  assert.deepEqual(ids(refs.nodes), ['root']);
+  assert.deepEqual(refs.missing, [2, 3]);
+  assert.deepEqual(resolveNodeNumberReferences('#1 #3', nodes).nodes, []);
+  const incoming = buildIncomingContext('chat', nodes, edges);
+  assert.deepEqual(incoming.sources, [{ layer: 'reference', refSourceId: 'root', part: 'reference' }]);
+  const block = text(incoming)[0];
+  const graph = JSON.parse(block.split('\n')[1]);
+  assert.equal(graph.kind, 'mindmap');
+  assert.deepEqual(graph.topics.map(t => t.title), ['q-root', 'q-left', 'q-right', 'q-leaf']);
+  assert.ok(graph.relations.some(r => r.from === 2 && r.to === 4 && r.label === 'owns'));
+  assert.equal(graph.relations.length, 3);
+  assert.doesNotMatch(block, /VISUAL_ONLY/);
+  assert.doesNotMatch(block, /outside|other/);
+  assert.deepEqual(text(buildQuestionContext(ask, nodes, edges, [], true)), [block]);
+  assert.doesNotMatch(text(buildIncomingContext('next', nodes, edges)).join(), /q-leaf|q-root/);
+  assert.deepEqual(mindMapReferenceBlocks(['leaf'], nodes, edges), []);
+  assert.deepEqual(mindMapReferenceBlocks(['root'], nodes, [...edges, edge('other', 'root', shared)]), []);
+  const hash = upstreamFingerprint('chat', nodes, edges);
+  topics[0].data.mindMap.folded = false;
+  assert.equal(upstreamFingerprint('chat', nodes, edges), hash);
+  topics[2].data.question = 'Edited leaf';
+  assert.notEqual(upstreamFingerprint('chat', nodes, edges), hash);
+  assert.match(text(buildIncomingContext('chat', nodes, edges))[0], /Edited leaf/);
+  topics[0].data.archived = true;
+  assert.deepEqual(text(buildIncomingContext('chat', nodes, edges)), []);
+});
+
+test('mind maps cannot reach chat or agents via raw wires, material relays or forged branches', () => {
+  const graph = [topic('root'), topic('leaf')];
+  const nodes = [...graph, node('chat'), node('agent', { executionKind: 'codex' }), node('mat', { stepKind: 'markdown' })];
+  for (const entry of ['root', 'leaf']) for (const id of ['chat', 'agent']) {
+    for (const flags of [undefined, visual, single, shared, { isBidirectional: true }]) {
+      const wires = [edge(entry, id, flags), edge(id, entry, flags)];
+      assert.deepEqual(normalizeMindMapLinks(nodes, wires), []);
+      const links = [edge('root', 'leaf', shared), ...wires, edge(entry, 'mat', flags), edge('mat', id)];
+      const part = partitionContext(id, nodes, links);
+      assert.deepEqual(ids(part.materials), ['mat']);
+      assert.deepEqual(ids(part.mainline), [id]);
+      assert.doesNotMatch(text(buildIncomingContext(id, nodes, links)).join(), /q-root|q-leaf/);
+      assert.doesNotMatch(text(buildIncomingContext(entry, nodes, links)).join(), /chat|agent/);
+    }
   }
 });
 
 test('overlapping full paths preserve directed precedence, avoid repeated turns and cannot replay the target', () => {
   const nodes = ['a', 'b', 'c', 'out'].map(id => node(id));
-  const edges = [edge('a', 'out'), edge('a', 'c', shared), edge('a', 'b'), edge('b', 'c'),
-    edge('c', 'out', shared), edge('b', 'out', single), edge('out', 'b', single)];
+  const edges = [edge('a', 'out'), edge('c', 'out'), edge('a', 'b'), edge('b', 'c'),
+    edge('a', 'c'), edge('b', 'out', single), edge('out', 'b', single)];
   const expected = ['q-a', 'a-a', 'q-b', 'a-b', 'q-c', 'a-c'];
   assert.deepEqual(text(buildIncomingContext('out', nodes, edges.slice(0, 4))), expected);
   assert.deepEqual(text(buildIncomingContext('out', nodes, edges)), expected);
@@ -112,18 +139,18 @@ test('overlapping full paths preserve directed precedence, avoid repeated turns 
   assert.notEqual(hash, upstreamFingerprint('out', nodes.map(n => n.id === 'c' ? node('c', { response: 'new' }) : n), edges));
 });
 
-test('shared inputs protect a branch from deletion but never own layout or execution descendants', () => {
+test('legacy visual links do not own layout or execution descendants', () => {
   const nodes = [...'abcd'].map(id => node(id));
-  const edges = [edge('a', 'b'), edge('b', 'c'), edge('b', 'd', shared)];
+  const edges = [edge('a', 'b'), edge('b', 'c'), edge('b', 'd', { isBidirectional: true })];
   assert.ok(isConversationStart('d', edges));
   assert.deepEqual(getDescendantIds('d', edges), []);
   assert.deepEqual(getDescendantIds('b', edges), ['c']);
-  assert.deepEqual([...branchDeletionScope('a', nodes, edges).ids], ['a']);
+  assert.deepEqual([...branchDeletionScope('a', nodes, edges).ids], ['a', 'b', 'c']);
   assert.deepEqual([...branchDeletionScope('d', nodes, edges).ids], ['d']);
 });
 
 test('deleting an upstream conversation preserves passive materials and their downstream branches', () => {
-  for (const material of [topic('material'), ...['markdown', 'file', 'link'].map(stepKind => node('material', { stepKind }))]) {
+  for (const material of ['markdown', 'file', 'link'].map(stepKind => node('material', { stepKind }))) {
     const nodes = [node('root'), node('chat'), material, node('next'), node('merged')];
     const edges = [edge('root', 'chat'), edge('chat', 'material'), edge('material', 'next'),
       edge('chat', 'merged'), edge('next', 'merged')];
@@ -137,7 +164,7 @@ test('a selected passage reaches material targets without its source, attachment
     highlights: [{ id: 'selection', text: 'Chosen passage' }],
     attachments: [{ id: 'secret', name: 'hidden.txt', type: 'text/plain', content: 'Private file' }] });
   const handle = overviewRulerMarks(source.data).find(mark => mark.text === 'Chosen passage').id;
-  for (const target of [topic('target'), ...['markdown', 'file', 'link'].map(stepKind => node('target', { stepKind }))]) {
+  for (const target of ['markdown', 'file', 'link'].map(stepKind => node('target', { stepKind }))) {
     const nodes = [node('earlier'), source, target, node('out')];
     const edges = [edge('earlier', 'source'), edge('target', 'out')];
     for (const wire of [
@@ -171,15 +198,15 @@ test('a selected passage reaches material targets without its source, attachment
   }
 });
 
-test('multiple paths through the map retain one reference per range and no access to the full source file', () => {
+test('multiple paths through materials retain one reference per range and no access to the full source file', () => {
   const attachment = { id: 'file', name: 'report.md', type: 'text/markdown', content: '# Private\nOmitted\n# Public\nQuoted text' };
   const file = node('file', { stepKind: 'file', question: '', response: '', highlightMode: 'tag', attachments: [attachment],
     highlights: [{ id: 'part', text: 'Quoted text', attachmentId: 'file' }] });
   const marks = overviewRulerMarks(file.data);
   const chapterHandle = marks.find(m => m.text === 'Public').id;
   const highlightHandle = marks.find(m => m.text === 'Quoted text').id;
-  const nodes = [file, topic('root'), topic('leaf'), node('out')];
-  const links = [edge('root', 'leaf', { mindMap: true }), edge('leaf', 'out'), edge('root', 'out')];
+  const nodes = [file, node('root', { stepKind: 'markdown' }), node('leaf', { stepKind: 'markdown' }), node('out')];
+  const links = [edge('root', 'leaf'), edge('leaf', 'out'), edge('root', 'out')];
   for (const [range, value] of [[{ chapterHandle }, '# Public\nQuoted text'], [{ highlightHandle }, 'Quoted text']]) {
     const edges = [...links, ...['root', 'leaf'].map(id => edge('file', id, { ...single, ...range }))];
     const excerpts = result => text(result).filter(s => s.startsWith('[Reference]'));
@@ -211,7 +238,7 @@ test('one material reference stops at its own body, deduplicating equivalent fil
     opaqueFile: true, extractedBy: 'manual', extractedText: 'Saved extraction' };
   const nodes = [node('private'), node('mat', { stepKind: 'markdown', attachments: [{ ...sharedFile, id: 'first' }] }),
     node('extra', { stepKind: 'file', question: '', attachments: [{ ...sharedFile, id: 'copy' },
-      { ...sharedFile, id: 'revised', extractedText: 'Separate revision' }] }), topic('root'), node('out')];
+      { ...sharedFile, id: 'revised', extractedText: 'Separate revision' }] }), node('root', { stepKind: 'markdown' }), node('out')];
   const edges = [edge('private', 'mat'), edge('mat', 'root', single), edge('extra', 'root', single), edge('root', 'out')];
   const incoming = text(buildIncomingContext('out', nodes, edges));
   assert.deepEqual(incoming.filter(s => s.includes('file.bin')), ['[File: file.bin]\nSaved extraction', '[File: file.bin]\nSeparate revision']);
@@ -221,7 +248,7 @@ test('one material reference stops at its own body, deduplicating equivalent fil
 });
 
 test('cleanup keeps chapter and passage wires even when a whole-node route is present', () => {
-  const nodes = [node('a'), node('b'), topic('c')];
+  const nodes = [node('a'), node('b'), node('c', { stepKind: 'markdown' })];
   const route = [edge('a', 'b'), edge('b', 'c')];
   const findings = wire => runDiagnostics(nodes, [...route, wire]).filter(f => f.fixable);
   assert.equal(findings(edge('a', 'c', single)).length, 1);

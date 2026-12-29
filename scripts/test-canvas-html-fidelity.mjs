@@ -1,6 +1,7 @@
 // Run node scripts/test-canvas-html-fidelity.mjs to compare the real menu download
 // with a frozen copy of the actual editor after applying its published removal list.
 import assert from 'node:assert/strict';
+import { clickNodeAction } from './fixtures/node-header-actions.mjs';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -40,7 +41,7 @@ const authoring = {
   search: '[data-search-entry]', chat: '[data-chat-entry]', model: '[data-model-picker-trigger]',
   switchProject: 'button.canvas-project-button',
   questionSend: '[data-question-send]', editResponse: '[data-edit-response]',
-  askMaterial: '[data-reader-compose-toggle], [data-reader-wholeask], [data-reader-askbar]', send: 'button:has(svg.lucide-send)',
+  excerpt: '[data-reader-clip-markdown]', send: 'button:has(svg.lucide-send)',
   upload: 'input[type="file"]', graphEdit: '.react-flow__resize-control',
 };
 const snap = { animations: 'disabled', caret: 'hide' };
@@ -213,6 +214,13 @@ async function comparePixels(page, before, after, samples) {
 
 async function captureReference(editor, selectors, prefix) {
   await editor.waitForFunction(() => !document.querySelector('.react-flow[data-reading-zoom-pending]'));
+  if (selectors.note) {
+    // The frozen DOM starts at the top. Match that position after zoom reflow
+    // so a fractional scroll offset cannot shift the exported text.
+    await settle(editor);
+    await editor.locator(selectors.note + ' .material-preview').evaluate(el => el.scrollTo({ top: 0, behavior: 'instant' }));
+    await settle(editor);
+  }
   await editor.screenshot({ ...snap, path: resolve(output, prefix + '-original.png') });
   const reference = await frozenCanvas(editor);
   try {
@@ -281,17 +289,13 @@ async function check(browser, url, options) {
     const readerSelectors = { reader: '[data-material-reader]', body: '[data-reader-body]', close: '[data-material-reader-close]' };
     let readerReference;
     if (!panel) {
-      // The click uses the same book button in the editor and its offline copy.
-      await editor.locator(regions.openMarkdown).click();
+      // Offline navigation is direct. The editable header also offers
+      // structure and document actions in this same slot.
+      await clickNodeAction(editor.locator('.react-flow__node[data-id="record"]'), '[data-open-export-reader]');
       await editor.locator(readerSelectors.body).waitFor();
       await editor.locator('[data-toaster] > *').first().waitFor({ state: 'hidden' });
       await editor.mouse.move(15, viewport.height - 10);
       await settle(editor);
-      await editor.locator('[data-reader-compose-toggle]').click();
-      await assertPresent(editor, ['askMaterial', 'send']);
-      await editor.keyboard.press('Escape');
-      await editor.locator('[data-reader-wholeask]').waitFor({ state: 'detached' });
-      // Escape restores focus to Ask. Capture the resting reader after leaving that tooltip.
       await editor.locator('.reader-heading-art').click();
       await editor.getByRole('tooltip').waitFor({ state: 'hidden' });
       readerReference = await captureReference(editor, readerSelectors, 'reader');
@@ -318,12 +322,8 @@ async function check(browser, url, options) {
       await settle(page);
       await assertRemoved(page);
       await assertVisualMatch(page, readerSelectors, readerReference, 'reader');
-      if (!await page.locator('[data-reader-docked]').count()) await page.locator('[data-reader-dock]').click();
       await page.locator('[data-reader-docked]').waitFor();
-      await page.locator('[data-reader-expand]').click();
-      await page.locator('[data-material-reader] [role="dialog"]').waitFor();
-      await page.locator('[data-reader-dock]').click();
-      await page.locator('[data-reader-docked]').waitFor();
+      assert.equal(await page.locator('[data-reader-expand], [data-reader-dock]').count(), 0, 'Markdown is docked');
       await page.keyboard.press('Escape');
       await page.locator('[data-material-reader]').waitFor({ state: 'detached' });
     }
@@ -372,6 +372,7 @@ async function check(browser, url, options) {
       const detail = (surface, id) => surface.locator(`.react-flow__node[data-id="${id}"] [data-node-detail-level]`).evaluate(el =>
         [el.dataset.nodeDetailLevel, el.querySelector('[data-node-overview]')?.dataset.overviewDetail]);
       const liveDetail = await detail(editor, 'record');
+      if (liveDetail[0] === 'summary') assert.equal(liveDetail[1], 'preview', 'The note retains its excerpt across the summary tier');
       for (const id of ['record', 'outside']) {
         assert.deepEqual(await detail(page, id), liveDetail, 'Visible and initially offscreen notes follow the editor at ' + zoom);
       }

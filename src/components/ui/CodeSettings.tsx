@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import { useT } from '../../i18n';
 import { isLocalRunnableApp, validateLocalPython } from '../../lib/runnable-node';
 import { readDefaultPythonPath, saveDefaultPythonPath } from '../../lib/runnable-preferences';
@@ -72,8 +73,12 @@ export default function CodeSettings() {
     {local && <div className="editor-actions">
       <button type="button" data-editor-action="cancel" disabled={!dirty} onClick={cancel}>{t('common.cancel')}</button>
       <button type="button" data-editor-action="save" disabled={!dirty || busy}
-        onClick={() => void save()}>{t(busy ? 'runnable.checking' : 'common.save')}</button>
+        aria-busy={busy || undefined} onClick={() => void save()}>
+        <span data-button-label>{t('common.save')}</span>
+        {busy && <Loader2 size={16} data-button-progress className="motion-safe:animate-spin" aria-hidden />}
+      </button>
     </div>}
+    <span className="sr-only" role="status">{busy ? t('runnable.checking') : ''}</span>
     <p className="text-control text-ink-muted">{t('settings.pythonScope')}</p>
   </section>;
 }

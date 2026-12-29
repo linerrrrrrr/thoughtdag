@@ -1,6 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import SideChatMarks from '../SideChatMarks';
 import { useStore } from '../../store';
 import type { ThoughtNode } from '../../types';
 import { usesRecall } from '../../lib/context-policy';
@@ -23,6 +22,7 @@ import { questionPresentation } from '../../lib/question-presentation';
 import NodeMetadataEditor from '../NodeMetadataEditor';
 import ConversationSplit from '../ConversationSplit';
 import ReadingPanelShell from './ReadingPanelShell';
+import { TodoBody } from '../TodoNode';
 import { activeAgentActivity, originalQuestionBeforeInstructions } from '../../lib/agent-activity';
 import { focusPanelTabs, handleFocusPanelTabKey, type FocusPanelTab } from '../../lib/focus-panel-tabs';
 
@@ -95,7 +95,7 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode, inactive
           <h2 className="focus-panel-title" data-tooltip={getNodeNameSource(data, t('ctx.unnamedNode'))} data-tooltip-overflow data-reading-node-name>{getNodeNameSource(data, t('ctx.unnamedNode'))}</h2>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          {!isViewerMode && <HeaderActions key={nodeId} nodeId={nodeId} isLoading={data.isLoading} />}
+          {!isViewerMode && data.stepKind !== 'todo' && <HeaderActions key={nodeId} nodeId={nodeId} isLoading={data.isLoading} />}
           <button
             onClick={() => useUiStore.getState().setPanelOpen(false)}
             aria-label={t('panel.close')} data-node-details-close
@@ -105,6 +105,7 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode, inactive
           </button>
         </div>
       </div>
+      {data.stepKind === 'todo' ? <TodoBody key={nodeId} id={nodeId} data={data} panel /> : <>
       <div role="tablist" aria-label={t('panel.reading')} className="focus-panel-tabs"
         onKeyDown={event => handleFocusPanelTabKey(event.nativeEvent)}>
         {focusPanelTabs.map(item => <button key={item} type="button" role="tab" data-focus-tab={item}
@@ -114,18 +115,19 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode, inactive
         </button>)}
       </div>
       <div className="focus-panel-pages nowheel nopan relative">
-        {!inactive && tab === 'conversation' && !!data.sideChats?.length && <SideChatMarks nodeId={node.id} chats={data.sideChats} reader />}
         <div key={`conversation-${nodeId}`} ref={contentRef} data-conversation-scroll-page role="tabpanel" id={`${tabsId}-conversation`}
           aria-labelledby={`${tabsId}-tab-conversation`} inert={tab !== 'conversation'}
           className={`focus-panel-content ${hasAnswer ? 'focus-panel-content--split' : ''}`}>
-          <div className="focus-panel-prelude">
-            <NodeMetadataEditor id={nodeId} data={data}
-              name={getNodeNameSource(data, t('ctx.unnamedNode'))}
-              preview={data.displaySummary ?? activeSummary(data)} overview={false}
-              open={metadataOpen} onOpenChange={setMetadataOpen} variant="panel" />
-            {(hasConversationHighlightText(data) || highlights.length > 0) && <NodeHighlightsSection
-              nodeId={nodeId} highlights={highlights} highlightMode={data.highlightMode}
-              highlighter={highlighter} canHighlight={canHighlight} />}
+          <div className="focus-panel-prelude-frame">
+            <div className="focus-panel-prelude" data-disclosure-viewport>
+              <NodeMetadataEditor id={nodeId} data={data}
+                name={getNodeNameSource(data, t('ctx.unnamedNode'))}
+                preview={data.displaySummary ?? activeSummary(data)} overview={false}
+                open={metadataOpen} onOpenChange={setMetadataOpen} variant="panel" />
+              {(hasConversationHighlightText(data) || highlights.length > 0) && <NodeHighlightsSection
+                nodeId={nodeId} highlights={highlights} highlightMode={data.highlightMode}
+                highlighter={highlighter} canHighlight={canHighlight} />}
+            </div>
           </div>
           <div data-cursor="native" onMouseUp={highlighter.markSelection}
             className={`focus-panel-conversation${hasAnswer ? '' : ' focus-panel-conversation--unsplit'}`}>
@@ -171,6 +173,7 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode, inactive
           <RelatedSection question={data.question} answer={data.response ?? ''} />
         </div>
       </div>
+      </>}
     </ReadingPanelShell>
   );
 }

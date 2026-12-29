@@ -1,0 +1,36 @@
+import type { Ref } from 'react';
+import { Brain, Loader2 } from 'lucide-react';
+import type { ThoughtData } from '../../types';
+import { useT } from '../../i18n';
+import { AgentTrace } from './AgentTrace';
+import ToolProgressLine from './ToolProgressLine';
+
+/** Progress before the first answer token. Both reading surfaces use the
+ * same rows, while the canvas shows only the tail of a long live note. */
+export default function AnswerProgress({ data, compact, streamRef }: {
+  data: Pick<ThoughtData, 'agentTrace' | 'toolProgress' | 'reasoning'>;
+  compact?: boolean;
+  streamRef?: Ref<HTMLDivElement>;
+}) {
+  const t = useT();
+  const trace = data.agentTrace?.length ? data.agentTrace : undefined;
+  const reasoning = trace && !compact ? undefined : data.reasoning;
+  const limit = !compact ? 4000 : trace ? 200 : 300;
+  if (!trace && !data.toolProgress && !reasoning) {
+    return <div className="flex items-center gap-related text-body text-ink-muted">
+      <Loader2 size={14} className="animate-spin text-accent" aria-hidden /> {t('common.thinking')}
+    </div>;
+  }
+  return <div ref={trace ? undefined : streamRef} className="conversation-progress">
+    {trace ? <AgentTrace entries={trace} compact={compact} />
+      : data.toolProgress && <ToolProgressLine progress={data.toolProgress} />}
+    {reasoning && <div data-live-reasoning data-node-reasoning-live={compact || undefined} className="bg-wash/70 rounded-content">
+      <div className="flex items-center gap-control-gap text-control text-ink-faint mb-control-gap">
+        <Brain size={13} strokeWidth={1.75} aria-hidden />{t('node.reasoningLive')}
+      </div>
+      <div className={`text-body italic whitespace-pre-wrap break-words ${compact ? 'text-ink-muted' : 'text-ink-faint'}`}>
+        {reasoning.length > limit ? '…' + reasoning.slice(-limit) : reasoning}
+      </div>
+    </div>}
+  </div>;
+}

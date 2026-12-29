@@ -20,6 +20,7 @@ const os = require('node:os');
 const { randomUUID } = require('node:crypto');
 
 const fsp = fs.promises;
+const { openAgentConnection } = require('./api-connection.cjs');
 const GUARD = path.join(__dirname, 'pi-guard.mjs');
 const IDLE_MS = Number(process.env.TD_AGENT_IDLE_MS) || 10 * 60 * 1000; // a Pi process (session or catalog) retires after this long without a listener
 const RESPONSE_MS = 30 * 1000;
@@ -30,6 +31,26 @@ const EXTRA_HOMES = [path.join(os.homedir(), '.pi', 'bin')];   // pi's own home,
 const findPi = createLocator('pi', EXTRA_HOMES);
 /** PATH for the child: the shell's plus the usual homes, so Pi's own bash tool finds git, node and friends even under a Finder launch. */
 const childEnv = () => envWith(EXTRA_HOMES);
+
+// Node cannot start an npm .cmd shim with shell:false on Windows. Use the
+// installed CLI's declared entry point and keep every argument out of cmd.exe.
+function piCommand(bin, args) {
+  if (process.platform !== 'win32' || !/\.cmd$/i.test(bin)) return { program: bin, args };
+  const dir = path.dirname(bin);
+  for (const root of [path.join(dir, 'node_modules'), path.dirname(dir)]) {
+    for (const name of ['@earendil-works/pi-coding-agent', '@mariozechner/pi-coding-agent']) {
+      const pkg = path.join(root, name);
+      try {
+        const meta = JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8'));
+        const entry = meta.name === name && (typeof meta.bin === 'string' ? meta.bin : meta.bin?.pi);
+        if (entry && /^\.?\/?dist\/(?:bundle\/)?cli\.js$/.test(entry) && fs.existsSync(path.join(pkg, entry))) {
+          return { program: process.versions.electron ? 'node.exe' : process.execPath, args: [path.join(pkg, entry), ...args] };
+        }
+      } catch { /* Try the other official npm layout. */ }
+    }
+  }
+  throw new Error('The Pi launcher has no matching CLI package.');
+}
 
 class PiProcess {
   constructor(bin, cwd, opts) {
@@ -52,7 +73,12 @@ class PiProcess {
       args.push('--append-system-prompt', 'Canvas working directories (JSON paths only, subject to the current permissions): ' + JSON.stringify(opts.workspaces));
     }
     const env = { ...childEnv(), TD_CANVAS_FILE_DIRS: JSON.stringify(opts.fileDirs ?? []), TD_CANVAS_PERMISSION_MODE: opts.mode ?? '' };
-    this.proc = spawn(bin, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    if (opts.relay) {
+      args.push('-e', path.join(__dirname, 'pi-connection.mjs'));
+      env.THOUGHTDAG_TURN_CONNECTION = JSON.stringify(opts.relay);
+    }
+    const command = piCommand(bin, args);
+    this.proc = spawn(command.program, command.args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     this.proc.stdout.on('data', (d) => this.feed(d.toString()));
     this.proc.stderr.on('data', (d) => this.log('[pi stderr] ' + d.toString().trim().slice(0, 400)));
     this.proc.on('error', (e) => { this.log('[pi] spawn error: ' + e.message); this.die('spawn error: ' + e.message); });
@@ -180,7 +206,8 @@ function createPiRuntime({ log } = {}) {
   let levelsPromise = null;
   const levelsOf = (b) => {
     if (!levelsPromise) levelsPromise = new Promise((resolve) => {
-      execFile(b, ['--help'], { env: childEnv(), timeout: 8000, maxBuffer: 1 << 20 }, (_err, stdout) => {
+      const command = piCommand(b, ['--help']);
+      execFile(command.program, command.args, { env: childEnv(), windowsHide: true, timeout: 8000, maxBuffer: 1 << 20 }, (_err, stdout) => {
         const m = String(stdout || '').match(/--thinking[^\n]*?level:\s*([a-z0-9_, -]+)/i);
         resolve(m ? m[1].split(',').map((s) => s.trim()).filter(Boolean) : []);
       });
@@ -188,25 +215,26 @@ function createPiRuntime({ log } = {}) {
     return levelsPromise;
   };
 
-  async function processFor(cwd, req) {
+  async function processFor(cwd, req, relay) {
     const mode = req.permissionMode ?? (req.nativePermissions === true ? 'native' : null);
     const extra = req.additionalDirectories ?? [];
     const fileDirs = mode === 'native' ? [] : [...new Set([...(req.managedFileDirs ?? []), ...extra])];
     const canvas = path.resolve(cwd, '../..');
     const workspaces = req.additionalDirectories !== undefined && req.managedFileDirs?.includes(canvas) ? [canvas, ...extra] : extra;
-    const key = JSON.stringify([cwd, mode, fileDirs, workspaces]);
+    const key = relay ? randomUUID() : JSON.stringify([cwd, mode, fileDirs, workspaces]);
     const live = procs.get(key);
     if (live && !live.dead) return live;
     const found = await findPi();
     const b = found.path;
     if (!b) throw new Error(found.error || 'The local agent executable was not found on PATH or in the usual installation directories.');
-    const p = new PiProcess(b, cwd, { mode, fileDirs, workspaces, log: say, onExit: (dead) => { if (procs.get(key) === dead) procs.delete(key); } });
+    const p = new PiProcess(b, cwd, { mode, fileDirs, workspaces, relay, log: relay ? undefined : say, onExit: (dead) => { relay?.close(); if (procs.get(key) === dead) procs.delete(key); } });
     procs.set(key, p);
     return p;
   }
 
   const modelEntry = (m) => ({
     provider: m.provider, id: m.id, name: m.name || m.id,
+    authKind: m.oauth || ['openai-codex', 'github-copilot', 'google-gemini-cli', 'google-antigravity'].includes(m.provider) ? 'account' : 'api',
     reasoning: !!m.reasoning, vision: Array.isArray(m.input) && m.input.includes('image'),
   });
 
@@ -228,7 +256,7 @@ function createPiRuntime({ log } = {}) {
         const defaultEffort = typeof state?.thinkingLevel === 'string' ? state.thinkingLevel : null;
         const models = (cat?.models ?? []).map((m) => ({ ...modelEntry(m), efforts: m.reasoning ? levels : [], defaultEffort: m.reasoning ? defaultEffort : null }));
         const cur = state?.model ? `${state.model.provider}/${state.model.id}` : null;
-        return { installed: true, models, default: cur && models.some((m) => `${m.provider}/${m.id}` === cur) ? cur : (models[0] ? `${models[0].provider}/${models[0].id}` : null), thinkingLevel: state?.thinkingLevel ?? null };
+        return { installed: true, apiConnections: true, models, default: cur && models.some((m) => `${m.provider}/${m.id}` === cur) ? cur : (models[0] ? `${models[0].provider}/${models[0].id}` : null), thinkingLevel: state?.thinkingLevel ?? null };
       });
     },
 
@@ -243,7 +271,10 @@ function createPiRuntime({ log } = {}) {
       if (!cwd || !path.isAbsolute(cwd)) throw new Error('run needs an absolute cwd');
       await fsp.mkdir(cwd, { recursive: true });
       const runId = randomUUID();
-      const proc = await processFor(cwd, req);
+      const relay = await openAgentConnection(req, 'pi');
+      let proc;
+      try { proc = await processFor(cwd, req, relay); }
+      catch (error) { relay?.close(); throw error; }
       const emit = (event) => { try { onEvent({ runId, event }); } catch { /* renderer gone */ } };
       const aborter = { aborted: false };
       runs.set(runId, { proc, abort: () => { aborter.aborted = true; proc.withdrawDialogs(); proc.send({ type: 'abort' }).catch(() => {}); } });
@@ -277,13 +308,22 @@ function createPiRuntime({ log } = {}) {
         try {
           if (req.sessionPath) await proc.send({ type: 'switch_session', sessionPath: String(req.sessionPath) });
           if (req.forkEntryId) await proc.send({ type: 'fork', entryId: String(req.forkEntryId) });
-          else if (!req.sessionPath) await proc.send({ type: 'new_session' });
+          // A relay gets a new process. Recreating the session would reload the
+          // extension after it removed the one-time credential from the environment.
+          else if (!req.sessionPath && !relay) await proc.send({ type: 'new_session' });
           if (req.model && typeof req.model === 'object' && req.model.provider && req.model.id) await proc.send({ type: 'set_model', provider: req.model.provider, modelId: req.model.id });
           // only a level Pi itself lists; an explicit thinkingLevel still wins
-          const level = req.thinkingLevel || (req.effort && (await levelsOf(proc.bin)).includes(req.effort) ? req.effort : null);
+          const requested = relay ? relay.effort : req.effort;
+          const level = req.thinkingLevel || (requested && (await levelsOf(proc.bin)).includes(requested) ? requested : null);
           if (level) await proc.send({ type: 'set_thinking_level', level });
           const state = await proc.send({ type: 'get_state' });
-          emit({ type: 'session', effort: typeof state?.thinkingLevel === 'string' ? state.thinkingLevel : null, sessionId: state?.sessionId ?? null, sessionFile: state?.sessionFile ?? null, model: state?.model ? { provider: state.model.provider, id: state.model.id, name: state.model.name } : null, cwd });
+          if (relay && (state?.model?.provider !== relay.id || state.model.id !== relay.model.id)) {
+            throw new Error('connection:invalid');
+          }
+          const session = { type: 'session', sessionId: state?.sessionId ?? null, sessionFile: state?.sessionFile ?? null,
+            model: state?.model ? { provider: state.model.provider, id: state.model.id, name: state.model.name } : null, cwd };
+          const effort = relay ? relay.effort : typeof state?.thinkingLevel === 'string' ? state.thinkingLevel : null;
+          emit({ ...session, effort });
           const before = await snapshotDir(cwd).catch(() => null);
           if (aborter.aborted) { ended('aborted'); }
           else {
@@ -291,6 +331,7 @@ function createPiRuntime({ log } = {}) {
             proc.send({ type: 'prompt', message: String(req.prompt ?? ''), ...(Array.isArray(req.images) && req.images.length ? { images: req.images } : {}) }, 24 * 60 * 60 * 1000).catch((e) => { emit({ type: 'run_error', message: e.message }); ended('error'); });
           }
           const how = await finished;
+          if (relay?.effort && relay.effort !== effort) emit({ ...session, effort: relay.effort });
           if (before) {
             const after = await snapshotDir(cwd).catch(() => null);
             if (after) {
@@ -306,7 +347,8 @@ function createPiRuntime({ log } = {}) {
           clearInterval(watchdog);
           proc.withdrawDialogs();
           proc.listener = null;
-          proc.touch();
+          if (relay) { relay.close(); proc.close(); }
+          else proc.touch();
           runs.delete(runId);
         }
       });

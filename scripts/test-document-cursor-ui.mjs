@@ -1,6 +1,7 @@
 // Pointer hit targets and real text selection in isolated document fixtures.
 // Start Vite with THOUGHTDAG_DISK_STORAGE=0; disk requests are always blocked.
 import assert from 'node:assert/strict';
+import { expectCursor, expectPenCursor } from './fixtures/cursor.mjs';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
@@ -103,29 +104,46 @@ async function readingSurface(root, body, label) {
   await cursorAt(await point(root.locator('.pdf-document-toolbar'), .97), 'default', `${label}: toolbar space`, '.pdf-document-toolbar');
   await cursorAt(await point(root.locator('[data-pdf-mode="read"]')), 'pointer', `${label}: read button`, 'button');
   await cursorAt(await point(span), 'text', `${label}: text`, '.tdag-textlayer span');
+  const pen = root.locator('[data-pdf-mode="highlight"]');
+  await pen.click();
+  const tip = await expectPenCursor(span);
+  await cursorAt(await point(span), tip, `${label}: highlight text`, '.tdag-textlayer span');
+  await cursorAt(await point(sheet, .8, .25), tip, `${label}: highlight paper`, '.tdag-textlayer');
+  await cursorAt({ x: box.x - 5, y: box.y + 100 }, 'default', `${label}: pen gutter`, '.pdf-document-pages');
+  await cursorAt(await point(pen), 'pointer', `${label}: active pen button`, 'button');
+  await page.keyboard.press('Escape');
+  await cursorAt(await point(span), 'text', `${label}: pen exit`, '.tdag-textlayer span');
   const before = await geometry();
   const textBox = await span.boundingBox(); assert.ok(textBox);
   await page.mouse.move(textBox.x + 2, textBox.y + textBox.height / 2); await page.mouse.down();
   await page.mouse.move(textBox.x + textBox.width - 2, textBox.y + textBox.height / 2, { steps: 12 });
-  // The reader's ask bar takes focus after mouseup and carries the selected quote.
   assert.match(await page.evaluate(() => window.getSelection()?.toString() ?? ''), /Original PDF/);
   await page.mouse.up();
   if (await body.getAttribute('data-reader-body') !== null) {
-    const ask = page.locator('[data-reader-askbar]');
-    await ask.waitFor();
-    assert.match(await ask.textContent(), /Original PDF/);
-    await ask.locator('textarea').press('Escape');
+    const button = page.locator('[data-reader-clip-markdown]');
+    await button.waitFor();
+    assert.match(await page.evaluate(() => window.getSelection()?.toString() ?? ''), /Original PDF/);
+    await page.keyboard.press('Escape');
   }
   assert.deepEqual(await geometry(), before, `${label}: selection must not move the graph`);
   await page.evaluate(() => window.getSelection()?.removeAllRanges());
-  // Scroll to the second label so the real inter-page gap is in the viewport.
-  await root.locator('.pdf-document-page-label').nth(1).scrollIntoViewIfNeeded(); await settle();
-  const next = await root.locator('.pdf-document-page-label').nth(1).boundingBox(); assert.ok(next);
-  await cursorAt({ x: next.x + next.width / 2, y: next.y - 6 }, 'default', `${label}: inter-page gap`, '.pdf-document-pages');
-  await cursorAt(await point(root.locator('.pdf-document-page-label').nth(1)), 'default', `${label}: page label`, '.pdf-document-page-label');
+  // The two sheets have equal height. Bring the gap between them into view.
+  await body.evaluate(element => { element.scrollTop = (element.scrollHeight - element.clientHeight) / 2; }); await settle();
+  const [first, next] = await root.locator('[data-pdf-page]').evaluateAll(pages => pages.map(p => p.getBoundingClientRect().toJSON()));
+  assert.ok(next.top > first.bottom, `${label}: separate adjacent sheets`);
+  assert.equal(await root.locator('.pdf-document-page-label').count(), 0, `${label}: no per-page heading`);
+  await cursorAt({ x: next.left + next.width / 2, y: (first.bottom + next.top) / 2 }, 'default', `${label}: inter-page gap`, '.pdf-document-pages');
   await body.evaluate(element => { element.scrollTop = 0; }); await settle();
   const scrollerBox = await body.boundingBox(); assert.ok(scrollerBox);
-  await cursorAt({ x: scrollerBox.x + scrollerBox.width - 2, y: scrollerBox.y + 140 }, 'default', `${label}: scroll gutter`, '[data-content-body], [data-reader-body]');
+  // The docked reader's resize grip extends a few pixels into the scrollbar.
+  const grip = page.locator('[data-reader-resize]');
+  const divider = await grip.isVisible() ? await grip.boundingBox() : null;
+  const right = scrollerBox.x + scrollerBox.width;
+  if (divider && divider.x < right && divider.x + divider.width >= right) {
+    await cursorAt(await point(grip), 'col-resize', `${label}: column divider`, '[data-reader-resize]');
+  }
+  const edge = divider && divider.x + divider.width >= right ? Math.min(right, divider.x) : right;
+  await cursorAt({ x: edge - 2, y: scrollerBox.y + 140 }, 'default', `${label}: scroll gutter`, '[data-content-body], [data-reader-body]');
   check(`${label}: precise cursors and real PDF selection`);
 }
 try {
@@ -208,6 +226,19 @@ try {
   await cursorAt(await stablePoint(textNode.locator('[data-content-body]'), .5, .9), 'default', 'Plain text material unused space', '[data-content-body]');
   await page.screenshot({ path: `${output}/image-and-text.png` });
   check('Image and plain text materials reserve text cursors for the readable preview');
+  await page.evaluate(() => window.__ui.getState().setReaderNodeId('material-cursor-1', { attachmentId: 'text-cursor-att' }));
+  const materialBody = page.locator('[data-reader-body]');
+  await materialBody.waitFor();
+  await expectCursor(materialBody, 'native');
+  await page.evaluate(async () => {
+    const { buildContentNode } = await import('/src/lib/content.ts');
+    const note = buildContentNode('markdown', { x: 150, y: 640 }, { question: 'Editable reader note' });
+    window.__store.setState({ nodes: [note] });
+    window.__ui.getState().setReaderNodeId(note.id);
+  });
+  await page.locator('[data-reader-body][data-markdown-edit-surface]').waitFor();
+  await expectCursor(materialBody, 'text');
+  check('Reader background follows the native file and editable Markdown states');
   assert.deepEqual(errors, [], 'No browser errors'); assert.deepEqual(writes, [], 'No API writes');
 } catch (error) {
   await page.screenshot({ path: `${output}/failure.png` }).catch(() => {});

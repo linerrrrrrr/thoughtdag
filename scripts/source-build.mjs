@@ -11,6 +11,7 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const sharedInputs = ['runtime', 'package.json', 'package-lock.json', 'node_modules/.package-lock.json'];
 const envFiles = mode => ['.env', '.env.local', '.env.' + mode, '.env.' + mode + '.local'];
 const webInputs = ['index.html', 'src', 'public', 'vendor/design-references',
+  'README.md', 'README_ZH.md', 'docs/hero-demo-en.gif', 'docs/hero-demo-zh.gif', 'docs/supporters/support-thoughtdag.svg',
   'vite.config.ts', 'tsconfig.json', 'tsconfig.app.json', 'tsconfig.node.json', 'scripts/vite-rendering.ts',
   'scripts/design-registry-vite.ts',
   'scripts/source-build.mjs', 'scripts/source-build-paths.cjs', 'scripts/source-build-vite.ts'];

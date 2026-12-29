@@ -28,7 +28,7 @@ function spawn(command, args, { cwd }) {
     calls.push({ method, params, id, result });
     const answer = value => queueMicrotask(() => send({ id, result: value }));
     if (method === 'initialize' && mode !== 'stalled') answer({});
-    if (method === 'model/list') answer({ data: [{ id: 'shared/v2', isDefault: true }] });
+    if (method === 'model/list') answer({ data: [{ id: 'shared/v2', isDefault: true, supportedReasoningEfforts: ['low', 'high'] }] });
     if (method === 'config/read') answer({ config: {
       web_search: 'disabled', project_doc_max_bytes: 0, features: { hooks: false, shell_tool: mode === 'shell' },
       mcp_servers: { notes: { enabled: true }, 'company.project': { url: 'https://example.invalid' } },
@@ -137,6 +137,11 @@ try {
   assert.ok(a.events.every(e => ['message_update', 'run_end'].includes(e.type)));
   assert.equal(a.events.at(-1).text, '回答');
   assert.equal(a.events.at(-1).how, 'end');
+  request.codexChat.effort = 'high';
+  const explicit = await run('ok');
+  assert.equal(explicit.params('turn/start').effort, 'high');
+  assert.equal(explicit.events.at(-1).effort, 'high');
+  delete request.codexChat.effort;
   for (const mode of ['shell', 'network', 'project', 'changed']) {
     const b = await run(mode);
     assert.notEqual(b.cwd, a.cwd);

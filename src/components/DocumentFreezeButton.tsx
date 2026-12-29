@@ -8,7 +8,7 @@ import { hasNativeOfficeSource } from '../lib/office-formats';
 import { DocumentSourceError, documentWriteError } from '../lib/document-errors';
 import { confirmDialog, toast } from '../lib/ui-store';
 
-export default function DocumentFreezeButton({ nodeId, attachment }: { nodeId: string; attachment: Attachment }) {
+export default function DocumentFreezeButton({ nodeId, attachment, inMenu }: { nodeId: string; attachment: Attachment; inMenu?: boolean }) {
   const t = useT();
   const [pending, setPending] = useState(false);
   const frozen = !!attachment.documentFrozen;
@@ -51,9 +51,11 @@ export default function DocumentFreezeButton({ nodeId, attachment }: { nodeId: s
     }
   };
   return <button type="button" data-document-freeze={attachment.id} data-export-omit="edit"
-    aria-label={t('document.freeze')} aria-pressed={frozen} data-tooltip={frozen ? t('document.thaw') : undefined}
-    disabled={pending} onClick={event => { event.stopPropagation(); void toggle(); }}
-    className="nodrag nopan w-8 h-8 shrink-0 flex items-center justify-center rounded-control text-ink-muted hover:bg-wash hover:text-ink aria-pressed:bg-wash aria-pressed:text-accent-strong disabled:opacity-40">
+    role={inMenu ? 'menuitem' : undefined} data-divider={inMenu || undefined}
+    aria-label={inMenu ? undefined : t('document.freeze')} aria-pressed={frozen} data-tooltip={!inMenu && frozen ? t('document.thaw') : undefined}
+    disabled={pending} onClick={event => { if (!inMenu) event.stopPropagation(); void toggle(); }}
+    className={inMenu ? undefined : 'nodrag nopan w-8 h-8 shrink-0 flex items-center justify-center rounded-control text-ink-muted hover:bg-wash hover:text-ink aria-pressed:bg-wash aria-pressed:text-accent-strong disabled:opacity-40'}>
     <Snowflake size={15} strokeWidth={1.75} aria-hidden="true" />
+    {inMenu && t(frozen ? 'document.thaw' : 'document.freeze')}
   </button>;
 }

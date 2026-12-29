@@ -3,6 +3,7 @@
 const { createHash, randomUUID } = require('node:crypto');
 const { createNodeRunner } = require('./node-runner.cjs');
 const { createJupyterRuntime } = require('./node-jupyter.cjs');
+const { createManagedNotebooks } = require('./managed-notebook.cjs');
 
 const TERMINAL = new Set(['success', 'error', 'cancelled', 'timeout', 'truncated']);
 const MAX_TEXT = 64 * 1024;
@@ -14,14 +15,17 @@ const textOf = value => Array.isArray(value) ? value.join('') : typeof value ===
 function createNodeRunService(options = {}) {
   const runner = options.runner || createNodeRunner(options);
   const jupyter = options.jupyter || createJupyterRuntime(options);
+  const notebooks = createManagedNotebooks(options);
   const records = new Map();
   const deduplication = new Map();
   const queues = new Map();
   const blockedKernels = new Set();
+  const restartingKernels = new Set();
   const maxRuns = options.maxRuns || 64;
   let closed = false;
   const snapshot = record => structuredClone(record.snapshot);
   const change = (record, patch) => {
+    if (TERMINAL.has(patch.status)) clearTimeout(record.interruptTimer);
     Object.assign(record.snapshot, patch);
     record.snapshot.revision++;
   };
@@ -54,6 +58,7 @@ function createNodeRunService(options = {}) {
     return text.slice(0, MAX_TEXT);
   }
   function richOutput(record, message) {
+    if (record.restartInvalidated) return;
     const { msg_type: type } = message.header;
     const content = message.content || {};
     if (type === 'status') {
@@ -100,36 +105,57 @@ function createNodeRunService(options = {}) {
     } else outputs.push(item);
     change(record, { output: textOutput(record) });
   }
+  function cancelBlocked(record) {
+    record.controller.abort();
+    change(record, { status: 'cancelled', reason: 'active', finishedAt: Date.now(),
+      error: 'The shared kernel is restarting or a previous run has an unknown outcome. No code was submitted.' });
+  }
+  function markUnknown(record, patch = {}) {
+    if (record.restartInvalidated || TERMINAL.has(record.snapshot.status)) return;
+    record.unresolved = true;
+    change(record, { ...patch, status: 'unknown', outputIncomplete: true });
+    // A reconnect must not silently release a backlog of submitted code.
+    for (const waiting of records.values()) {
+      if (waiting !== record && waiting.queueKey === record.queueKey && waiting.snapshot.status === 'queued') cancelBlocked(waiting);
+    }
+  }
   async function perform(record, request) {
     if (record.controller.signal.aborted || closed) {
       change(record, { status: 'cancelled', finishedAt: Date.now() });
       return;
     }
-    const key = queueKey(request);
+    const key = record.queueKey;
     if (key && blockedKernels.has(key)) {
-      change(record, { status: 'cancelled', error: 'The preceding run has an unknown outcome. Restart the kernel before submitting more work.', finishedAt: Date.now() });
+      cancelBlocked(record);
       return;
     }
     const remote = request.environment?.type === 'jupyter';
+    const managed = !remote && request.kind === 'notebook-cell';
     try {
       const onStart = environment => {
         if (record.controller.signal.aborted || record.restartInvalidated || closed) throw failure(409, 'Run cancelled before code was submitted.');
-        change(record, { status: 'running', startedAt: Date.now(), environment,
+        change(record, { status: 'running', startedAt: Date.now(), environment, notebookPhase: undefined,
           ...(environment.cwd !== undefined && { cwd: environment.cwd }),
           ...(environment.kernelGeneration !== undefined && { kernelGeneration: environment.kernelGeneration }) });
       };
       let result;
-      if (remote) {
-        result = await jupyter.execute(request.environment, request.source, {
+      if (remote || managed) {
+        const hooks = {
           onStart,
+          onPhase: notebookPhase => {
+            if (record.snapshot.status === 'queued') change(record, { notebookPhase });
+          },
           onMessageId: messageId => change(record, { messageId }),
           onOutput: message => richOutput(record, message),
           onWarning: warning => change(record, { warning }),
           onConnection: connectionStatus => {
+            if (remote && connectionStatus !== 'connected') return markUnknown(record, { connectionStatus });
             if (!TERMINAL.has(record.snapshot.status) && !record.restartInvalidated) change(record, { connectionStatus,
               ...(connectionStatus !== 'connected' && { status: 'unknown', outputIncomplete: true }) });
           },
-        });
+        };
+        result = remote ? await jupyter.execute(request.environment, request.source, hooks)
+          : await notebooks.execute(key, { ...request, signal: record.controller.signal }, hooks);
       } else {
         result = await runner.run({ ...request, pythonPath: request.environment?.pythonPath,
           signal: record.controller.signal, onStart,
@@ -140,12 +166,14 @@ function createNodeRunService(options = {}) {
         result.status = 'cancelled';
       }
       if (result.status === 'unknown' && key) blockedKernels.add(key);
-      const output = remote ? textOutput(record) : result.output || '';
-      change(record, { ...result, output,
-        ...(!remote && { outputs: output ? [{ output_type: 'stream', name: 'stdout', text: output }] : [] }),
+      const output = remote || managed ? textOutput(record) : result.output || '';
+      change(record, { ...result, output, notebookPhase: undefined,
+        ...(!remote && !managed && { outputs: output ? [{ output_type: 'stream', name: 'stdout', text: output }] : [] }),
         ...(TERMINAL.has(result.status) && { finishedAt: Date.now() }) });
     } catch (error) {
       if (!record.restartInvalidated) change(record, { status: record.controller.signal.aborted ? 'cancelled' : 'error',
+        notebookPhase: undefined, notebookError: record.controller.signal.aborted ? undefined : error.notebookError,
+        ...(remote && !record.controller.signal.aborted && error.reason && { reason: error.reason }),
         error: jupyter.sanitize ? jupyter.sanitize(error.message || error) : String(error.message || error), exitCode: null, finishedAt: Date.now() });
     }
   }
@@ -180,6 +208,11 @@ function createNodeRunService(options = {}) {
     records.set(record.snapshot.runId, record);
     if (dedupKey) deduplication.set(dedupKey, record.snapshot.runId);
     record.queueKey = key;
+    if (environment.type === 'jupyter' && (blockedKernels.has(key) || restartingKernels.has(key) ||
+        [...records.values()].some(other => other.queueKey === key && other.unresolved && !TERMINAL.has(other.snapshot.status)))) {
+      cancelBlocked(record);
+      return snapshot(record);
+    }
     const work = (key ? queues.get(key) || Promise.resolve() : Promise.resolve()).then(() => perform(record, actual));
     if (key) {
       queues.set(key, work);
@@ -194,12 +227,21 @@ function createNodeRunService(options = {}) {
     record.interruptRequested = true;
     if (record.snapshot.status === 'queued') {
       record.controller.abort();
-      change(record, { status: 'cancelled', finishedAt: Date.now() });
+      change(record, { status: 'cancelled', notebookPhase: undefined, finishedAt: Date.now() });
     } else if (record.snapshot.environment.type === 'jupyter') {
+      if (record.snapshot.status === 'interrupting' || record.restartInvalidated) return snapshot(record);
       change(record, { status: 'interrupting', interruptScope: 'kernel' });
-      try { await jupyter.interrupt(record.snapshot.environment); }
-      catch (error) { change(record, { status: 'unknown',
-        error: jupyter.sanitize ? jupyter.sanitize(error.message || error) : String(error.message || error), outputIncomplete: true }); }
+      try {
+        await jupyter.interrupt(record.snapshot.environment);
+        // HTTP 204 acknowledges the interrupt request, not the execution result.
+        if (record.snapshot.status === 'interrupting' && !record.restartInvalidated) {
+          clearTimeout(record.interruptTimer);
+          record.interruptTimer = setTimeout(() => markUnknown(record), options.requestTimeoutMs || 15000);
+          record.interruptTimer.unref?.();
+        }
+      } catch (error) {
+        markUnknown(record, { error: jupyter.sanitize ? jupyter.sanitize(error.message || error) : String(error.message || error) });
+      }
     } else {
       change(record, { status: 'interrupting', interruptScope: record.snapshot.kind === 'notebook-cell' ? 'session' : 'process' });
       record.controller.abort();
@@ -209,9 +251,12 @@ function createNodeRunService(options = {}) {
   async function restart(request) {
     if (request.connectionId) {
       const key = queueKey({ environment: { type: 'jupyter', ...request } });
+      if (restartingKernels.has(key)) throw Object.assign(failure(409, 'The kernel is already restarting.'), { reason: 'active' });
+      restartingKernels.add(key);
       const affected = [...records.values()].filter(record => record.queueKey === key && !TERMINAL.has(record.snapshot.status));
       for (const record of affected) {
         record.restartInvalidated = true;
+        clearTimeout(record.interruptTimer);
         record.controller.abort();
         change(record, record.snapshot.startedAt
           ? { status: 'interrupting', interruptScope: 'kernel' }
@@ -225,7 +270,7 @@ function createNodeRunService(options = {}) {
           change(record, { status: 'unknown', outputIncomplete: true, error: 'Kernel restart could not be confirmed.' });
         }
         throw error;
-      }
+      } finally { restartingKernels.delete(key); }
       blockedKernels.delete(key);
       for (const record of affected) {
         change(record, { status: 'cancelled', error: 'The shared kernel was restarted. Earlier state is no longer available.', finishedAt: Date.now() });
@@ -236,14 +281,27 @@ function createNodeRunService(options = {}) {
     if ([...records.values()].some(record => record.queueKey === key && !TERMINAL.has(record.snapshot.status))) {
       throw failure(409, 'Interrupt the running cell before restarting its session.');
     }
-    return { kernel: { type: 'local', ...runner.reset(request) } };
+    const kernel = await notebooks.reset(key);
+    runner.reset(request);
+    return { kernel: { type: 'local', ...kernel } };
+  }
+  function disconnect(connectionId) {
+    for (const { snapshot: run } of records.values()) {
+      if (run.environment.type === 'jupyter' && run.environment.connectionId === connectionId && !TERMINAL.has(run.status)) {
+        throw Object.assign(failure(409, 'Finish or resolve active runs before disconnecting this server.'), { reason: 'active' });
+      }
+    }
+    return jupyter.disconnect(connectionId);
   }
   async function close() {
     closed = true;
-    for (const record of records.values()) if (record.snapshot.environment.type === 'local') record.controller.abort();
-    await Promise.all([runner.close(), jupyter.close()]);
+    for (const record of records.values()) {
+      clearTimeout(record.interruptTimer);
+      if (record.snapshot.environment.type === 'local') record.controller.abort();
+    }
+    await Promise.all([runner.close(), notebooks.close(), jupyter.close()]);
   }
-  return { start, interrupt, restart, close, jupyter, runner,
+  return { start, interrupt, restart, disconnect, close, jupyter, runner,
     status: runId => snapshot(get(runId)),
     runs: ({ namespace, canvasId }) => ({ runs: [...records.values()].filter(record => record.snapshot.namespace === namespace && record.snapshot.canvasId === canvasId).map(snapshot) }) };
 }

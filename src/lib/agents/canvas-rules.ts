@@ -77,7 +77,7 @@ export async function openCanvasRules(canvasId: string, position?: { x: number; 
       const tree = host ? await canvasFiles(canvasId, { op: 'treeList', folders: [] }) : undefined;
       activeProject(canvasId);
       const path = tree && 'entries' in tree ? tree.entries.find(e => !e.folder && matches(e.path))?.path : undefined;
-      const candidates = nodes().filter(n => !n.data.archived && (
+      const candidates = nodes().filter(n => !n.data.archived && !n.data.mindMap && (
         n.data.stepKind === 'markdown' ? matches(n.data.displayName) :
         n.data.stepKind === 'file' && n.data.attachments?.length === 1 && !n.data.attachments[0].op
           && !n.data.attachments[0].opaqueFile && matches(n.data.attachments[0].treePath ?? n.data.attachments[0].name)));

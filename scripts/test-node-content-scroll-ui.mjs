@@ -5,6 +5,8 @@ import { existsSync } from 'node:fs';
 import { PDFDocument } from 'pdf-lib';
 import { chromium } from 'playwright-core';
 import { createDocxFixture } from './fixtures/docx-fixture.mjs';
+import { waitForInitialCamera } from './fixtures/canvas-camera.mjs';
+import { pngPixels } from './fixtures/png-pixels.mjs';
 
 const url = process.env.APP_URL ?? 'http://127.0.0.1:5193';
 const executablePath = process.env.CHROME_PATH ?? [
@@ -13,7 +15,7 @@ const executablePath = process.env.CHROME_PATH ?? [
   '/usr/bin/chromium',
 ].find(existsSync);
 assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser.');
-const browser = await chromium.launch({ executablePath, headless: true });
+const browser = await chromium.launch({ executablePath, headless: true, ignoreDefaultArgs: ['--hide-scrollbars'] });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
 await context.routeWebSocket('**', socket => socket.close());
 await context.route('**/__thoughtdag_storage**', route => route.abort());
@@ -105,6 +107,48 @@ async function checkScroll(label, content, fixed) {
 const material = () => [card.locator('.material-header'), card.locator('[data-node-name]')];
 const file = () => [...material(), card.locator('[data-file-header]')];
 const attachment = (name, type, content) => ({ id: name, name, type, content, size: content.length });
+
+// At 100% the native thumb starts just below the header. Sample inside its
+// shortest possible length, away from both the cap and the card border.
+async function checkScrollbar(label, gutter) {
+  const body = card.locator('[data-content-body]').first();
+  await body.evaluate(el => { el.scrollTop = 0; });
+  const area = await body.boundingBox();
+  const outside = (await card.boundingBox()).x - 40; // Clear the reading inset and resize band.
+  const x = Math.round(area.x + area.width) - gutter;
+  const y = Math.round(area.y) + 18;
+  const geometry = () => body.evaluate(el => [el.clientWidth, el.clientHeight, el.scrollHeight]);
+  const initial = await geometry();
+  assert.equal(Math.round(area.width) - initial[0], gutter, label + ' reserves the drag target');
+  const sample = async (offset = 0) => {
+    const image = pngPixels(await page.screenshot({ clip: { x, y: y + offset, width: gutter, height: 3 } }));
+    const background = image.color(0, 1);
+    return Array.from({ length: gutter }, (_, i) => image.color(i, 1)).filter(pixel =>
+      pixel.some((v, k) => Math.abs(v - background[k]) > 45)).length;
+  };
+  await page.mouse.move(outside, y);
+  assert.equal(await sample(), 0, label + ' is hidden outside the card');
+  await card.locator('.material-header').hover();
+  const fill = await body.evaluate(el => getComputedStyle(el, '::-webkit-scrollbar-thumb').backgroundImage);
+  assert.equal(fill, 'none', label + ' uses a solid thumb without a gradient');
+  assert.equal(await sample(), 4, label + ' wakes over the header');
+  await page.mouse.move(x + gutter / 2, y);
+  assert.equal(await sample(), 8, label + ' expands over the thumb');
+  assert.deepEqual(await geometry(), initial, label + ' keeps the reading column fixed');
+  await page.mouse.down();
+  await page.mouse.move(x + gutter / 2, y + 50, { steps: 8 });
+  assert.equal(await sample(50), 8, label + ' stays expanded while dragging');
+  await page.mouse.up();
+  const position = await body.evaluate(el => el.scrollTop);
+  assert.ok(position > 0, label + ' scrolls the content');
+  await page.mouse.move(outside, y);
+  assert.equal(await sample(50), 0, label + ' hides on exit');
+  assert.deepEqual(await geometry(), initial);
+  assert.equal(await body.evaluate(el => el.scrollTop), position);
+  assert.deepEqual(await body.boundingBox(), area, label + ' drag leaves the node and camera in place');
+  console.log('PASS', label, 'node scrollbar');
+}
+
 async function checkNaturalHeight(cap) {
   const dimensions = await card.evaluate(root => ({
     content: root.querySelector('.material-content').offsetHeight,
@@ -116,6 +160,52 @@ async function checkNaturalHeight(cap) {
   assert.ok(Math.abs(dimensions.content - cap) <= 1 && Math.abs(dimensions.card - dimensions.header - cap) <= 2,
     `Natural card must stay within its ${cap}px reading budget: ${JSON.stringify(dimensions)}`);
 }
+async function checkReaderHandoff(action) {
+  // Resolve the second file first. The reader should neither open an empty
+  // slot nor pick whichever file happens to finish reading first.
+  await page.evaluate(() => {
+    const text = File.prototype.text;
+    File.prototype.text = async function () {
+      if (this.name === 'First.txt') {
+        await new Promise(resolve => { window.releaseRead = resolve; });
+        File.prototype.text = text;
+      }
+      return text.call(this);
+    };
+  });
+  await page.locator('[data-landing-document] + input').setInputFiles(['First', 'Second'].map(name => ({
+    name: name + '.txt', mimeType: 'text/plain', buffer: Buffer.from(name + ' document'),
+  })));
+  await page.waitForFunction(() => window.releaseRead && window.__store.getState().nodes[1]?.data.attachments?.length);
+  const [first, second] = await page.evaluate(() => window.__store.getState().nodes.map(node => node.id));
+  assert.equal(await page.evaluate(() => window.__ui.getState().readerNodeId), null);
+  const pan = { x: 630, y: -185, zoom: .7 };
+  if (action === 'pan') {
+    await page.evaluate(view => window.__rf.setViewport(view), pan);
+  } else if (action === 'switch' || action === 'close') {
+    await page.evaluate(id => window.__ui.getState().setReaderNodeId(id), second);
+    await page.locator('[data-material-reader-close]').waitFor();
+    if (action === 'close') await page.locator('[data-material-reader-close]').click();
+  } else if (action === 'select') {
+    await page.evaluate(id => window.__store.getState().setSelectedNodeId(id), second);
+  }
+  await page.evaluate(() => window.releaseRead());
+  await page.waitForFunction(() => window.__store.getState().nodes[0]?.data.attachments?.length);
+  const expected = action === 'open' ? first : action === 'switch' ? second : null;
+  assert.equal(await page.evaluate(() => window.__ui.getState().readerNodeId), expected, action);
+  if (expected) await page.locator('[data-material-reader-close]').click();
+  await page.locator('[data-material-reader]').waitFor({ state: 'hidden' });
+  if (action === 'pan') {
+    await waitForInitialCamera(page);
+    assert.deepEqual(await page.evaluate(() => window.__rf.getViewport()), pan, 'A delayed file must not recenter after a new pan');
+  }
+  await page.evaluate(() => {
+    delete window.releaseRead;
+    window.__store.setState({ nodes: [], edges: [], selectedNodeId: null, selectedNodeIds: [] });
+  });
+  console.log('PASS delayed import respects file order and newer actions:', action);
+}
+
 try {
   await page.goto(url);
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__projects?.getState().activeId);
@@ -123,6 +213,7 @@ try {
     const ui = window.__ui.getState();
     ui.setTutorialOpen(false); ui.setReleaseNotesOpen(false); ui.setPanelOpen(false);
   });
+  for (const action of ['open', 'switch', 'close', 'select', 'pan']) await checkReaderHandoff(action);
   const original = `<!doctype html><html><head><style>
     body { padding: 12px; background: #faf9f5 } h1 { color: #376951 } table { width: 560px }
     </style></head><body><h1>两条路线的停留点</h1><table><thead><tr><th>路线</th><th>观察点</th><th>遮蔽物</th></tr></thead>
@@ -208,9 +299,11 @@ try {
   await seed('markdown', { question: prose }, { height: null });
   await checkScroll('Automatic note height', card.locator('.markdown-body p').first(), material());
   await checkNaturalHeight(400);
+  await checkScrollbar('Markdown', 10);
   await seed('file', { attachments: [pdfFile] }, { height: null });
   await checkScroll('Automatic PDF height', card.locator('[data-pdf-page]').first(), [...file(), card.locator('.pdf-document-toolbar')]);
   await checkNaturalHeight(520);
+  await checkScrollbar('PDF', 12);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

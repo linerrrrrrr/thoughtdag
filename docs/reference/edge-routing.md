@@ -64,6 +64,12 @@ measured size. During a drag retain the attached sides and update their tips.
 On release compare the routes again, sharing the measured card list across the
 canvas. These display choices leave saved handles and branch parentage intact.
 
+Topic creation and association previews keep the departure side stable as the
+pointer moves. Reuse the parent for a sibling preview. The chosen point in a
+preview does not persist as a routing override. After release, compare actual
+geometry with the usual fixed-input and excerpt constraints. Only an explicit
+structural action or a title drop on a valid topic may change the parent.
+
 Reject paths that intersect a participating card before ranking them. Score
 the remaining paths by length, accumulated absolute turn, tightest bend and
 the layout and switching preferences. A right-angle turn adds six canvas
@@ -78,6 +84,14 @@ stays attached to its selected mark, and a fixed input layout keeps its mounted
 input port. Ordinary legacy handle IDs remain geometry aliases, not evidence of
 the edge's purpose. No anchor rule infers continuation or reference semantics
 from the side on which a wire enters.
+
+Use the visible mark's outer tip for both the drag preview and the saved
+path. The number-only variant starts a chapter wire beside the digits.
+On separate tracks, use the tip on the mark's own track. Keep the start flat
+without a connection dot. Changing the style, track width, vertical range or
+camera zoom recomputes this display position while preserving the source handle
+ID. A reading band and a line map are passive layers. Scrolling moves the band
+while the ports stay fixed.
 
 Dragging must not make ports flicker between nearly equal candidates. A drag
 release or a material change to node geometry may reconsider the pair, while
@@ -104,8 +118,10 @@ B = T + targetLead * dt
 The source lead travels from `S` to `A`. The target lead travels from `B` to `T`
 along `-dt`. Both straight segments are part of collision checking. The middle
 route connects `A` to `B` and must join the leads in their tangent directions.
-Reserve both leads before searching. Port ranking uses the baseline curve
-shape so that adjusting either curve slider leaves the selected sides stable.
+Reserve both leads before searching. Port ranking uses the native 25% bend
+and 100% turn timing so that adjusting either curve slider leaves the selected
+sides stable. The corridor search keeps its own 28-unit guide distance at
+standard clearance, independent of the two visible straight ends.
 
 Test the natural middle curve first. Search for a detour when that curve is
 blocked. Search results describe a safe corridor, not the final SVG shape. Keep
@@ -133,7 +149,8 @@ be needed for a detour. The first and last cubic controls are
 both joins smooth. With `leadLength: 0`, the cubic starts and ends at the ports
 with the same normal tangents.
 
-At the default 25% bend, keep the native control distances. For facing
+At 25% bend, keep the native control distances. The 50% default uses the
+same longer control arms as an explicit 50% setting. For facing
 ports with middle span `G`, equal control lengths `H` and offset `D`, the
 midpoint slope is `D / (G - H)`. At full bend, limit `H` to between 57% and
 66% of `G` according to the transverse fraction of the chord. This keeps
@@ -191,23 +208,31 @@ never rotates a port.
 | Setting | Default | Allowed values | Contract |
 | --- | --- | --- | --- |
 | `defaultRoute` | `curve` | `curve`, `orthogonal` | Local default; a saved edge or source-node route choice still takes precedence. |
-| `leadLength` | `28` | `0..120` | Preferred straight departure and arrival length along each port normal. Tight space may shorten the realized length. |
+| `leadLength` | `2` | `0..120` | Preferred straight departure and arrival length along each port normal. Tight space may shorten the realized length. |
 | `cornerRadius` | `12` | `0..64` | Preferred elbow corner rounding. Zero keeps sharp corners; segment lengths, leads, and clearance limit the realized radius. |
-| `curvature` | `0.25` | `0..1` | Controls curved-route shape and control-arm lengths. |
+| `curvature` | `0.5` | `0..1` | Controls curved-route shape and control-arm lengths. |
 | `endpointPerpendicularity` | `1` | `0..1` | Controls how soon each end of a curve turns away from the port normal. Leads, endpoint tangents and elbows keep their directions. |
 | `avoidObstacles` | `true` | Boolean | Whether other displayed cards participate in obstacle avoidance. Endpoint cards still constrain their own routes. |
 | `obstacleClearance` | `20` | `8..64` | Preferred spacing from other cards, with geometric compression for crowded arrangements. |
 
-Normalize restored values and one-off calls to finite bounded numbers. Old
-preferences that omit the new fields receive the defaults. Valid settings apply
-immediately; incomplete numeric input remains a session draft under the existing
+The sliders in `EdgeRoutingControls` normally cover 25–75% bend, 50–100%
+turn timing and 0–8 px at each end. Numeric inputs accept the full ranges
+above. A saved or typed value outside a slider's fine range expands that
+slider to the full range. Keep its scale fixed during a drag or keyboard
+adjustment. When focus leaves, use the fine range if the value fits.
+
+Normalize restored values and one-off calls to finite bounded numbers. Keep
+existing valid preferences and fill missing fields with the defaults. Valid
+settings apply immediately. Incomplete numeric input remains a session draft under the existing
 interaction contract. Do not mutate node positions or edge semantics while
 changing these controls.
 
-**Example layout** switches between offset, near-level and stacked topics.
-Use isolated measured nodes and the automatic port resolver. Keep this choice
-local to the open panel. Show how much straight length fits the sample when
-it differs from the requested value. The separate avoidance example fixes
+The path preview lets users drag either node or move it with the arrow keys.
+Keep both nodes within the preview. Use isolated measured nodes and the
+canvas port resolver so ports stay attached during a drag and are chosen
+again on release. Keep positions across path changes until the user leaves
+the page. Center the diagram without a visible caption. Include any shortened
+straight length in the accessible description. The separate avoidance example fixes
 the two facing ports to isolate the clearance effect. Hiding that example
 retains the requested clearance. **Reset routing** restores all routing
 values and clears their incomplete inputs, including hidden fields, without

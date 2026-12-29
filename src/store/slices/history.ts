@@ -37,19 +37,21 @@ const VERSION: (keyof ThoughtData)[] = ['question', 'questions', 'responses', 'r
 const sameVersion = (a: ThoughtData, b: ThoughtData) => VERSION.every((k) => same(a[k], b[k]));
 
 function sameReadingSettings(a: ThoughtData, b: ThoughtData): boolean {
-  return same(a.sideChats, b.sideChats)
-    && a.questionHeightRatio === b.questionHeightRatio && a.detailLevel === b.detailLevel && a.fitContentHeight === b.fitContentHeight
+  return a.isCollapsed === b.isCollapsed && a.questionHeightRatio === b.questionHeightRatio
+    && a.sideChatWidth === b.sideChatWidth && a.sideChatMember === b.sideChatMember
+    && a.detailLevel === b.detailLevel && a.fitContentHeight === b.fitContentHeight
     && a.overviewResizeHeight === b.overviewResizeHeight && a.lockAspectRatio === b.lockAspectRatio
     && a.keepOverviewHeight === b.keepOverviewHeight && same(a.contentHeightIntent, b.contentHeightIntent)
-    && same(a.heightBeforeFit, b.heightBeforeFit);
+    && same(a.heightBeforeFit, b.heightBeforeFit) && same(a.rulerOptions, b.rulerOptions);
 }
 
 function restoreReadingSettings(live: ThoughtData, target: ThoughtData): ThoughtData {
   if (sameReadingSettings(live, target)) return live;
-  return { ...live, sideChats: target.sideChats, questionHeightRatio: target.questionHeightRatio, detailLevel: target.detailLevel,
+  return { ...live, isCollapsed: target.isCollapsed, questionHeightRatio: target.questionHeightRatio, detailLevel: target.detailLevel,
     fitContentHeight: target.fitContentHeight, heightBeforeFit: target.heightBeforeFit, lockAspectRatio: target.lockAspectRatio,
     overviewResizeHeight: target.overviewResizeHeight, keepOverviewHeight: target.keepOverviewHeight,
-    contentHeightIntent: target.contentHeightIntent };
+    contentHeightIntent: target.contentHeightIntent, rulerOptions: target.rulerOptions,
+    sideChatWidth: target.sideChatWidth, sideChatMember: target.sideChatMember };
 }
 
 function sameNode(a: ThoughtNode, b: ThoughtNode): boolean {
@@ -92,7 +94,8 @@ function restoreData(target: ThoughtData, live: ThoughtData | undefined): Though
   const data = { ...target } as Record<string, unknown>;
   const cur = live as unknown as Record<string, unknown>;
   for (const k of [...TRANSIENT, ...SETTINGS]) data[k] = cur[k];
-  if (target.question === live.question && target.response === live.response && same(target.responses, live.responses)) {
+  const sameFile = target.stepKind !== 'file' || target.attachments?.[0]?.id === live.attachments?.[0]?.id;
+  if (sameFile && target.question === live.question && target.response === live.response && same(target.responses, live.responses)) {
     for (const k of DERIVED) data[k] = cur[k];
     if (same(target.generatedAts, live.generatedAts) && same(target.codexThreadIds, live.codexThreadIds)) data.codexVisuals = live.codexVisuals;
   }
@@ -114,12 +117,15 @@ function restore(target: Snapshot, live: Snapshot): Snapshot {
     if (cur === n) return n;
     if (cur?.data.isLoading) {
       const data = restoreReadingSettings(cur.data, n.data);
+      // Deleting an owner releases its side turns. Undo can dock a live
+      // answer again without replacing its running generation.
+      const hidden = cur.data.sideChatMember || n.data.sideChatMember ? n.hidden : cur.hidden;
       // Resizing a top or left edge changes both position and size. Restore
       // the whole gesture while the latest response keeps streaming.
       const style = cur.style?.height === n.style?.height ? cur.style : { ...cur.style, height: n.style?.height };
-      if (data === cur.data && cur.width === n.width && cur.height === n.height && style === cur.style
+      if (data === cur.data && hidden === cur.hidden && cur.width === n.width && cur.height === n.height && style === cur.style
         && cur.position.x === n.position.x && cur.position.y === n.position.y) return cur;
-      return { ...cur, width: n.width, height: n.height, position: n.position, style, data };
+      return { ...cur, hidden, width: n.width, height: n.height, position: n.position, style, data };
     }
     const data = restoreData(n.data, cur?.data);
     return { ...n, selected: cur?.selected ?? false, measured: cur?.measured ?? n.measured, data };

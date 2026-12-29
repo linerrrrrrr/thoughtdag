@@ -4,7 +4,8 @@ import { API_BASE } from './constants';
 import { storedProviders, pushProviders, refreshStoredProviders } from './runtime-providers';
 import { agentCatalog, AGENT_PROVIDER, AGENT_RUNTIMES, agentTarget, isAgentModel, runtimeOf, type RuntimeStatus } from './agents/agent-runtime';
 import { catalogModel, displayModelName, groupBySource } from './model-sources';
-import { isLocalChat, localCodexModelId, parseApiConnectionModelId, planAccountLabel, planModel, planModelId } from '../../runtime/api-model-sources.mjs';
+import { AGENT_API_PREFIX, agentApiSource, isLocalChat, localCodexModelId, parseApiConnectionModelId, planAccountLabel, planModel, planModelId } from '../../runtime/api-model-sources.mjs';
+import { apiExecutor } from './agents/api-connection';
 import { modelMatchesExecution, nodeExecutionKind, resolveNodeModel, type NodeExecutionKind } from './node-execution';
 import type { AgentRuntime, ThoughtData } from '../types';
 import { t, fmt } from '../i18n';
@@ -19,10 +20,11 @@ export interface ModelInfo {
   sourceId?: string;
   sourceLabel?: string;
   connectionName?: string;
+  authKind?: 'account' | 'api';
   modelId?: string;
   sourceDefault?: boolean;
   vision: boolean;
-  /** agent models: the effort levels this runtime accepts for the model, in its own words (read from the CLI) */
+  /** Reasoning levels supported by this connection and model. */
   efforts?: string[];
   /** the runtime's own default among them, when it says */
   defaultEffort?: string | null;
@@ -42,7 +44,8 @@ export interface Capabilities {
 }
 
 export interface PlanChat {
-  accounts: { id: string; email?: string; alias?: string; connected: boolean; error?: string }[];
+  copilot?: boolean;
+  accounts: { id: string; email?: string; handle?: string; alias?: string; connected: boolean; error?: string }[];
   error?: string;
 }
 
@@ -62,26 +65,49 @@ function publishModels(data: ModelData) {
 // Discovery and sign-in complete independently. Derive local chat only from
 // live native models, and subscription agents only from registered accounts.
 function withPairedModels(data: ModelData): ModelData {
-  const models = data.models.filter(m => !isLocalChat(m.id) && !(isRuntimeAgent(m) && planModel(m.id)));
+  const accounts = new Set(data.planChat?.accounts.filter(account => account.connected).map(account => account.id));
+  const models = data.models.filter(m => {
+    const plan = planModel(m.id);
+    if (plan && !accounts.has(plan.sourceId)) return false;
+    return !isLocalChat(m.id) && !(isRuntimeAgent(m) && (plan || agentApiSource(agentTarget(m.id)?.provider)));
+  });
   const runtime = data.runtimes?.codex;
-  if (!runtime?.installed) {
-    return models.length === data.models.length ? data : { ...data, models };
+  const paired: ModelInfo[] = [];
+  const tools = (['codex', 'pi'] as const).filter(key => data.runtimes?.[key]?.installed && data.runtimes[key]?.apiConnections);
+  if (tools.length) for (const provider of storedProviders()) {
+    for (const tool of tools) {
+      if (!apiExecutor(tool, provider)) continue;
+      const verified = provider.verifiedModels?.[tool];
+      if (!verified?.length) continue;
+      for (const entry of models) {
+        if (entry.sourceId !== provider.id || !entry.modelId || !verified.includes(entry.modelId)) continue;
+        const id = AGENT_RUNTIMES[tool].prefix + AGENT_API_PREFIX + provider.id + '/' + entry.modelId;
+        paired.push({ ...entry, id, name: entry.modelId, provider: AGENT_PROVIDER, authKind: 'api' });
+      }
+    }
   }
+  if (data.runtimes?.copilot?.bundled) for (const entry of models) {
+    const id = planModelId(entry.id, 'copilot');
+    if (id && entry.modelId) {
+      paired.push({ ...entry, id, provider: AGENT_PROVIDER, authKind: 'account' });
+    }
+  }
+  if (!runtime?.installed) return { ...data, models: [...models, ...paired] };
   const native = new Map(models.filter(m => m.id.startsWith('codex/codex/')).map(m => [m.id.slice('codex/codex/'.length), m]));
   const chat: ModelInfo[] = [];
   if (runtime.localChat) for (const entry of native.values()) {
     const id = localCodexModelId(entry.id, 'api');
     if (id) chat.push({ id, name: displayModelName(entry.id, entry.name), provider: 'Codex',
-      vision: entry.vision, sourceDefault: entry.sourceDefault });
+      vision: entry.vision, authKind: entry.authKind, sourceDefault: entry.sourceDefault, efforts: entry.efforts, defaultEffort: entry.defaultEffort });
   }
-  const shared = !data.planChat?.accounts.length ? [] : models.flatMap(model => {
+  const shared = !accounts.size ? [] : models.flatMap(model => {
     const id = planModelId(model.id, 'codex');
     if (!id || !model.modelId) return [];
     const caps = native.get(model.modelId);
-    return [{ ...model, id, provider: AGENT_PROVIDER, efforts: caps?.efforts, defaultEffort: caps?.defaultEffort,
+    return [{ ...model, id, provider: AGENT_PROVIDER, efforts: caps?.efforts ?? model.efforts, defaultEffort: caps?.defaultEffort ?? model.defaultEffort,
       supportsFast: caps?.supportsFast, defaultFast: caps?.defaultFast, sourceDefault: caps?.sourceDefault }];
   });
-  return { ...data, models: [...models, ...chat, ...shared] };
+  return { ...data, models: [...models, ...chat, ...shared, ...paired] };
 }
 
 async function fetchServerModels(): Promise<ModelData> {
@@ -131,10 +157,10 @@ const RETIRED_MODEL_IDS: Record<string, string> = {
 export function reconcileModelId(pinned: string, models: ModelInfo[]): string | null {
   const exact = catalogModel(models, pinned);
   if (exact) return exact.id;
-  if (isLocalChat(pinned) || parseApiConnectionModelId(pinned) || planModel(pinned)) return null;
+  if (isLocalChat(pinned) || parseApiConnectionModelId(pinned) || isAgentModel(pinned)) return null;
   const base = modelBasename(pinned);
   const successor = RETIRED_MODEL_IDS[base];
-  const ordinary = models.filter(m => !isLocalChat(m.id) && !planAccountLabel(m.id));
+  const ordinary = models.filter(m => !isAgentModel(m.id) && !isLocalChat(m.id) && !planAccountLabel(m.id));
   const match = ordinary.find((m) => modelBasename(m.modelId ?? m.id) === base)
     ?? (successor ? ordinary.find((m) => modelBasename(m.modelId ?? m.id) === successor) : undefined);
   return match ? match.id : null;
@@ -195,7 +221,7 @@ export function describeModel(id: string | null | undefined, effort?: string | n
   const target = agentTarget(id);
   if (!target) {
     const raw = parseApiConnectionModelId(id)?.modelId ?? id;
-    return raw.split('/').pop() ?? raw;
+    return [raw.split('/').pop() ?? raw, effort].filter(Boolean).join(' · ');
   }
   let remembered: ModelInfo[] = [];
   try { remembered = JSON.parse(appSettings.getItem(AGENT_CACHE_KEY) ?? '[]'); } catch { remembered = []; }

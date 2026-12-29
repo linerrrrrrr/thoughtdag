@@ -110,6 +110,20 @@ function checkTarget(tag, attrs, needsCursor, registry, fail, drag = false, trac
       if (role !== null && !registry.roles.has(role)) fail('unknown or dynamic data-cursor role: ' + (role ?? '(dynamic)'));
     }
     owned = roles.length > 0 && roles.every(role => registry.roles.has(role));
+    const fixed = key => attrs.get(key)?.length === 1 ? attrs.get(key)[0] : undefined;
+    if (owned && /^[a-z]/.test(tag)) {
+      const disabled = ['true', '', 'disabled'].includes(fixed('disabled')) || fixed('aria-disabled') === 'true';
+      if (disabled && roles.some(role => !['neutral', 'unavailable'].includes(role))) {
+        fail('disabled target needs neutral or unavailable cursor');
+      }
+      // A vertical separator adjusts width. A horizontal slider moves along X.
+      const orientation = fixed('aria-orientation');
+      const role = fixed('role');
+      if (['horizontal', 'vertical'].includes(orientation) && ['separator', 'slider'].includes(role)) {
+        const horizontal = (orientation === 'horizontal') === (role === 'slider');
+        if (roles.includes(horizontal ? 'resize-height' : 'resize-width')) fail('resize cursor conflicts with control axis');
+      }
+    }
   }
   if (!needsCursor || owned || /^[A-Z]/.test(tag)) return;
   const selectors = registry.selectors;
@@ -230,7 +244,14 @@ function checkSource(file, content, registry, report, html) {
     const attrs = new Map();
     const handlers = new Set();
     let action = false;
+    let delegated = false;
+    let resizeAxis;
     function addProp(key, value) {
+      if (/^on(?:PointerDown|MouseDown|TouchStart)$/.test(key) && value &&
+          (ts.isIdentifier(value) || ts.isPropertyAccessExpression(value))) {
+        const handler = ts.isIdentifier(value) ? value.text : value.name.text;
+        resizeAxis = /^(?:on|start|begin|handle)?resize(Width|Height)(?:Start)?$/i.exec(handler)?.[1].toLowerCase();
+      }
       if (key === 'style') checkStyle(value);
       if (key === 'cursor' && /^[a-z]/.test(tag)) fail(node, 'SVG cursor must use a registered role');
       if (/^on/i.test(key) && !barrier(value)) {
@@ -253,12 +274,25 @@ function checkSource(file, content, registry, report, html) {
         } else if (ts.isJsxSpreadAttribute(attr) || ts.isSpreadAssignment(attr)) {
           const spread = resolve(attr.expression);
           if (spread && ts.isObjectLiteralExpression(spread)) collect(spread.properties);
-          else action = true;
+          else { action = true; delegated = true; }
         }
       }
     }
     collect(properties);
     const drag = isDragTarget(attrs, handlers);
+    const roles = attrs.get('data-cursor') ?? [];
+    if (resizeAxis && roles.length === 1 && ['resize-width', 'resize-height'].includes(roles[0]) && roles[0] !== 'resize-' + resizeAxis) {
+      fail(node, 'resize cursor conflicts with handler axis');
+    }
+    if (/^[a-z]/.test(tag) && !delegated && roles.includes('draggable')) {
+      const startsDrag = drag || ['pointerdown', 'mousedown', 'touchstart'].some(key => handlers.has(key));
+      if (!startsDrag && roles.length === 1 && handlers.has('click') &&
+          !attrs.get('class')?.some(cls => cls?.split(/\s+/).includes('drag-handle'))) {
+        fail(node, 'click-only target cannot use draggable cursor');
+      }
+      const localDrag = ['pointer', 'mouse'].some(kind => ['down', 'move', 'up'].every(event => handlers.has(kind + event)));
+      if (localDrag && !roles.includes('dragging')) fail(node, 'local drag needs a dragging cursor state');
+    }
     if (drag) action = true;
     if (attrs.get('role')?.some(role => interactiveRole.test(role))) action = true;
     // A conditional tab stop only needs pre[tabindex] while the attribute

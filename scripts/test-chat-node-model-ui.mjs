@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { waitForInitialCamera } from './fixtures/canvas-camera.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -45,7 +46,6 @@ try {
     const nodes = [
       { id: 'turn-a', type: 'thought', position: { x: 70, y: 140 }, width: 470, data: { ...base, question: '第一轮问题', displayName: '对话起点' } },
       { id: 'turn-b', type: 'thought', position: { x: 640, y: 140 }, width: 470, data: { ...base, question: '继续讨论', displayName: '普通问答' } },
-      { id: 'material', type: 'thought', position: { x: 1200, y: 650 }, data: { ...base, response: '', responses: [], stepKind: 'markdown', question: 'Selected evidence stays visible.\n\nThe next paragraph supplies context.' } },
     ];
     window.__store.setState({ nodes, edges: [], selectedNodeIds: [], selectedNodeId: null, history: [{ nodes, edges: [] }], historyIndex: 0 });
     window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 });
@@ -54,11 +54,18 @@ try {
   await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 }));
   await card('turn-b').locator('.root-node').waitFor();
   assert.equal(await card('turn-b').getByText('起点', { exact: true }).count(), 0);
+  const readingArea = () => card('turn-b').locator('[data-thought-body]').evaluate(body =>
+    [body.closest('.thought-node').offsetHeight, body.offsetLeft, body.offsetTop, body.clientWidth, body.clientHeight]);
+  await page.evaluate(() => document.fonts.ready);
+  await waitForInitialCamera(page);
+  const startArea = await readingArea();
   await page.evaluate(() => window.__store.getState().setEdges([{ id: 'a-b', source: 'turn-a', target: 'turn-b', data: {} }]));
   await card('turn-b').locator('.root-node').waitFor({ state: 'detached' });
+  assert.deepEqual(await readingArea(), startArea, 'a continuation keeps the same automatic reading area');
   assert.equal(await card('turn-a').locator('.root-node').count(), 1);
   await page.evaluate(() => window.__store.getState().setEdges([{ id: 'a-b', source: 'turn-a', target: 'turn-b', data: { isCrossLink: true } }]));
   await card('turn-b').locator('.root-node').waitFor();
+  assert.deepEqual(await readingArea(), startArea, 'the restored start rail must not narrow the reading area');
   await page.evaluate(() => window.__store.getState().setEdges([]));
   assert.equal(await card('turn-b').locator('.root-node').count(), 1);
   check('start styling follows structural edges without a label; references do not turn a start into a continuation');
@@ -87,43 +94,12 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.evaluate(async () => {
     window.__ui.getState().setPanelOpen(false);
-    window.__ui.getState().setReaderMode('full');
-    window.__ui.getState().setReaderNodeId('material');
     (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('light');
     (await import('/src/i18n/index.ts')).useI18n.getState().setLang('zh');
-    // Capture explicit UI submission without invoking an external model.
-    window.__store.setState({ addQuestion: async (question, options) => { window.__submittedQuestion = { question, options }; } });
   });
-  const reader = page.locator('[data-material-reader]');
-  await reader.waitFor();
-  await reader.locator('[data-reader-highlight-content]').evaluate(element => {
-    const text = 'Selected evidence stays visible.';
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    let node;
-    while ((node = walker.nextNode())) {
-      const start = node.textContent.indexOf(text);
-      if (start < 0) continue;
-      const range = document.createRange();
-      range.setStart(node, start); range.setEnd(node, start + text.length);
-      const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
-      node.parentElement.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
-      return;
-    }
-    throw new Error('Selection fixture missing');
-  });
-  const ask = page.locator('[data-reader-askbar]');
-  await ask.waitFor();
-  assert.equal(await page.evaluate(() => window.__submittedQuestion), undefined);
-  await ask.locator('textarea').fill('这段证据说明什么？');
-  await page.screenshot({ path: `${output}/reader-explicit-quote.png` });
-  await ask.locator('textarea').press('Enter');
-  const submitted = await page.evaluate(() => window.__submittedQuestion);
-  assert.deepEqual(submitted, { question: '> Selected evidence stays visible.\n\n这段证据说明什么？', options: { parentId: 'material' } });
-  check('reader selection becomes visible quoted question content and submits only through the explicit send gesture');
   await settle();
 
   const legacy = await page.evaluate(() => {
-    window.__ui.getState().setReaderNodeId(null);
     const base = window.__store.getState().nodes.find(node => node.id === 'turn-a');
     const nodes = [
       { ...base, id: 'legacy-a', position: { x: 70, y: 140 }, data: { ...base.data,

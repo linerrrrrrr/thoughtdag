@@ -94,7 +94,9 @@ export function elementLabel(el:Element): string {
     if (heading) name = captionText(heading);
   }
   if (!name && el.matches('button[data-draft-model-source]')) {
-    name = el.querySelector('.draft-source-option-name > :first-child')?.textContent ?? '';
+    // A current/default badge describes state, not the connection's name.
+    const title = el.querySelector('.draft-source-option-name > :first-child');
+    if (title) name = directText(title);
   }
   if (!name && !el.matches('input,select,textarea,output,[contenteditable=true],[contenteditable=""]')) {
     name = el.matches([controlSelector,headingSelector,'label,legend,figcaption,p,li,mark'].join(','))

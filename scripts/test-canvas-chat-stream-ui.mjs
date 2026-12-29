@@ -93,14 +93,16 @@ try {
   assert.equal(answer.body.webSearch, false);
   assert.equal(answer.body.scholarSearch, false);
   assert.equal(answer.body.mcpTools, false);
-  answer.write({ text: '第一段文字 [[#' });
+  const opening = '## 材料\n\n第一段文字 [[#';
+  answer.write({ text: opening });
   await activeAnswer.getByText('第一段文字 [[#', { exact: true }).waitFor();
   assert.equal(await panel.locator('[data-chat-drop]').count(), 0);
   assert.deepEqual((await savedTurns()).map(turn => turn.role), ['user']);
 
   await page.keyboard.press('Escape');
   await panel.waitFor({ state: 'detached' });
-  answer.write({ text: `${sourceNumber}]]。第二段文字` });
+  const ending = `${sourceNumber}]]。第二段文字\n\n- 第一项\n- 第二项`;
+  answer.write({ text: ending });
   await open();
   await activeAnswer.locator('mark[data-node-cite="source"]').waitFor();
   await activeAnswer.getByText(/第二段文字/).waitFor();
@@ -108,10 +110,21 @@ try {
   answer.end();
   await panel.locator('[data-chat-drop]').waitFor();
   const saved = (await savedTurns()).at(-1);
-  assert.equal(saved.text, `第一段文字 [[#${sourceNumber}]]。第二段文字`);
+  assert.equal(saved.text, opening + ending);
   assert.equal(saved.model, 'resolved/actual-model');
   assert.deepEqual(saved.cites, ['source']);
   assert.deepEqual(saved.aliases, { [`#${sourceNumber}`]: 'source' });
+  const insets = await panel.locator('[data-chat-answer]').evaluate(el => {
+    const rect = el.getBoundingClientRect(), style = getComputedStyle(el);
+    const heading = el.querySelector('h2'), first = el.querySelector('li'), last = el.querySelector('li:last-child');
+    return {
+      top: (heading.getBoundingClientRect().top - rect.top) / el.currentCSSZoom - parseFloat(style.paddingTop),
+      bottom: (rect.bottom - last.getBoundingClientRect().bottom) / el.currentCSSZoom - parseFloat(style.paddingBottom),
+      inner: last.getBoundingClientRect().top - first.getBoundingClientRect().bottom,
+    };
+  });
+  assert.ok(Math.abs(insets.top) < 1 && Math.abs(insets.bottom) < 1 && insets.inner > 0,
+    'The bubble supplies both outer insets while list items keep their spacing ' + JSON.stringify(insets));
   console.log('PASS canvas chat renders each delta before the response ends, including across panel close and reopen');
 
   await send('请继续说明。');

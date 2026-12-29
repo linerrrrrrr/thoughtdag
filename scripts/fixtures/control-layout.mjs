@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { pngPixels } from './png-pixels.mjs';
 
 /** Check a group of controls that should be simultaneously visible in the current UI state. */
 export async function assertControlLayout(surface, scenario, { selector = 'button, textarea', required = [], singleRow } = {}) {
@@ -93,4 +94,86 @@ export async function assertControlLayout(surface, scenario, { selector = 'butto
     return failures;
   }, { selector, required, singleRow });
   assert.deepEqual(issues, [], scenario);
+}
+
+/** Assert real hit areas and visual order independently from painted spacing. */
+export async function assertActionGroup(group, scenario, { count, alignEnd = true, sameRow = false } = {}) {
+  await assertControlLayout(group, scenario, { selector: 'button', singleRow: sameRow ? 'button' : undefined });
+  const result = await group.evaluate((el, alignEnd) => {
+    const controls = [...el.querySelectorAll('button')].filter(b => b.getClientRects().length);
+    const boxes = controls.map(b => b.getBoundingClientRect());
+    const issues = [];
+    const minSize = parseFloat(getComputedStyle(el).getPropertyValue('--spacing-control-size'));
+    for (const [i, b] of controls.entries()) {
+      if (!(b.offsetWidth >= minSize && b.offsetHeight >= minSize)) issues.push('small target ' + i);
+      if (b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1) issues.push('clipped label ' + i);
+      if (i === 0) continue;
+      const a = boxes[i - 1], next = boxes[i];
+      if (next.bottom <= a.top || (next.top < a.bottom - 1 && next.left < a.right - 1)) issues.push('visual order ' + i);
+    }
+    const edge = el.getBoundingClientRect();
+    if (alignEnd && boxes.length) {
+      const scale = edge.width / el.offsetWidth;
+      const style = getComputedStyle(el);
+      const end = edge.right - (parseFloat(style.paddingRight) + parseFloat(style.borderRightWidth)) * scale;
+      if (Math.abs(boxes.at(-1).right - end) > 1) issues.push('end alignment');
+    }
+    return { count: boxes.length, issues };
+  }, alignEnd);
+  if (count !== undefined) assert.equal(result.count, count, scenario + ' visible controls');
+  assert.deepEqual(result.issues, [], scenario);
+}
+
+/** A focused control must be reachable through every scrolling ancestor. */
+export async function assertVisibleFocus(locator, scenario, { paintedOutline = false } = {}) {
+  const result = await locator.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    let left = 0, top = 0, right = innerWidth, bottom = innerHeight;
+    for (let ancestor = el.parentElement; ancestor; ancestor = ancestor.parentElement) {
+      const r = ancestor.getBoundingClientRect(), style = getComputedStyle(ancestor);
+      if (style.overflowY !== 'visible') { top = Math.max(top, r.top); bottom = Math.min(bottom, r.bottom); }
+      if (style.overflowX !== 'visible') { left = Math.max(left, r.left); right = Math.min(right, r.right); }
+    }
+    const focus = el === document.activeElement;
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    const visible = box.width > 0 && box.height > 0 && box.top >= top - 1 && box.bottom <= bottom + 1 &&
+      box.left >= left - 1 && box.right <= right + 1 && el.contains(hit);
+    const outline = style => style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0 &&
+      style.outlineColor !== 'rgba(0, 0, 0, 0)' && style.visibility === 'visible' && Number(style.opacity) > 0;
+    const keyboard = el.matches(':focus-visible');
+    const ring = !el.matches('button:focus-visible') || outline(getComputedStyle(el)) ||
+      ['::before', '::after'].some(part => {
+        const style = getComputedStyle(el, part);
+        return style.content !== 'none' && style.display !== 'none' && outline(style);
+      });
+    return { focus, visible, keyboard, ring, hit: hit?.outerHTML.slice(0, 110), position: [box.x, box.y, box.width, box.height], clip: [left, top, right, bottom] };
+  });
+  assert.ok(result.focus && result.visible && result.ring, scenario + ' ' + JSON.stringify(result));
+  if (!paintedOutline) return;
+  assert.ok(result.keyboard, scenario + ' needs visible keyboard focus');
+
+  // The declared outline can be clipped by a fill or a scrolling ancestor.
+  // Compare the actual paint along both axes while keeping focus in place.
+  const page = locator.page();
+  const [left, top, width, height] = result.position;
+  const x = Math.max(0, Math.floor(left) - 5), y = Math.max(0, Math.floor(top) - 5);
+  const clip = { x, y, width: Math.ceil(left + width) - x + 5, height: Math.ceil(top + height) - y + 5 };
+  const capture = async style => pngPixels(await page.screenshot({ clip, style, animations: 'disabled', caret: 'hide' }));
+  const shown = await capture();
+  const hidden = await capture(`
+    :focus-visible, :focus-visible::before, :focus-visible::after {
+      outline-color: transparent !important;
+      transition: none !important;
+    }
+  `);
+  const dpr = await page.evaluate(() => window.devicePixelRatio);
+  const cx = Math.round((left + width / 2 - x) * dpr), cy = Math.round((top + height / 2 - y) * dpr);
+  for (const [side, dx, dy] of [['top', 0, -1], ['right', 1, 0], ['bottom', 0, 1], ['left', -1, 0]]) {
+    let found = false;
+    for (let col = cx, row = cy; col >= 0 && col < shown.width && row >= 0 && row < shown.height; col += dx, row += dy) {
+      const background = hidden.color(col, row);
+      if (shown.color(col, row).some((v, i) => Math.abs(v - background[i]) >= 16)) { found = true; break; }
+    }
+    assert.ok(found, scenario + ' missing ' + side + ' focus outline');
+  }
 }

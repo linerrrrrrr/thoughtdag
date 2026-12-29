@@ -3,8 +3,8 @@ import type { ThoughtNode, ThoughtEdge } from '../../types';
 import { generateId } from '../../utils';
 import { placeNewNodes } from '../../lib/layout';
 import { getContextPath, getDescendantIds, isStructuralEdge, selectionSinks } from '../../lib/graph';
-import { COLORS } from '../../lib/constants';
-import { newNodeWidth } from '../../lib/node-geometry';
+import { COLORS, DEFAULT_NODE_WIDTH } from '../../lib/constants';
+import { newQuestionWidth } from '../../lib/node-geometry';
 import type { ContextMessage } from '../../lib/api';
 import { buildContext, buildIncomingContext, buildQuestionContext } from '../context-builder';
 import { runNodeGeneration } from '../streaming';
@@ -20,29 +20,42 @@ import { requestAgentStop } from '../../lib/agents/agent-runtime';
 import { inheritedNodeExecution, withQuestionExecution } from '../../lib/node-execution';
 import { getCachedModels, rememberDraftExecutionModel } from '../../lib/use-models';
 import { resolveNodeNumberReferences } from '../../lib/node-numbers';
+import { isMindMapAnchor } from '../../lib/mind-map-context';
 import { pruneHighlights, resolvedHighlights, visibleHighlights } from '../../lib/highlight-match';
 import { isHighlightRulerHandle, linkedHighlight } from '../../lib/overview-ruler';
 import { pauseOwnerQueues } from '../prompt-queues';
 import { sameContent } from '../node-content';
+import { removeGraphItems } from '../../lib/side-chat-graph';
+import { usesRecall } from '../../lib/context-policy';
 
-function askPermissions() {
+function askPermissions(draft?: ThoughtNode['data']) {
   const ui = useUiStore.getState();
   return {
-    webSearch: !ui.explicitContextOnly && ui.webSearchEnabled,
-    scholarSearch: !ui.explicitContextOnly && ui.scholarSearchEnabled,
-    ...recallSnapshot(),
+    webSearch: !ui.explicitContextOnly && (draft?.webSearch ?? ui.webSearchEnabled),
+    scholarSearch: !ui.explicitContextOnly && (draft?.scholarSearch ?? ui.scholarSearchEnabled),
+    // A docked composer owns the displayed choices. Leave the main
+    // composer's one-ask override alone, even when the side draft has none.
+    ...(draft ? { recall: usesRecall(ui, draft.recall), recallReach: draft.recallReach ?? ui.recallReach,
+      recallScale: draft.recallScale ?? ui.recallScale } : recallSnapshot()),
   };
 }
 
-/** A picker mention or typed number adds the same visible reference wire. */
-function withMentionEdges(targetId: string, question: string, nodes: ThoughtNode[], edges: ThoughtEdge[], picked: string[] = []): ThoughtEdge[] {
-  const numbered = resolveNodeNumberReferences(question, nodes);
-  const wanted = new Set([...picked, ...numbered.nodes.map(node => node.id)]);
-  if (!wanted.size) return edges;
+/** Graph anchors are local inputs to this turn, never canvas wires. */
+function resolveMentions(targetId: string, question: string, nodes: ThoughtNode[], edges: ThoughtEdge[], picked: string[] = [], replay = false) {
+  const numbered = resolveNodeNumberReferences(question, nodes, edges);
+  const wanted = new Set([...picked, ...numbered.nodes.filter(n => !replay || !n.data.mindMap).map(node => node.id)]);
+  if (!wanted.size) return { edges, graphReferenceIds: undefined };
+  const graphIds: string[] = [];
   const upstream = new Set(getContextPath(targetId, nodes, edges, { wholeNodesOnly: true }).map(node => node.id));
   const extra: ThoughtEdge[] = [];
   for (const id of wanted) {
-    if (id === targetId || upstream.has(id) || !nodes.some(n => n.id === id && n.data.stepKind !== 'frame')) continue;
+    const source = nodes.find(n => n.id === id);
+    if (id === targetId || !source || source.data.stepKind === 'frame') continue;
+    if (source.data.mindMap) {
+      if (isMindMapAnchor(source, edges)) graphIds.push(id);
+      continue;
+    }
+    if (upstream.has(id) || (replay && picked.includes(id))) continue;
     const defaultId = `crosslink-${id}-${targetId}`;
     extra.push({
       id: edges.some(edge => edge.id === defaultId) ? `crosslink-${generateId()}` : defaultId, source: id, target: targetId,
@@ -51,9 +64,8 @@ function withMentionEdges(targetId: string, question: string, nodes: ThoughtNode
       animated: true, data: { isCrossLink: true, createdAt: new Date().toISOString() },
     });
   }
-  if (!extra.length) return edges;
-  toast('info', fmt(t('mention.wired'), { n: extra.length }), 6000);
-  return [...edges, ...extra];
+  if (extra.length) toast('info', fmt(t('mention.wired'), { n: extra.length }), 6000);
+  return { edges: extra.length ? [...edges, ...extra] : edges, graphReferenceIds: graphIds.length ? graphIds : undefined };
 }
 
 export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, get) => ({
@@ -61,7 +73,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     if (condenseGuard()) return;
     const { parentId, initialAttachments, excludeAllInheritedAttachments, mentions } = opts;
     const parent = parentId ? get().nodes.find(n => n.id === parentId) : undefined;
-    if (parentId && !parent) return;
+    if (parentId && (!parent || parent.data.mindMap)) return;
     // the ask is one step, recorded when its answer lands (settleNode); settle what came before it
     get().pushHistory();
     const id = generateId();
@@ -70,16 +82,15 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     const newNode: ThoughtNode = {
       id,
       type: 'thought',
-      width: newNodeWidth(get().nodes),
+      width: newQuestionWidth(parent),
       position: { x: 0, y: 0 },
       dragHandle: '.drag-handle',
       data: {
         question,
-        ...(opts.anchor && { anchor: opts.anchor }),
         createdAt: new Date().toISOString(),
         askedAt: new Date().toISOString(),
         ...execution,
-        ...(opts.execution?.agentOptions && execution.executionKind !== 'api' ? { agentOptions: opts.execution.agentOptions } : {}),
+        ...(opts.execution?.agentOptions && { agentOptions: opts.execution.agentOptions }),
         response: '',
         responses: [],
         responseIndex: -1,
@@ -114,7 +125,8 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
       data: {},
     } : null;
 
-    const newEdges = withMentionEdges(id, question, [...get().nodes, newNode], newEdge ? [...get().edges, newEdge] : get().edges, mentions);
+    const { edges: newEdges, graphReferenceIds } = resolveMentions(id, question, [...get().nodes, newNode], newEdge ? [...get().edges, newEdge] : get().edges, mentions);
+    if (graphReferenceIds) newNode.data.graphReferenceIds = graphReferenceIds;
     // Auto-collapse parent node when creating a child
     const updatedNodes = parentId
       ? get().nodes.map((n) => n.id === parentId ? { ...n, data: { ...n.data,
@@ -138,7 +150,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
   editQuestion: async (nodeId, question, execution, queued) => {
     if (condenseGuard()) return;
     const original = get().nodes.find(n => n.id === nodeId);
-    if (!original || original.data.isLoading) return;
+    if (!original || original.data.isLoading || original.data.mindMap) return;
     get().pushHistory();
     get().logEvent('edit-question', nodeId, { chars: question.length });
     // Staleness seed: descendants keep answers written against the OLD
@@ -153,11 +165,15 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     // is an ask like any other: the switches shown under its question box
     // are snapshotted now, the recall menu's one-ask choice spent here. A
     // re-worded question keeps the snapshot its node was asked with.
+    const sideDraft = original.hidden && original.data.sideChatMember;
     const firstAsk = !prevQuestion
-      ? askPermissions()
+      ? askPermissions(sideDraft ? original.data : undefined)
       : {};
+    const sameQuestion = !!prevQuestion && question === prevQuestion;
+    const refs = resolveMentions(nodeId, question, get().nodes, get().edges,
+      sameQuestion ? original.data.graphReferenceIds : undefined, sameQuestion);
     set((state) => ({
-      edges: withMentionEdges(nodeId, question, state.nodes, state.edges),
+      edges: refs.edges,
       nodes: state.nodes.map((n) =>
         n.id === nodeId ? { ...n, data: {
           ...(execution ? withQuestionExecution(n.data, execution, useUiStore.getState().selectedModel, getCachedModels()?.models) : n.data),
@@ -168,6 +184,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
             ? { questions: n.data.responses.map((_, i) => n.data.questions?.[i] ?? prevQuestion) }
             : {}),
           ...firstAsk,
+          graphReferenceIds: refs.graphReferenceIds,
           question, initialDraftText: undefined, askedAt: new Date().toISOString(), isEditing: false, isLoading: true,
           highlights: pruneHighlights(resolvedHighlights(n.data), undefined, question),
         } } : n
@@ -189,7 +206,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
 
   regenerate: async (nodeId: string) => {
     const node = get().nodes.find((n) => n.id === nodeId);
-    if (!node) return;
+    if (!node || node.data.mindMap) return;
     get().pushHistory();
 
     // Keep the usual parent and every explicit selection, including a
@@ -208,7 +225,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     const newNode: ThoughtNode = {
       id,
       type: 'thought',
-      width: newNodeWidth(get().nodes),
+      width: DEFAULT_NODE_WIDTH,
       position: { x: 0, y: 0 },
       dragHandle: '.drag-handle',
       data: {
@@ -237,7 +254,8 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     for (const edge of selections) {
       parentEdges.push({ ...edge, id: `edge-${generateId()}`, target: id, selected: false });
     }
-    const newEdges = withMentionEdges(id, node.data.question, [...nodes, newNode], parentEdges);
+    const { edges: newEdges, graphReferenceIds } = resolveMentions(id, node.data.question, [...nodes, newNode], parentEdges, node.data.graphReferenceIds, true);
+    if (graphReferenceIds) newNode.data.graphReferenceIds = graphReferenceIds;
 
     const newNodes = placeNewNodes([...get().nodes, newNode], newEdges, [id]);
     set({ nodes: newNodes, edges: newEdges, selectedNodeId: id });
@@ -258,7 +276,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     const selected = [...new Set(nodeIds)]
       .map(id => originals.get(id))
       .filter((node): node is ThoughtNode => !!node && node.data.stepKind !== 'frame');
-    if (!selected.length || (deleteAfter && selected.length < 2) || condenseGuard()) return;
+    if (!selected.length || selected.some(n => n.data.mindMap) || (deleteAfter && selected.length < 2) || condenseGuard()) return;
     const ids = selected.map(node => node.id);
     const originalsUnchanged = () => {
       const current = new Map(get().nodes.map(node => [node.id, node.data]));
@@ -291,7 +309,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     const newNode: ThoughtNode = {
       id,
       type: 'thought',
-      width: newNodeWidth(nodes),
+      width: DEFAULT_NODE_WIDTH,
       position: { x: selected[0].position.x, y: selected[0].position.y },
       dragHandle: '.drag-handle',
       data: {
@@ -366,7 +384,7 @@ ${intent.trim()}` : ''}` },
         if (!originalsUnchanged()) return void toast('info', t('toolbar.mergeChanged'));
         const remove = new Set(ids);
         const state = get();
-        const kept = state.edges.filter(edge => !remove.has(edge.source) && !remove.has(edge.target));
+        const { nodes: survivors, edges: kept } = removeGraphItems(state, remove, new Set());
         // Preserve the summary's ancestry without duplicating a connection
         // or closing a cycle through an edge added while the answer streamed.
         const blocked = new Set([id, ...getDescendantIds(id, kept),
@@ -374,7 +392,7 @@ ${intent.trim()}` : ''}` },
         const parents = new Set(state.edges.filter(edge => remove.has(edge.target) && !remove.has(edge.source)
           && !blocked.has(edge.source) && isStructuralEdge(edge)).map(edge => edge.source));
         set({
-          nodes: state.nodes.filter(node => !remove.has(node.id)),
+          nodes: survivors,
           edges: [...kept, ...[...parents].map(mergeEdge)],
           selectedNodeId: state.selectedNodeId && remove.has(state.selectedNodeId) ? null : state.selectedNodeId,
           selectedNodeIds: state.selectedNodeIds.filter(nodeId => !remove.has(nodeId)),
@@ -392,7 +410,7 @@ ${intent.trim()}` : ''}` },
     const { nodes, edges } = get();
     const selected = nodeIds
       .map((id) => nodes.find((n) => n.id === id))
-      .filter((node): node is ThoughtNode => !!node && node.data.stepKind !== 'frame');
+      .filter((node): node is ThoughtNode => !!node && node.data.stepKind !== 'frame' && !node.data.mindMap);
     // Stable numbering: canvas order (nodes array), then mark order per node
     const wanted = highlightIds ? new Set(highlightIds) : null;
     const entries: { n: number; text: string; from: string }[] = [];
@@ -413,7 +431,7 @@ ${intent.trim()}` : ''}` },
     const newNode: ThoughtNode = {
       id,
       type: 'thought',
-      width: newNodeWidth(nodes),
+      width: DEFAULT_NODE_WIDTH,
       position: { x: selected[0].position.x, y: selected[0].position.y },
       dragHandle: '.drag-handle',
       data: {
@@ -463,7 +481,7 @@ ${list}` },
 ${intent.trim()}` : ''}` },
     ];
 
-    await runNodeGeneration(set, get, id, { question: weaveQuestion, messages, sources: nodeIds.map((nid) => ({ layer: 'chain' as const, nodeId: nid, part: 'response' as const })) });
+    await runNodeGeneration(set, get, id, { question: weaveQuestion, messages, sources: selected.map(({ id }) => ({ layer: 'chain' as const, nodeId: id, part: 'response' as const })) });
   },
 
   stopGeneration: (nodeId: string) => {

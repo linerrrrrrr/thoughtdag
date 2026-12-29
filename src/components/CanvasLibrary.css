@@ -7,7 +7,9 @@
   --library-card-padding-block: var(--spacing-control-gap);
   --library-card-copy-height: calc(var(--spacing-control-size) * 2 + var(--collection-detail-gap) + var(--library-card-padding-block) * 2);
   --library-grid-gap: var(--spacing-section-gap);
-  --collection-group-gap: calc(2 * var(--spacing-section-gap));
+  /* The two full-height action rows put extra air between name and UUID.
+     Keep the heading farther from the cards, and use the shared group gap. */
+  --collection-heading-gap: calc(var(--spacing-section-gap) + var(--spacing-related));
   --library-main-inset: clamp(16px, 2.5vw, 40px);
   --library-resize-width: 6px;
   --library-edge-width: 8px;
@@ -116,7 +118,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.canvas-library-overlay button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.canvas-library-overlay button:not([data-button]):focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 .canvas-library-nav-row:hover, .canvas-library-folder-children button:hover,
 .canvas-library-button:hover, .canvas-library-icon-button:hover { background: var(--color-wash); }
 .canvas-library-nav-row.is-selected, .canvas-library-folder-row.is-selected {
@@ -211,6 +213,7 @@
 }
 .canvas-library-slot.is-drag-placeholder, .canvas-library-sidebar-slot.is-drag-placeholder { visibility: hidden; }
 .canvas-library-empty { color: var(--color-ink-muted); }
+.canvas-library-empty > p { text-box: trim-both cap alphabetic; padding-block: .1em; }
 .canvas-library-side-dismiss { position: static; flex: 1; min-width: 0; padding: 0; align-self: stretch; }
 .canvas-library-overlay:has([data-library-preview-dialog], [data-library-dialog]) > .canvas-library-side-dismiss { pointer-events: none; }
 .canvas-library-card {
@@ -462,10 +465,10 @@
 .canvas-library-name-editor { min-width: 0; width: 100%; z-index: 1; }
 .canvas-library-name-editor > input { min-width: 0; width: 100%; }
 .canvas-library-card-menu {
-  position: fixed; z-index: 56; display: grid; width: min(240px, calc(100 * var(--ui-vw) - 16px));
-  max-height: calc(100 * var(--ui-vh) - 16px); overflow-y: auto; padding: 4px;
-  color: var(--color-ink); background: var(--color-card); border: 1px solid var(--color-line);
-  border-radius: var(--radius-content); box-shadow: var(--shadow-lg);
+  z-index: 56;
+  display: grid;
+  width: 240px;
+  padding: var(--spacing-control-gap);
 }
 .canvas-library-card-menu > button { display: flex; align-items: center; gap: var(--spacing-related); padding: 6px 8px; min-height: var(--spacing-control-size); border-radius: var(--radius-control); text-align: start; }
 .canvas-library-card-menu > button:hover:not(:disabled) { background: var(--color-wash); }
@@ -473,7 +476,7 @@
 .canvas-library-card-menu > button:disabled { opacity: .5; }
 .canvas-library-dialog-backdrop {
   position: absolute; z-index: 10; inset: 0; display: grid; place-items: center;
-  padding: var(--spacing-section-gap); background: rgb(10 15 24 / .4);
+  padding: var(--spacing-section-gap);
 }
 .canvas-library-dialog-backdrop.is-action { z-index: 20; }
 .canvas-library-preview-dialog {
@@ -501,14 +504,9 @@
 .canvas-library-preview-manage { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-control-gap); min-width: 0; }
 .canvas-library-preview-manage > .canvas-library-button { border: 1px solid var(--color-line); }
 .canvas-library-preview-actions button:disabled { opacity: .5; }
-.canvas-library-preview-actions > .canvas-library-enter { flex: none; margin-inline-start: auto; }
-.canvas-library-enter { display: inline-flex; align-items: center; justify-content: center; gap: var(--spacing-related); min-height: var(--spacing-control-size); border-radius: var(--radius-control); padding: 6px 12px; color: white; background: var(--color-action); }
-.canvas-library-enter:hover:not(:disabled) { background: var(--color-action-strong); }
-.canvas-library-enter:disabled { opacity: .5; }
+.canvas-library-preview-actions > [data-library-enter] { margin-inline-start: auto; }
 @container canvas-library-main (max-width: 36rem) {
   .canvas-library-search { order: 1; flex-basis: 100%; max-width: none; margin-inline-start: 0; }
 }
 
-.canvas-library-drag-preview { position: fixed; z-index: 60; pointer-events: none; isolation: isolate; }
 .canvas-library-drag-preview > .canvas-library-card { width: 100%; height: 100%; border-color: var(--color-accent); box-shadow: var(--shadow-xl); }
-.canvas-library-drag-preview > .canvas-library-sidebar-canvas { background: var(--color-card); outline: 1px solid var(--color-accent); box-shadow: var(--shadow-lg); }

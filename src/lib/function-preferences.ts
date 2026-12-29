@@ -20,7 +20,8 @@ function readDefinition(value: unknown): FunctionDefinition | null {
   if (!object(value)) return null;
   const finite = (name: string) => typeof value[name] === 'number' && Number.isFinite(value[name]);
   let result: FunctionDefinition;
-  if (value.kind === 'floor' && finite('base') && finite('threshold')) result = { kind: 'floor', base: value.base as number, threshold: value.threshold as number };
+  if (value.kind === 'linear' && finite('base')) result = { kind: 'linear', base: value.base as number };
+  else if (value.kind === 'floor' && finite('base') && finite('threshold')) result = { kind: 'floor', base: value.base as number, threshold: value.threshold as number };
   else if (value.kind === 'ceiling' && finite('cap') && finite('threshold')) result = { kind: 'ceiling', cap: value.cap as number, threshold: value.threshold as number };
   else if (value.kind === 'body' && finite('base') && finite('exponent')) result = { kind: 'body', base: value.base as number, exponent: value.exponent as number };
   else if (value.kind === 'summary' && finite('base') && finite('exponent') && finite('threshold')) result = { kind: 'summary', base: value.base as number, exponent: value.exponent as number, threshold: value.threshold as number };

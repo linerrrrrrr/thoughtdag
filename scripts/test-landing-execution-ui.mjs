@@ -170,8 +170,9 @@ async function checkFirstQuestion({ kind, width, lang, toolsLayout }) {
       assert.equal(await panel.getByRole('button', { name: 'only-work', exact: true }).count(), 0);
       await panel.getByRole('button', { name: 'only-team', exact: true }).waitFor();
       const back = panel.locator('[data-draft-source-back]');
+      assert.equal(await back.getAttribute('aria-label'), 'Back to Chat sources');
       for (const target of ['label', 'arrow', 'keyboard']) {
-        if (target === 'label') await back.getByText('API', { exact: true }).click();
+        if (target === 'label') await back.getByText('Chat', { exact: true }).click();
         else if (target === 'arrow') await back.locator('svg').click();
         else await back.press('Enter');
         await source.waitFor();
@@ -327,7 +328,7 @@ async function checkFirstQuestion({ kind, width, lang, toolsLayout }) {
         'The model and Send controls use the shared group gap.');
       const rowControls = [
         ...tools,
-        ['API source', option('api')],
+        ['Chat source', option('api')],
         ['Agent source', option('codex')],
         ['Model', trigger],
         ['Send', send],

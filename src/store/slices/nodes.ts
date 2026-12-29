@@ -1,12 +1,14 @@
 import type { StateCreator } from 'zustand';
+import { mindMapLinkRule } from '../../lib/mind-map-context';
+import { addTodoFiles } from '../../lib/todo';
 import { visualsAfterResponseEdit } from '../../lib/codex-visuals';
 import { insertedAfterResponseEdit } from '../../lib/answer-assets';
 import { webReferenceVersions } from '../../lib/web-references';
 import type { ThoughtNode, ThoughtEdge } from '../../types';
 import { generateId, countTokens } from '../../utils';
 import { COLORS, FRAME_COLORS } from '../../lib/constants';
-import { healLegacyMarkdownEdges, autoLayout, placeNewNodes, estimateNodeHeight, nodeHeight } from '../../lib/layout';
-import { edgeRelation, getDescendantIds, isDirectedContextEdge, isFullContextEdge, referenceRangeHandle, walkUpAncestors } from '../../lib/graph';
+import { healLegacyMarkdownEdges, autoLayout, placeNewNodes, nodeHeight } from '../../lib/layout';
+import { edgeRelation, isDirectedContextEdge, isFullContextEdge, referenceRangeHandle, walkUpAncestors } from '../../lib/graph';
 import { referenceBlockContent, upstreamFingerprint, buildContext } from '../context-builder';
 import { pruneHighlights, resolvedHighlights } from '../../lib/highlight-match';
 import { summariesForVersions } from '../node-content';
@@ -24,59 +26,17 @@ import { recordedNodeWidth } from '../../lib/node-content-height';
 import { applyEdgeSettings, applyBatchEdgeSettings, readEdgeSettings } from '../../lib/edge-edit';
 import { rulerSourceHandle } from '../../lib/edge-anchors';
 import { liveDocxRulerData } from '../../lib/docx-ruler-data';
-import { isChapterRulerHandle, isHighlightRulerHandle, resolveRulerHandle, remapOverviewRulerHandle } from '../../lib/overview-ruler';
+import { isChapterRulerHandle, isHighlightRulerHandle, resolveRulerHandle } from '../../lib/overview-ruler';
 import { canvasLayoutInputKey, planCanvasLayout } from '../../lib/canvas-layout';
 import { canvasSelectionFragment } from '../../lib/canvas-selection';
 import { questionHeightRatio } from '../../lib/conversation-split';
 import { getCachedModels } from '../../lib/use-models';
 import { modelMatchesExecution, nodeExecutionKind, withQuestionExecution } from '../../lib/node-execution';
+import { copyNodeData, copyNodeGroup } from '../../lib/node-copy';
+import { removeGraphItems } from '../../lib/side-chat-graph';
 
-const copiedAttachmentIds = (data: ThoughtNode['data']) =>
-  new Map((data.attachments ?? []).map(attachment => [attachment.id, generateId()]));
-
-const copiedHighlightIds = (data: ThoughtNode['data']) =>
-  new Map((data.highlights ?? []).map(highlight => [highlight.id, generateId()]));
-
-function copiedNodeData(data: ThoughtNode['data'], attachmentIds: ReadonlyMap<string, string>,
-  highlightIds: ReadonlyMap<string, string>, edgeIds: ReadonlyMap<string, string>, selectionAttachments = attachmentIds): ThoughtNode['data'] {
-  const remapAttachment = (id: string) => attachmentIds.get(id) ?? selectionAttachments.get(id) ?? id;
-  const copy: ThoughtNode['data'] = {
-    ...data,
-    liveHighlightPrompt: undefined,
-    highlightPrompts: data.highlightPrompts?.map(prompt => !prompt || typeof prompt === 'string' ? prompt :
-      Object.fromEntries(Object.entries(prompt).flatMap(([key, text]) => {
-        const id = edgeIds.get(key);
-        return id ? [[id, text]] : [];
-      }))),
-    attachments: (data.attachments ?? []).map(attachment => ({
-      ...attachment,
-      id: attachmentIds.get(attachment.id)!,
-      // Keep the immutable payload address, including originals stored under a legacy attachment ID.
-      contentVaultId: attachment.contentInVault ? attachment.contentVaultId ?? attachment.id : undefined,
-      // A working file is owned by the new node and materialized from the copied revision.
-      treePath: undefined,
-      officeFileId: undefined,
-      officeNodeId: undefined,
-      nodeFileRevision: undefined,
-      isExtracting: attachment.isExtracting ? false : attachment.isExtracting,
-    })),
-    excludedAttachmentIds: (data.excludedAttachmentIds ?? []).map(remapAttachment),
-    includedAttachmentIds: (data.includedAttachmentIds ?? []).map(remapAttachment),
-    digestOf: data.digestOf ? remapAttachment(data.digestOf) : undefined,
-    anchor: data.anchor?.attId ? { ...data.anchor, attId: remapAttachment(data.anchor.attId) } : data.anchor,
-    highlights: (data.highlights ?? []).map(highlight => ({
-      ...highlight,
-      id: highlightIds.get(highlight.id)!,
-      ...(highlight.attachmentId && { attachmentId: remapAttachment(highlight.attachmentId) }),
-    })),
-    isEditing: false,
-    isEditingResponse: false,
-    isLoading: false,
-  };
-  Reflect.deleteProperty(copy, 'canvasGroupId');
-  Reflect.deleteProperty(copy, 'previousCanvasGroupId');
-  return copy;
-}
+import { canvasIdFor } from '../canvas-sessions';
+import { deferTopicSelection } from '../../lib/mind-map-editing';
 
 const isMaterial = (node: ThoughtNode) => ['markdown', 'file', 'link'].includes(node.data.stepKind ?? '');
 
@@ -97,7 +57,13 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
   setNodes: (nodes) => set({ nodes }),
   setEdges: (edges) => set({ edges }),
   setSelectedNodeId: (id) => {
-    const ids = id && get().nodes.some(node => node.id === id) ? [id] : [];
+    if (deferTopicSelection(canvasIdFor(get), id, () => get().setSelectedNodeId(id))) return;
+    const current = get();
+    const ids = id && current.nodes.some(node => node.id === id) ? [id] : [];
+    // Clicking back into the same editor also selects its card. Avoid publishing
+    // a new graph only when both the selection and every outline already agree.
+    if (ids.length && current.selectedNodeId === id && current.selectedNodeIds.length === 1
+      && current.selectedNodeIds[0] === id && current.nodes.every(node => !!node.selected === (node.id === id))) return;
     const selected = new Set(ids);
     set((state) => ({
       selectedNodeId: ids.length === 1 ? ids[0] : null,
@@ -107,6 +73,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     }));
   },
   setSelectedNodeIds: (ids) => {
+    if (deferTopicSelection(canvasIdFor(get), ids.length === 1 ? ids[0] : null, () => get().setSelectedNodeIds(ids))) return;
     const requested = new Set(ids);
     const selectedIds = get().nodes.filter(node => requested.has(node.id)).map(node => node.id);
     const selected = new Set(selectedIds);
@@ -146,7 +113,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     const remove = new Set(edgeIds);
     if (!get().edges.some((e) => remove.has(e.id))) return;
     get().pushHistory();
-    set((state) => ({ edges: state.edges.filter((e) => !remove.has(e.id)) }));
+    set((state) => removeGraphItems(state, new Set(), remove));
     get().pushHistory();
   },
 
@@ -181,36 +148,25 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     get().pushHistory();
   },
 
-  toggleCollapse: (nodeId: string) => {
-    const node = get().nodes.find((n) => n.id === nodeId);
-    if (!node) return;
-    // folding moves everything below it: one step of its own
-    get().pushHistory();
-
-    // Current height is measured; the post-toggle height must be estimated
-    const oldHeight = nodeHeight(node);
-    const newHeight = node.data.isCollapsed && node.height != null
-      ? node.height
-      : estimateNodeHeight({ ...node, data: { ...node.data, isCollapsed: !node.data.isCollapsed } });
-    const delta = newHeight - oldHeight;
-
-    // Find all descendants of this node
-    const descendants = getDescendantIds(nodeId, get().edges);
-    const descSet = new Set(descendants);
-
-    set((state) => ({
-      nodes: state.nodes.map((n) => {
-        if (n.id === nodeId) {
-          return { ...n, data: { ...n.data, isCollapsed: !n.data.isCollapsed } };
-        }
-        // Shift descendants vertically by delta
-        if (descSet.has(n.id)) {
-          return { ...n, position: { ...n.position, y: n.position.y + delta } };
-        }
-        return n;
-      }),
-    }));
-    get().pushHistory();
+  toggleCollapse: (nodeId, options) => {
+    const { nodes, pushHistory } = get();
+    const node = nodes.find(n => n.id === nodeId);
+    if (!node || node.data.mindMap || (node.data.stepKind && node.data.stepKind !== 'todo')) return;
+    const { data } = node;
+    if (data.isLoading && data.pendingApprovals?.some(item => !item.answered)) return;
+    // Automatic work cards can fold without opting out of semantic zoom.
+    // At lower tiers or under a lock, only a detail override can change the view.
+    const level = data.detailLevel ?? useUiStore.getState().canvasDetail ?? 'auto';
+    const automaticWork = level === 'auto' && (options?.tier ?? 'work') === 'work';
+    const current = automaticWork ? !!data.isCollapsed : level !== 'full';
+    const collapsed = options?.collapsed ?? !current;
+    if (collapsed === current) return;
+    const next: ThoughtNode['data'] = automaticWork ? { ...data, isCollapsed: collapsed }
+      : { ...data, detailLevel: collapsed ? 'summary' : 'full' };
+    // The card owns its footprint. A fold is never a request to lay out descendants.
+    pushHistory();
+    set({ nodes: nodes.map(n => n === node ? { ...node, data: next } : n) });
+    pushHistory();
   },
 
   setEditing: (nodeId: string, editing: boolean, surface = 'canvas') => {
@@ -248,7 +204,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
       position: { x: 0, y: 0 },
       dragHandle: '.drag-handle',
       data: {
-        ...copiedNodeData(node.data, copiedAttachmentIds(node.data), copiedHighlightIds(node.data), edgeIds),
+        ...copyNodeData(node.data, edgeIds),
         isCollapsed: true,
       },
     };
@@ -262,7 +218,8 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     const { edges, nodes } = get();
     const src = nodes.find(n => n.id === sourceId), tgt = nodes.find(n => n.id === targetId);
     if (!src || !tgt || sourceId === targetId || src.connectable === false || tgt.connectable === false
-      || isFrameNode(src) || isFrameNode(tgt) || (src.data.mindMap && tgt.data.mindMap) || condenseGuard()) return;
+      || isFrameNode(src) || isFrameNode(tgt) || mindMapLinkRule(src, tgt) === 'blocked'
+      || condenseGuard()) return;
     const markId = rulerSourceHandle(sourceHandle);
     const rulerData = liveDocxRulerData(src.data);
     if (markId && resolveRulerHandle(rulerData, markId) !== markId) return;
@@ -303,7 +260,12 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
       else return;
     }
     get().pushHistory();
-    set((state) => ({ edges: [...state.edges, newEdge] }));
+    const withFiles = tgt.data.stepKind === 'todo' && src.data.stepKind === 'file' && !markId && !visual
+      ? addTodoFiles(tgt.data, src.data.attachments) : tgt.data;
+    set((state) => ({
+      edges: [...state.edges, newEdge],
+      ...(withFiles !== tgt.data && { nodes: state.nodes.map(n => n.id === targetId ? { ...n, data: withFiles } : n) }),
+    }));
     get().logEvent('connect', newEdge.id);
     get().pushHistory();
     if (visual || isMaterial(src) || isChapterRulerHandle(markId)) return;
@@ -342,7 +304,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     const fps: Record<string, string> = {};
     for (const n of nodes) {
       if (!n.data.lastContextHash || !n.data.response) continue;
-      if (['markdown', 'file', 'link', 'frame'].includes(n.data.stepKind ?? '')) continue;
+      if (['markdown', 'file', 'link', 'frame', 'todo'].includes(n.data.stepKind ?? '')) continue;
       // an archived answer feeds no context: replaying it would only cost model calls
       if (n.data.archived) continue;
       const fp = upstreamFingerprint(n.id, nodes, edges);
@@ -465,6 +427,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
           // navigating away from a failed placeholder reclaims the older answer;
           // the question mirrors its version's wording (a version is a PAIR)
           data: { ...n.data, responseIndex: newIndex, response, agentActivity: undefined, question, generationFailed: undefined,
+            ...(n.data.graphReferenceVersions && { graphReferenceIds: n.data.graphReferenceVersions[newIndex] }),
             highlights: pruneHighlights(resolvedHighlights(n.data), response, question, { ...n.data, responseIndex: newIndex }) },
         };
       }),
@@ -484,6 +447,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
         const current = n.data.responseIndex;
         const newIndex = Math.min(current > versionIndex ? current - 1 : current, newResponses.length - 1);
         const questions = n.data.questions?.filter((_, i) => i !== versionIndex);
+        const graphReferenceVersions = n.data.graphReferenceVersions?.filter((_, i) => i !== versionIndex);
         const question = questions?.[newIndex] ?? n.data.question;
         const promptVersions = n.data.promptVersions?.filter((_, i) => i !== versionIndex);
         const agentActivities = n.data.agentActivities?.filter((_, i) => i !== versionIndex);
@@ -499,11 +463,13 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
             responseIndex: newIndex,
             response: newResponses[newIndex],
             questions, question,
+            ...(graphReferenceVersions && { graphReferenceVersions, graphReferenceIds: graphReferenceVersions[newIndex] }),
             questionBubbleVersion: bubbleVersion === undefined || bubbleVersion === versionIndex ? undefined
               : bubbleVersion > versionIndex ? bubbleVersion - 1 : bubbleVersion,
             ...summariesForVersions(n.data, n.data.responses.map((_, i) => i).filter(i => i !== versionIndex)),
             generatedBy: n.data.generatedBy?.filter((_, i) => i !== versionIndex),
             reasonings: n.data.reasonings?.filter((_, i) => i !== versionIndex),
+            reasoningForwarded: n.data.reasoningForwarded?.filter((_, i) => i !== versionIndex),
             reasoningTokens: n.data.reasoningTokens?.filter((_, i) => i !== versionIndex),
             agentActivities,
             codexHistories: n.data.codexHistories?.filter((_, i) => i !== versionIndex),
@@ -569,7 +535,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
 
   setNodeAgentOptions: (nodeId, agentOptions) => {
     const node = get().nodes.find(n => n.id === nodeId);
-    if (!node || node.data.isLoading || nodeExecutionKind(node.data) === 'api') return;
+    if (!node || node.data.isLoading) return;
     if (node.data.agentOptions?.effort === agentOptions?.effort && node.data.agentOptions?.fast === agentOptions?.fast) return;
     get().pushHistory();
     set(state => ({ nodes: state.nodes.map(n => n.id === nodeId ? { ...n, data: { ...n.data, agentOptions } } : n) }));
@@ -728,8 +694,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     set((state) => {
       const remainingSelection = state.selectedNodeIds.filter(id => !removeSet.has(id));
       return {
-        nodes: state.nodes.filter((n) => !removeSet.has(n.id)),
-        edges: state.edges.filter((e) => !removeEdges.has(e.id) && !removeSet.has(e.source) && !removeSet.has(e.target)),
+        ...removeGraphItems(state, removeSet, removeEdges),
         selectedNodeId: remainingSelection.length === 1 ? remainingSelection[0] : null,
         selectedNodeIds: remainingSelection,
       };
@@ -784,43 +749,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
       ) ?? { dx: stepX, dy: stepY };
     }
 
-    const idMap = new Map(originals.map(node => [node.id, generateId()]));
-    // Older duplicated nodes may share attachment ids. Resolve local marks against their own node first.
-    const attachmentIds = new Map(originals.map(node => [node.id, copiedAttachmentIds(node.data)]));
-    const selectionAttachments = new Map([...attachmentIds.values()].flatMap(ids => [...ids]));
-    const highlightIds = new Map(originals.map(node => [node.id, copiedHighlightIds(node.data)]));
-    const edgeIds = new Map(edges.map(edge => [edge.id, `edge-${generateId()}`]));
-
-    const copies: ThoughtNode[] = originals.map((n) => ({
-      ...n,
-      id: idMap.get(n.id)!,
-      position: { x: n.position.x + offset.dx, y: n.position.y + offset.dy },
-      selected: true,
-      dragging: false,
-      resizing: false,
-      data: copiedNodeData(n.data, attachmentIds.get(n.id)!, highlightIds.get(n.id)!, edgeIds, selectionAttachments),
-    }));
-
-    // Edges INSIDE the selection are copied; edges crossing the boundary are
-    // cut — the copy has no wires to the original graph, so its stale check
-    // (lastContextHash vs. the now-empty upstream) flags it naturally.
-    const innerEdges = edges.map(e => {
-      const remapHandle = (handle: string) => remapOverviewRulerHandle(handle, attachmentIds.get(e.source)!, highlightIds.get(e.source)!);
-      return {
-        ...e,
-        id: edgeIds.get(e.id)!,
-        source: idMap.get(e.source)!,
-        target: idMap.get(e.target)!,
-        selected: false,
-        sourceHandle: e.sourceHandle && remapHandle(e.sourceHandle),
-        data: e.data && {
-          ...e.data,
-          ...(e.data.chapterHandle && { chapterHandle: remapHandle(e.data.chapterHandle) }),
-          ...(e.data.highlightHandle && { highlightHandle: remapHandle(e.data.highlightHandle) }),
-        },
-      };
-    });
-
+    const { nodes: copies, edges: innerEdges } = copyNodeGroup(originals, edges, { ...offset, selected: true });
     const newIds = copies.map((c) => c.id);
     set((state) => ({
       nodes: [...state.nodes.map((n) => (n.selected ? { ...n, selected: false } : n)), ...copies],

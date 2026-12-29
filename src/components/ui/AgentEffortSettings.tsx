@@ -2,7 +2,8 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Brain, ChevronDown, ChevronRight, RotateCcw } from 'lucide-react';
 import { fmt, useT } from '../../i18n';
 import type { agentEffortGroups } from '../../lib/model-sources';
-import { planAccountLabel } from '../../../runtime/api-model-sources.mjs';
+import { agentTarget } from '../../lib/agents/agent-runtime';
+import { joinParts, type ModelConnection } from '../../lib/model-connections';
 import { confirmDialog, useUiStore } from '../../lib/ui-store';
 import type { AgentRuntime } from '../../types';
 
@@ -49,7 +50,7 @@ function EffortControl({ runtime, provider, label, levels, inherited, value }: {
         onKeyDown={event => step(event, index)} tabIndex={level === value ? 0 : -1}
         aria-pressed={level === value} onClick={() => setLevel(level)}>{level || inherited}</button>)}
     </div>
-    <select className="agent-effort-select" data-agent-effort-select value={value} aria-label={name}
+    <select data-editor="field" className="agent-effort-select" data-agent-effort-select value={value} aria-label={name}
       disabled={!levels.length && !value} onChange={event => setLevel(event.target.value)}>
       <option value="">{inherited}</option>
       {stale && <option value={value} disabled>{value}</option>}
@@ -58,7 +59,7 @@ function EffortControl({ runtime, provider, label, levels, inherited, value }: {
   </div>;
 }
 
-function AgentEffortRow({ group }: { group: Group }) {
+function AgentEffortRow({ group, connections }: { group: Group; connections: ModelConnection[] }) {
   const t = useT();
   const { runtime, label, sources, levels } = group;
   const defaults = useUiStore(state => state.agentEffortDefaults[runtime]);
@@ -67,10 +68,17 @@ function AgentEffortRow({ group }: { group: Group }) {
   const expandable = sources.length > 1 || count > 0;
   const [expanded, setExpanded] = useState(false);
   const listId = useId();
+  const sourceName = (provider: string) => {
+    const item = connections.find(connection => connection.models.some(model => {
+      const target = agentTarget(model.id);
+      return target?.runtime === runtime && target.provider === provider;
+    }));
+    return item ? joinParts(item.name, item.origin) : label;
+  };
   const contents = <>
     <span className="agent-tile"><Brain size={18} aria-hidden="true" /></span>
     <span className="agent-copy">
-      <span className="inline-flex items-center gap-1 font-medium">{label}
+      <span className="inline-flex items-center gap-1 font-medium">{t('settingsAI.agentEffort')}
         {expandable && (expanded ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />)}
       </span>
       {expandable && <span className="text-meta text-ink-muted">{fmt(t('settingsAI.sourceCount'), { n: sources.length })}
@@ -78,7 +86,7 @@ function AgentEffortRow({ group }: { group: Group }) {
     </span>
   </>;
 
-  return <div className="agent-row" data-effort-runtime={runtime}>
+  return <div className="agent-row" data-agent-effort data-effort-runtime={runtime}>
     <div className="agent-effort-row">
       {expandable
         ? <button type="button" className="agent-effort-label" aria-expanded={expanded} aria-controls={listId}
@@ -88,8 +96,8 @@ function AgentEffortRow({ group }: { group: Group }) {
     </div>
     {expandable && expanded && <div id={listId} className="agent-sources">
       {sources.map(source => <div key={source.provider} className="agent-effort-row agent-source-row" data-effort-source={source.provider}>
-        <span className="agent-provider">{planAccountLabel(source.provider) ?? source.provider}</span>
-        <EffortControl runtime={runtime} provider={source.provider} label={label + ' · ' + (planAccountLabel(source.provider) ?? source.provider)}
+        <span className="agent-provider">{sourceName(source.provider)}</span>
+        <EffortControl runtime={runtime} provider={source.provider} label={label + ' · ' + sourceName(source.provider)}
           levels={source.levels} value={defaults?.sources[source.provider] ?? ''}
           inherited={value && source.levels.includes(value)
             ? fmt(t('settingsAI.inheritLevel'), { agent: label, level: value })
@@ -99,32 +107,22 @@ function AgentEffortRow({ group }: { group: Group }) {
   </div>;
 }
 
-export default function AgentEffortSettings({ groups }: { groups: Group[] }) {
+export default function AgentEffortSettings({ group, sources }: { group: Group; sources: ModelConnection[] }) {
   const t = useT();
-  const titleId = useId();
-  const changed = useUiStore(state => groups.some(({ runtime }) => !!state.agentEffortDefaults[runtime]));
+  const changed = useUiStore(state => !!state.agentEffortDefaults[group.runtime]);
   const reset = async () => {
     if (await confirmDialog({
       title: t('settingsAI.resetTitle'), message: t('settingsAI.resetHint'),
       confirmLabel: t('settingsAI.reset'), initialFocus: 'cancel',
-    })) useUiStore.getState().resetAgentEffortDefaults(groups.map(({ runtime }) => runtime));
+    })) useUiStore.getState().resetAgentEffortDefaults([group.runtime]);
   };
 
-  return <section aria-labelledby={titleId} data-agent-default-settings>
-    <div className="agent-group" data-agent-effort>
-      <header className="agent-group-heading">
-        <div className="agent-heading-copy">
-          <h4 id={titleId} className="text-title font-semibold">{t('settingsAI.agentEffort')}</h4>
-          <span className="text-meta text-ink-muted">{t('settingsAI.effortScope')}</span>
-        </div>
-        {changed && <button type="button" className="agent-inline-action text-ink-muted" onClick={() => void reset()} data-agent-effort-reset>
-          <RotateCcw size={15} aria-hidden="true" />{t('settingsAI.reset')}
-        </button>}
-      </header>
-      {groups.map(group => <AgentEffortRow key={group.runtime} group={group} />)}
-      {!groups.length && <p className="agent-empty text-ink-muted">{t('settingsAI.effortUnavailable')}</p>}
-    </div>
-    {groups.length > 0 && <p className="agent-effort-note text-meta text-ink-muted">{t(groups.some(group => group.levels.length)
-      ? 'settingsAI.effortHint' : 'settingsAI.effortUnavailable')}</p>}
-  </section>;
+  return <>
+    <AgentEffortRow group={group} connections={sources} />
+    {changed && <div className="agent-reset-row">
+      <button type="button" className="agent-inline-action text-meta text-ink-muted" onClick={() => void reset()} data-agent-effort-reset>
+        <RotateCcw size={14} aria-hidden />{t('settingsAI.reset')}
+      </button>
+    </div>}
+  </>;
 }

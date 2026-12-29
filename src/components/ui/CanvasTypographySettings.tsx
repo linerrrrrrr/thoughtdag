@@ -12,6 +12,8 @@ import { propertyDetailById } from '../../lib/property-detail-registry';
 import { NODE_DISPLAY_SESSION_KEY, newRuleView, restoreDisplayRoute, selectDisplayRule,
   updateRuleView, type NodeDisplayRoute, type RuleView } from '../../lib/node-display-route';
 import { useUiStore } from '../../lib/ui-store';
+import { rulerDesign } from '../../lib/ruler-design';
+import { useRulerAppearance } from '../../lib/overview-ruler-style';
 import CanvasPropertyDetail from './CanvasPropertyDetail';
 import { PropertyMeasurement, PropertySampleFields, RulePropertyFields } from './PropertySettingsFields';
 import DesignRuleOverview from './DesignRuleOverview';
@@ -63,12 +65,16 @@ export default function CanvasTypographySettings({ children }: { children?: Reac
     return () => { observer.disconnect(); stopObservingTokens(); };
   }, []);
   const document = useCanvasTypographyPreferences(state => state.document);
+  const ruler = useRulerAppearance();
+  const design = rulerDesign(ruler);
   const adapter = useMemo(() => tokens && canvasFunctionAdapter(document, {
-    width: width.value, height: height.value, tokens, pair,
-  }), [document, tokens, width.value, height.value, pair]);
+    width: width.value, height: height.value, tokens, pair, ruler,
+  }), [document, tokens, width.value, height.value, pair, ruler]);
   const context: RuleContext | null = tokens && adapter && { width: width.value, height: height.value,
-    settings: document.settings, tokens, pair, zoom: zoom / 100, resolve: adapter.resolve };
+    settings: document.settings, tokens, pair, ruler, zoom: zoom / 100, resolve: adapter.resolve };
   const entry = rule ? propertyDetailById(rule.id) : null;
+  const capability = (design.mark === 'ticks' || design.lanes !== 'shared') && !design.point && rule?.id === 'rulerHighlightThickness'
+    ? { kind: 'rule' as const } : entry?.capability;
   const axis = entry?.pairAxis;
   const coordinate = axis === 'x' ? 'nextX' : 'nextY';
   const dimensions = (['width', 'height'] as const).filter(key => rule?.inputs === 'size' || rule?.inputs === key);
@@ -97,8 +103,8 @@ export default function CanvasTypographySettings({ children }: { children?: Reac
           <ArrowLeft size={15} aria-hidden="true" />{fmt(t('canvasType.backToScene'), { scene: t(`canvasType.scene.${ruleScene(rule.family)}`) })}
         </button>
       </div>
-      {context && entry && <CanvasPropertyDetail key={rule.id} rule={rule} profile={adapter?.profiles[rule.id]}
-        capability={entry.capability.kind} sourceId={entry.capability.kind === 'derived' ? entry.capability.sourceId : undefined}
+      {context && capability && <CanvasPropertyDetail key={rule.id} rule={rule} profile={adapter?.profiles[rule.id]}
+        capability={capability.kind} sourceId={capability.kind === 'derived' ? capability.sourceId : undefined}
         document={document} context={context} onSelectRule={selectRule}
         selector={<RulePropertyFields rule={rule} onSelect={selectRule} />}
         controls={<PropertySampleFields rule={rule} view={view} context={context} onChange={changeView} />}

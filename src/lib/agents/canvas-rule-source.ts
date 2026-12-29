@@ -4,7 +4,7 @@ import type { ContextMessage } from '../api';
 
 /** A matching name alone never activates a copy, import or replacement file. */
 export function isRulesNode(project: ProjectMeta | undefined, id: string, data: ThoughtData) {
-  if (project?.agentRulesNodeId !== id || data.archived) return false;
+  if (project?.agentRulesNodeId !== id || data.archived || data.mindMap) return false;
   if (data.stepKind === 'markdown') return !project.agentRulesAttachmentId;
   const file = data.attachments?.[0];
   return data.stepKind === 'file' && !!file && !file.op && !file.opaqueFile

@@ -1,683 +1,738 @@
-// The real pointer gesture and a deterministic, isolated chat endpoint.
+// Exercise the real canvas, editor and project storage in a fresh browser profile.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
-import { PDFDocument } from 'pdf-lib';
 import { chromium } from 'playwright-core';
-import { waitForInitialCamera } from './fixtures/canvas-camera.mjs';
-import { initNodePickerFixture } from './fixtures/node-picker.mjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
-import { alignOfficeCanvas, createOfficeDocumentFixture, readCommittedOfficeDocument, seedOfficeDocument } from './fixtures/office-document-fixture.mjs';
+import { initNodePickerFixture, installNodeAgentCatalog } from './fixtures/node-picker.mjs';
+import { clickNodeAction } from './fixtures/node-header-actions.mjs';
+import { setInitialCamera, waitForInitialCamera } from './fixtures/canvas-camera.mjs';
+import { assertActionGroup, assertControlLayout } from './fixtures/control-layout.mjs';
+import { assertVisualGap, visualGap } from './fixtures/visual-spacing.mjs';
 
-const output = 'local-tests/side-chat';
-await mkdir(output, { recursive: true });
-process.env.THOUGHTDAG_DISK_STORAGE = '0';
-const server = process.env.APP_URL ? null : await createTestServer({ logLevel: 'error', server: { hmr: false, watch: null } });
-await server?.listen();
 const executablePath = process.env.CHROME_PATH ?? [
-  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium', chromium.executablePath(),
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium',
 ].find(existsSync);
-const browser = await chromium.launch({ executablePath });
-const page = await browser.newPage({ viewport: { width: 1340, height: 820 }, locale: 'zh-CN', serviceWorkers: 'block' });
-const errors = [], requests = [];
-page.setDefaultTimeout(8000);
-page.on('pageerror', e => { errors.push(e.message); console.error(e); });
-page.on('console', message => {
-  if (message.type() === 'error' && message.text().includes('same key')) errors.push(message.text());
-});
-await page.addInitScript(initNodePickerFixture);
-const answer = '叶绿素吸收光能，植物再用这些能量把水和二氧化碳转化为糖。';
-const catalog = { default: 'chat-a', models: [
-  { id: 'chat-a', name: '通用模型', provider: 'Chat' },
-  { id: 'chat-b', name: '轻量模型', provider: 'Chat' },
-  { id: 'claude/agent/run', name: 'Agent', provider: '__agent__' },
+const model = 'fixture/chat';
+const agent = 'codex/codex/shade';
+const catalog = { default: model, models: [
+  { id: model, name: 'Local fixture', provider: 'fixture', vision: false },
+  { id: agent, name: 'Agent · shade', provider: '__agent__', efforts: ['low', 'medium', 'high'], defaultEffort: 'low' },
 ] };
-await page.route('**/api/**', async route => {
-  const path = new URL(route.request().url()).pathname;
-  if (path === '/api/models' || path === '/api/runtime-providers') return route.fulfill({ json: catalog });
-  if (path !== '/api/stream') return route.fulfill({ json: {} });
-  const data = route.request().postDataJSON();
-  requests.push(data);
-  if (data.messages.at(-1).content === 'stop') return;
-  const frame = data.messages.at(-1).content === 'fail' ? { error: 'fixture error' } : { text: answer };
-  return route.fulfill({ contentType: 'text/event-stream', body: 'data: ' + JSON.stringify(frame) + '\n\ndata: [DONE]\n\n' });
-});
-
-const passage = '叶绿素吸收光能';
-const entry = page.locator('[data-side-chat-entry="toolbar"]');
-const hint = page.locator('[data-side-chat="pick"]');
-const panel = page.locator('[data-side-chat="window"]');
-const tabs = node => page.locator(`.react-flow__node[data-id="${node}"] [data-node-chats]`);
-const threads = panel.locator('[data-chat-switch]');
-const camera = async (x, y, zoom) => {
-  await page.evaluate(view => window.__rf.setViewport(view, { duration: 0 }), { x, y, zoom });
-  await page.waitForFunction(() => !document.querySelector('[data-reading-zoom-pending]'));
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+const quote = '树荫下的路面温度低了 6 °C';
+const reply = '这里测量的是地表温度。空气温度需要用另一组数据判断。';
+const calls = [], errors = [];
+process.env.THOUGHTDAG_DISK_STORAGE = '0';
+const vite = await createTestServer({ logLevel: 'error' });
+let browser, page;
+const ready = () => page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf &&
+  window.__projects?.getState().activeId && !window.__projects.getState().switching, undefined, { timeout: 60000 });
+const snapshot = async name => {
+  if (process.env.SIDE_CHAT_QA) await page.screenshot({ path: process.env.SIDE_CHAT_QA + '/' + name + '.png' });
 };
-const input = panel.locator('textarea[data-side-chat-input]');
-const options = panel.locator('[data-side-chat-options]');
-const settings = page.locator('[data-side-chat-settings]');
-const press = key => page.keyboard.press(key);
-const capture = name => page.screenshot({ path: output + '/' + name + '.png' });
-const open = async () => {
-  if (await entry.isVisible()) await entry.click();
-  else {
-    await page.locator('[data-toolbar-more]').click();
-    await page.locator('[data-side-chat-entry="menu"]').click();
+async function checkComposer(surface, label, disabled) {
+  const bar = surface.locator('.question-composer-bar');
+  const model = bar.locator('[data-model-picker-trigger]');
+  const send = bar.locator('[data-ask-submit]');
+  const agent = bar.locator('[data-node-execution-option="codex"]');
+  await page.mouse.move(0, 0);
+  assert.equal(await send.isDisabled(), disabled, label);
+  await assertActionGroup(bar, label, { count: 6, sameRow: true });
+  const painted = (a, b) => visualGap(a, b, { axis: 'x', scale: 1, minChannelDelta: 5 });
+  assertVisualGap(label + ' model to Send', await painted(model, send), 8, 1);
+  // The selected mode has a fill. The idle mode and tool buttons paint only icons.
+  if (await agent.getAttribute('aria-pressed') === 'true') {
+    assertVisualGap(label + ' Agent to model', await painted(agent, model), 8, 1);
+  } else {
+    assertVisualGap(label + ' idle Agent icon to model', await painted(agent.locator('svg').first(), model), 17, 2);
   }
-  await hint.waitFor();
-};
-const resume = async () => {
-  await open();
-  await hint.locator('[data-side-chat-resume]').click();
-  await input.waitFor();
-};
-const selectText = async (root, text) => {
-  await root.waitFor();
-  const point = await root.evaluate((element, needle) => {
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  const tools = await painted(bar.locator('.question-composer-more svg'), bar.locator('button[aria-haspopup="dialog"] svg'));
+  assertVisualGap(label + ' attachment and settings icons', tools, 23, 2);
+}
+async function select(locator, text) {
+  const r = await locator.evaluate((el, text) => {
+    // A complete line of syntax-highlighted code can span multiple tokens.
+    if (el.textContent === text) {
+      const line = document.createRange();
+      line.selectNodeContents(el);
+      const box = line.getBoundingClientRect();
+      return { x: box.left, right: box.right, y: (box.top + box.bottom) / 2 };
+    }
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
-      const node = walker.currentNode;
-      const offset = node.textContent.indexOf(needle);
-      if (offset < 0) continue;
+      const node = walker.currentNode, i = node.data.indexOf(text);
+      if (i < 0) continue;
       const range = document.createRange();
-      range.setStart(node, offset);
-      range.setEnd(node, offset + needle.length);
-      const lines = [...range.getClientRects()];
-      const { left, top, height } = lines[0];
-      const { right, top: lastTop, height: lastHeight } = lines.at(-1);
-      const y = top + height / 2;
-      const hit = document.elementFromPoint(left + 1, y);
-      return { left, right, y, endY: lastTop + lastHeight / 2, cursor: hit && getComputedStyle(hit).cursor, hit: hit?.outerHTML.slice(0, 140) };
+      range.setStart(node, i);
+      range.setEnd(node, i + text.length);
+      const box = range.getBoundingClientRect();
+      return { x: box.left, right: box.right, y: (box.top + box.bottom) / 2 };
     }
-    throw new Error('Missing passage');
+    throw new Error('Missing sentence: ' + text);
   }, text);
-  assert.equal(point.cursor, 'text', JSON.stringify(point));
-  await page.mouse.move(point.left + 1, point.y);
+  await page.mouse.move(r.x + 1, r.y);
   await page.mouse.down();
-  await page.mouse.move(point.right - 1, point.endY, { steps: 14 });
+  await page.mouse.move(r.right - 1, r.y, { steps: 9 });
   await page.mouse.up();
-  await input.waitFor();
-  assert.equal(await panel.locator('blockquote').textContent(), text);
-  assert.ok(await input.evaluate(el => el === document.activeElement));
-};
-const layout = async () => {
-  const { x, y, width, height } = await panel.boundingBox();
-  const size = page.viewportSize();
-  assert.ok(x >= 0 && y >= 0 && x + width <= size.width && y + height <= size.height);
-  assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-  assert.ok(await panel.evaluate(el => {
-    const button = el.querySelector('[data-side-chat-send]');
-    if (!button) return true;
-    const box = button.getBoundingClientRect();
-    return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
-  }), 'composer stays above canvas controls');
-};
-
+}
 try {
-  await page.goto(process.env.APP_URL || 'http://127.0.0.1:' + server.httpServer.address().port, { timeout: 60000 });
-  await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__projects?.getState().activeId, null, { timeout: 60000 });
-  await page.evaluate(() => {
-    const node = (id, x, question, response, stepKind) => ({
-      id, type: 'thought', position: { x, y: 0 }, width: 430, height: 390,
-      data: { question, stepKind, response, responses: response ? [response] : [], responseIndex: 0,
-        isCollapsed: false, isEditing: false, isLoading: false, tokenCount: 0, highlights: [], attachments: [] },
-    });
-    window.__ui.getState().setReleaseNotesOpen(false);
-    window.__ui.getState().setSelectedModel('chat-a');
-    window.__store.getState().setNodes([
-      node('qa', 0, '植物是怎样获得能量的？', '在光合作用中，叶绿素吸收光能，驱动一系列化学反应。'),
-      node('note', 720, '## 观察笔记\n\n蓝光与红光的吸收率较高。', '', 'markdown'),
-    ]);
-    window.__store.getState().setSelectedNodeId('note');
-  });
-  await waitForInitialCamera(page);
-  await page.evaluate(() => window.__rf.setViewport({ x: 100, y: 142, zoom: 1 }, { duration: 0 }));
-  const prose = page.locator('.react-flow__node[data-id="qa"] [data-highlight-turn="response"]');
-  const marks = page.locator('.react-flow__node[data-id="qa"] [data-chat-mark]');
-  await prose.waitFor();
-  const context = () => page.evaluate(async () => {
-    const { semanticSnapshot } = await window.__importLive('/src/lib/context-bundle.ts');
-    const { nodes, edges } = window.__store.getState();
-    return semanticSnapshot(nodes, edges);
-  });
-  const originalContext = await context();
-  const initial = await entry.boundingBox();
-  await open();
-  await capture('picker');
-  assert.deepEqual(await entry.boundingBox(), initial);
-  await selectText(prose, passage);
-  await layout();
-  assert.equal(await page.evaluate(() => CSS.highlights.get('side-chat')?.size), 1);
-  await marks.first().waitFor();
-  assert.equal(await marks.first().getAttribute('aria-expanded'), 'true');
-  const checkUnderline = () => marks.first().evaluate(button => {
-    const range = [...CSS.highlights.get('side-chat')][0];
-    const text = range.getBoundingClientRect(), mark = button.getBoundingClientRect();
-    const x = (text.left + text.right) / 2;
-    return Math.abs(text.left - mark.left) < 2 && Math.abs(text.right - mark.right) < 2
-      && Math.abs(text.bottom - (mark.top + mark.bottom) / 2) < 4
-      && !button.contains(document.elementFromPoint(x, text.top + text.height * .5))
-      && button.contains(document.elementFromPoint(x, mark.top + mark.height * .5));
-  });
-  assert.ok(await checkUnderline());
-  await capture('chat');
-  assert.equal(await page.evaluate(() => window.__store.getState().selectedNodeId), 'note');
-  assert.equal(requests.length, 0);
-  await input.fill('这是什么意思？');
-  await press('Enter');
-  assert.equal(await input.inputValue(), '这是什么意思？\n');
-  await input.evaluate(el => {
-    for (const key of ['Enter', 'Escape']) el.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, isComposing: true, bubbles: true }));
-  });
-  await options.click();
-  await settings.waitFor();
-  assert.equal(await settings.locator('[data-side-chat-model] option').count(), 3);
-  await settings.locator('[data-side-chat-model]').selectOption('chat-b');
-  await settings.locator('textarea').fill('用一句话解释。');
-  await capture('settings');
-  await press('Escape');
-  await input.waitFor();
-  assert.equal(await input.inputValue(), '这是什么意思？\n');
-  assert.ok((await options.innerText()).includes('通用模型'));
-  await options.click();
-  assert.equal(await settings.locator('textarea').inputValue(), '用一句话解释。');
-  await settings.locator('[data-editor-action="save"]').click();
-  assert.equal(requests.length, 0);
-  assert.equal(await page.evaluate(() => window.__ui.getState().selectedModel), 'chat-a');
-  await input.press('Control+Enter');
-  await panel.locator('[data-side-chat-answer]').waitFor();
-  assert.equal(requests.length, 1);
-  const first = requests[0];
-  assert.equal(first.model, 'chat-b');
-  assert.equal(first.explicitContextOnly, true);
-  for (const key of ['webSearch', 'scholarSearch', 'mcpTools']) assert.equal(first[key], false);
-  assert.ok(first.messages[0].content.includes('用一句话解释。'));
-  assert.deepEqual(JSON.parse(first.messages[1].content), { passage, question: '这是什么意思？' });
-  assert.equal(first.messages.length, 2);
-  await capture('answer');
-  const before = await panel.boundingBox();
-  await panel.locator('header h3').hover();
-  await page.mouse.down();
-  await page.mouse.move(before.x + 275, before.y - 60, { steps: 8 });
-  await page.mouse.up();
-  const after = await panel.boundingBox();
-  assert.ok(after.y < before.y - 45 && Math.abs(after.x - before.x) < 1);
-  const qa = page.locator('.react-flow__node[data-id="qa"]');
-  const tab = tabs('qa').first();
-  const attached = async zoom => {
-    const [nodeBox, mark, sheet] = await Promise.all([qa.boundingBox(), tab.boundingBox(), panel.boundingBox()]);
-    assert.ok(mark.x >= nodeBox.x && mark.x + mark.width <= nodeBox.x + nodeBox.width);
-    assert.ok(Math.abs(sheet.width - before.width * zoom) < 1, JSON.stringify(sheet));
-    assert.ok(Math.abs(sheet.x - nodeBox.x - nodeBox.width - 16 * zoom) < 1);
-    assert.ok(mark.y >= nodeBox.y && mark.y < nodeBox.y + nodeBox.height);
-    const body = panel.locator('blockquote');
-    const rendered = await body.evaluate(element => {
-      const range = document.createRange();
-      range.selectNodeContents(element);
-      return range.getBoundingClientRect().height;
-    });
-    return rendered;
-  };
-  const naturalType = await attached(1);
-  await camera(200, 170, 0.65);
-  assert.equal(await marks.count(), 0, 'the summary has no full-text positions');
-  assert.equal(await qa.evaluate(node => getComputedStyle(node).opacity), '1');
-  assert.ok(Math.abs((await attached(0.65)) / naturalType - 0.65) < 0.08);
-  await capture('zoom-out');
-  await page.evaluate(() => window.__ui.getState().setCanvasDetail('full'));
-  await camera(200, 170, 0.65);
-  assert.ok(await checkUnderline());
-  await page.evaluate(() => window.__ui.getState().setCanvasDetail('auto'));
-  await camera(32, 76, 1.25);
-  assert.ok(await checkUnderline());
-  assert.ok(Math.abs((await attached(1.25)) / naturalType - 1) < 0.08);
-  await capture('zoom-in');
-  await camera(100, 142, 1);
-  await attached(1);
-  const oldBox = await panel.boundingBox();
-  await camera(125, 160, 1);
-  const panned = await panel.boundingBox();
-  assert.equal(panned.x - oldBox.x, 25);
-  assert.equal(panned.y - oldBox.y, 18);
-  await camera(100, 142, 1);
-  const moveOwner = async (x, y) => {
-    await page.evaluate(({ x, y }) => {
-      const store = window.__store.getState();
-      store.setNodes(store.nodes.map(n => n.id === 'qa' ? { ...n, position: { x, y } } : n));
-    }, { x, y });
-    await page.waitForFunction(x => Math.abs(document.querySelector('[data-side-chat="window"]').getBoundingClientRect().left - x) < 1, 546 + x);
-  };
-  await moveOwner(45, 28);
-  await attached(1);
-  const moved = await panel.boundingBox();
-  assert.equal(moved.x - oldBox.x, 45);
-  assert.equal(moved.y - oldBox.y, 28);
-  await moveOwner(0, 0);
-  console.log('PASS node-relative dragging, pan, reading scale and overview tiers');
-  await input.fill('能举个例子吗？');
-  await panel.locator('[data-side-chat-send]').click();
-  await panel.locator('[data-side-chat-answer]').nth(1).waitFor();
-  assert.deepEqual(requests[1].messages.slice(2), [{ role: 'assistant', content: answer }, { role: 'user', content: '能举个例子吗？' }]);
-  await input.fill('保留草稿');
-  const outside = await page.evaluate(() => {
-    const pane = document.querySelector('.react-flow__pane');
-    for (let x = 200; x < innerWidth - 120; x += 100) {
-      if (document.elementFromPoint(x, innerHeight - 60) === pane) return { x, y: innerHeight - 60 };
+  await vite.listen();
+  browser = await chromium.launch({ executablePath, ignoreDefaultArgs: ['--hide-scrollbars'] });
+  page = await browser.newPage({ viewport: { width: 1660, height: 950 }, reducedMotion: 'reduce', locale: 'zh-CN', serviceWorkers: 'block' });
+  page.setDefaultTimeout(15000);
+  page.setDefaultNavigationTimeout(60000);
+  page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
+  await page.addInitScript(initNodePickerFixture);
+  await page.addInitScript(installNodeAgentCatalog, catalog.models);
+  const origin = 'http://127.0.0.1:' + vite.httpServer.address().port;
+  await page.routeWebSocket('**', socket => socket.close());
+  await page.route('**/__thoughtdag_storage**', route => route.abort());
+  await page.route('**/api/**', route => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.pathname === '/api/stream') {
+      calls.push(req.postDataJSON());
+      return route.fulfill({ contentType: 'text/event-stream', body: 'data: ' + JSON.stringify({ text: reply }) + '\n\ndata: [DONE]\n\n' });
     }
+    if (url.pathname === '/api/models' || url.pathname === '/api/runtime-providers') return route.fulfill({ json: catalog });
+    return route.fulfill({ json: { sessions: [], items: [], providers: [], models: [] } });
   });
-  assert.ok(outside);
-  await page.mouse.click(outside.x, outside.y);
-  await panel.waitFor({ state: 'hidden' });
-  assert.equal(await page.evaluate(() => CSS.highlights.has('side-chat')), false);
-  assert.equal(await marks.locator('[data-chat-line]').count(), 1);
-  await capture('collapsed');
-  await marks.first().click();
-  assert.equal(await input.inputValue(), '保留草稿');
-  assert.equal(await panel.locator('blockquote').textContent(), passage);
-  await press('Escape');
-  await tab.click();
-  assert.equal(await input.inputValue(), '保留草稿');
-  await input.fill('');
-  await press('Escape');
-  await resume();
-  assert.equal(await input.inputValue(), '');
-  assert.equal(await panel.locator('[data-side-chat-answer]').count(), 2);
-  assert.equal(await page.evaluate(() => window.__store.getState().nodes.length), 2);
-  assert.deepEqual(await context(), originalContext, 'side conversations do not enter downstream context');
-  assert.ok(await page.evaluate(value => !JSON.stringify(localStorage).includes(value), answer));
-  console.log('PASS selection, IME, explicit settings, isolated requests, follow-ups and drafts');
-
-  await press('Escape');
-  await open();
-  await selectText(prose, '光合作用');
-  await input.fill('另一条草稿');
-  await press('Escape');
-  assert.equal(await tabs('qa').count(), 1);
-  assert.equal(await page.locator('[data-side-chat-anchor], [data-side-chat-tab]').count(), 0);
-  await capture('node-action');
-  await tab.click();
-  assert.equal(await threads.locator('option').count(), 2);
-  assert.equal(await input.inputValue(), '另一条草稿');
-  await threads.selectOption({ index: 0 });
-  assert.equal(await input.inputValue(), '');
-  assert.equal(await panel.locator('[data-side-chat-answer]').count(), 2);
-  await threads.selectOption({ index: 1 });
-  assert.equal(await input.inputValue(), '另一条草稿');
-  await press('Escape');
-  const conversations = await page.evaluate(async () => {
-    await (await window.__importLive('/src/lib/persistence.ts')).flushPendingWrites();
-    return window.__store.getState().nodes.find(n => n.id === 'qa').data.sideChats;
+  await page.goto(origin);
+  await ready();
+  await page.evaluate(({ model, quote }) => {
+    window.__ui.getState().setSelectedModel(model);
+    window.__ui.getState().setReleaseNotesOpen(false);
+    const response = '### 正午，树下比露天凉多少？\n\n同一条街，两段步道铺着一样的砖，一段露天，一段有树荫。\n\n' +
+      quote + '。两处分别是 34 °C 和 28 °C。\n\n树冠拦截了部分阳光，路面吸收的热量也随之减少。';
+    const nodes = [{ id: 'walk', type: 'thought', dragHandle: '.drag-handle', width: 710, height: 628, position: { x: 0, y: 0 }, data: {
+      question: '正午走在树荫下，路面能比露天凉多少？', response, responses: [response], responseIndex: 0,
+      detailLevel: 'full', isCollapsed: false, isEditing: false, isLoading: false, tokenCount: 148,
+      highlights: [], highlightMode: 'off', attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [], roleMode: 'inherit',
+    } }];
+    window.__store.setState({ nodes, edges: [], selectedNodeId: null, selectedNodeIds: [], history: [{ nodes, edges: [] }], historyIndex: 0 });
+  }, { model, quote });
+  const owner = page.locator('.react-flow__node[data-id="walk"]');
+  const ask = page.locator('[data-canvas-ask]'), resume = owner.locator('[data-flow-resume]');
+  const tip = page.locator('[data-side-ask]'), picking = page.locator('[data-side-pick]');
+  const answer = owner.locator('[data-conversation-answer]');
+  const popup = owner.locator('[data-side-placement="passage"]'), dock = owner.locator('[data-side-placement="left"]');
+  const rail = owner.locator('.side-chat-rail'), switches = rail.locator('[data-open-side]');
+  const grip = dock.locator('[data-side-width]');
+  const camera = { x: 545, y: 131, zoom: 1 };
+  const branches = () => page.evaluate(() => window.__store.getState().edges
+    .filter(edge => edge.data?.sideDock === 'root').map(edge => [edge.source, edge.target]));
+  const entrySettings = () => page.evaluate(() => {
+    const { askInToolbar, askOnSelection } = window.__ui.getState();
+    return [askInToolbar, askOnSelection];
   });
-  assert.equal(conversations[0].turns.length, 2);
-  assert.equal(conversations[0].passage, passage);
-  assert.ok(!JSON.stringify(conversations).includes('另一条草稿'));
-  await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
-  await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf, null, { timeout: 60000 });
-  await waitForInitialCamera(page);
-  await camera(100, 142, 1);
-  assert.deepEqual(await page.evaluate(() => window.__store.getState().nodes.find(n => n.id === 'qa').data.sideChats), conversations);
-  assert.equal(await marks.count(), 2);
-  const positions = await marks.evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().left));
-  assert.ok(positions[0] + 16 < positions[1]);
-  await marks.last().click();
-  assert.equal(await page.evaluate(() => [...CSS.highlights.get('side-chat')][0].toString()), passage);
-  await threads.selectOption({ index: 1 });
-  assert.equal(await page.evaluate(() => [...CSS.highlights.get('side-chat')][0].toString()), '光合作用');
-  await threads.selectOption({ index: 0 });
-  assert.equal(await panel.locator('[data-side-chat-answer]').count(), 2);
-  assert.equal(await panel.locator('blockquote').textContent(), passage);
-  assert.equal(requests.length, 2);
-  await press('Escape');
-  await page.evaluate(() => window.__store.getState().deleteNode('qa'));
-  await tabs('qa').first().waitFor({ state: 'detached' });
-  await page.evaluate(() => window.__store.getState().undo());
-  await tab.waitFor({ state: 'visible' });
-  assert.equal(await tabs('qa').count(), 1);
-  // Restoring the second node starts the app's normal camera recenter.
-  await waitForInitialCamera(page);
-  await camera(100, 142, 1);
-  await tab.click();
-  assert.equal(await panel.locator('[data-side-chat-answer]').count(), 2);
-  console.log('PASS multiple attached threads, isolated drafts and full reload with saved answers');
-
-  await input.fill('fail');
-  await input.press('Control+Enter');
-  await panel.locator('[role="alert"]').waitFor();
-  assert.equal(await input.inputValue(), 'fail');
-  await input.fill('stop');
-  await input.press('Control+Enter');
-  await panel.locator('[data-side-chat-stop]').click();
-  assert.equal(await input.inputValue(), 'stop');
-  await entry.click();
-  await panel.waitFor({ state: 'hidden' });
-  await open();
-  await page.locator('[data-chat-entry]').click();
-  await page.locator('[data-canvas-chat]').waitFor();
-  await hint.waitFor({ state: 'hidden' });
-  assert.equal(await entry.getAttribute('aria-expanded'), 'false');
-  await page.locator('[data-settings-entry]').click();
-  await page.locator('[data-settings-section="sideChat"]').click();
-  await settings.waitFor();
-  assert.equal(await settings.locator('textarea').inputValue(), '用一句话解释。');
-  await capture('workspace-settings');
-  await settings.locator('[data-side-chat-history]').selectOption('0');
-  await settings.locator('[data-editor-action="save"]').click();
-  await press('Escape');
-
-  await open();
-  await selectText(page.locator('[data-id="note"] .material-preview'), '红光');
-  assert.equal(await page.locator('[data-markdown-editor]').count(), 0);
-  assert.equal(await input.inputValue(), '');
-  await input.fill('为何？');
-  await input.press('Control+Enter');
-  await panel.locator('[data-side-chat-answer]').waitFor();
-  await input.fill('再说一次');
-  await input.press('Control+Enter');
-  await panel.locator('[data-side-chat-answer]').nth(1).waitFor();
-  assert.equal(requests.at(-1).messages.length, 2);
-  await panel.getByRole('button', { name: '重新选文，开始新聊天' }).click();
-  await hint.waitFor();
-  await hint.locator('[data-side-chat-resume]').click();
-  await input.waitFor();
-  await page.setViewportSize({ width: 370, height: 560 });
-  await page.evaluate(async () => {
-    (await window.__importLive('/src/i18n/index.ts')).useI18n.getState().setLang('en');
-    (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark');
-  });
-  await panel.getByText('Side chat', { exact: true }).waitFor();
-  await layout();
-  await capture('narrow');
-  await press('Escape');
-  await resume();
-  await options.click();
-  await layout();
-  await capture('narrow-settings');
-  await press('Escape');
-  const trash = panel.getByRole('button', { name: 'Delete this chat' });
-  await trash.click();
-  const confirmDelete = page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true });
-  await confirmDelete.waitFor();
-  assert.ok(await confirmDelete.evaluate(el => document.activeElement === el));
-  await press('Escape');
-  assert.equal(await tabs('note').count(), 1);
-  await trash.click();
-  await confirmDelete.click();
-  await panel.waitFor({ state: 'hidden' });
-  assert.equal(await tabs('note').count(), 0);
-  await page.evaluate(() => window.__store.getState().undo());
-  await tabs('note').waitFor({ state: 'attached' });
-  await page.evaluate(() => window.__store.getState().redo());
-  await tabs('note').waitFor({ state: 'detached' });
-  await open();
-  assert.equal(await hint.locator('[data-side-chat-resume]').count(), 0);
-  await press('Escape');
-  assert.ok(await page.locator('[data-toolbar-more]').evaluate(el => document.activeElement === el));
-  console.log('PASS stop, failure, workspace settings, Markdown, history limit, overflow and clear');
-
-  const count = requests.length;
-  await page.setViewportSize({ width: 1340, height: 820 });
-  await page.evaluate(() => {
-    const ui = window.__ui.getState();
-    ui.setPanelOpen(true, 'qa');
-  });
-  const detail = page.locator('[data-focus-panel]');
-  await detail.locator('[data-highlighter-toggle]').click();
-  await open();
-  await selectText(detail.locator('[data-highlight-turn="question"]'), '能量');
-  await detail.locator('[data-chat-mark][aria-expanded="true"]').waitFor();
-  assert.ok(await detail.locator('[data-chat-mark][aria-expanded="true"]').isDisabled());
-  assert.equal(await page.evaluate(() => window.__store.getState().nodes[0].data.highlights.length), 0);
-  await press('Escape');
-  await panel.waitFor({ state: 'hidden' });
-  assert.ok(await detail.isVisible());
-  await press('Escape');
-  await page.evaluate(() => {
-    const ui = window.__ui.getState();
-    ui.setPanelOpen(false);
-    ui.setReaderMode('full');
-    ui.setReaderNodeId('note');
-  });
-  const reader = page.locator('[data-material-reader]');
-  await reader.locator('[data-side-chat-entry="reader"]').click();
-  await hint.waitFor();
-  await selectText(reader.locator('[data-reader-highlight-content]').first(), '蓝光');
-  await reader.locator('[data-chat-mark][aria-expanded="true"]').waitFor();
-  assert.equal(await page.locator('[data-reader-askbar], [data-reader-markdown-editor]').count(), 0);
-  await press('Escape');
-  assert.ok(await reader.isVisible());
-  await reader.locator('[data-material-reader-close]').click();
-  console.log('PASS focus panel, pen isolation, full reader, layered Escape');
-
-  await page.evaluate(() => {
-    const node = window.__store.getState().nodes.find(node => node.id === 'note');
-    const data = { ...node.data, stepKind: 'link', linkTitle: 'Field notes',
-      linkSnapshotHtml: '<html><body><p>Light powers photosynthesis.</p></body></html>' };
-    window.__store.getState().setNodes([{ ...node, id: 'snapshot', data, position: { x: 0, y: 0 } }]);
-  });
-  await waitForInitialCamera(page);
-  await page.evaluate(() => window.__rf.setViewport({ x: 130, y: 150, zoom: 1.3 }, { duration: 0 }));
-  const frame = page.locator('iframe[data-html-material][data-html-loaded]').first();
-  await frame.waitFor();
-  await open();
-  const coords = await frame.evaluate(el => {
-    const doc = el.contentDocument;
-    const r = doc.createRange();
-    r.selectNodeContents(doc.querySelector('p'));
-    const line = r.getBoundingClientRect(), box = el.getBoundingClientRect(), k = box.width / el.offsetWidth;
-    return { x: box.left + (line.left + 1) * k, y: box.top + (line.top + 0.5 * line.height) * k, end: box.left + (line.right - 1) * k };
-  });
-  const mouse = await page.context().newCDPSession(page);
-  const move = (type, x, buttons) => mouse.send('Input.dispatchMouseEvent', { type, x, y: coords.y, button: 'left', buttons, clickCount: 1 });
-  await move('mouseMoved', coords.x, 0);
-  await move('mousePressed', coords.x, 1);
-  for (let i = 1; i <= 10; i++) await move('mouseMoved', coords.x + i * (coords.end - coords.x) / 10, 1);
-  await move('mouseReleased', coords.end, 0);
-  await input.waitFor();
-  assert.equal(await panel.locator('blockquote').textContent(), 'Light powers photosynthesis.');
-  assert.equal(await frame.evaluate(el => el.contentWindow.CSS.highlights.get('side-chat')?.size), 1);
-  await layout();
-  assert.equal(requests.length, count);
-  console.log('PASS original HTML passage at 130% zoom, no automatic generation');
-  await press('Escape');
-  const pdf = await PDFDocument.create();
-  pdf.addPage([440, 540]).drawText('The visible spectrum', { x: 24, y: 475, size: 16 });
-  const bytes = await pdf.saveAsBase64();
-  await page.evaluate(content => {
-    const data = { stepKind: 'file', question: '', response: '', responses: [], responseIndex: 0, tokenCount: 0,
-      highlights: [], detailLevel: 'full', attachments: [{ id: 'pdf', name: 'Lab.pdf', type: 'application/pdf',
-        content, size: content.length, numPages: 1, pdfAnnotations: [{ id: 'note', kind: 'highlight',
-          page: 1, rects: [[.06, .095, .15, .029]], text: 'The visible', comment: 'Saved annotation' }] }] };
-    window.__store.getState().setNodes([{ id: 'document', type: 'thought', position: { x: 0, y: 0 }, width: 500, height: 560, data }]);
-    window.__rf.setViewport({ x: 130, y: 140, zoom: 1 }, { duration: 0 });
-  }, bytes);
-  const glyphs = page.locator('.tdag-textlayer span').first();
-  await glyphs.waitFor({ timeout: 15000 });
-  await open();
-  await selectText(glyphs, 'visible');
-  const pdfMark = page.locator('[data-id="document"] [data-chat-page]');
-  await pdfMark.waitFor();
-  await capture('pdf-mark');
-  await press('Escape');
-  await pdfMark.click();
-  assert.equal(await panel.locator('blockquote').textContent(), 'visible');
-  await press('Escape');
-  await page.evaluate(() => {
-    const store = window.__store.getState();
-    const [node] = store.nodes;
-    store.setNodes([node, { id: 'thread', type: 'thought', position: { x: 650, y: 40 }, width: 420,
-      data: { question: 'What is light?', response: 'An answer', responses: ['An answer'], responseIndex: 0, tokenCount: 0,
-        highlights: [], attachments: [], anchor: { page: 1, attId: 'pdf', rects: [[.09, .095, .16, .029]] } } }]);
-    window.__ui.getState().setReaderNodeId('document');
-  });
-  const pageChat = reader.locator('[data-chat-page]');
-  const pdfComment = reader.locator('[data-pdf-comment-pin="note"]');
-  const pdfThread = reader.locator('[data-anchor-bubble="thread"]');
-  for (const control of [pageChat, pdfComment, pdfThread]) {
-    await control.waitFor();
-    assert.ok(await control.evaluate(el => {
-      const b = el.getBoundingClientRect();
-      return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
-    }));
+  async function checkEntries(toolbar, selection) {
+    assert.deepEqual(await entrySettings(), [toolbar, selection]);
+    assert.equal(await page.locator('[data-flow-ask]').count(), 0, 'No repeated ask button in node footers');
+    assert.equal(await ask.count(), toolbar ? 1 : 0);
+    if (!toolbar) return;
+    await page.locator('[data-content-palette] [data-canvas-ask]').waitFor();
+    assert.equal(await ask.getAttribute('aria-pressed'), 'false');
   }
-  await capture('pdf-tools');
-  const pdfScroll = reader.locator('[data-reader-body]');
-  const oldY = (await pageChat.boundingBox()).y;
-  await pdfScroll.evaluate(body => { body.scrollTop = 65; });
-  await page.waitForFunction(oldY => {
-    const mark = document.querySelector('[data-material-reader] [data-chat-page]');
-    return mark && mark.getBoundingClientRect().y < oldY - 35;
-  }, oldY);
-  await pdfScroll.evaluate(body => { body.scrollTop = body.scrollHeight; });
-  await pageChat.waitFor({ state: 'hidden' });
-  await pdfScroll.evaluate(body => { body.scrollTop = 0; });
-  await pageChat.waitFor();
-  await reader.locator('[data-pdf-mode="highlight"]').click();
-  await pageChat.waitFor({ state: 'hidden' });
-  await reader.locator('[data-pdf-mode="read"]').click();
-  await pageChat.click();
-  assert.equal(await panel.locator('blockquote').textContent(), 'visible');
-  assert.equal(await reader.locator('[data-pdf-comment-editor], [data-reader-rail]').count(), 0);
-  await pdfScroll.evaluate(body => { body.scrollTop = body.scrollHeight; });
-  await pageChat.waitFor({ state: 'hidden' });
-  await panel.locator('[data-chat-locate]').click();
-  await pageChat.waitFor();
-  await press('Escape');
-  await pdfComment.click();
-  await reader.locator('[data-pdf-comment-editor]').waitFor();
-  await press('Escape');
-  await pdfThread.click();
-  await reader.locator('[data-reader-rail]').waitFor();
-  assert.equal(await panel.count(), 0);
-  await reader.locator('[data-material-reader-close]').click();
-  console.log('PASS original PDF chat, saved comment and canvas thread have separate targets');
-
-  // Exercise the actual read-only DOCX host, with a deterministic conversion service.
-  const docx = await createOfficeDocumentFixture('The visible spectrum');
-  const revision = 'a'.repeat(64);
-  const officeCalls = [];
-  await page.route('**/api/office/sessions**', async route => {
-    const req = route.request();
-    const url = new URL(req.url());
-    const headers = { 'Access-Control-Allow-Origin': new URL(page.url()).origin, 'Access-Control-Allow-Headers': 'content-type,x-thoughtdag-office,authorization',
-      'Access-Control-Allow-Methods': 'POST,GET,OPTIONS', 'Access-Control-Expose-Headers': 'x-document-revision' };
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-    if (url.pathname.endsWith('/preview')) return route.fulfill({ headers: { ...headers, 'x-document-revision': revision },
-      contentType: 'application/pdf', body: Buffer.from(bytes, 'base64') });
-    const body = req.postDataJSON();
-    officeCalls.push(body.mode);
-    return route.fulfill({ headers, json: { id: 'chat-preview', clientToken: 'preview', apiUrl: '', config: {
-      documentType: 'word', document: { key: 'chat', fileType: 'docx', title: body.name, url: '' },
-      editorConfig: { mode: 'view' }, token: '' }, baseRevision: revision, draftRevision: revision, recoveredDraft: false } });
-  });
-  await seedOfficeDocument(page, docx);
+  async function setEntries(toolbar, selection) {
+    const current = await entrySettings();
+    await page.locator('[data-settings-entry]').click();
+    const settings = page.locator('[data-settings-panel]');
+    await settings.locator('[data-settings-section="general"]').click();
+    const fields = ['[data-ask-in-toolbar]', '[data-ask-on-selection]'].map(selector =>
+      settings.locator('button[role="switch"]' + selector));
+    const readFields = () => Promise.all(fields.map(field => field.getAttribute('aria-checked')));
+    assert.deepEqual(await readFields(), current.map(String));
+    for (const [i, value] of [toolbar, selection].entries()) {
+      if (current[i] === value) continue;
+      await fields[i].click();
+      current[i] = value;
+      assert.deepEqual(await readFields(), current.map(String), 'Each switch changes only its own entry');
+    }
+    await page.keyboard.press('Escape');
+    await settings.waitFor({ state: 'detached' });
+    await checkEntries(toolbar, selection);
+  }
+  async function checkPicking(active) {
+    await picking.waitFor({ state: active ? 'visible' : 'detached' });
+    assert.equal(await ask.getAttribute('aria-pressed'), String(active));
+    assert.equal(await tip.count(), 0, 'The one-shot tool never adds a second prompt');
+  }
+  await resume.waitFor();
+  await setInitialCamera(page, camera);
+  await checkEntries(true, true);
+  await select(answer, quote);
+  await tip.waitFor();
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), quote);
+  assert.deepEqual(await branches(), [], 'Selection alone must not create a branch');
+  assert.equal(await popup.count(), 0);
+  await page.keyboard.press('Escape');
+  await tip.waitFor({ state: 'detached' });
+  await page.mouse.click(1400, 250);
+  const pen = owner.locator('[data-highlighter-toggle]');
+  await pen.click();
+  assert.equal(await pen.getAttribute('aria-pressed'), 'true');
+  await ask.click();
+  await checkPicking(true);
+  assert.equal(await pen.getAttribute('aria-pressed'), 'false', 'The pen and passage tool cannot both claim a drag');
+  await page.keyboard.press('Escape');
+  await checkPicking(false);
+  assert.deepEqual(await branches(), []);
+  assert.equal(await resume.locator('b').count(), 0);
+  await ask.click();
+  await select(answer, quote);
+  await popup.waitFor();
+  await checkPicking(false);
+  assert.ok((await popup.innerText()).includes(quote), 'The original passage must be visible');
+  await checkComposer(popup, 'Passage composer', true);
+  await snapshot('passage');
+  const question = '树下的空气也低了 6 °C 吗？';
+  await popup.locator('textarea').fill(question);
+  const firstBranch = await popup.getAttribute('data-branch');
+  await page.keyboard.press('Escape');
+  await popup.waitFor({ state: 'detached' });
+  await select(answer, quote);
+  await tip.waitFor();
+  await ask.click();
+  assert.equal(await popup.getAttribute('data-branch'), firstBranch, 'The toolbar can use an existing selection');
+  await checkPicking(false);
+  await page.keyboard.press('Escape');
+  await popup.waitFor({ state: 'detached' });
+  await select(answer, quote);
+  await tip.click();
+  assert.equal(await popup.getAttribute('data-branch'), firstBranch);
+  assert.deepEqual(await branches(), [['walk', firstBranch]], 'The same quote reopens the existing branch');
+  assert.equal(await popup.locator('textarea').inputValue(), question);
+  assert.equal(calls.length, 0);
+  console.log('PASS default toolbar, native selection, layered cancellation and draft reuse');
+  await popup.locator('[data-chat-dock]').click();
+  await dock.waitFor();
+  assert.equal(await dock.locator('textarea').inputValue(), question);
+  assert.equal(calls.length, 0);
+  const branch = await dock.getAttribute('data-branch');
+  const geometry = async (width, zoom = 1) => {
+    const [a, b] = await Promise.all([owner.boundingBox(), dock.boundingBox()]);
+    assert.ok(Math.abs(b.width - width * zoom) < 1, JSON.stringify({ width, zoom, a, b }));
+    assert.ok(Math.abs(b.height - a.height) < 1 && Math.abs(b.y - a.y) < 1);
+    const gap = (a.x - b.x - b.width) / zoom;
+    assert.ok(Math.abs(gap - 8) < 1 || Math.abs(gap - 14) < 1, 'Unexpected clearance: ' + gap);
+  };
+  await geometry(320);
+  await checkComposer(dock, 'Draft in dock', false);
+  for (let i = 0; i < 5; i++) await grip.press('Shift+ArrowRight');
+  await geometry(270);
+  await checkComposer(dock, 'Narrow dock with model text', false);
+  await grip.press('Shift+ArrowRight');
+  await grip.press('Shift+ArrowRight');
+  await geometry(256);
+  await checkComposer(dock, 'Minimum dock width', false);
+  // Squeeze the bar past the last width that fits six full-size targets.
+  const compactBar = dock.locator('.question-composer-bar');
+  await compactBar.evaluate(el => { el.style.inlineSize = '217px'; });
+  await assertActionGroup(compactBar, 'Overflow tools', { count: 3, sameRow: true });
+  await compactBar.locator('.question-composer-more').click();
+  const overflowPicker = page.locator('[data-question-tools-popup] [data-node-execution-picker]');
+  await overflowPicker.waitFor();
+  await assertActionGroup(overflowPicker, 'Overflow model picker', { count: 3, sameRow: true });
+  await page.keyboard.press('Escape');
+  await overflowPicker.waitFor({ state: 'detached' });
+  await compactBar.evaluate(el => { el.style.removeProperty('inline-size'); });
+  await grip.press('Home');
+  await geometry(320);
+  const checkQuoteInset = async () => {
+    const gap = await visualGap(dock.locator('.side-chat-head'), dock.locator('[data-highlight-branch-for]'),
+      { scale: 1, firstTrack: true });
+    assertVisualGap('Dock header to quote', gap, 12, 1);
+    console.log('PASS dock header to quote: ' + gap.gap + 'px');
+  };
+  await checkQuoteInset();
+  console.log('PASS native selection, cancel, quote, undelivered draft and docking');
+  async function checkBounds(surface, label, source = owner) {
+    const [box, canvas, card] = await Promise.all([surface.boundingBox(), page.locator('.react-flow').boundingBox(), source.boundingBox()]);
+    if (await surface.getAttribute('data-side-placement') === 'left') {
+      const top = Math.max(card.y, canvas.y);
+      const bottom = Math.min(card.y + card.height, canvas.y + canvas.height);
+      const zoom = card.height / await source.evaluate(el => el.offsetHeight);
+      const minimum = Math.min(card.height, 240 * zoom);
+      const end = box.y + box.height;
+      const detail = label + ' ' + JSON.stringify({ box, card, top, bottom, minimum });
+      assert.ok(box.y >= card.y - 1 && end <= card.y + card.height + 1, 'Outside owner: ' + detail);
+      if (bottom - top >= minimum) {
+        assert.ok(Math.abs(box.y - top) < 1 && Math.abs(end - bottom) < 1, 'Must fill intersection: ' + detail);
+      } else {
+        assert.ok(Math.abs(box.height - minimum) < 1 && box.y <= top + 1 && end >= bottom - 1, 'Lost minimum: ' + detail);
+        if (card.y >= canvas.y) assert.ok(Math.abs(box.y - card.y) < 1, 'Unpinned top: ' + detail);
+        if (card.y + card.height <= canvas.y + canvas.height) assert.ok(Math.abs(end - bottom) < 1, 'Unpinned bottom: ' + detail);
+      }
+      const switches = source.locator('.side-chat-rail');
+      const strip = await switches.boundingBox();
+      assert.ok(Math.abs(strip.y - box.y) < 1 && strip.y + strip.height <= end + 1, label + ' misaligned rail');
+      if (box.y < canvas.y - 1 || end > canvas.y + canvas.height + 1 || box.height / zoom < 218) return;
+      await assertControlLayout(switches, label + ' switches', { required: ['[data-open-side]', '[data-flow-fold]'] });
+    } else {
+      assert.ok(box.y >= canvas.y - 1 && box.y + box.height <= canvas.y + canvas.height + 1 && box.height >= 200, label);
+    }
+    await assertControlLayout(surface, label, {
+      selector: '.side-chat-head button, textarea, [data-ask-submit]', required: ['[data-chat-hide]', 'textarea', '[data-ask-submit]'],
+    });
+  }
+  // Cross the minimum from both directions, without moving the camera to reveal the dock.
+  const originalHeight = await owner.evaluate(el => el.offsetHeight);
+  const above = 100 - originalHeight;
+  const viewport = page.viewportSize();
+  for (const [y, zoom] of [[-70, 1], [580, 1], [above, 1], [840, 1], [above * .8, .8], [810, 1.5],
+    [240 - originalHeight, 1], [viewport.height - 240, 1]]) {
+    await setInitialCamera(page, { x: 630, y, zoom });
+    await checkBounds(dock, 'Partial owner at ' + y);
+    assert.ok(Math.abs((await owner.boundingBox()).y - y) < 1, 'The viewport must stay where the user left it');
+    if (y === -70 || y === 580) await snapshot(y < 0 ? 'upper-edge' : 'lower-edge');
+    if (y === above || y === 840) {
+      const selector = y === above ? '[data-ask-submit]' : '[data-chat-hide]';
+      await assertControlLayout(dock, 'Visible end of overflowing dock', { selector });
+      await snapshot(y === above ? 'overflow-top' : 'overflow-bottom');
+    }
+    if (y === 240 - originalHeight) {
+      await dock.locator('textarea').fill((question + '\n').repeat(5));
+      await checkBounds(dock, 'Multiline draft at minimum height');
+      const composer = dock.locator('[data-side-composer]');
+      await composer.evaluate(el => window.__store.getState().addAttachment(el.dataset.sideComposer, {
+        id: 'height-sample', name: 'sample.txt', type: 'text/plain', size: 4, content: 'test',
+      }));
+      await composer.locator('[data-attachment-remove]').waitFor();
+      await checkBounds(dock, 'Attachment and multiline draft at minimum height');
+      const space = await dock.evaluate(el => {
+        const field = el.querySelector('textarea');
+        const log = el.querySelector('.branch-log');
+        const style = getComputedStyle(log);
+        return {
+          input: field.clientHeight, line: parseFloat(getComputedStyle(field).lineHeight),
+          messages: log.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+        };
+      });
+      console.log('Minimum dock with attachment', space);
+      assert.ok(space.input >= space.line - 1 && space.messages >= 2 * space.line - 1, JSON.stringify(space));
+      await snapshot('minimum-height-attachment');
+      await composer.locator('[data-attachment-remove]').click();
+      await dock.locator('textarea').fill(question);
+    }
+  }
+  // Pan through the threshold in one gesture, then retrace the same pixels.
+  // While crossing the canvas edge the dock keeps the height it had at exit.
+  for (const direction of [-1, 1]) {
+    const y = direction < 0 ? 250 - originalHeight : viewport.height - 250;
+    await setInitialCamera(page, { ...camera, y });
+    await page.mouse.move(160, 450);
+    await page.mouse.down({ button: 'middle' });
+    for (const visible of [242, 241, 240, 239, 238, 100, 1, 100, 238, 239, 240, 241, 242, 250]) {
+      const dy = direction * (250 - visible);
+      await page.mouse.move(160, 450 + dy);
+      const [card, panel] = await Promise.all([owner.boundingBox(), dock.boundingBox()]);
+      assert.ok(Math.abs(card.y - y - dy) < 1, 'The actual canvas must follow the drag');
+      const message = JSON.stringify({ direction, visible, panel, card });
+      assert.ok(Math.abs(panel.height - Math.max(240, visible)) < 1, 'Height jumped: ' + message);
+      const pinned = direction < 0 ? panel.y + panel.height - card.y - card.height : panel.y - card.y;
+      assert.ok(Math.abs(pinned) < 1, 'Dock slipped off its owner: ' + message);
+    }
+    await page.mouse.up({ button: 'middle' });
+  }
+  console.log('PASS continuous pan across both edges retains the exit height until the visible span grows again');
+  for (const y of [-originalHeight, viewport.height]) {
+    await setInitialCamera(page, { ...camera, y });
+    await dock.waitFor({ state: 'hidden' });
+    await rail.waitFor({ state: 'hidden' });
+    await setInitialCamera(page, camera);
+    await dock.waitFor();
+    assert.equal(await dock.locator('textarea').inputValue(), question);
+  }
+  await page.setViewportSize({ ...viewport, height: 520 });
+  await setInitialCamera(page, { x: 825, y: -65, zoom: 1.5 });
+  const tall = await owner.boundingBox();
+  assert.ok(tall.y < 0 && tall.y + tall.height > 520);
+  await checkBounds(dock, 'Owner spans both canvas edges');
+  await setInitialCamera(page, { ...camera, x: 630, y: -70 });
+  await page.setViewportSize({ ...viewport, height: 310 });
   await waitForInitialCamera(page);
-  await alignOfficeCanvas(page);
-  const docxSource = page.locator('[data-office-preview] .tdag-textlayer span').first();
-  await docxSource.waitFor({ timeout: 20000 });
-  await open();
-  await selectText(docxSource, 'visible');
-  await press('Escape');
-  const docxMark = page.locator('[data-id="office-node"] [data-chat-page]');
-  await docxMark.waitFor();
-  await capture('docx-mark');
-  await docxMark.click();
-  assert.equal(await panel.locator('blockquote').textContent(), 'visible');
-  await press('Escape');
-  assert.equal(await page.locator('[data-office-host] [data-chat-mark], [data-office-ready="true"]').count(), 0);
-  assert.deepEqual(officeCalls, ['view']);
-  assert.deepEqual(await readCommittedOfficeDocument(page), docx);
-  assert.equal(requests.length, count);
-  console.log('PASS DOCX reading projection reopens the question without starting an editor or changing the file');
-
-  await page.evaluate(() => {
-    const response = 'First example.\n\n[Second example.](https://example.org/)';
-    const data = { question: 'Another example.', response, responses: [response], responseIndex: 0, detailLevel: 'full',
-      tokenCount: 0, highlights: [], attachments: [], isCollapsed: false, isEditing: false, isLoading: false };
-    window.__store.getState().setNodes([{ id: 'repeated', type: 'thought', position: { x: 0, y: 0 }, width: 460, data }]);
+  await checkBounds(dock, 'Short canvas');
+  await snapshot('short-canvas');
+  await page.setViewportSize({ ...viewport, height: 200 });
+  await setInitialCamera(page, { ...camera, x: 630, y: -100 });
+  await checkBounds(dock, 'Canvas shorter than minimum');
+  assert.ok(Math.abs((await dock.boundingBox()).y + 20) < 1, 'Split the 40px overflow across both edges');
+  await page.setViewportSize(viewport);
+  await setInitialCamera(page, camera);
+  for (const height of [250, 210, originalHeight]) {
+    await page.evaluate(height => {
+      const s = window.__store.getState();
+      s.setNodes(s.nodes.map(n => n.id === 'walk' ? { ...n, height } : n));
+    }, height);
+    await page.waitForFunction(h => document.querySelector('.react-flow__node[data-id="walk"]').offsetHeight === h, height);
+    await checkBounds(dock, 'Resized owner at ' + height);
+  }
+  await geometry(320);
+  await dock.locator('[data-chat-dock]').click();
+  for (const y of [above, 840]) {
+    await setInitialCamera(page, { ...camera, y });
+    await checkBounds(popup, 'Passage window at ' + y);
+  }
+  await setInitialCamera(page, camera);
+  await popup.locator('[data-chat-dock]').click();
+  await geometry(320);
+  assert.equal(await dock.locator('textarea').inputValue(), question);
+  assert.equal(calls.length, 0);
+  console.log('PASS dock fills the intersection down to 240, follows either edge, and preserves the draft under pan, zoom and resize');
+  await dock.locator('textarea').press('Enter');
+  await dock.locator('[data-side-answer]').getByText(reply).waitFor();
+  await dock.locator('textarea').waitFor();
+  assert.equal(calls.length, 1);
+  assert.ok(JSON.stringify(calls[0]).includes(quote) && JSON.stringify(calls[0]).includes(question));
+  await checkComposer(dock, 'Empty follow-up', true);
+  await snapshot('docked');
+  await select(dock.locator('[data-side-answer]'), '地表温度');
+  await tip.waitFor();
+  const tipOffset = await tip.evaluate(button => {
+    const ink = getSelection().getRangeAt(0).getBoundingClientRect();
+    return button.getBoundingClientRect().top - ink.bottom;
   });
+  assert.ok(tipOffset > 0 && tipOffset < 10, 'The action stays next to the selected text: ' + tipOffset);
+  await tip.click();
+  await popup.locator('textarea').fill('新问题草稿');
+  await popup.locator('[data-chat-dock]').click();
+  await popup.waitFor({ state: 'detached' });
+  assert.equal(await switches.count(), 2);
+  assert.equal(await dock.locator('textarea').inputValue(), '新问题草稿');
+  await switches.first().click();
+  assert.equal(await dock.getAttribute('data-branch'), branch);
+  await page.evaluate(async () => (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark'));
+  await checkQuoteInset();
+  await snapshot('dark-switches');
+  await page.evaluate(async () => (await window.__importLive('/src/i18n/index.ts')).useI18n.getState().setLang('en'));
+  await setInitialCamera(page, { ...camera, x: 630, y: 320 - originalHeight });
+  await checkBounds(dock, 'Dock after switching language and theme');
+  await checkComposer(dock, 'Dark English follow-up', true);
+  const log = dock.locator('.branch-log');
+  await page.waitForFunction(() => {
+    const el = document.querySelector('[data-side-placement="left"] .branch-log');
+    return el && el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+  });
+  await snapshot('upper-edge-dark-en');
+  await log.evaluate(el => { el.scrollTop = 0; });
+  await setInitialCamera(page, { ...camera, x: 630, y: 350 - originalHeight });
+  assert.equal(await log.evaluate(el => el.scrollTop), 0, 'Keep the reading position when browsing earlier messages');
+  await setInitialCamera(page, camera);
+  await page.evaluate(async () => (await window.__importLive('/src/i18n/index.ts')).useI18n.getState().setLang('zh'));
+  await page.evaluate(async () => (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting('light'));
+  await dock.locator('[data-chat-dock]').click();
+  await popup.locator('[data-chat-dock]').click();
+  await dock.locator('[data-chat-hide]').click();
+  await dock.waitFor({ state: 'detached' });
+  await switches.last().click();
+  assert.equal(await dock.locator('textarea').inputValue(), '新问题草稿');
+  await rail.locator('[data-flow-fold]').click();
+  await rail.waitFor({ state: 'detached' });
+  await resume.click();
+  assert.equal(await dock.locator('textarea').inputValue(), '新问题草稿');
+  await switches.first().click();
+  console.log('PASS send, nested branch, switching, two-way popup, folding and reopening');
+  async function setWidth(width) {
+    await page.evaluate(width => {
+      const s = window.__store.getState();
+      s.setNodes(s.nodes.map(n => n.id === 'walk' ? { ...n, width } : n));
+    }, width);
+    await page.waitForFunction(w => document.querySelector('.react-flow__node[data-id="walk"]').offsetWidth === w, width);
+  }
+  await setWidth(1000);
+  await geometry(382);
+  await setWidth(1240);
+  await geometry(448);
+  await setWidth(710);
+  await setInitialCamera(page, { ...camera, zoom: .8 });
+  await geometry(320, .8);
+  const bar = await grip.boundingBox();
+  const x = bar.x + bar.width / 2, y = bar.y + bar.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 64, y, { steps: 5 });
+  await geometry(400, .8);
+  await page.mouse.up();
+  await rail.locator('[data-flow-fold]').click();
+  await resume.click();
+  await geometry(400, .8);
+  await grip.dblclick();
+  await geometry(320, .8);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 64, y, { steps: 5 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await geometry(320, .8);
+  await setInitialCamera(page, camera);
+  const header = await owner.locator('.thought-node-header').boundingBox();
+  await page.mouse.move(header.x + header.width / 2, header.y + header.height / 2);
+  await page.mouse.down();
+  for (const dx of [25, 70, 115]) {
+    await page.mouse.move(header.x + header.width / 2 + dx, header.y + header.height / 2 + dx / 2);
+    await geometry(320);
+  }
+  await page.mouse.up();
+  assert.ok((await owner.boundingBox()).x > header.x + 70, 'Owner must move during the drag');
+  console.log('PASS live owner movement, automatic limits, zoom, manual sizing and reset');
+  await dock.locator('[data-chat-detach]').click();
+  const detached = page.locator('.react-flow__node[data-id="' + branch + '"]');
+  await detached.locator('[data-back-chat]').waitFor();
+  assert.ok((await detached.innerText()).includes(question));
   await waitForInitialCamera(page);
-  await camera(125, 120, 1);
-  const repeated = page.locator('[data-id="repeated"]');
-  const line = repeated.locator('[data-highlight-turn="response"] p').last();
-  await open();
-  await selectText(line, 'example');
-  await press('Escape');
-  const repeatedMark = repeated.locator('[data-chat-mark]');
-  assert.ok(await line.locator('a').evaluate(link => {
-    const rect = link.getBoundingClientRect();
-    return link.contains(document.elementFromPoint(rect.right - 12, rect.top + rect.height / 2));
-  }), 'the chat underline leaves the linked words clickable');
-  await repeatedMark.hover();
-  await page.waitForFunction(() => [...CSS.highlights.get('side-chat') ?? []].some(range =>
-    range.startContainer.textContent === 'Second example.'));
-  await repeatedMark.focus();
-  await press('Enter');
-  await input.waitFor();
-  await press('Escape');
-  await page.mouse.move(65, 100);
-  await page.evaluate(() => {
-    const store = window.__store.getState();
-    const node = store.nodes[0];
-    store.setNodes([{ ...node, data: { ...node.data, response: 'First example.', responses: ['First example.'] } }]);
-  });
-  await repeatedMark.waitFor({ state: 'detached' });
-  await tabs('repeated').click();
-  assert.equal(await panel.locator('blockquote').textContent(), 'example');
-  assert.equal(await page.evaluate(() => CSS.highlights.has('side-chat')), false);
-  await press('Escape');
-  console.log('PASS repeated text follows its original occurrence and a removed passage keeps only the saved chat');
-
-  await page.evaluate(async () => {
-    const data = { question: 'Question', response: 'Long passage '.repeat(35) + 'end', responses: [], responseIndex: 0,
-      tokenCount: 0, highlights: [], attachments: [], isCollapsed: false, isEditing: false, isLoading: false };
-    window.__store.getState().setNodes([{ id: 'long', type: 'thought', position: { x: 0, y: 0 }, width: 460, height: 790, data }]);
-    window.__rf.setViewport({ x: 120, y: 85, zoom: 0.88 }, { duration: 0 });
-    (await window.__importLive('/src/lib/use-models.ts')).setModelsCache({ default: null, models: [] });
-  });
-  await open();
-  await selectText(page.locator('[data-id="long"] [data-highlight-turn="response"]'), 'Long passage '.repeat(35) + 'end');
-  const wrapped = page.locator('[data-id="long"] [data-chat-mark]');
-  assert.equal(await wrapped.count(), 1);
-  assert.equal(await wrapped.locator('.side-chat-dots').count(), 1);
-  assert.ok(await wrapped.locator('[data-chat-line]').count() > 2);
-  await input.fill('unsent');
-  assert.ok(await panel.locator('[data-side-chat-send]').isDisabled());
-  assert.ok(await panel.locator('blockquote').evaluate(el => el.scrollHeight > el.clientHeight));
-  await page.setViewportSize({ width: 304, height: 334 });
-  await layout();
-  await capture('no-model');
-  await options.click();
-  await settings.getByRole('button', { name: 'Manage connections' }).click();
-  await page.locator('[data-settings-panel]').waitFor();
-  assert.equal(await panel.count(), 0);
-  await press('Escape');
-  await resume();
-  assert.equal(await input.inputValue(), 'unsent');
-  assert.equal(requests.length, count);
-  const original = await page.evaluate(async () => {
-    const { createProject, switchProject, useProjects } = await window.__importLive('/src/store/projects.ts');
-    const id = useProjects.getState().activeId;
-    const other = await createProject('Other canvas');
-    await switchProject(other);
-    return id;
-  });
-  await panel.waitFor({ state: 'hidden' });
-  await tabs('long').waitFor({ state: 'detached' });
-  await page.evaluate(async id => (await window.__importLive('/src/store/projects.ts')).switchProject(id), original);
-  await tabs('long').waitFor({ state: 'attached' });
-  assert.equal(await panel.count(), 0);
-  await page.setViewportSize({ width: 1340, height: 820 });
+  await snapshot('detached');
+  await detached.locator('[data-back-chat]').click();
+  await dock.waitFor();
+  assert.equal(await dock.getAttribute('data-branch'), branch);
+  await grip.press('ArrowLeft');
   await waitForInitialCamera(page);
-  await camera(120, 85, 1);
-  await tabs('long').click();
-  assert.equal(await input.inputValue(), 'unsent');
+  await setEntries(false, false);
+  await page.reload();
+  await ready();
+  await resume.waitFor();
+  await checkEntries(false, false);
+  assert.equal(await resume.locator('b').textContent(), '2');
+  await resume.click();
+  await switches.first().click();
+  assert.equal(await dock.getAttribute('data-branch'), branch);
+  assert.ok((await dock.innerText()).includes(reply));
+  assert.equal(await dock.evaluate(el => el.offsetWidth), 321);
+  await setInitialCamera(page, { ...camera, zoom: 1.5, x: 385, y: 12 });
+  const scale = await owner.evaluate(el => {
+    const inkHeight = selector => {
+      const line = el.querySelector(selector);
+      const r = document.createRange();
+      r.selectNodeContents(line);
+      return r.getClientRects()[0].height;
+    };
+    return [inkHeight('[data-conversation-answer] p'), inkHeight('[data-side-answer] p')];
+  });
+  assert.ok(Math.abs(scale[0] - scale[1]) < 1, 'Prose scale must match the owner: ' + scale);
+  await setInitialCamera(page, camera);
+  await clickNodeAction(owner, '[data-new-chat]');
+  await page.waitForFunction(() => document.querySelectorAll('[data-open-side]').length === 3);
+  assert.equal(await dock.locator('[data-chat-locate]').count(), 0);
+  await dock.locator('textarea').fill('直接提问');
+  for (const level of ['summary', 'compact', 'full']) {
+    await page.evaluate(detailLevel => {
+      const s = window.__store.getState();
+      s.setNodes(s.nodes.map(n => n.id === 'walk' ? { ...n, data: { ...n.data, detailLevel } } : n));
+    }, level);
+    await owner.locator('[data-node-detail-level="' + level + '"]').waitFor();
+    await dock.waitFor({ state: level === 'full' ? 'visible' : 'detached' });
+  }
+  assert.equal(await dock.locator('textarea').inputValue(), '直接提问');
+  assert.equal(calls.length, 1);
+  console.log('PASS detach, return, fresh page hydration, saved width and no duplicate sends');
+  await rail.locator('[data-flow-fold]').click();
+  await page.evaluate(agent => {
+    const state = window.__store.getState();
+    const root = state.nodes.find(n => n.id === 'walk');
+    const answer = '在同一个时刻、同一个高度测量两处的气温。';
+    const node = { id: 'follow-up', type: 'thought', dragHandle: '.drag-handle', width: 780, height: 520, position: { x: 0, y: 850 },
+      data: { ...root.data, executionKind: 'codex', model: agent, agentOptions: { effort: 'high' }, question: '怎样比较？',
+        response: answer, responses: [answer], responseIndex: 0, highlights: [], sideChatWidth: undefined } };
+    window.__store.setState({ nodes: [...state.nodes.map(n => ({ ...n, selected: false })), node],
+      edges: [...state.edges, { id: 'continue', source: root.id, target: node.id, type: 'thought' }],
+      selectedNodeId: null, selectedNodeIds: [] });
+  }, agent);
+  await setInitialCamera(page, { x: 520, y: -590, zoom: 1 });
+  const follow = page.locator('.react-flow__node[data-id="follow-up"]');
+  const followAnswer = follow.locator('[data-conversation-answer]');
+  const followPopup = follow.locator('[data-side-placement="passage"]');
+  const sample = '同一个高度';
+  async function checkOrdinarySelection() {
+    const before = await branches();
+    await select(followAnswer, sample);
+    assert.equal(await page.evaluate(() => window.getSelection().toString()), sample);
+    assert.equal(await tip.count(), 0, 'No floating button when selection prompts are off');
+    assert.equal(await followPopup.count(), 0);
+    assert.deepEqual(await branches(), before, 'Native selection cannot start a side chat');
+    await page.mouse.click(1400, 250);
+  }
+  await checkEntries(false, false);
+  await checkOrdinarySelection();
+  await setEntries(true, false);
+  await checkOrdinarySelection();
+  await ask.click();
+  await checkPicking(true);
+  await select(followAnswer, sample);
+  await followPopup.waitFor();
+  await checkPicking(false);
+  const followBranch = await followPopup.getAttribute('data-branch');
+  assert.ok((await followPopup.innerText()).includes(sample));
+  await follow.locator('[data-chat-dock]').click();
+  const controls = follow.locator('[data-side-composer]');
+  assert.equal(await controls.locator('[data-node-execution-option="codex"]').getAttribute('aria-pressed'), 'true');
+  await checkComposer(controls, 'Agent composer', true);
+  const trigger = controls.locator('[data-model-picker-trigger]');
+  const captions = trigger.locator(':scope > span:visible');
+  const checkCaptions = async count => {
+    assert.equal(await captions.count(), count);
+    assert.equal(await captions.first().textContent(), 'shade');
+    assert.ok(await captions.evaluateAll(els => els.every(el => el.clientWidth >= el.scrollWidth)), 'Agent captions fit');
+  };
+  await checkCaptions(2);
+  const agentGrip = follow.locator('[data-side-width]');
+  for (let i = 0; i < 5; i++) await agentGrip.press('Shift+ArrowRight');
+  await checkComposer(controls, 'Narrow Agent composer', true);
+  await checkCaptions(1);
+  assert.match(await trigger.getAttribute('aria-label'), /高|high/i);
+  await trigger.click();
+  const picker = page.locator('[data-model-picker-panel]');
+  await picker.locator('[data-agent-effort-field]').waitFor();
+  const effort = picker.locator('[data-agent-effort-label]');
+  assert.match(await effort.textContent(), /高|high/i);
+  await snapshot('agent-controls');
+  await page.keyboard.press('Escape');
+  await agentGrip.press('Home');
+  await controls.locator('textarea').waitFor();
+  assert.equal(calls.length, 1);
+  console.log('PASS Agent continuation, inherited model and reasoning effort');
+  const followDraft = '测量时需要避开阳光直射吗？';
+  await controls.locator('textarea').fill(followDraft);
+  await follow.locator('[data-flow-fold]').click();
+  await controls.waitFor({ state: 'detached' });
+  const prior = await branches();
+  await setEntries(false, true);
+  await select(followAnswer, sample);
+  await tip.waitFor();
+  assert.equal(await followPopup.count(), 0);
+  await tip.click();
+  assert.equal(await followPopup.getAttribute('data-branch'), followBranch);
+  assert.equal(await followPopup.locator('textarea').inputValue(), followDraft);
+  await page.keyboard.press('Escape');
+  await followPopup.waitFor({ state: 'detached' });
+  assert.deepEqual(await branches(), prior);
+  await setEntries(true, false);
+  await checkOrdinarySelection();
+  await ask.click();
+  await checkPicking(true);
+  await select(followAnswer, sample);
+  assert.equal(await followPopup.getAttribute('data-branch'), followBranch);
+  assert.equal(await followPopup.locator('textarea').inputValue(), followDraft);
+  await checkPicking(false);
+  await page.keyboard.press('Escape');
+  await followPopup.waitFor({ state: 'detached' });
+  await setInitialCamera(page, camera);
+  await ask.click();
+  await checkPicking(true);
+  await select(answer, quote);
+  assert.equal(await popup.getAttribute('data-branch'), branch, 'A new activation follows the selected answer on a different node');
+  await checkPicking(false);
+  await popup.locator('[data-chat-hide]').click();
+  await popup.waitFor({ state: 'detached' });
+  assert.deepEqual(await branches(), prior, 'Switching sources reuses the correct branch on each node');
+  await setEntries(true, true);
+  await page.reload();
+  await ready();
+  await resume.waitFor();
+  await checkEntries(true, true);
+  assert.equal(calls.length, 1, 'Toggling entries and restoring drafts must never submit a question');
   assert.deepEqual(errors, []);
-  console.log('PASS long text, unavailable model, 304px window, canvas isolation');
+  console.log('PASS independent entry switches, reload, one-shot selection across nodes and no implicit sends');
+
+  async function installSource(stepKind, content) {
+    await page.evaluate(({ stepKind, content }) => {
+      const nodes = [{ id: stepKind, type: 'thought', dragHandle: '.drag-handle', position: { x: 0, y: 0 },
+        width: 710, height: 540, data: { stepKind, detailLevel: 'full', question: '', response: '', responses: [],
+          responseIndex: -1, tokenCount: 0, highlights: [], highlightMode: 'off', attachments: [], ...content } }];
+      window.__store.setState({ nodes, edges: [], selectedNodeId: null, selectedNodeIds: [], history: [{ nodes, edges: [] }], historyIndex: 0 });
+    }, { stepKind, content });
+    const card = page.locator('.react-flow__node[data-id="' + stepKind + '"]');
+    await card.locator('[data-node-detail-level="full"]').waitFor();
+    await setInitialCamera(page, camera);
+    return card;
+  }
+
+  const beforeMaterials = calls.length;
+  const passage = '地表温差 = 6 °C';
+  const documentNode = await installSource('file', { attachments: ['first', 'second'].map(id => {
+    const content = passage + '\n' + '路面温度记录\n'.repeat(40);
+    return { id, name: id + '.txt', type: 'text/plain', size: content.length, content };
+  }) });
+  const docResume = documentNode.locator('[data-flow-resume]');
+  const docDock = documentNode.locator('[data-side-placement="left"]');
+  const docPopup = documentNode.locator('[data-side-placement="passage"]');
+  const preview = id => documentNode.locator('[data-file-text-preview="' + id + '"]');
+  await select(preview('second'), passage);
+  await tip.waitFor();
+  assert.deepEqual(await branches(), [], 'Selecting a passage must leave both files untouched');
+  await tip.click();
+  assert.ok((await docPopup.innerText()).includes(passage));
+  const documentBranch = await docPopup.getAttribute('data-branch');
+  await docPopup.locator('[data-chat-dock]').click();
+  const docQuestion = '这里测量的是哪种温度？';
+  await docDock.locator('textarea').fill(docQuestion);
+  await docDock.locator('textarea').press('Enter');
+  await docDock.locator('[data-side-answer]').getByText(reply).waitFor();
+  assert.equal(calls.length, beforeMaterials + 1);
+  const sent = calls.at(-1).messages;
+  assert.ok(sent.some(m => m.content.includes('[Branch focus]') && m.content.includes(passage) && m.content.includes('second.txt')),
+    'The request must explicitly identify the selected passage and file');
+  assert.equal(sent.at(-1).content, docQuestion);
+  const scroller = preview('second').locator('..');
+  assert.ok(await scroller.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop > 0; }));
+  await docDock.locator('[data-chat-locate]').click();
+  assert.equal(await scroller.evaluate(el => el.scrollTop), 0, 'Locate must scroll the selected file');
+  await snapshot('document-dock');
+  await setInitialCamera(page, { ...camera, y: viewport.height - 90 });
+  await checkBounds(docDock, 'Document dock pinned to top of owner', documentNode);
+  await setInitialCamera(page, camera);
+  await docResume.click();
+  await docDock.waitFor({ state: 'detached' });
+  await select(preview('first'), passage);
+  await tip.click();
+  assert.notEqual(await docPopup.getAttribute('data-branch'), documentBranch, 'Identical text in another file is a new conversation');
+  await docPopup.locator('[data-chat-hide]').click();
+  await ask.click();
+  await select(preview('second'), passage);
+  assert.equal(await docPopup.getAttribute('data-branch'), documentBranch);
+  await docPopup.locator('[data-chat-hide]').click();
+  await docResume.click();
+  assert.equal(await docDock.getAttribute('data-branch'), documentBranch);
+  await documentNode.locator('.material-header').click({ button: 'right' });
+  await page.locator('[data-node-context-menu] [data-new-chat]').click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-open-side]').length === 3);
+  assert.equal(await docDock.locator('[data-chat-locate]').count(), 0);
+  await documentNode.locator('[data-open-side="' + documentBranch + '"]').click();
+  await docDock.locator('[data-side-answer]').getByText(reply).waitFor();
+  await documentNode.locator('[data-flow-fold]').click();
+  console.log('PASS document selection, sending, locating, file-specific reuse and plain side chat');
+
+  for (const kind of ['markdown', 'link']) {
+    const card = await installSource(kind, { question: kind === 'markdown' ? '**' + passage + '**' : passage });
+    await card.locator('[data-flow-resume]').click();
+    await card.locator('[data-side-placement="left"] textarea').waitFor();
+    await card.locator('[data-flow-fold]').click();
+    await select(card.locator(kind === 'markdown' ? '[data-reading-text]' : '[data-link-text]'), passage);
+    await tip.click();
+    assert.ok((await card.locator('[data-side-placement="passage"]').innerText()).includes(passage));
+    await card.locator('[data-chat-hide]').click();
+    assert.equal((await branches()).length, 2, kind + ' handles both whole-node and quoted questions');
+  }
+  for (const kind of ['python', 'todo']) {
+    const card = await installSource(kind, { question: kind === 'python' ? 'print(6)' : '核对测量记录' });
+    await clickNodeAction(card, '[data-new-chat]');
+    await card.locator('[data-side-placement="left"] textarea').waitFor();
+    await clickNodeAction(card, '[data-show-side]');
+    await card.locator('[data-side-placement]').waitFor({ state: 'detached' });
+    if (kind === 'python') {
+      await select(card.locator('.runnable-code-preview-source code'), 'print(6)');
+      await tip.click();
+      assert.ok((await card.locator('[data-highlight-branch-for]').innerText()).includes('print(6)'));
+      await card.locator('[data-chat-hide]').click();
+    }
+  }
+  assert.equal(calls.length, beforeMaterials + 1, 'Opening and switching conversations never sends a question');
+  assert.deepEqual(errors, []);
+  console.log('PASS material, code and to-do side chat entry points');
 } catch (error) {
-  await capture('failure');
+  if (page) {
+    await snapshot('failure');
+    console.error((await page.locator('body').innerText()).slice(-440));
+  }
   throw error;
 } finally {
-  await browser.close();
-  await server?.close();
+  await browser?.close();
+  await vite.close();
 }

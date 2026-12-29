@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Ellipsis, Send, X } from 'lucide-react';
+import { Ellipsis, Plus, Send, X } from 'lucide-react';
 import { useT } from '../i18n';
 import type { ThoughtData } from '../types';
 import { nodeExecutionKind } from '../lib/node-execution';
@@ -16,6 +16,10 @@ interface Props {
   surface: 'canvas' | 'panel';
   canResend: boolean;
   bubble: ReactNode;
+  /** Multi-turn nodes select a model per message and manage files at node level. */
+  messagePicker?: ReactNode;
+  /** Keep the attachment/tools menu and settings visible together on compact surfaces. */
+  compactSettings?: ReactNode;
   disabled: boolean;
   draftExecution?: Partial<ThoughtData>;
   onSubmit: () => void;
@@ -24,7 +28,7 @@ interface Props {
 }
 
 export default function QuestionComposerBar({
-  nodeId, surface, canResend, bubble, disabled, draftExecution, onSubmit, onCancel, onModelOpenChange,
+  nodeId, surface, canResend, bubble, disabled, draftExecution, onSubmit, onCancel, onModelOpenChange, messagePicker, compactSettings,
 }: Props) {
   const t = useT();
   const revising = !!onCancel;
@@ -51,7 +55,7 @@ export default function QuestionComposerBar({
     if (overflow) menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
   }, [overflow]);
 
-  const tools = <div className="question-composer-tools" data-cursor="native"
+  const tools = messagePicker ? <div className="question-composer-tools">{bubble}</div> : <div className="question-composer-tools" data-cursor="native"
     data-ask-toggles={!revising || undefined} data-edit-toggles={revising || undefined}
     onMouseDown={revising ? event => event.preventDefault() : undefined}>
     {!revising && <QuestionFilePicker onAttach={files => void importNodeFiles(nodeId, files)} />}
@@ -60,7 +64,7 @@ export default function QuestionComposerBar({
       {bubble}
     </SearchToggles>
   </div>;
-  const picker = <NodeExecutionPicker nodeId={nodeId} revision={revising} onOpenChange={onModelOpenChange} />;
+  const picker = messagePicker ?? <NodeExecutionPicker nodeId={nodeId} revision={revising} onOpenChange={onModelOpenChange} />;
 
   return (
     <div className="question-composer-bar node-ask-actions nodrag nopan" data-cursor="native"
@@ -68,17 +72,19 @@ export default function QuestionComposerBar({
       onMouseDown={canvas ? event => event.stopPropagation() : undefined}
       onClick={canvas ? event => event.stopPropagation() : undefined}>
       <button ref={more} type="button" className="question-composer-more" aria-label={t('question.moreTools')}
+        data-button={compactSettings ? 'quiet' : undefined} data-icon-only={!!compactSettings || undefined}
         aria-expanded={!!overflow} aria-controls={overflow ? menuId : undefined}
         onMouseDown={event => event.preventDefault()}
         onClick={event => setOverflow(overflow ? null : menuMode(event.currentTarget))}>
-        <Ellipsis size={16} strokeWidth={1.75} aria-hidden />
+        {compactSettings ? <Plus size={18} strokeWidth={1.75} aria-hidden /> : <Ellipsis size={16} strokeWidth={1.75} aria-hidden />}
       </button>
+      {compactSettings}
       {overflow ? createPortal(
         <div ref={menu} id={menuId} role="group" aria-label={t('question.moreTools')}
           data-question-tools-popup data-type-surface="portal" className="question-tools-popup">
           {tools}
           {overflow === 'all' && <div className="node-ask-execution">{picker}</div>}
-        </div>, document.body) : tools}
+        </div>, document.body) : compactSettings ? null : tools}
       <div className="node-ask-execution" data-question-revision={revising || undefined}>
         {overflow !== 'all' && picker}
         {onCancel && (

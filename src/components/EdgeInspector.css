@@ -14,7 +14,7 @@
 .edge-inspector-icon { display: grid; place-items: center; width: 32px; height: 32px; color: var(--color-ink-muted); border-radius: var(--radius-control); }
 .edge-inspector-icon:hover { color: var(--color-ink); background: var(--color-wash); }
 .edge-inspector-body { display: grid; gap: 20px; min-height: 0; padding: 16px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--color-line-strong) transparent; }
-.edge-inspector-endpoints { padding-bottom: 14px; border-bottom: 1px solid var(--color-line); }
+.edge-inspector-endpoints { padding-bottom: 14px; border-bottom: 1px solid var(--color-divider); }
 .edge-inspector-endpoint { display: flex; align-items: flex-start; width: 100%; gap: 10px; text-align: left; padding: 3px 0; border-radius: var(--radius-control); }
 .edge-inspector-endpoint:hover .edge-inspector-endpoint-name { color: var(--color-accent); }
 .edge-inspector-endpoint-label { flex-shrink: 0; min-width: 28px; padding-top: 1px; color: var(--color-ink-muted); font-size: var(--text-control); }
@@ -50,7 +50,7 @@
 .edge-inspector-note-actions .edge-inspector-inherit { text-align: left; }
 .edge-inspector-add-note { display: flex; align-items: center; justify-self: start; gap: 5px; min-height: 28px; margin-top: -8px; color: var(--color-ink-muted); border-radius: var(--radius-control); }
 .edge-inspector-add-note:hover { color: var(--color-accent); }
-.edge-inspector-footer { flex-shrink: 0; padding: 12px 16px; border-top: 1px solid var(--color-line); }
+.edge-inspector-footer { flex-shrink: 0; padding: 12px 16px; border-top: 1px solid var(--color-divider); }
 .edge-inspector-actions { display: flex; align-items: center; gap: 8px; }
 .edge-inspector-actions > button { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 34px; padding: 6px 13px; border-radius: var(--radius-control); font-size: var(--text-control); }
 .edge-inspector-actions > button:disabled { opacity: .4; }

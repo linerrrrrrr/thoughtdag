@@ -136,9 +136,9 @@ try {
   const iconShape = locator => locator.locator('svg').first().innerHTML();
   assert.equal(await iconShape(trigger()), await iconShape(defaultPicker), 'Local and default model selectors share the model icon.');
   await defaultPicker.click();
-  for (const [kind, source] of [['api', 'Test API'], ['codex', 'Codex']]) {
+  for (const [kind, source] of [['api', 'Chat'], ['codex', 'Agent']]) {
     const option = picker().locator(`[data-node-execution-option="${kind}"]`);
-    const sourceRow = panel().locator(`[data-model-source="${source}"]`);
+    const sourceRow = panel().locator(`[data-default-mode="${source}"]`);
     assert.equal(await iconShape(option), await iconShape(sourceRow), `The compact ${kind} selector matches its catalog source.`);
   }
   await page.keyboard.press('Escape');
@@ -373,20 +373,28 @@ try {
     .getCachedModels().models.filter(model => model.sourceDefault && model.id.startsWith('pi/')).map(model => model.id)),
     ['pi/first/shared']);
   await defaultPicker.click();
-  await panel().locator('[data-model-source="Pi"]').click();
-  assert.deepEqual(await panel().locator('[data-runtime-vendor]').allTextContents(), ['second', 'first']);
-  assert.deepEqual(await panel().locator('[data-model-option]').evaluateAll(rows => rows.map(row => row.dataset.modelOption)),
-    ['pi/second/shared', 'pi/second/later', 'pi/first/shared']);
-  assert.equal(await panel().locator('[data-model-option="pi/second/later"] span').first().innerText(), 'Model (second) Edition');
-  await panel().getByRole('button', { name: 'Shared (first)', exact: true }).click();
-  assert.match(await defaultPicker.innerText(), /Shared \(first\)/);
+  await panel().locator('[data-mode-edit="Agent"]').click();
+  const settings = page.locator('[data-settings-panel]');
+  await settings.locator('[data-field="agent-tool"]').click();
+  await settings.locator('[data-tool="pi"]').click();
+  await settings.locator('[data-field="agent-source"]').click();
+  assert.deepEqual(await settings.locator('[data-connection-option]').evaluateAll(rows => rows.map(row => row.dataset.connectionOption)),
+    ['local:pi:second','local:pi:first']);
+  await settings.locator('[data-connection-option="local:pi:first"]').click();
+  await settings.locator('[data-default-model-settings] .connection-mode button').last().click();
+  await settings.locator('[data-default-save]').click();
+  assert.equal(await page.evaluate(() => window.__ui.getState().selectedModel), 'pi/first/shared');
+  await page.keyboard.press('Escape');
+  assert.match(await defaultPicker.innerText(), /Agent.*shared/i);
+  assert.doesNotMatch(await defaultPicker.innerText(), /first/);
 
   await reader.locator('[data-node-execution-option="codex"]').click();
-  await panel().locator('[data-draft-model-source="agent/Pi"]').click();
-  assert.deepEqual(await panel().locator('[data-runtime-vendor]').allTextContents(), ['second', 'first']);
+  await panel().locator('[data-connection-id="local:pi:second"]').click();
+  assert.equal(await panel().locator('[data-draft-model-option="pi/second/later"] span').first().innerText(), 'Model (second) Edition');
+  assert.equal(await panel().locator('[data-draft-model-option="pi/first/shared"]').count(), 0);
   await panel().getByRole('button', { name: 'Shared (second)', exact: true }).click();
   assert.equal((await nodeData()).model, 'pi/second/shared');
-  assert.match(await readerTrigger.innerText(), /Shared \(second\)/);
+  assert.match(await readerTrigger.innerText(), /^shared$/i);
   assert.equal(await page.evaluate(async () => (await window.__importLive('/src/lib/use-models.ts')).describeModel('pi/second/shared')),
     'Pi · Shared (second)');
 
@@ -395,7 +403,7 @@ try {
   assert.equal(await panel().locator('[data-runtime-vendor]').count(), 0);
   await panel().getByRole('button', { name: 'Shared', exact: true }).click();
   assert.equal((await nodeData()).model, 'pi/second/shared');
-  assert.match(await readerTrigger.innerText(), /^Shared$/);
+  assert.match(await readerTrigger.innerText(), /^Shared$/i);
   check('Pi groups providers in discovery order, preserves selected model routes and keeps single-provider labels compact.');
 
   await refreshPi(piModels.map(model => ({ ...model, efforts: ['off', 'low', 'high'], defaultEffort: 'low' })));

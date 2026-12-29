@@ -1,0 +1,70 @@
+.ruler-preset-editor {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  min-width: 0;
+  gap: var(--spacing-control-gap);
+}
+.ruler-preset-editor input { width: 13em; min-width: 0; }
+.ruler-preset-editor > span { flex: none; }
+.ruler-preset-strip {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  user-select: none;
+  background: var(--color-field);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-control);
+}
+.ruler-preset-strip[data-fade-left] { --fade-left: 32px; }
+.ruler-preset-strip[data-fade-right] { --fade-right: 32px; }
+.ruler-preset-strip:is([data-fade-left], [data-fade-right]) {
+  mask-image: linear-gradient(to right, transparent, black var(--fade-left, 0px),
+    black calc(100% - var(--fade-right, 0px)), transparent);
+}
+.ruler-preset-item {
+  position: relative;
+  display: flex;
+  flex: 1 0 82px;
+  min-width: 0;
+}
+.ruler-preset-item + .ruler-preset-item { border-inline-start: 1px solid var(--color-divider); }
+.ruler-preset-item > button[aria-pressed] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-control-gap);
+  min-width: 0;
+  width: 100%;
+  padding: var(--spacing-related) var(--spacing-control-gap);
+  color: var(--color-ink-muted);
+  overflow-wrap: anywhere;
+}
+.ruler-preset-item > button[aria-pressed] > * { max-width: 100%; }
+.ruler-preset-item > button[aria-pressed="false"]:hover { color: var(--color-ink); background: var(--panel-hover); }
+.ruler-preset-item > button[aria-pressed="true"] {
+  color: var(--panel-selection-ink);
+  background: var(--panel-selection);
+  font-weight: 500;
+}
+.ruler-preset-item > button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.ruler-preset-item > button[data-ruler-remove] {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  background: var(--color-card);
+  color: var(--color-ink-muted);
+}
+.ruler-preset-item > button[data-ruler-remove]:hover { color: var(--color-ink); }
+@media (hover: hover) {
+  .ruler-preset-item:not(:hover, :focus-within) > button[data-ruler-remove] { opacity: 0; pointer-events: none; }
+}

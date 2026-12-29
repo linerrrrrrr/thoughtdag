@@ -37,6 +37,7 @@ function slimNode(n: ThoughtNode): ThoughtNode {
   const slimHistory = (history: import('./agents/codex-history').CodexNativeHistory | null | undefined) => history
     ? { ...history, items: [], capture: 'unavailable' as const, reason: 'Replay payloads are omitted from the lightweight canvas index.' } : history;
   return { ...n, data: { ...n.data, attachments,
+    ...(n.data.mindMap && { mindMap: { ...n.data.mindMap, bodyDocument: undefined, figures: undefined } }),
     codexHistories: n.data.codexHistories?.map(slimHistory),
     codexVisuals: undefined,
     ...activityWithoutMediaData(n.data),

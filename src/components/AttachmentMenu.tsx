@@ -1,13 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ClipboardCopy, Download, FileImage, FileText } from 'lucide-react';
 import { useT } from '../i18n';
 import { isImeComposing } from '../utils';
-import { placeContextMenu } from '../lib/anchored-menu';
+import { useContextMenuPosition } from '../lib/anchored-menu';
 import { copyAttachmentImage, downloadAttachment, type AttachmentSource } from '../lib/attachment-actions';
 import { attachmentOpenSurface } from '../lib/attachment-open-target';
 import { navigateActionMenu } from '../lib/menu-keyboard';
-import { screenToUi, uiRect } from '../lib/ui-scale';
 import { toast } from '../lib/ui-store';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import './CanvasFilesPanel.css';
@@ -23,13 +22,13 @@ function useAttachmentMenu(source?: Source) {
     onContextMenu(event: MouseEvent<HTMLElement>) {
       event.preventDefault();
       event.stopPropagation();
-      setTarget({ trigger: event.currentTarget, x: screenToUi(event.clientX), y: screenToUi(event.clientY) });
+      setTarget({ trigger: event.currentTarget, x: event.clientX, y: event.clientY });
     },
     onKeyDown(event: KeyboardEvent<HTMLElement>) {
       if (isImeComposing(event) || !(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) return;
       event.preventDefault();
       event.stopPropagation();
-      const { left, bottom } = uiRect(event.currentTarget);
+      const { left, bottom } = event.currentTarget.getBoundingClientRect();
       setTarget({ trigger: event.currentTarget, x: left, y: bottom });
     },
   };
@@ -53,18 +52,13 @@ export function AttachmentImage({ file, ...props }: ComponentProps<'img'> & { fi
 function AttachmentMenu({ target, file, onClose }: { target: Target; file: AttachmentSource; onClose: () => void }) {
   const t = useT();
   const menu = useRef<HTMLDivElement>(null);
-  const { trigger, x, y } = target;
+  const { trigger } = target;
   const image = 'imageUrl' in file || attachmentOpenSurface(file) === 'image-dialog';
   const OpenIcon = image ? FileImage : FileText;
   // The image dialog is a modal at priority 50. Escape must stop at its menu.
   useDismissableLayer({ open: true, refs: [menu], priority: 51, restoreFocusRef: { current: trigger },
     onDismiss: onClose, dismissOnFocusOutside: true, dismissOnRightClickOutside: true });
-  useLayoutEffect(() => {
-    const place = () => { if (menu.current) placeContextMenu(menu.current, x, y); };
-    place();
-    window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
-  }, [x, y]);
+  useContextMenuPosition(menu, target);
   // Register the child layer before moving focus out of an inline editor.
   useEffect(() => { menu.current?.querySelector('button')?.focus({ preventScroll: true }); }, [target]);
   const close = () => { onClose(); trigger.focus({ preventScroll: true }); };
@@ -80,7 +74,7 @@ function AttachmentMenu({ target, file, onClose }: { target: Target; file: Attac
     void downloadAttachment(file).catch(() => toast('error', t('attach.originalUnreadable')));
   };
   return createPortal(<div ref={menu} role="menu" aria-label={file.name || t('attach.title')}
-    data-attachment-menu data-selection-menu data-type-surface="portal" data-export-omit="attachment"
+    data-attachment-menu data-context-menu="point" data-selection-menu data-type-surface="portal" data-export-omit="attachment"
     className="canvas-file-menu text-control nodrag nopan nowheel"
     onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}
     onDoubleClick={event => event.stopPropagation()} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); }}

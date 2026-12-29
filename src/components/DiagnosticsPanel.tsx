@@ -97,7 +97,7 @@ export default function DiagnosticsPanel({ onLocate, openPing = 0, showTrigger =
   };
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className={showTrigger ? 'relative' : 'contents'}>
       {showTrigger && (
         <button
           onClick={() => (open ? setOpen(false) : run())}

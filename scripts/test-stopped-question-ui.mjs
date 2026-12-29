@@ -1,5 +1,6 @@
 // Stop real browser requests and an acknowledged fixture agent on the same node.
 import assert from 'node:assert/strict';
+import { expectCursor } from './fixtures/cursor.mjs';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -133,7 +134,14 @@ try {
 
   await picker(card).locator('[data-node-execution-option="codex"]').click();
   await menu.getByRole('button', { name: /Codex/i }).click();
-  await menu.locator('[data-agent-effort-slider]').press('End');
+  const effort = menu.locator('[data-agent-effort-slider]');
+  await effort.hover();
+  await expectCursor(effort, 'draggable');
+  await page.mouse.down();
+  await expectCursor(effort, 'dragging');
+  await page.mouse.up();
+  await expectCursor(effort, 'draggable');
+  await effort.press('End');
   await menu.locator('[data-agent-fast]').click();
   assert.deepEqual((await data()).agentOptions, { effort: 'high', fast: true });
   assert.deepEqual((await data()).generatedBy, [api]);

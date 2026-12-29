@@ -4,10 +4,16 @@
    384, then 16. React Flow supplies the visible (including auto) height. */
 [data-type-surface='canvas-geometry'][data-node-detail-level] {
   --node-interior-scale: var(--overview-zoom, 1);
-  --node-layout-width: calc(var(--node-content-column, var(--node-shell-width, 520px)) / var(--node-interior-scale));
+  --node-column-width: var(--node-content-column, var(--node-shell-width, 520px));
+  --node-layout-width: calc(var(--node-column-width) / var(--node-interior-scale));
+  --node-reading-width: calc(var(--node-column-width) / var(--canvas-conversation-scale, 1));
+  --node-control-inset: var(--node-inset, var(--spacing-surface-inset));
 }
 [data-type-surface='canvas-geometry'][data-node-detail-level='full'] {
-  --node-interior-scale: var(--canvas-conversation-scale, 1);
+  --node-interior-scale: var(--canvas-node-control-scale, var(--canvas-conversation-scale, 1));
+  /* A nested row must use the same horizontal edges as its own layer.
+     The difference is zero when the two layouts coincide. */
+  --node-inset-offset: calc(var(--node-reading-inset) * var(--node-prose-ratio) - var(--node-control-inset));
 }
 /* A locked full card can be smaller than one of its controls. Clip only
    its reading area; ports, resize targets and the overview ruler stay free. */
@@ -23,7 +29,7 @@
 [data-overview-sized] > :is(.drag-handle, .node-overview, .conversation-node-content) {
   max-height: 100%;
   min-height: 0;
-  overflow: clip;
+  overflow: var(--node-column-clip, clip);
 }
 [data-overview-sized] > .conversation-node-content {
   display: flex;
@@ -45,7 +51,11 @@
 .react-flow__node > [data-type-surface='canvas-geometry'][data-node-detail-level] {
   border-radius: var(--node-outer-radius);
 }
-[data-node-detail-level] :is(.material-header, .material-content) {
+[data-node-detail-level] .material-header {
+  padding-inline: var(--node-inset);
+}
+[data-node-detail-level] .material-content {
+  --node-inset: var(--node-reading-inset, var(--node-control-inset));
   padding-inline: var(--node-inset);
 }
 
@@ -56,11 +66,14 @@
   background: var(--color-card);
   border: calc(1px * var(--overview-zoom)) solid var(--color-line);
   color: var(--color-ink);
-  box-shadow: none;
+}
+/* Only a compact card is all name. Summary headings paint their own band. */
+:is(.react-flow .react-flow__node > [data-node-overview-surface='compact'], [data-rule-pair-card]):is([data-node-overview-kind='thought'], [data-node-overview-kind='start']) {
+  background: var(--color-reading-meta);
 }
 .react-flow .react-flow__node > [data-node-overview-kind='start'] {
   border-color: color-mix(in srgb, var(--color-accent) 40%, var(--color-line));
-  border-left-width: calc(2px * var(--overview-zoom));
+  --start-rail-width: calc(2px * var(--overview-zoom));
   border-left-color: var(--color-accent);
 }
 .react-flow .react-flow__node > [data-node-overview-kind='markdown'], [data-rule-pair-card][data-node-overview-kind='markdown'] { background: var(--color-material-markdown); border-color: var(--color-material-markdown-line); }

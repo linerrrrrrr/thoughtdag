@@ -12,7 +12,7 @@ import { shownGuidance } from './prompt-queue/canvas-data';
 
 export interface SearchHit {
   nodeId: string;
-  kind: NonNullable<ThoughtNode['data']['stepKind']> | 'qa' | 'distill';
+  kind: NonNullable<ThoughtNode['data']['stepKind']> | 'qa';
   archived: boolean;
   /** total occurrences across all searched fields of this node */
   count: number;
@@ -25,8 +25,8 @@ export interface SearchHit {
 
 export function canvasNodeKind(n: ThoughtNode): SearchHit['kind'] {
   const k = n.data.stepKind;
+  if (k === 'todo') return k;
   if (isRunnableKind(k) || k === 'markdown' || k === 'file' || k === 'link' || k === 'frame') return k;
-  if (n.data.condensedFrom?.length) return 'distill';
   return 'qa';
 }
 
@@ -59,7 +59,12 @@ export function searchCanvas(nodes: ThoughtNode[], rawQuery: string): SearchHit[
     const d = n.data;
     // fields in the order a user most likely remembers them
     const fields: string[] = [
+      ...(d.stepKind === 'todo' ? [d.displayName || '', ...(d.todo?.turns ?? []).flatMap(turn => {
+        const active = turn.versions[turn.index];
+        return active ? [active.question, active.answer] : [];
+      }), ...(d.todo?.groups ?? []).flatMap(group => group.items.map(item => item.detail || ''))] : []),
       d.question ?? '',
+      d.mindMap?.body ?? '',
       d.response ?? '',
       ...shownGuidance(d).flatMap(record => [record.text, ...record.attachments.map(file => file.name)]),
       ...currentHighlights(d).map((h) => h.text),

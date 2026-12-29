@@ -208,22 +208,25 @@ try {
     }
   });
   test('routing preferences normalize invalid and out-of-range restored values', () => {
-    assert.deepEqual(normalizeEdgeRoutingSettings(), { defaultRoute: 'curve', avoidObstacles: true, obstacleClearance: 20, curvature: 0.25, endpointPerpendicularity: 1, leadLength: 28, cornerRadius: 12 });
+    const defaults = { defaultRoute: 'curve', avoidObstacles: true, obstacleClearance: 20, curvature: 0.5, endpointPerpendicularity: 1, leadLength: 2, cornerRadius: 12 };
+    assert.deepEqual(normalizeEdgeRoutingSettings(), defaults);
     assert.deepEqual(normalizeEdgeRoutingSettings({ avoidObstacles: false, obstacleClearance: NaN }),
-      { defaultRoute: 'curve', avoidObstacles: false, obstacleClearance: 20, curvature: 0.25, endpointPerpendicularity: 1, leadLength: 28, cornerRadius: 12 });
+      { ...defaults, avoidObstacles: false });
+    assert.deepEqual(normalizeEdgeRoutingSettings({ curvature: 0.25, leadLength: 28 }),
+      { ...defaults, curvature: 0.25, leadLength: 28 }, 'preserve previously saved values');
     assert.equal(normalizeEdgeRoutingSettings({ defaultRoute: 'auto' }).defaultRoute, 'curve');
     assert.equal(normalizeEdgeRoutingSettings({ defaultRoute: 'orthogonal' }).defaultRoute, 'orthogonal');
     assert.equal(normalizeEdgeRoutingSettings({ obstacleClearance: Infinity }).obstacleClearance, 20);
     assert.equal(normalizeEdgeRoutingSettings({ obstacleClearance: -10 }).obstacleClearance, 8);
     assert.equal(normalizeEdgeRoutingSettings({ obstacleClearance: 1000 }).obstacleClearance, 64);
-    assert.equal(normalizeEdgeRoutingSettings({ curvature: NaN }).curvature, 0.25);
+    assert.equal(normalizeEdgeRoutingSettings({ curvature: NaN }).curvature, 0.5);
     assert.equal(normalizeEdgeRoutingSettings({ curvature: -1 }).curvature, 0);
     assert.equal(normalizeEdgeRoutingSettings({ curvature: 2 }).curvature, 1);
     assert.equal(normalizeEdgeRoutingSettings({ endpointPerpendicularity: NaN }).endpointPerpendicularity, 1);
     assert.equal(normalizeEdgeRoutingSettings({ endpointPerpendicularity: -1 }).endpointPerpendicularity, 0);
     assert.equal(normalizeEdgeRoutingSettings({ endpointPerpendicularity: 2 }).endpointPerpendicularity, 1);
     assert.equal(normalizeEdgeRoutingSettings({ endpointPerpendicularity: 0.375 }).endpointPerpendicularity, 0.375);
-    for (const [key, maximum, fallback] of [['leadLength', 120, 28], ['cornerRadius', 64, 12]]) {
+    for (const [key, maximum, fallback] of [['leadLength', 120, 2], ['cornerRadius', 64, 12]]) {
       assert.equal(normalizeEdgeRoutingSettings({ [key]: NaN })[key], fallback);
       assert.equal(normalizeEdgeRoutingSettings({ [key]: Infinity })[key], fallback);
       assert.equal(normalizeEdgeRoutingSettings({ [key]: -5 })[key], 0);
@@ -232,11 +235,20 @@ try {
       assert.equal(normalizeEdgeRoutingSettings({ [key]: 7.25 })[key], 7.25);
     }
   });
+  test('the default keeps the existing 50% bend and two-unit leads', () => {
+    const route = settings => routeEdge(0, 0, 'right', 244, 180, 'left', 's', 't', [], 'curve', { settings });
+    const { path } = route();
+    assert.equal(path, route({ curvature: 0.5, endpointPerpendicularity: 1, leadLength: 2 }).path);
+    // For a 240 by 180 middle span the native arms are 120 units at 25%, 129.92 at 50%.
+    const arms = d => d.match(/C([^L]+)/)[1].trim().split(/[ ,]+/).map(Number);
+    assert.deepEqual(arms(route({ curvature: 0.25 }).path), [122, 0, 122, 180, 242, 180]);
+    assert.deepEqual(arms(path).map(n => Number(n.toFixed(2))), [131.92, 0, 112.08, 180, 242, 180]);
+  });
   test('continuous curvature changes natural forward curves while preserving endpoint normals', () => {
     const cards = [node('s', 0, 0), node('t', 600, 600)];
     for (const mode of ['auto', 'curve']) {
-      const routes = [0, 0.25, 0.401, 0.402, 1].map((curvature) => vertical(cards, mode, { settings: { curvature } }));
-      assert.deepEqual(routes[1], vertical(cards, mode));
+      const routes = [0, 0.25, 0.401, 0.402, 0.5, 1].map((curvature) => vertical(cards, mode, { settings: { curvature } }));
+      assert.deepEqual(routes[4], vertical(cards, mode));
       assert.equal(new Set(routes.map((route) => route.path)).size, routes.length);
       for (const route of routes) {
         const points = clear(route, cards);

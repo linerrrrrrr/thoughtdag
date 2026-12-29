@@ -83,13 +83,24 @@ try {
     assert.deepEqual(resolveEdgeAnchors(edge(), [...nodes, blocker], undefined, undefined, undefined, { avoidObstacles: false }),
       resolveEdgeAnchors(edge(), nodes));
   });
-  test('unmounted ruler wires start at distinct heights on the common right tip', () => {
+  test('unmounted ruler wires leave the correct tick for each appearance and track width', () => {
     const source = node('a', 10, 20, 200, 100, { stepKind: 'markdown', question: 'marked',
       highlights: [{ id: 'first', text: 'marked' }, { id: 'second', text: 'marked' }] });
     const nodes = [source, node('b', 600, 20)];
+    const numberWidth = 17 * 8 / 12;
+    const dashEnd = 10 + numberWidth + 1 + 12 * .45;
     for (const [id, y] of [['first', 63], ['second', 77]]) {
       const wire = { ...edge(), sourceHandle: `ruler/text//${id}/0` };
-      assert.deepEqual(resolveEdgeAnchors(wire, nodes).sourceAnchor, { x: 238, y });
+      assert.deepEqual(resolveEdgeAnchors(wire, nodes).sourceAnchor, { x: 210 + dashEnd, y });
+      for (const [style, trackWidth, end] of [
+        ['single-gradient', 6, dashEnd], ['number-line', 6, dashEnd], ['number', 6, 10 + numberWidth / 2 + 2.05],
+        ['dual-track', 4, 22.72], ['dual-track', 6, 26.58], ['dual-track', 9, 32.37],
+      ]) {
+        const result = resolveEdgeAnchors(wire, nodes, undefined, undefined, undefined, undefined, undefined, { style, trackWidth });
+        assert.ok(Math.abs(result.sourceAnchor.x - 210 - end) < 1e-6, style);
+        assert.equal(result.sourceAnchor.y, y);
+        assert.equal(result.sourceHandle, wire.sourceHandle);
+      }
     }
   });
   test('fixed inputs collect conversation and file edges regardless of position or saved handle IDs', () => {
@@ -191,13 +202,23 @@ try {
     assert.deepEqual(wire, original);
   });
   test('text wrapping and unwrapping re-evaluate topic ports with unchanged stored positions', () => {
-    const resolver = createEdgeAnchorResolver();
     const topic = { stepKind: 'markdown', mindMap: { color: '#7744dd' } };
     const wire = edge('a', 'b', { mindMap: true });
-    const resolve = height => sides(resolver.resolve(wire, [node('a', 0, 0, 160, height, topic), node('b', 300, 260, 160, 40, topic)]));
-    assert.deepEqual(resolve(38), ['right', 'left']);
-    assert.deepEqual(resolve(180), ['bottom', 'left']);
-    assert.deepEqual(resolve(38), ['right', 'left']);
+    // Shorter leads allow the facing pair to stay competitive in narrower gaps.
+    for (const [x, settings] of [[260, undefined], [300, { leadLength: 28 }]]) {
+      const resolver = createEdgeAnchorResolver();
+      const resolve = height => sides(resolver.resolve(wire, [node('a', 0, 0, 160, height, topic),
+        node('b', x, 260, 160, 40, topic)], undefined, undefined, settings));
+      assert.deepEqual(resolve(38), ['right', 'left']);
+      assert.deepEqual(resolve(180), ['bottom', 'left']);
+      assert.deepEqual(resolve(38), ['right', 'left']);
+    }
+  });
+  test('a shorter lead can open a mixed route on vertically offset cards', () => {
+    const cards = [node('a', 120, 20, 360, 240), node('b', 420, 850, 360, 240)];
+    assert.deepEqual(sides(resolveEdgeAnchors(edge(), cards)), ['bottom', 'left']);
+    assert.deepEqual(sides(resolveEdgeAnchors(edge(), cards, undefined, undefined, undefined, { leadLength: 28 })),
+      ['bottom', 'top']);
   });
   test('automatic curves prefer an open quarter turn to squeezing through a shorter ten-unit gap', () => {
     const topic = { stepKind: 'markdown', mindMap: { color: '#7744dd' } };

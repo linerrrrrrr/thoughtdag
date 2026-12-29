@@ -1,4 +1,5 @@
 // Both reading surfaces use the same answer actions. Clipboard outcomes are isolated from the OS.
+import { clickNodeAction } from './fixtures/node-header-actions.mjs';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
@@ -115,7 +116,7 @@ try {
     const range = document.createRange();
     range.selectNodeContents(p);
     const line = Array.from(range.getClientRects()).at(-1);
-    const pane = p.closest('[data-conversation-split-answer]');
+    const pane = p.closest('[data-continuous-reading]') ?? p.closest('[data-conversation-split-answer]');
     const rect = pane.getBoundingClientRect();
     return { top: line.top, bottom: line.bottom, paneTop: rect.top, paneBottom: rect.bottom,
       scrollTop: pane.scrollTop, height: pane.clientHeight, content: pane.scrollHeight };
@@ -124,20 +125,44 @@ try {
   await node.screenshot({ path: `${output}/node-fixed-footer.png` });
   assert.ok(end.top >= end.paneTop - 1 && end.bottom <= end.paneBottom + 1 && end.paneBottom <= fixed.y + 1, JSON.stringify({ end, footer: fixed }));
   console.log('PASS The node footer is reachable at the beginning, middle and end of a long answer');
+  const checkFooterOrder = async compact => {
+    const [bounds, run, duplicate, edit, remove, time, nav, chat] = await Promise.all([
+      card, card.getByRole('button', { name: '重新生成', exact: true }), copy, card.locator('[data-edit-response]'),
+      card.getByRole('button', { name: '删除回答版本' }), card.locator('[data-generated-at]'), pager,
+      card.locator('[data-flow-resume]'),
+    ].map(item => item.evaluate(el => el.getBoundingClientRect().toJSON())));
+    assert.ok(Math.abs(bounds.left - run.left) < 1 && Math.abs(bounds.right - chat.right) < 1);
+    assert.ok(nav.right <= chat.left && Math.abs(chat.top + chat.height / 2 - nav.top - nav.height / 2) < 1,
+      'Side chat follows the version controls on the same line');
+    assert.ok(run.right <= duplicate.left && duplicate.right <= edit.left && edit.right <= remove.left && remove.right <= nav.left);
+    assert.ok(Math.abs(remove.top + remove.height / 2 - nav.top - nav.height / 2) < 1);
+    assert.ok(Math.abs(bounds.height - nav.height) < 1, 'The footer stays on a single row');
+    if (compact) assert.equal(time.width, 0, 'Compact nodes hide the timestamp');
+    else assert.ok(time.width > 0 && remove.right <= time.left && time.right <= nav.left && time.bottom <= nav.bottom);
+  };
+  await checkFooterOrder(true);
+  await page.evaluate(() => window.__store.getState().setSelectionGeometry(['answers'], { width: 600, height: 400 }));
+  await page.waitForFunction(() => document.querySelector('.conversation-node')?.offsetWidth === 600);
+  await checkFooterOrder(false);
   await page.evaluate(() => window.__store.getState().setSelectionGeometry(['answers'], { width: 360, height: 240 }));
   await page.waitForFunction(() => document.querySelector('.conversation-node')?.offsetHeight === 240);
+  await checkFooterOrder(true);
   const compact = await node.evaluate(el => {
     const area = el.querySelector('[data-conversation-split-answer]');
     const footer = el.querySelector('[data-node-response-footer]');
     return { answer: area.clientHeight, cardBottom: el.getBoundingClientRect().bottom, footerBottom: footer.getBoundingClientRect().bottom };
   });
   assert.ok(compact.answer > 0 && compact.footerBottom <= compact.cardBottom, JSON.stringify(compact));
-  const compactQuestion = node.locator('[data-conversation-split-question]');
-  await compactQuestion.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  // The question and answer share a scroll owner at the minimum height.
+  // Reveal the question's actions without scrolling past them into the answer.
+  const compactScroll = node.locator('[data-continuous-reading]');
+  await compactScroll.waitFor();
+  await copyQuestion.scrollIntoViewIfNeeded();
   const clickVisibleQuestionAction = async button => {
     const point = await button.evaluate(el => {
       const target = el.getBoundingClientRect();
-      const pane = el.closest('[data-conversation-split-question]').getBoundingClientRect();
+      const pane = el.closest('[data-continuous-reading]').getBoundingClientRect();
+      if (target.top < pane.top - 1 || target.bottom > pane.bottom + 1) return null;
       const x = (target.left + target.right) / 2;
       const y = (Math.max(target.top, pane.top) + Math.min(target.bottom, pane.bottom)) / 2;
       return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
@@ -151,7 +176,7 @@ try {
   await clickVisibleQuestionAction(editQuestion);
   assert.equal(await node.locator('[data-canvas-question-editor]').inputValue(), question);
   await node.locator('[data-canvas-question-editor]').press('Escape');
-  await scroll.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await compactScroll.evaluate(el => { el.scrollTop = el.scrollHeight; });
   const compactEnd = await lastLineBounds();
   assert.ok(compactEnd.top >= compactEnd.paneTop - 1 && compactEnd.bottom <= compactEnd.paneBottom + 1, JSON.stringify(compactEnd));
   await mode('denied');
@@ -192,9 +217,9 @@ try {
   await pager.getByRole('button', { name: '下一个回答版本' }).click();
   await page.evaluate(() => window.clipboardFixture.finish());
   assert.equal(await card.getByRole('status').textContent(), '', 'A late completion belongs only to its original answer');
-  await node.locator('[data-node-details]').click();
+  await clickNodeAction(node, '[data-node-details]');
   await panel.waitFor();
-  await openSettingsSection(page, 'general');
+  await openSettingsSection(page, 'visual');
   const settings = page.locator('[data-settings-panel]');
   await settings.locator('[data-appearance-lighting]').getByRole('button', { name: '暗', exact: true }).click();
   await page.keyboard.press('Escape');
@@ -230,6 +255,10 @@ try {
   });
   await panel.getByRole('button', { name: 'Delete response version' }).click();
   assert.equal(await englishPager.innerText(), 'v2/2');
+  await card.getByRole('button', { name: 'Delete response version' }).click();
+  assert.equal(await card.getByRole('group').count(), 0);
+  assert.equal(await card.getByRole('button', { name: 'Delete response version' }).count(), 0);
+  assert.equal(await page.evaluate(() => window.__store.getState().nodes[0].data.response), answers[0]);
   const viewer = await context.newPage();
   await viewer.goto(new URL(hash, app).href);
   const shared = viewer.locator('.conversation-actions');

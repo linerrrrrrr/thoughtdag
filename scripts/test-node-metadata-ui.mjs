@@ -16,6 +16,7 @@ const browser = await chromium.launch({ executablePath, headless: true });
 const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
 const page = await context.newPage();
 page.setDefaultTimeout(10000);
+page.setDefaultNavigationTimeout(60000);
 const errors = [], writes = [], checks = [];
 let responseMode = 'success', releaseHeld;
 const generated = { title: 'AI 整理的节点名称', summary: 'AI 整理的摘要：名称用于识别节点，摘要用于理解核心结论。' };
@@ -265,14 +266,30 @@ try {
   const fixedCard = () => node().locator('[data-node-detail-level]').first();
   assert.ok(Math.abs((await fixedCard().boundingBox()).height - 240) < 2);
   await open();
-  assert.ok((await fixedCard().boundingBox()).height > 400, 'The editor expands a short card to its natural height');
+  await settle();
+  assert.ok(Math.abs((await fixedCard().boundingBox()).height - 240) < 2, 'Editing preserves the fixed height');
+  const group = await editor().evaluate(element => {
+    const fill = el => getComputedStyle(el).backgroundColor;
+    const fields = element.querySelector('.node-metadata-fields');
+    return {
+      name: fill(element), highlights: fill(element.parentElement.querySelector('[data-node-highlights]')),
+      body: fill(element.closest('.conversation-node')), field: fill(element.querySelector('[data-node-summary-input]')),
+      scrolls: fields.scrollHeight > fields.clientHeight && getComputedStyle(fields).overflowY === 'auto',
+    };
+  });
+  assert.equal(group.name, group.highlights, 'The open editor and highlights still form a single group');
+  assert.notEqual(group.name, group.body);
+  assert.notEqual(group.name, group.field);
+  assert.ok(group.scrolls, 'A short card scrolls the editor internally');
+  await node().locator('[data-node-metadata-save]').click({ trial: true });
   assert.equal(await page.evaluate(() => window.__store.getState().nodes[0].height), 240);
   await cancel();
   assert.ok(Math.abs((await fixedCard().boundingBox()).height - 240) < 2, 'Closing restores the saved card height');
   await page.evaluate(() => window.__store.setState(state => ({ nodes: state.nodes.map(item => ({ ...item, height: undefined })) })));
-  check('Opening metadata on a 240px card temporarily expands it and closing restores its saved height');
+  check('A 240px card preserves its size, groups the disclosures and keeps editor actions reachable');
 
   await page.evaluate(async () => (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark'));
+  await setDetail('full');
   await screenshot('dark-full');
   await setDetail('summary');
   await screenshot('dark-summary');

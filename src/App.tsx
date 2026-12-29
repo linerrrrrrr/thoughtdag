@@ -1,5 +1,8 @@
 import { appSettings } from './lib/disk-storage';
 import { currentHighlights } from './lib/question-passages';
+import { createPortal } from 'react-dom';
+import { useContextMenuPosition } from './lib/anchored-menu';
+import { navigateActionMenu } from './lib/menu-keyboard';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ReactFlow,
@@ -14,19 +17,30 @@ import {
   type NodeMouseHandler,
   type EdgeMouseHandler,
   type ReactFlowInstance,
+  type Viewport,
   applyNodeChanges,
   applyEdgeChanges,
   BackgroundVariant,
 } from '@xyflow/react';
 import { Brain, CircleHelp, Download, ExternalLink, FileDown, Eye, FolderSync, Frame, Highlighter, History as HistoryIcon, Loader2, MessageCircleQuestion, Minimize2, MoreHorizontal, Paperclip, Redo2, Rewind, Search, Share2, Settings, SlidersHorizontal, Star, Stethoscope, Trash2, Undo2, Workflow } from 'lucide-react';
 import './index.css';
+import VisualWorkspace from './components/ui/VisualWorkspace';
+import { inVisualFrame } from './lib/visual-frame';
 import { nodeKindIcons } from './lib/content-icons';
 import MindMapTopic from './components/MindMapTopic';
-import { addTopic, connectTopic, createMindMap, foldTopic, useTopicEdit } from './lib/mind-map';
-import { foldedMindMapIds, mindMapBranchIds } from './lib/mind-map-layout';
+import { TopicSelectionTools } from './components/MindMapToolbar';
+import ResearchPanel from './components/ResearchPanel';
+import { revealTopic, showResearch } from './lib/research/session';
+import { createTopicDrop } from './lib/mind-map-drop';
+import { addTopic, createMindMap, foldTopic, reparentTopic, useTopicEdit } from './lib/mind-map';
+import { pasteTopicBody } from './lib/mind-map-body';
+import { useTopicBodyEdit } from './lib/mind-map-editing';
+import { foldedMindMapIds, mindMapBranchIds, mindMapIndex } from './lib/mind-map-layout';
 import { useTopicViewport } from './lib/use-topic-viewport';
 import { Link2Off, ListFilter, Network } from 'lucide-react';
 import ThoughtNode from './components/ThoughtNode';
+import TodoNode from './components/TodoNode';
+import { createTodo } from './lib/todo-canvas';
 import CanvasWheelZoom from './components/CanvasWheelZoom';
 import CanvasAlignmentGuides from './components/CanvasAlignmentGuides';
 import CanvasControls from './components/CanvasControls';
@@ -57,10 +71,10 @@ import { hasCanvasFileHost } from './lib/canvas-file-layout';
 import { canvasToolViewport, useCanvasPanelPosition, useFocusPanelSpace } from './lib/use-canvas-panel-position';
 import { CanvasToolbarOverflowContext, restoreCanvasToolbarFocus, useResponsiveCanvasHeader } from './lib/use-responsive-canvas-header';
 import CanvasToolbarOverflowAction from './components/CanvasToolbarOverflowAction';
-import { useCanvasSelectionCard, useCanvasToolCard, useCanvasToolCards } from './lib/use-canvas-tool-card';
+import { useCanvasSelectionCard, useCanvasToolCard } from './lib/use-canvas-tool-card';
 import { applyRegionSelection, leaveRegionForObjectPick, useCanvasEditing } from './lib/canvas-editing';
 import { useContextInspection } from './lib/context-inspection';
-import { CanvasQuickLayoutContext, quickCanvasLayout } from './lib/canvas-layout-preferences';
+import { canvasLayoutBounds, CanvasQuickLayoutContext, layoutViewport, quickCanvasLayout } from './lib/canvas-layout-preferences';
 import { createEdgeAnchorResolver, handleSide, positionNodeAtConnectionEnd, supportsFixedPorts } from './lib/edge-anchors';
 import { createEdgeRoutingPlanner } from './lib/edge-path';
 import { docxHighlightsVersion, subscribeDocxHighlights } from './lib/docx-highlight-drafts';
@@ -69,6 +83,9 @@ import { CanvasConnectionLayout, CanvasEdgeRouting } from './lib/edge-routing-co
 import { useConnectionLayoutPreferences } from './lib/connection-layout-preferences';
 import { useEdgeRoutingPreferences } from './lib/edge-routing-preferences';
 import AttachmentHost from './components/AttachmentHost';
+import { StructureHost } from './components/StructureEntry';
+import { foldedBranches } from './lib/structure/ruler';
+import { rulerDisplay } from './lib/overview-ruler';
 import { useAttachmentNavigation } from './lib/open-attachment';
 import FocusPanel from './components/focus-panel';
 import { translatedNodes, type GroupOffset } from './lib/selection-move';
@@ -79,7 +96,6 @@ import HighlightsOverviewModal from './components/ui/HighlightsOverviewModal';
 import MaterialsOverviewModal from './components/ui/MaterialsOverviewModal';
 import SearchBar from './components/SearchBar';
 import CanvasChat from './components/CanvasChat';
-import SideChat, { SideChatButton } from './components/SideChat';
 import { REPO_URL, useGithubStars, formatStars } from './lib/github-stars';
 import DiagnosticsPanel from './components/DiagnosticsPanel';
 import MaterialReader from './components/MaterialReader';
@@ -118,8 +134,12 @@ import { incomingContextEdges, isConversationStart, isStructuralEdge } from './l
 import { contextFocusForSelection } from './lib/context-focus';
 import { exportActiveProjectHtml, exportActiveProjectJson, exportEventLogCsv } from './lib/export';
 import { buildExampleGraph } from './lib/example-graph';
-import { EDGE_ARROW_GEOMETRY } from './lib/constants';
-import { newNodeWidth, renderResizeNodes, repeatsNodeMeasurements } from './lib/node-geometry';
+import { DEFAULT_NODE_WIDTH, EDGE_ARROW_GEOMETRY } from './lib/constants';
+import { renderResizeNodes, repeatsNodeMeasurements } from './lib/node-geometry';
+import { locateCanvasNode, viewportUnchanged } from './lib/canvas-node-navigation';
+import { motionDuration } from './lib/motion';
+import { resetSideView } from './components/side-chat/side-chat-view';
+import { SideChatPick } from './components/side-chat/SideChatSelection';
 import { panelShift } from './lib/panel-shift';
 import { browserZoom, canvasZoom, screenZoom, screenToUi, uiToScreen } from './lib/ui-scale';
 import { handleDismissableLayerKeyDown, hasModalDismissableLayer, useDismissableLayer } from './lib/use-dismissable-layer';
@@ -140,13 +160,13 @@ import WorkspaceSettings from './components/ui/WorkspaceSettings';
 import ShareDialog from './components/ui/ShareDialog';
 import BackupDialog from './components/ui/BackupDialog';
 import CondenseDialog from './components/ui/CondenseDialog';
+import { cancelCondenseRun } from './lib/condense';
 import { backupCapable } from './lib/local-backup';
 import LangSwitch from './components/ui/LangSwitch';
 import ModelPicker from './components/ui/ModelPicker';
 import LandingPage from './components/LandingPage';
 import Tutorial from './components/Tutorial';
 import WhatsNewDialog from './components/ui/WhatsNewDialog';
-import LadderJobCard from './components/ui/LadderJobCard';
 if (import.meta.env.DEV) void import('./lib/ladder-lab');
 import ReleaseNotesDialog from './components/ui/ReleaseNotesDialog';
 import WaitingPill from './components/ui/WaitingPill';
@@ -154,6 +174,7 @@ import { pluginUpdateCommand } from './lib/plugin-update';
 import { useT, t as ti, fmt, useI18n } from './i18n';
 import { isViewerMode, isViewerUnavailable } from './lib/viewer';
 import { useZoomTier } from './lib/use-map-mode';
+import { semanticZoomStateFor } from './lib/semantic-zoom-state';
 import { TimelineBar } from './components/ui/TimelineBar';
 import TimelineOverviewModal from './components/ui/TimelineOverviewModal';
 import { useReactFlow } from '@xyflow/react';
@@ -164,6 +185,7 @@ const NodeDispatch = memo(function NodeDispatch(props: Parameters<typeof Thought
   const projectId = useProjects(s => s.activeId);
   if (props.data?.mindMap) return <MindMapTopic key={projectId} {...props} />;
   if (props.data?.stepKind === 'frame') return <FrameNode key={projectId} {...props} />;
+  if (props.data?.stepKind === 'todo') return <TodoNode key={projectId} {...props} />;
   if (isRunnableKind(props.data?.stepKind)) return <RunnableNode key={projectId} {...props} />;
   if (isContentKind(props.data?.stepKind)) return <ContentNode key={projectId} {...props} />;
   return <ThoughtNode key={projectId} {...props} />;
@@ -181,7 +203,7 @@ const edgeTypes = { smoothstep: memo(ThoughtEdgeView) };
 // Gate on rehydration: the store loads asynchronously from IndexedDB, and
 // mounting the canvas only after hydration lets ReactFlow's fitView see the
 // restored graph (and avoids flashing the landing input).
-export default function App() {
+export default function App({ initialViewport }: { initialViewport?: Viewport }) {
   const reviewExit = useSyncExternalStore(subscribeExitReview, exitReviewRequested);
   const [hydrated, setHydrated] = useState(isViewerMode || useStore.persist.hasHydrated());
   useEffect(() => {
@@ -209,14 +231,12 @@ export default function App() {
     kick();
     return () => { unsub(); clearTimeout(timer); };
   }, [hydrated]);
+  // A background copy belongs to the canvas that started it.
+  useEffect(() => useStore.persist.onHydrate(() => {
+    cancelCondenseRun();
+    useUiStore.getState().setCondenseDialogOpen(false);
+  }), []);
   // Sweep orphaned vault payloads once per boot, off the critical path.
-  useEffect(() => {
-    // A condense build cannot survive a page load — its runner lives in
-    // module memory. A leftover 'building' here is a stale lock: clear it.
-    if (useUiStore.getState().condenseRun.status === 'building') {
-      useUiStore.getState().setCondenseRun({ status: 'idle', current: 0, total: 0, streaming: '' });
-    }
-  }, []);
   useEffect(() => {
     if (isViewerMode) return;
     const timer = setTimeout(() => void gcVaultAtBoot(), 6000);
@@ -250,14 +270,15 @@ export default function App() {
   }, []);
   return (
     <>
-      {hydrated && <Canvas />}
+      {hydrated && <Canvas initialViewport={initialViewport} />}
       <Toaster />
-      <LadderJobCard />
       <GlobalTooltip />
       <MemoryManagerModal />
-      <WorkspaceSettings />
+      {!inVisualFrame() && <WorkspaceSettings />}
+      {!window.frameElement?.hasAttribute('data-visual-frame') && <VisualWorkspace />}
       <ShareDialog />
       <BackupDialog />
+      <StructureHost />
       <ConfirmDialog />
       <OfficeCloseDialog />
       <OfficeReviewDialog />
@@ -269,7 +290,7 @@ export default function App() {
   );
 }
 
-function Canvas() {
+function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
   const geometryFlow = useRef<CanvasFlowStore | null>(null);
   const bindGeometryFlow = useCallback((flow: CanvasFlowStore | null) => { geometryFlow.current = flow; }, []);
   const [groupOffset, setGroupOffset] = useState<GroupOffset | null>(null);
@@ -291,6 +312,8 @@ function Canvas() {
     parentId: string; sourceHandle?: string | null; end: { x: number; y: number }; node: ThoughtNodeType;
   }>());
   const settingsOpen = useUiStore(s => s.apiKeyModalOpen);
+  const askInToolbar = useUiStore(s => s.askInToolbar);
+  const askOnSelection = useUiStore(s => s.askOnSelection);
   const activeProjectId = useProjects((s) => s.activeId);
   const treeCanvasId = useFilePanel(s => s.canvasId);
   const treeVisible = useCanvasToolCard('canvas-files', !!activeProjectId && treeCanvasId === activeProjectId, closeFilePanel, { placement: 'left' });
@@ -301,6 +324,7 @@ function Canvas() {
       useUiStore.getState().setApiKeyModalOpen(false);
     }
     previousSettingsProject.current = activeProjectId;
+    resetSideView();
     anchorResolver.current.clear();
     pendingConnectionDrops.current.clear();
     useCanvasEditing.getState().reset();
@@ -392,7 +416,7 @@ function Canvas() {
     if (!n) return;
     useUiStore.getState().setArrivalFocusNodeId(null);
     window.setTimeout(() => {
-      rfInstance.current?.setCenter(n.position.x + 260, n.position.y + 140, { zoom: screenZoom(0.9), duration: 400 });
+      rfInstance.current?.setCenter(n.position.x + 260, n.position.y + 140, { zoom: screenZoom(0.9), duration: motionDuration(400) });
     }, 150);
   }, [arrivalFocus]);
   // Appearance: lighting swaps the token set, paper swaps the canvas texture
@@ -422,16 +446,9 @@ function Canvas() {
 
   }, [resolvedTheme]);
   const prevNodeCount = useRef(nodes.length);
-  // React Flow centers within its workspace column. A floating inspector can still cover part of it.
-  const centerNode = useCallback((n: { id: string; position: { x: number; y: number } }, opts: { zoom?: number; duration?: number; offX?: number } = {}) => {
+  const centerNode = useCallback((n: { id: string }, opts: { zoom?: number; duration?: number } = {}) => {
     const rf = rfInstance.current;
-    if (!rf) return;
-    const zoom = opts.zoom === undefined ? rf.getZoom() : screenZoom(opts.zoom);
-    rf.setCenter(
-      n.position.x + (opts.offX ?? 260) + panelShift(n.id) / (2 * zoom),
-      n.position.y + 110,
-      { zoom, duration: opts.duration ?? 350 },
-    );
+    if (rf) void locateCanvasNode(rf, n.id, { zoom: opts.zoom === undefined ? undefined : screenZoom(opts.zoom), duration: opts.duration });
   }, []);
   const lang = useI18n((s) => s.lang);
   const condenseRunState = useUiStore((s) => s.condenseRun);
@@ -453,7 +470,7 @@ function Canvas() {
     setTimeout(() => {
       const inst = rfInstance.current;
       if (!inst) return;
-      inst.fitView({ duration: 500, padding: 0.1 });
+      inst.fitView({ duration: motionDuration(500), padding: 0.1 });
       // A laptop-sized window fits the whole example only at glyph zoom,
       // where every teaching card is unreadable. After the overview beat,
       // land on the oldest node (the welcome card) at takeaway zoom.
@@ -461,7 +478,7 @@ function Canvas() {
         if (canvasZoom(inst.getZoom()) < 0.34) {
           const first = [...useStore.getState().nodes]
             .sort((x, y) => (x.data.createdAt ?? '').localeCompare(y.data.createdAt ?? ''))[0];
-          if (first) inst.setCenter(first.position.x + 300, first.position.y + 240, { zoom: screenZoom(0.6), duration: 550 });
+          if (first) inst.setCenter(first.position.x + 300, first.position.y + 240, { zoom: screenZoom(0.6), duration: motionDuration(550) });
         }
       }, 680);
     }, 100);
@@ -479,8 +496,12 @@ function Canvas() {
     useUiStore.getState().setPanelOpen(false);
     prevNodeCount.current = useStore.getState().nodes.length;
     window.clearTimeout(projectFitTimer.current);
+    window.clearTimeout(newNodeTimer.current);
     if (prevNodeCount.current) {
-      projectFitTimer.current = window.setTimeout(() => rfInstance.current?.fitView({ duration: 300, padding: 0.2 }), 50);
+      const start = rfInstance.current?.getViewport();
+      projectFitTimer.current = window.setTimeout(() => {
+        if (viewportUnchanged(rfInstance.current, start)) void rfInstance.current?.fitView({ duration: motionDuration(300), padding: 0.2 });
+      }, 50);
     }
   }, []);
   // the memory page (rendered outside this component) switches canvases too
@@ -521,7 +542,8 @@ function Canvas() {
     const ok: File[] = [];
     for (const f of Array.from(list)) {
       const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
-      if (f.type.startsWith('image/') || f.type === 'application/pdf' || f.type.startsWith('text/') || isHtmlFile(f)
+      if (f.type.startsWith('image/') || f.type.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv|mkv)$/i.test(f.name)
+        || f.type === 'application/pdf' || f.type.startsWith('text/') || isHtmlFile(f)
         || ['pdf', 'docx', 'xlsx', 'pptx', 'ipynb', 'txt', 'md', 'csv', 'json', 'yaml', 'yml', 'toml', 'js', 'ts', 'tsx', 'jsx', 'py', 'sh', 'c', 'cpp', 'h', 'java', 'rs', 'go', 'rb', 'swift', 'css', 'xml', 'sql', 'tex', 'bib'].includes(ext)) {
         ok.push(f);
       } else {
@@ -529,6 +551,17 @@ function Canvas() {
       }
     }
     return ok;
+  }, []);
+
+  // A placement action owns its initial camera. Do not also run the restored
+  // project's fit or the default animation for newly appended conversation turns.
+  const prepareInsertion = useCallback((prior: number, count = 1) => {
+    window.clearTimeout(newNodeTimer.current);
+    window.clearTimeout(projectFitTimer.current);
+    prevNodeCount.current = prior + count;
+    if (!prior && geometryFlow.current?.getState().fitViewQueued) {
+      geometryFlow.current.setState({ fitViewQueued: false });
+    }
   }, []);
 
   // Empty turns become requests only when their question is explicitly sent.
@@ -540,19 +573,46 @@ function Canvas() {
   const startFromDocuments = useCallback((list: FileList | File[]) => {
     const files = filterDroppedFiles(list);
     if (files.length === 0) return;
-    let readerTarget: string | null = null;
-    const width = newNodeWidth(useStore.getState().nodes, 'file');
+    const project = useProjects.getState().activeId;
+    const selection = useStore.getState().selectedNodeId;
+    let superseded = false;
+    const readerIndex = files.findIndex(f => !f.type.startsWith('image/') && !isOfficeDocument(f) && !isHtmlFile(f));
+    const initialNodes = useStore.getState().nodes;
+    prepareInsertion(initialNodes.length, files.length);
+    const initialView = rfInstance.current?.getViewport();
+    const batch = initialNodes.map(node => node.id);
+    const stillHere = () => {
+      if (superseded || useProjects.getState().activeId !== project || useProjects.getState().switching
+        || useStore.getState().selectedNodeId !== selection) return false;
+      const current = useStore.getState().nodes;
+      return current.length === batch.length && current.every((node, index) => node.id === batch[index])
+        && viewportUnchanged(rfInstance.current, initialView);
+    };
     const imports = files.map((f, i) => {
-      const id = spawnContentNode('file', { x: 120 + (i % 3) * (width + 80), y: 120 + Math.floor(i / 3) * 620 });
-      if (!readerTarget && !f.type.startsWith('image/') && !isOfficeDocument(f) && !isHtmlFile(f)) readerTarget = id;
-      return ingestFiles(id, [f]);
+      const id = spawnContentNode('file', { x: 120 + (i % 3) * (DEFAULT_NODE_WIDTH + 80), y: 120 + Math.floor(i / 3) * 620 });
+      batch.push(id);
+      if (i !== readerIndex) return ingestFiles(id, [f]);
+      // Empty file slots are not readable. Open only once the attachment is
+      // committed, without taking over a newer destination during the read.
+      // Closing a newer reader is a decision too. Observe only until the
+      // first attachment arrives or fails, not throughout PDF extraction.
+      const stopWatching = useUiStore.subscribe(ui => {
+        if (ui.readerNodeId || ui.attachmentTarget || ui.panelOpen) superseded = true;
+      });
+      return ingestFiles(id, [f], target => {
+        stopWatching();
+        const ui = useUiStore.getState();
+        if (stillHere() && target === id && !ui.readerNodeId && !ui.attachmentTarget && !ui.panelOpen) ui.setReaderNodeId(id);
+      }).finally(stopWatching);
     });
-    if (readerTarget) useUiStore.getState().setReaderNodeId(readerTarget);
-    // Fit the populated cards, whose document bodies are taller than empty slots.
+    // Only fit this batch. A later pan, insertion or project change owns the
+    // camera. A small document should not magnify the next card past the tools.
     void Promise.allSettled(imports).then(() => {
-      setTimeout(() => rfInstance.current?.fitView({ duration: 400, padding: 0.2 }), 120);
+      setTimeout(() => {
+        if (stillHere()) void rfInstance.current?.fitView({ duration: motionDuration(400), padding: 0.2, maxZoom: screenZoom(1) });
+      }, 120);
     });
-  }, [filterDroppedFiles]);
+  }, [filterDroppedFiles, prepareInsertion]);
 
   // Palette click-or-drag via pointer events (native DnD's click race lost
   // us real clicks): press = arm; move past 6px = drag with a ghost badge;
@@ -614,17 +674,12 @@ function Canvas() {
   const insertionAt = useCallback((screen: { x: number; y: number } | null, paste = false): CanvasInsertion => {
     const drop = screen && flowPosAt(screen);
     return (node, existing) => {
-      window.clearTimeout(newNodeTimer.current);
-      prevNodeCount.current = existing.length + 1;
-      // On an empty project the initial fit is still waiting for a first measurement.
-      if (!existing.length && geometryFlow.current?.getState().fitViewQueued) {
-        geometryFlow.current.setState({ fitViewQueued: false });
-      }
+      prepareInsertion(existing.length);
       if (drop && !paste) return drop;
       const canvas = canvasRef.current, flow = rfInstance.current;
       return canvas && flow ? insertInView(canvas, flow, node, existing, drop) : drop ?? flowPosAt(null);
     };
-  }, [flowPosAt]);
+  }, [flowPosAt, prepareInsertion]);
 
   const spawnMap = (point: { x: number; y: number } | null) => {
     const at = flowPosAt(point);
@@ -638,7 +693,7 @@ function Canvas() {
     const ownsTextClipboard = (target: EventTarget | null) => target instanceof Element
       && (isTextEditingTarget(target) || target.closest('input, textarea, select, [role="textbox"], [data-office-host], [data-runnable-code-editor]'));
     const acceptsClipboard = (event: ClipboardEvent) =>
-      !isViewerMode && !event.defaultPrevented && !hasModalDismissableLayer()
+      !isViewerMode && !event.defaultPrevented && !hasModalDismissableLayer() && !useTopicBodyEdit.getState().session
       && useStore.persist.hasHydrated() && !useProjects.getState().switching
       && !ownsTextClipboard(document.activeElement) && !ownsTextClipboard(event.target);
     const onCopy = (e: ClipboardEvent) => {
@@ -679,6 +734,12 @@ function Canvas() {
       }
       setHasCopiedNodes(false);
       if (store.nodes.length === 0) return; // the landing owns external paste
+      const target = store.selectedNodeIds.length === 1 && !useCanvasEditing.getState().layoutPreview
+        ? store.nodes.find(n => n.id === store.selectedNodeId && n.draggable !== false && n.data.mindMap) : undefined;
+      if (target?.data.mindMap && pasteTopicBody(target.id, target.data.mindMap, dt)) {
+        e.preventDefault();
+        return;
+      }
       const pos = insertionAt(lastMouse.current, true);
       const text = dt.getData('text/plain').trim();
       const files = Array.from(dt.files);
@@ -730,17 +791,25 @@ function Canvas() {
   useEffect(() => {
     if (nodes.length > prevNodeCount.current && rfInstance.current) {
       const newest = nodes[nodes.length - 1];
-      if (newest && !newest.data.mindMap && !newest.data.promptReservation && newest.data.initialDraftText === undefined) {
+      if (newest && !newest.hidden && !newest.data.mindMap && !newest.data.promptReservation && newest.data.initialDraftText === undefined) {
         window.clearTimeout(newNodeTimer.current);
+        const start = rfInstance.current.getViewport();
         newNodeTimer.current = window.setTimeout(() => {
-          if (useProjects.getState().activeId === activeProjectId) centerNode(newest, { zoom: 1, duration: 400, offX: 220 });
+          if (useProjects.getState().activeId !== activeProjectId || !viewportUnchanged(rfInstance.current, start)) return;
+          const current = useStore.getState().nodes.at(-1);
+          if (current?.id !== newest.id || current.position.x !== newest.position.x || current.position.y !== newest.position.y) return;
+          // New cards land on the writing area even if the rest of the card is tall.
+          const zoom = screenZoom(1);
+          void rfInstance.current?.setCenter(newest.position.x + 220 + panelShift(newest.id) / (2 * zoom),
+            newest.position.y + 110, { zoom, duration: motionDuration(400) });
         }, 100);
       }
     }
     prevNodeCount.current = nodes.length;
-  }, [nodes, centerNode, activeProjectId]);
+  }, [nodes, activeProjectId]);
 
-  const nativeMove = useRef<{ grid: boolean; autoPan: boolean; session?: ReturnType<typeof startCanvasMove> } | null>(null);
+  const pressedTopic = useRef<string | undefined>(undefined);
+  const nativeMove = useRef<{ topic?: string; drop?: ReturnType<typeof createTopicDrop>; grid: boolean; autoPan: boolean; session?: ReturnType<typeof startCanvasMove> } | null>(null);
   // Apply React Flow changes against the LIVE store state, never the render
   // closure: a click that both mutates a node
   // and emits a selection change in the same tick would otherwise clobber
@@ -809,7 +878,7 @@ function Canvas() {
     const root = state.domNode;
     const pointer = clientPoint(event);
     if (!root || !pointer || !anchor || nativeMove.current) return;
-    const drag = { grid: state.snapToGrid, autoPan: state.autoPanOnNodeDrag, session: undefined as ReturnType<typeof startCanvasMove> };
+    const drag: NonNullable<(typeof nativeMove)['current']> = { grid: state.snapToGrid, autoPan: state.autoPanOnNodeDrag };
     nativeMove.current = drag;
     if (canvasGeometryPress(root)?.additive || isViewerMode || useCanvasEditing.getState().layoutPreview) {
       flowStore.setState({ autoPanOnNodeDrag: false });
@@ -832,14 +901,25 @@ function Canvas() {
       held: hasAlignmentModifier(event), grid: drag.grid ? state.snapGrid : undefined, projectPositions: setGroupOffset,
       region: draggingRegion ? region : null, regionMode: editing.selectionRegionMode, target: editing.selectionTarget,
       finish: cancel => {
+        drag.drop?.clear();
         flowStore.setState({ autoPanOnNodeDrag: false });
         if (!cancel && region && !draggingRegion && useCanvasEditing.getState().selectionRegion === region) editing.setSelectionRegion(null);
       } });
-    if (drag.session) flowStore.setState({ snapToGrid: false });
+    if (drag.session) {
+      flowStore.setState({ snapToGrid: false });
+      if (anchor.data.mindMap && anchor.id === pressedTopic.current && !draggingRegion && direct.length === 1
+          && !event.altKey && st.selectedNodeIds.length <= 1) {
+        drag.topic = anchor.id;
+        drag.drop = createTopicDrop(anchor.id);
+      }
+    }
   }, []);
   const onNodeDrag: OnNodeDrag<ThoughtNodeType> = useCallback(event => {
     const point = clientPoint(event);
-    if (point) nativeMove.current?.session?.step(point);
+    if (point) {
+      nativeMove.current?.session?.step(point);
+      nativeMove.current?.drop?.update(event, point);
+    }
   }, []);
   const restoreNativeMove = useCallback(() => {
     const drag = nativeMove.current;
@@ -853,8 +933,10 @@ function Canvas() {
     const cancelled = event.type === 'touchcancel';
     const point = clientPoint(event);
     if (!cancelled && point) drag.session?.step(point);
-    drag.session?.finish(cancelled);
+    const target = !cancelled && point ? drag.drop?.update(event, point) : undefined;
+    drag.session?.finish(cancelled || !!target);
     restoreNativeMove();
+    if (target && drag.topic) reparentTopic(drag.topic, target);
   }, [restoreNativeMove]);
   useLayoutEffect(() => () => nativeMove.current?.session?.finish(true), [activeProjectId]);
 
@@ -862,9 +944,6 @@ function Canvas() {
   const [edgeMenu, setEdgeMenu] = useState<{ x: number; y: number; edgeId: string } | null>(null);
   const [nodeMenu, setNodeMenu] = useState<{ x: number; y: number; nodeId: string } | null>(null);
   const clearFromPane = () => {
-    // Preserve an open chat during camera drags in either mouse mode.
-    const card = useCanvasToolCards.getState().active;
-    if (card?.name === 'side-chat') card.suspend();
     const editing = useCanvasEditing.getState();
     if (editing.selectionRegion || !layoutOpen) {
       editing.setSelectionRegion(null);
@@ -892,12 +971,12 @@ function Canvas() {
     []
   );
 
-  // Close menu on click anywhere
+  const edgeMenuRef = useRef<HTMLDivElement>(null);
+  useDismissableLayer({ open: !!edgeMenu, refs: [edgeMenuRef], dismissOnFocusOutside: true,
+    dismissOnRightClickOutside: true, onDismiss: () => setEdgeMenu(null) });
+  useContextMenuPosition(edgeMenuRef, edgeMenu);
   useEffect(() => {
-    if (!edgeMenu) return;
-    const handler = () => setEdgeMenu(null);
-    window.addEventListener('click', handler);
-    return () => window.removeEventListener('click', handler);
+    if (edgeMenu) edgeMenuRef.current?.querySelector('button')?.focus({ preventScroll: true });
   }, [edgeMenu]);
 
   const deleteEdges = useStore((s) => s.deleteEdges);
@@ -914,7 +993,7 @@ function Canvas() {
   const onConnect: OnConnect = useCallback(
     (connection) => {
       if (connection.source && connection.target) {
-        if (!connectTopic(connection.source, connection.target)) addCrossLink(connection.source, connection.target, connection.sourceHandle);
+        addCrossLink(connection.source, connection.target, connection.sourceHandle);
       }
     },
     [addCrossLink]
@@ -940,7 +1019,7 @@ function Canvas() {
     if (!project.activeId || project.switching || !parent) return;
     event.preventDefault();
     event.stopPropagation();
-    if (parent.data.mindMap) { addTopic(parent.id); return; }
+    if (parent.data.mindMap) return;
     if (supportsPromptQueue(parent) && parent.data.isLoading) revealPromptQueue(project.activeId, parentId);
     else createQuestionDraft({ parentId, sourceHandle, extensionSide: side });
   }, [layoutPreview, revealPromptQueue]);
@@ -977,6 +1056,8 @@ function Canvas() {
     // Touch events retain the original target throughout a gesture.
     const hit = 'changedTouches' in event ? document.elementFromPoint(clientX, clientY) : event.target;
     const surface = hit instanceof Element ? hit : null;
+    // A dock shares its owner's layer but is outside the node's connection target.
+    if (surface?.closest('[data-queue-owner]')) return;
     const overNode = surface?.closest('.react-flow__node');
     if (overNode) {
       const targetId = overNode.getAttribute('data-id');
@@ -984,7 +1065,7 @@ function Canvas() {
         const tgt = useStore.getState().nodes.find((n) => n.id === targetId);
         if (!tgt || tgt.connectable === false || tgt.data.stepKind === 'frame') return;
         if (fixedLayout && !tgt.data.mindMap && supportsFixedPorts(tgt.data.stepKind) && !surface?.closest('[data-node-input-region]')) return;
-        if (!connectTopic(parentId, targetId)) addCrossLink(parentId, targetId, sourceHandle);
+        addCrossLink(parentId, targetId, sourceHandle);
       }
       return;
     }
@@ -995,10 +1076,7 @@ function Canvas() {
     if (fixedLayout && !surface?.matches('.react-flow__pane')) return;
     const end = rfInstance.current?.screenToFlowPosition({ x: clientX, y: clientY }, { snapToGrid: false });
     if (!end) return;
-    if (connectionState.fromNode.data.mindMap) {
-      if (surface?.closest('.react-flow__pane')) addTopic(parentId, false, end);
-      return;
-    }
+    if (connectionState.fromNode.data.mindMap) return;
     const id = createQuestionDraft({ connectionEnd: end, connectionLayout: fixedLayout, parentId, sourceHandle });
     const node = useStore.getState().nodes.find(item => item.id === id);
     if (node) {
@@ -1049,11 +1127,18 @@ function Canvas() {
         const flow = rfInstance.current;
         if (!flow || useProjects.getState().activeId !== projectId || useStore.getState().selectedNodeId !== nodeId) return;
         closeProperties();
+        if (node.data.mindMap) {
+          // Let the topic viewport fit the tree beside its panel. A second
+          // flight to the center would cover the new branches with the card.
+          showResearch(nodeId);
+          revealTopic(nodeId);
+          return;
+        }
         const bounds = flow.getNodesBounds([nodeId]);
         const width = bounds.width || node.width || 520;
         const height = Math.min(bounds.height || 280, 420);
         const zoom = Math.min(screenZoom(1), (canvasRef.current?.clientWidth || window.innerWidth) * 0.85 / width);
-        void flow.setCenter(node.position.x + width / 2, node.position.y + height / 2, { zoom, duration: 300 });
+        void flow.setCenter(node.position.x + width / 2, node.position.y + height / 2, { zoom, duration: motionDuration(300) });
       });
     } catch {
       toast('error', t('library.actionFailed'));
@@ -1084,6 +1169,50 @@ function Canvas() {
     if (panelNodeId && !readingNode) useUiStore.setState({ panelOpen: false, panelNodeId: null });
   }, [panelNodeId, readingNode]);
 
+  // React Flow consumes Space at window for panning. Only a standalone
+  // press and release on the canvas should toggle the selected card or branch.
+  const foldableTopic = !isViewerMode && selectedNodeIds.length === 1 && selectedNode?.data.mindMap
+    && selectedNode.draggable !== false && mindMapIndex(edges).children.has(selectedNode.id)
+    ? selectedNode.id : null;
+  const foldableCard = !isViewerMode && selectedNodeIds.length === 1 && selectedNode && !selectedNode.data.mindMap
+    && (!selectedNode.data.stepKind || selectedNode.data.stepKind === 'todo') ? selectedNode.id : null;
+  useEffect(() => {
+    const id = foldableTopic ?? foldableCard;
+    if (!id) return;
+    let pressed = false;
+    const cancel = () => { pressed = false; };
+    const onSpace = (event: KeyboardEvent) => {
+      if (event.repeat) return;
+      const release = pressed && event.type === 'keyup';
+      cancel();
+      if (event.key !== ' ' || event.defaultPrevented || event.isComposing || event.keyCode === 229
+        || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || hasModalDismissableLayer()
+        || useUiStore.getState().confirmRequest || useTopicBodyEdit.getState().session
+        || useCanvasEditing.getState().layoutPreview || useCanvasGeometry.getState().session) return;
+      const target = event.target;
+      const canvasFocus = target === document.body || target instanceof HTMLElement
+        && (target.matches('.react-flow, .react-flow__pane') || target.matches('.react-flow__node') && target.dataset.id === id);
+      if (!canvasFocus) return;
+      if (release) {
+        if (foldableTopic) foldTopic(id);
+        else if (geometryFlow.current) {
+          const { tier } = semanticZoomStateFor(geometryFlow.current).getSnapshot();
+          useStore.getState().toggleCollapse(id, { tier });
+        }
+      } else if (event.type === 'keydown') {
+        event.preventDefault();
+        pressed = true;
+      }
+    };
+    const controller = new AbortController();
+    const { signal } = controller;
+    document.addEventListener('keydown', onSpace, { signal });
+    document.addEventListener('keyup', onSpace, { signal });
+    document.addEventListener('pointerdown', cancel, { capture: true, signal });
+    window.addEventListener('blur', cancel, { signal });
+    return () => controller.abort();
+  }, [foldableTopic, foldableCard]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
@@ -1091,6 +1220,7 @@ function Canvas() {
       if (useUiStore.getState().confirmRequest) return;
       // Native document editors own their keyboard and history, including
       // runtimes using a canvas/textbox instead of a contenteditable element.
+      if (useTopicBodyEdit.getState().session) return;
       if (e.target instanceof Element && e.target.closest('[data-office-host], [data-runnable-code-editor]')) return;
       if (e.key !== 'Escape' && e.target instanceof Element && e.target.closest('[data-runnable-source-view], [data-runnable-output]')) return;
       // Viewer: only Cmd+F search survives; every mutating shortcut is inert
@@ -1106,11 +1236,10 @@ function Canvas() {
         && !hasModalDismissableLayer() && !useCanvasEditing.getState().layoutPreview
         && !target.closest('button, a, [role="button"], [role="menuitem"], [role="dialog"]')
         && useStore.getState().nodes.some(n => n.id === selectedNodeId && n.data.mindMap)) {
-        if (key === 'tab' || key === 'enter' || key === 'f2' || key === ' ') {
+        if (key === 'tab' || key === 'enter' || key === 'f2') {
           e.preventDefault();
           if (e.repeat) return;
           if (key === 'f2') useTopicEdit.setState({ id: selectedNodeId });
-          else if (key === ' ') foldTopic(selectedNodeId);
           else {
             const sibling = key === 'enter' && useStore.getState().edges.some(edge => edge.target === selectedNodeId && edge.data?.mindMap);
             addTopic(selectedNodeId, sibling);
@@ -1181,12 +1310,6 @@ function Canvas() {
         if (!inField && !target.closest('button, a, summary, [role="button"]') && selectedNodeId && activeNode && !isFrameNode(activeNode)
           && !e.metaKey && !e.ctrlKey && !e.altKey) {
           const { nodes: ns, edges: es } = useStore.getState();
-          // Space: collapse/expand the selected node
-          if (e.key === ' ') {
-            e.preventDefault();
-            useStore.getState().toggleCollapse(selectedNodeId);
-            return;
-          }
           // R: regenerate in place (same semantic as the UI button)
           if ((e.key === 'r' || e.key === 'R') && !isRunnableKind(activeNode.data.stepKind)) {
             e.preventDefault();
@@ -1317,6 +1440,8 @@ function Canvas() {
   const [overflowMenu, setOverflowMenu] = useState<HTMLDivElement | null>(null);
   const overflowContext = useMemo(() => ({ target: overflowMenu, close: () => setMoreOpen(false) }), [overflowMenu]);
   const moreOpen = useCanvasToolCard('more', moreRequested, () => setMoreOpen(false));
+  const showBackup = moreOpen && backupCapable();
+  const hasOverviewActions = showBackup || highlightCount > 0 || materialCount > 0;
   const pluginUpdate = useUiStore((s) => s.pluginUpdate);
   const harnessDesktop = useUiStore((s) => !!s.harnessHost?.desktop);
   const [diagPing, setDiagPing] = useState(0);
@@ -1365,13 +1490,15 @@ function Canvas() {
   useLayoutEffect(() => {
     if (!canvasNodesDraggable) useCanvasGeometry.getState().session?.finish(true);
   }, [canvasNodesDraggable]);
+  const foldedRuler = useMemo(() => foldedBranches(nodes, edges, data => rulerDisplay(data).hidden), [nodes, edges]);
   const foldedTopics = useMemo(() => !isViewerMode && edges.some(e => e.data?.mindMap)
     ? foldedMindMapIds(nodes, edges) : new Set<string>(), [nodes, edges]);
   const decoratedNodes = useMemo((): typeof nodes => {
     const layers = nodeLayerIndices(renderNodes);
     let out = renderNodes.map(node => ({ ...node, zIndex: layers.get(node.id),
       ...(node.data.stepKind === 'frame' ? { style: { ...node.style, pointerEvents: 'none' as const } } : {}) }));
-    if (foldedTopics.size) out = out.map(n => foldedTopics.has(n.id) ? { ...n, hidden: true } : n);
+    if (foldedTopics.size || foldedRuler.nodes.size) out = out.map(n =>
+      foldedTopics.has(n.id) || foldedRuler.nodes.has(n.id) ? { ...n, hidden: true } : n);
     if (annotationsHidden) {
       out = out.map((n) => {
         const k = n.data.stepKind;
@@ -1416,7 +1543,7 @@ function Canvas() {
     // Per-node flags override React Flow's global setting. The rendered graph
     // must honor temporary locks even for an imported explicit draggable=true.
     return canvasNodesDraggable ? out : out.map(node => ({ ...node, draggable: false }));
-  }, [renderNodes, edges, foldedTopics, annotationsHidden, searchHitIds, focusSets, editingEdge, canvasNodesDraggable, inspectedTarget, inspectedSource, marqueeFrameIds]);
+  }, [renderNodes, edges, foldedTopics, foldedRuler, annotationsHidden, searchHitIds, focusSets, editingEdge, canvasNodesDraggable, inspectedTarget, inspectedSource, marqueeFrameIds]);
 
   const displayNodes = useMemo(() => groupOffset || layoutPreview || resizeFrames
     ? decoratedNodes : renderResizeNodes(decoratedNodes, sizePreview),
@@ -1479,11 +1606,11 @@ function Canvas() {
     anchorResolver.current.prune(highlightedEdges);
     const lookup = new Map(routingNodes.map((node) => [node.id, node]));
     return highlightedEdges.map((edge) => {
-      if (foldedTopics.has(edge.source) || foldedTopics.has(edge.target)) return { ...edge, hidden: true };
+      if (foldedRuler.edges.has(edge.id) || foldedTopics.has(edge.source) || foldedTopics.has(edge.target)) return { ...edge, hidden: true };
       const anchors = anchorResolver.current.resolve(edge, lookup, undefined, fixedLayout, edgeRoutingSettings);
       return anchors ? { ...edge, sourceHandle: anchors.sourceHandle, targetHandle: anchors.targetHandle } : edge;
     });
-  }, [highlightedEdges, routingNodes, fixedLayout, edgeRoutingSettings, foldedTopics]);
+  }, [highlightedEdges, routingNodes, fixedLayout, edgeRoutingSettings, foldedTopics, foldedRuler]);
   const [planRoutes] = useState(createEdgeRoutingPlanner);
   const routingContext = useMemo(() => planRoutes(routingNodes, displayEdges, edgeRoutingSettings),
     [planRoutes, routingNodes, displayEdges, edgeRoutingSettings]);
@@ -1614,7 +1741,12 @@ function Canvas() {
         }}
         {...marqueeHandlers}
         onPointerDownCapture={event => {
-          if (event.isPrimary && event.button === 0 && !useCanvasGeometry.getState().session) restoreNativeMove();
+          if (event.isPrimary && event.button === 0 && !useCanvasGeometry.getState().session) {
+            restoreNativeMove();
+            const target = event.target as Element;
+            pressedTopic.current = !target.closest('button, input, .nodrag') ?
+              target.closest<HTMLElement>('.mind-map-topic-label')?.closest<HTMLElement>('[data-mindmap-topic]')?.dataset.nodeId : undefined;
+          }
           marqueeHandlers.onPointerDownCapture(event);
         }}
         onInit={(instance) => {
@@ -1630,7 +1762,7 @@ function Canvas() {
             const n = useStore.getState().nodes.find((x) => x.id === focusId);
             if (n) {
               window.setTimeout(() => {
-                instance.setCenter(n.position.x + 260, n.position.y + 140, { zoom: screenZoom(0.9), duration: 400 });
+                instance.setCenter(n.position.x + 260, n.position.y + 140, { zoom: screenZoom(0.9), duration: motionDuration(400) });
               }, 150);
             }
           }
@@ -1655,14 +1787,14 @@ function Canvas() {
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         deleteKeyCode={null}
-        fitView
+        fitView={!initialViewport}
         // Panning must preserve distant cards, their reading state and their connections.
         onlyRenderVisibleElements={false}
         onMove={postponeCanvasAutosave}
         // 0.04, not 0.1: a canvas with a condensed copy beside the original
         // doubles in width — the overview must still fit in one screen for
         // whole-branch selection and cleanup.
-        defaultViewport={{ x: 0, y: 0, zoom: pageScale }}
+        defaultViewport={initialViewport ?? { x: 0, y: 0, zoom: pageScale }}
         minZoom={0.04 * pageScale}
         maxZoom={2 * pageScale}
         defaultEdgeOptions={defaultEdgeOptions}
@@ -1706,8 +1838,13 @@ function Canvas() {
         )}
         <ZoomTierTag onGeometryFlow={bindGeometryFlow} />
         <NativeGraphSource />
+        {canvasNodesDraggable && !selectionRegion && !canvasSelection.frames.length && !layoutOpen && (
+          editingEdge?.data?.mindMap && !canvasSelection.nodes.length
+            ? <TopicSelectionTools key={editingEdge.id} edgeId={editingEdge.id} id={editingEdge.target}/>
+            : !selectedEdges.length && canvasSelection.nodes.length === 2 && canvasSelection.nodes.every(n => n.data.mindMap)
+              ? <TopicSelectionTools id={canvasSelection.nodes[0].id} other={canvasSelection.nodes[1].id}/> : null
+        )}
         <CanvasWheelZoom />
-        {!isViewerMode && hasNodes && <SideChat key={`side-chats:${activeProjectId}`} projectId={activeProjectId} />}
         {!isViewerMode && geometryActive && <CanvasAlignmentGuides />}
         {!isViewerMode && Object.keys(queueEntries).length > 0 && <CanvasPromptQueues canvas={canvasRef} projectId={activeProjectId}
           reveal={queueReveal} revealedSequence={revealedQueueSequence} disabled={!!layoutPreview} />}
@@ -1727,7 +1864,6 @@ function Canvas() {
             const sk = data.stepKind as string | undefined;
             if (sk === 'markdown') return '#D97706';
             if (sk === 'file' || sk === 'link') return '#64748B';
-            if (Array.isArray(data.condensedFrom) && data.condensedFrom.length) return '#8B7CF0';
             return isConversationStart(node.id, edges) ? themePalette.accent : minimapColors.ordinary;
           }}
           maskColor={minimapColors.mask}
@@ -1805,6 +1941,15 @@ function Canvas() {
               <nodeKindIcons.qa size={17} strokeWidth={1.75} aria-hidden />
             </button>
           )}
+          {hasNodes && (askInToolbar || askOnSelection) &&
+            <SideChatPick key={activeProjectId} canvasRef={canvasRef} showButton={askInToolbar} showSelection={askOnSelection} />}
+          {!showLanding && <button type="button" data-create-todo
+            onPointerDown={event => paletteDrag(event, point => { createTodo(insertionAt(point)); })}
+            onClick={event => { if (event.detail === 0) createTodo(insertionAt(null)); }}
+            data-cursor="draggable" aria-label={t('todo.new')} data-tooltip={t('todo.new')} data-tooltip-icon-only
+            className="w-9 h-9 rounded-control flex items-center justify-center text-accent hover:bg-accent/10 transition-colors">
+            <nodeKindIcons.todo size={17} strokeWidth={1.75} aria-hidden />
+          </button>}
           {hasNodes && <button type="button" data-create-mindmap
             onPointerDown={event => paletteDrag(event, spawnMap)}
             onClick={event => { if (event.detail === 0) spawnMap(null); }}
@@ -1812,30 +1957,12 @@ function Canvas() {
             className="rounded-control flex items-center justify-center text-accent hover:bg-wash">
             <Network size={17} strokeWidth={1.75} aria-hidden />
           </button>}
-          {!showLanding && <button type="button" data-create-markdown
-            onPointerDown={(e) => paletteDrag(e, (screen) => spawnContentNode('markdown', insertionAt(screen)))}
-            onClick={event => { if (event.detail === 0) spawnContentNode('markdown', insertionAt(null)); }}
-            data-cursor="draggable"
-            aria-label={t('palette.markdownTitle')}
-            className="w-9 h-9 rounded-control flex items-center justify-center text-warning hover:bg-warning-wash transition-colors"
-          >
-            <nodeKindIcons.markdown size={17} strokeWidth={1.75} aria-hidden />
-          </button>}
           {hasNodes && activeProjectId && <button type="button" data-create-agent-rules
             onPointerDown={event => paletteDrag(event, point => void openCanvasRules(activeProjectId, flowPosAt(point)))}
             onClick={event => { if (event.detail === 0) void openCanvasRules(activeProjectId, flowPosAt(null)); }}
             data-cursor="draggable" aria-label={t('agent.rulesEntry')}
             className="w-9 h-9 rounded-control flex items-center justify-center text-ink-muted hover:bg-wash transition-colors">
             <nodeKindIcons.rules size={17} strokeWidth={1.75} aria-hidden />
-          </button>}
-          {!showLanding && <button type="button" data-create-frame
-            onPointerDown={(e) => paletteDrag(e, (screen) => spawnFrame(insertionAt(screen)))}
-            onClick={event => { if (event.detail === 0) spawnFrame(insertionAt(null)); }}
-            data-cursor="draggable"
-            aria-label={t('palette.frameTitle')}
-            className="w-9 h-9 rounded-control flex items-center justify-center text-ink-muted hover:bg-wash transition-colors"
-          >
-            <nodeKindIcons.frame size={17} strokeWidth={1.75} aria-hidden />
           </button>}
           <CanvasCreationMenu category="document" paletteDrag={paletteDrag} insertionAt={insertionAt} />
           <CanvasCreationMenu category="code" paletteDrag={paletteDrag} insertionAt={insertionAt} />
@@ -1934,7 +2061,7 @@ function Canvas() {
               onLocate={f => {
                 setFrameNavOpen(false);
                 rfInstance.current?.fitBounds({ x: f.position.x, y: f.position.y, width: f.width ?? 640, height: f.height ?? 420 },
-                  { duration: 400, padding: 0.15 });
+                  { duration: motionDuration(400), padding: 0.15 });
               }} />}
           </div>
         )}
@@ -1949,7 +2076,6 @@ function Canvas() {
             <MessageCircleQuestion size={16} strokeWidth={1.75} />
           </button>
         )}
-        <SideChatButton />
         {hasNodes && (
           <button
             onClick={() => setSearchOpen(true)}
@@ -1988,7 +2114,7 @@ function Canvas() {
         </button>
         </div>}
         <div className="canvas-toolbar-group" data-canvas-toolbar-group="settings">
-        <button type="button" data-settings-entry aria-haspopup="dialog" className="canvas-toolbar-button canvas-toolbar-icon"
+        {!inVisualFrame() && <button type="button" data-settings-entry aria-haspopup="dialog" className="canvas-toolbar-button canvas-toolbar-icon"
           aria-label={t('settings.title')} data-tooltip={t('settings.title')} data-tooltip-icon-only
           aria-expanded={settingsOpen} aria-controls={settingsOpen ? 'workspace-settings' : undefined}
           onClick={() => {
@@ -1997,7 +2123,7 @@ function Canvas() {
           }}>
           <Settings size={16} strokeWidth={1.75} aria-hidden="true" />
           <span className="canvas-toolbar-label">{t('settings.title')}</span>
-        </button>
+        </button>}
         <div ref={moreRef} className="relative" data-selection-menu>
           <button
             onClick={() => setMoreOpen((v) => !v)}
@@ -2029,9 +2155,8 @@ function Canvas() {
                   className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash flex items-center gap-2.5">
                   <MessageCircleQuestion size={14} className="text-ink-faint shrink-0" />{t('chat.entryTitle')}
                 </button>}
-                {hasNodes && <SideChatButton location="menu" onChoose={() => setMoreOpen(false)} />}
               </div>
-              {backupCapable() && <button type="button" data-menu-backup
+              {showBackup && <button type="button" data-menu-backup
                 onClick={() => { setMoreOpen(false); useUiStore.getState().setBackupDialogOpen(true); }}
                 className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash flex items-center gap-2.5">
                 <FolderSync size={14} className="text-ink-faint shrink-0" />{t('backup.dialogTitle')}
@@ -2066,12 +2191,7 @@ function Canvas() {
                   <Paperclip size={14} strokeWidth={1.75} className="text-ink-faint shrink-0" /> {fmt(t('matov.entry'), { n: materialCount })}
                 </button>
               )}
-              {!isViewerMode && <button type="button" data-menu-mindmap
-                onClick={() => { setMoreOpen(false); spawnMap(null); }}
-                className="w-full text-left px-3 py-2 text-control text-ink hover:bg-wash flex items-center gap-2.5">
-                <Network size={15} strokeWidth={1.75} aria-hidden /> {t('palette.mindmap')}
-              </button>}
-              {hasNodes && <div className="border-t border-line/60 my-1" />}
+              {hasNodes && <div className={`border-t border-line/60 my-1${hasOverviewActions ? '' : ' canvas-toolbar-overflow'}`} />}
               {hasNodes && !isViewerMode && (
                 <button
                   onClick={() => { setMoreOpen(false); useUiStore.getState().setCondenseDialogOpen(true); }}
@@ -2253,38 +2373,46 @@ function Canvas() {
           centerNode(n, { zoom: 1 });
         }
       }} />
-      {edgeMenu && (
-        <div
-          data-edge-context-menu
-          className="fixed z-50 bg-card border border-line rounded-overlay shadow-lg py-1 min-w-[120px]"
-          style={{ left: screenToUi(edgeMenu.x), top: screenToUi(edgeMenu.y) }}
+      {edgeMenu && createPortal(
+        <div ref={edgeMenuRef} role="menu" aria-label={t('selection.edges')} data-type-surface="portal"
+          data-edge-context-menu data-context-menu="point" data-selection-menu
+          className="z-[70] w-max"
+          onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}
+          onContextMenu={event => event.preventDefault()}
+          onKeyDown={event => navigateActionMenu(event, () => setEdgeMenu(null))}
         >
-          <button onClick={() => { openEdgeEditor(edgeMenu.edgeId); setEdgeMenu(null); }}
-            className="w-full text-left px-4 py-2 text-control text-ink hover:bg-wash transition-colors flex items-center gap-1.5">
+          <button type="button" role="menuitem" onClick={() => { openEdgeEditor(edgeMenu.edgeId); setEdgeMenu(null); }}
+            className="w-full text-left px-4 py-2 text-control text-ink hover:bg-wash flex items-center gap-tight">
             <Workflow size={14} strokeWidth={1.75} />{t('edgeEditor.title')}
           </button>
-          <button
-            onClick={() => deleteEdge(edgeMenu.edgeId)}
-            className="w-full text-left px-4 py-2 text-control transition-colors flex items-center gap-1.5 object-action-danger"
-          >
-            <Trash2 size={14} strokeWidth={1.75} />
-            {t('canvas.deleteEdge')}
+          <button type="button" role="menuitem" onClick={() => deleteEdge(edgeMenu.edgeId)}
+            className="w-full text-left px-4 py-2 text-control flex items-center gap-tight object-action-danger">
+            <Trash2 size={14} strokeWidth={1.75} />{t('canvas.deleteEdge')}
           </button>
-        </div>
+        </div>, document.body
       )}
       </div>
 
       <CondenseDialog onFocusSegment={(ids) => {
         const rf = rfInstance.current;
-        // read fresh state: the condensed copy may have been created AFTER
-        // this closure captured the render's nodes array
-        const members = useStore.getState().nodes.filter((n) => ids.includes(n.id));
-        if (!rf || members.length === 0) return;
-        const xs = members.map((n) => n.position.x), ys = members.map((n) => n.position.y);
-        const x = Math.min(...xs), y = Math.min(...ys);
-        const w = Math.max(...xs) + 520 - x, h = Math.max(...ys) + 240 - y;
-        // widen rightwards: the condense panel covers the right edge
-        rf.fitBounds({ x, y, width: w + 700, height: h }, { duration: 350, padding: 0.15 });
+        const selected = new Set(ids);
+        const bounds = canvasLayoutBounds(useStore.getState().nodes.filter(n => selected.has(n.id)));
+        if (!rf || !bounds) return;
+        const canvas = document.querySelector<HTMLElement>('.react-flow');
+        const panel = document.querySelector<HTMLElement>('[data-condense-dialog]');
+        if (canvas && panel) {
+          const space = canvasToolViewport(canvas, panel);
+          const area = canvas.getBoundingClientRect();
+          const right = panel.getBoundingClientRect().right - area.left;
+          const width = area.width - right;
+          const viewport = width > space.width
+            ? { ...space, x: right, width } : space;
+          if (viewport.width > 0 && viewport.height > 0) {
+            void rf.setViewport(layoutViewport(bounds, viewport), { duration: motionDuration(350) });
+            return;
+          }
+        }
+        void rf.fitBounds(bounds, { duration: motionDuration(350), padding: 0.15 });
       }} />
       {panelOpen && panelNodeId && (isRunnableKind(readingNode?.data.stepKind)
         ? <RunnableDetails key={`${activeProjectId}:${panelNodeId}`} nodeId={panelNodeId} inactive={attachmentDetailsOpen} />
@@ -2297,6 +2425,7 @@ function Canvas() {
       }} />)}
       <AttachmentHost navigation={attachmentNavigation} landingFiles={() => landingAttachmentsRef.current} updateLanding={updatePendingAttachment} />
       {showLayoutPanel && rfInstance.current && <CanvasLayoutPanel ref={layoutPanelRef} flow={rfInstance.current} />}
+      {!isViewerMode && activeProjectId && <ResearchPanel canvasId={activeProjectId} />}
       {treeVisible && activeProjectId && <CanvasFilesPanel key={activeProjectId} canvasId={activeProjectId} canvasPosition={insertionAt(null)} />}
       {showProperties && !isViewerMode && <CanvasQuickLayoutContext.Provider value={quickLayout}>
         <SelectionInspector selection={canvasSelection} getViewportRect={getViewportRect} withDetails={panelOpen || attachmentDetailsOpen} visible={formatPanelReady}
@@ -2313,12 +2442,10 @@ function Canvas() {
             const height = node.measured?.height ?? node.height ?? 240;
             const zoom = Math.max(screenZoom(0.04), Math.min(screenZoom(1), region.width / width, region.height / height));
             void rf.setViewport({ zoom, x: region.x + region.width / 2 - (node.position.x + width / 2) * zoom,
-              y: region.y + region.height / 2 - (node.position.y + height / 2) * zoom }, { duration: 300 });
-          } else centerNode(node, { zoom: Math.max(0.7, rf ? canvasZoom(rf.getZoom()) : 1), offX: width / 2 });
+              y: region.y + region.height / 2 - (node.position.y + height / 2) * zoom }, { duration: motionDuration(300) });
+          } else centerNode(node, { zoom: Math.max(0.7, rf ? canvasZoom(rf.getZoom()) : 1) });
         }} /></CanvasQuickLayoutContext.Provider>}
 
-      {/* Material reading overlay: select a passage, ask, the node lands on
-          the canvas immediately (a view onto the material, not a container) */}
       <MaterialReader detailsOpen={panelOpen || attachmentDetailsOpen} onLocate={(id) => {
         const n = useStore.getState().nodes.find((x) => x.id === id);
         if (n) {
@@ -2355,7 +2482,7 @@ function ContinueLastThread() {
 
   const flyBack = async () => {
     useUiStore.getState().setBeaconNodeId(null);
-    await rf.setCenter(lastActive.position.x + 260, lastActive.position.y + 110, { zoom: screenZoom(1), duration: 1100 });
+    if (!await locateCanvasNode(rf, lastActive.id, { zoom: screenZoom(1), duration: 1100 })) return;
     useStore.getState().setSelectedNodeId(lastActive.id);
     useUiStore.getState().setPanelOpen(true, lastActive.id);
     toast('success', t('continue.arrived'), 12000,
@@ -2368,11 +2495,11 @@ function ContinueLastThread() {
       onClick={flyBack}
       onMouseEnter={() => useUiStore.getState().setBeaconNodeId(lastActive.id)}
       onMouseLeave={() => useUiStore.getState().setBeaconNodeId(null)}
-      data-tooltip={t('continue.buttonTitle')}
-      data-continue-pill data-type-surface="canvas-screen-tools"
-      className="absolute bottom-canvas-inset left-1/2 z-10 -translate-x-1/2 flex h-10 items-center gap-related bg-action text-white rounded-control px-surface-inset whitespace-nowrap text-control hover:bg-action-strong transition-colors"
+      aria-label={t('continue.button')} data-tooltip={t('continue.buttonTitle')}
+      data-continue-pill data-button="primary" data-type-surface="canvas-screen-tools"
+      className="absolute bottom-canvas-inset left-1/2 z-10 -translate-x-1/2 h-10 gap-related px-surface-inset whitespace-nowrap"
     >
-      <Rewind size={16} strokeWidth={1.75} /> {t('continue.button')}
+      <Rewind size={16} strokeWidth={1.75} /> <span>{t('continue.button')}</span>
     </button>
   );
 }

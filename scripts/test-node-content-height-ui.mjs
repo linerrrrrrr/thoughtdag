@@ -16,6 +16,7 @@ const browser = await chromium.launch({ executablePath, headless: true });
 const context = await browser.newContext({ viewport: { width: 1600, height: 1200 }, locale: 'zh-CN', reducedMotion: 'reduce', serviceWorkers: 'block' });
 const page = await context.newPage();
 page.setDefaultTimeout(10000);
+page.setDefaultNavigationTimeout(60000);
 const checks = [], errors = [], writes = [], measurements = [];
 const id = 'content-height-fixture';
 page.on('pageerror', error => errors.push(error.message));
@@ -215,6 +216,32 @@ try {
   await fullyVisible('deleted content');
   check('Appending and deleting prose refresh the cap without changing the conversation');
 
+  // Simulate saved geometry, including cards predating the manual minimum.
+  const restoreHeight = async height => {
+    await page.evaluate(({ id, height }) => window.__store.setState(state => ({
+      nodes: state.nodes.map(node => node.id === id ? { ...node, height } : node),
+    })), { id, height });
+    await settle();
+    const result = await limit();
+    near((await inspect()).outer, height, 'The measurement must preserve the stored height');
+    return result;
+  };
+  for (const height of [120, 174, 230, 240, 300]) {
+    near(await restoreHeight(height), deletedCap, 'Compact reading must not change the full height at ' + height);
+  }
+  // A single scrollbar gutter can change the line count near either wrap.
+  for (const length of [34, 35, 36, 68, 69, 70]) {
+    const text = '文'.repeat(length);
+    await patch({ question: text, response: text, responses: [text] });
+    const compact = await restoreHeight(240);
+    await format({ height: 100000 });
+    await settle();
+    near((await read()).height, compact, 'Growing the short card uses the measured height');
+    near(await limit(), compact, 'One and two scrolling panes agree at length ' + length);
+    await fullyVisible('wrapped content ' + length);
+  }
+  check('Restored cards, continuous scrolling and separate panes use one natural content height');
+
   await seed(q, a, .35);
   const narrowBefore = await limit();
   await format({ width: 360, height: 280 });
@@ -248,7 +275,8 @@ try {
   const heightField = page.locator('[data-node-format-field="height"]');
   const widthField = page.locator('[data-node-format-field="width"]');
   const lock = page.locator('[data-node-format-lock]');
-  const golden = page.locator('[data-node-format-golden-ratio]');
+  const golden = page.locator('[data-node-format-golden-ratio="1.618"]');
+  const paired = page.locator('[data-node-format-golden-ratio="1.236"]');
   const toggle = page.locator('[data-node-format-fit-content]');
   await heightField.fill(String(Math.ceil(formatCap + 500)));
   await heightField.press('Enter');
@@ -274,29 +302,59 @@ try {
 
   await seed(q, a);
   await lock.check();
-  assert.equal(await golden.innerText(), '1.618∶1');
-  assert.ok(await golden.locator('svg.lucide-proportions').isVisible());
-  await widthField.fill('640');
-  await golden.click();
-  const proportioned = await read();
-  assert.equal(proportioned.width, 640);
-  near(proportioned.width / proportioned.height, (1 + Math.sqrt(5)) / 2, 'Golden ratio uses the edited width', .0001);
-  assert.equal(proportioned.data.lockAspectRatio, true);
+  for (const [button, label, short] of [[golden, '1.618', '0.618'], [paired, '1.236', '0.809']]) {
+    assert.equal(await button.innerText(), label);
+    assert.ok((await button.getAttribute('data-tooltip')).includes(`设为横版 1∶${short}`));
+    assert.ok(await button.locator('svg.lucide-proportions').isVisible());
+  }
+  await widthField.fill('700');
+  await paired.click();
+  const wide = await read();
+  assert.equal(wide.width, 700);
+  assert.equal(await heightField.inputValue(), '566.31');
+  near(wide.width / wide.height, Math.sqrt(5) - 1, 'Paired golden rectangles use the edited width', .0001);
+  await page.mouse.move(10, 110);
+  await page.locator('[data-node-format-geometry] section').first().screenshot({ path: `${output}/aspect-presets.png` });
   await page.evaluate(() => window.__store.getState().undo());
   assert.equal((await read()).width, 600, 'Width draft and ratio preset are one edit');
+  assert.ok((await paired.getAttribute('data-tooltip')).includes('设为横版 1∶0.809'));
   await page.evaluate(() => window.__store.getState().redo());
+  assert.ok((await paired.getAttribute('data-tooltip')).includes('设为竖版 0.809∶1'));
+  await paired.press('Enter');
+  assert.equal(await heightField.inputValue(), '865.25');
+  assert.equal((await read()).width, 700);
+  await paired.click();
+  assert.equal((await read()).height, wide.height);
+  await golden.click();
+  assert.equal(await heightField.inputValue(), '432.62');
+  assert.ok((await golden.getAttribute('data-tooltip')).includes('设为竖版 0.618∶1'));
+  await golden.click();
+  const proportioned = await read();
+  assert.equal(proportioned.width, 700);
+  assert.equal(await heightField.inputValue(), '1132.62');
+  near(proportioned.height / proportioned.width, (1 + Math.sqrt(5)) / 2, 'Golden ratio uses the edited width', .0001);
+  assert.deepEqual(wide.position, proportioned.position);
+  assert.equal(proportioned.data.lockAspectRatio, true);
+  await golden.click();
+  assert.equal(await heightField.inputValue(), '432.62');
+  await page.evaluate(() => window.__store.getState().undo());
+  assert.equal((await read()).height, proportioned.height);
+  check('Both presets toggle landscape and portrait, preserving width, position, lock and independent undo');
   await widthField.fill('0');
   await toggle.click();
   assert.ok(await widthField.getAttribute('aria-invalid'));
   assert.equal((await read()).height, proportioned.height, 'Invalid input prevents the sizing action');
   await widthField.press('Escape');
-  assert.equal(await toggle.innerText(), '展开完整回答');
+  assert.equal(await toggle.innerText(), '适应');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
   assert.ok(await toggle.locator('svg.lucide-unfold-vertical').isVisible());
   const toggleBox = await toggle.boundingBox();
   await toggle.click();
   await settle();
   await fullyVisible('selection properties');
-  assert.equal(await toggle.innerText(), '恢复原高度');
+  assert.equal(await toggle.innerText(), '适应');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+  assert.equal(await toggle.getAttribute('data-tooltip'), '恢复到 1132.62 px');
   assert.ok(await toggle.locator('svg.lucide-fold-vertical').isVisible());
   assert.deepEqual(await toggle.boundingBox(), toggleBox, 'Restoring height uses the same click target as expanding');
   assert.equal(await lock.isChecked(), false);
@@ -317,7 +375,8 @@ try {
   await fitHeight();
   await settle();
   await fullyVisible('first bottom-edge double-click');
-  assert.equal(await toggle.innerText(), '恢复原高度');
+  assert.equal(await toggle.innerText(), '适应');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
   assert.equal(await lock.isChecked(), false);
   assert.equal((await read()).data.heightBeforeFit.height, proportioned.height);
   await fitHeight();
@@ -330,7 +389,8 @@ try {
   assert.equal(afterDoubleClick.data.heightBeforeFit, undefined);
   assert.ok(!afterDoubleClick.data.fitContentHeight);
   assert.equal(await lock.isChecked(), true);
-  assert.equal(await toggle.innerText(), '展开完整回答');
+  assert.equal(await toggle.innerText(), '适应');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
   near((await node().boundingBox()).height, beforeDoubleClick.height, 'Second double-click restores the rendered height');
   check('Two bottom-edge double-clicks restore the fixed height, pane split and aspect lock');
 
@@ -350,7 +410,8 @@ try {
   await format({ height: 420 });
   await patch({ stepKind: 'python', question: 'print(42)\n'.repeat(12), response: '42\n'.repeat(18), runnableSourceRatio: .4 });
   await frame(.6);
-  assert.equal(await toggle.innerText(), '展开代码和输出');
+  assert.equal(await toggle.innerText(), '适应');
+  assert.equal(await toggle.getAttribute('data-tooltip'), '展开代码和输出');
   await fitHeight();
   await settle();
   const codeBox = await node().boundingBox();

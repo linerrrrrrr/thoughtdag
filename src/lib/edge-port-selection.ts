@@ -1,6 +1,6 @@
 import type { Position } from '@xyflow/system';
 import {
-  DEFAULT_EDGE_ROUTING_SETTINGS, measureRoute, normalizeEdgeRoutingSettings, routeMeasuredEdge,
+  NATIVE_CURVATURE, measureRoute, normalizeEdgeRoutingSettings, routeMeasuredEdge,
   type Card, type EdgeRoutingSettings, type Pt,
 } from './edge-path-geometry';
 
@@ -23,7 +23,7 @@ export function selectPortPair<T extends PortCandidate>(
   preferences?: Partial<EdgeRoutingSettings>, rulerSource = false,
 ): T {
   const settings = normalizeEdgeRoutingSettings({ ...preferences,
-    curvature: DEFAULT_EDGE_ROUTING_SETTINGS.curvature,
+    curvature: NATIVE_CURVATURE,
     endpointPerpendicularity: 1, cornerRadius: 0 });
   const obstacles = settings.avoidObstacles ? cards : cards.filter(card => card.id === sourceId || card.id === targetId);
   const penalty = (candidate: T) => (candidate.axis === preferredAxis ? 0 : 1)

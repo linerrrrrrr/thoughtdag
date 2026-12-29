@@ -12,7 +12,7 @@ export const StaticSemanticZoom = createContext<{ tier: ZoomTier; level: LadderL
  * Semantic zoom, three tiers with hysteresis at both boundaries:
  *
  *   work  (zoom >= 0.9)   — full cards: read the content
- *   map   (~0.4 – 0.9)    — named cards; quiet previews appear when close
+ *   map   (~0.4 – 0.9)    — named cards with available summaries
  *   glyph (zoom < ~0.35)  — compact names for navigating the whole graph
  *
  * Dual thresholds per boundary prevent flapping; unfolding to work mode

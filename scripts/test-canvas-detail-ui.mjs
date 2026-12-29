@@ -1,4 +1,5 @@
 // Wheel routing and manual detail regression. Isolated browser storage; no model calls.
+import { clickNodeAction } from './fixtures/node-header-actions.mjs';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -291,7 +292,7 @@ try {
   await setViewport(0.6);
   await setSingleDetail('summary');
   assert.equal(await detail(), 'summary');
-  await node().locator('[data-node-details="detail-thought"]').click();
+  await clickNodeAction(node(), '[data-node-details="detail-thought"]');
   await page.locator('[data-focus-panel]').waitFor();
   assert.equal(await detail(), 'summary', 'Reading preserves lock');
   await page.evaluate(() => window.__ui.getState().setPanelOpen(false));

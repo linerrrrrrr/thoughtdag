@@ -11,6 +11,10 @@ const rules = `button, a[href], select, summary, [role="button"] { cursor: point
 input, textarea, pre[tabindex] { cursor: text }
 button:disabled { cursor: default }
 [data-cursor="action"] { cursor: pointer }
+[data-cursor="draggable"] { cursor: grab }
+[data-cursor="dragging"] { cursor: grabbing }
+[data-cursor="resize-height"] { cursor: ns-resize }
+[data-cursor="resize-width"] { cursor: ew-resize }
 [data-cursor="grip"] { cursor: grab }
 [data-cursor="active-grip"] { cursor: grabbing }
 .splitter { cursor: ew-resize }`;
@@ -19,6 +23,8 @@ const ok = `export function View({active}) {
   return <><div onClick={e => { if (active) e.stopPropagation(); }}><button disabled onClick={go}>OK</button></div>
     <a href="/about">About</a><div role="button" tabIndex={0} onClick={go} />
     <button draggable data-cursor="grip" onDragStart={drag}/>
+    <div data-cursor="resize-height" role="separator" aria-orientation="horizontal" onPointerDown={resizeHeight}/>
+    <button data-cursor={active ? 'dragging' : 'draggable'} onPointerDown={start} onPointerMove={move} onPointerUp={end}/>
     <div className="splitter" onPointerDown={drag} />
     <pre tabIndex={active ? 0 : undefined}>text</pre>
     <div data-cursor={active ? 'active-grip' : 'grip'} onPointerDown={drag}/></>;
@@ -52,6 +58,13 @@ try {
   reject('src/New.tsx', 'export const Fresh = () => <span onClick={run}/>;', unowned);
   reject(owners, 'const a = <button draggable onDragStart={drag}/>;', unowned);
   reject(owners, 'const a = <button onPointerDown={start} onPointerMove={move}/>;', unowned);
+  reject(owners, 'const a = <button disabled data-cursor="action"/>;', /disabled target/);
+  reject(owners, 'const a = <div aria-disabled="true" data-cursor="draggable"/>;', /disabled target/);
+  reject(owners, 'const a = <div data-cursor="draggable" onClick={go}/>;', /click-only/);
+  reject(owners, 'const a = <div data-cursor="draggable" onPointerDown={start} onPointerMove={move} onPointerUp={end}/>;', /dragging cursor state/);
+  reject(owners, 'const a = <div role="separator" aria-orientation="vertical" data-cursor="resize-height"/>;', /control axis/);
+  reject(owners, 'const a = <div role="slider" aria-orientation="vertical" data-cursor="resize-width"/>;', /control axis/);
+  reject(owners, 'const a = <div data-cursor="resize-height" onPointerDown={resizeWidth} onPointerMove={move}/>;', /handler axis/);
   const grips = 'const handles = (["width","height"] as const).map(d => <button className={`resize-${d}`} onPointerDown={start} onPointerMove={move}/>);';
   write(owners, grips);
   write(sheet, rules + '\n.resize-width {cursor:ew-resize} .resize-height {cursor:ns-resize}');

@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Activity, ChevronRight, Clock3, RefreshCw, X } from 'lucide-react';
+import { ChevronRight, Clock3, RefreshCw, X } from 'lucide-react';
 import { fmt, useDateLocale, useT } from '../i18n';
 import { AGENT_RUNTIMES } from '../lib/agents/agent-runtime';
 import { readCodexUsage, type CodexUsage } from '../lib/agents/codex-usage';
 import { displayModelName } from '../lib/model-sources';
+import { NodePulseIcon } from '../lib/ui-icons';
 import { useUiStore } from '../lib/ui-store';
 import { planAccountLabel } from '../../runtime/api-model-sources.mjs';
-import { PLAN_USAGE_URL } from '../lib/plan-chat';
+import { planUsage } from '../lib/plan-chat';
 import { useCanvasPanelPosition } from '../lib/use-canvas-panel-position';
 import { useCanvasToolCard } from '../lib/use-canvas-tool-card';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
@@ -23,7 +24,8 @@ function windowLabel(minutes: number, locale: string) {
 /** Mounted only while the monitor is open. Keep the last reading visible during refresh. */
 export function SubscriptionUsage() {
   const t = useT();
-  const account = useUiStore(state => planAccountLabel(state.selectedModel));
+  const selected = useUiStore(state => state.selectedModel);
+  const account = planAccountLabel(selected);
   const locale = useDateLocale();
   const [request, setRequest] = useState({ retry: false });
   const [reading, setReading] = useState<{ request: typeof request; usage: CodexUsage | null }>();
@@ -42,7 +44,7 @@ export function SubscriptionUsage() {
   }, [request, account]);
 
   if (account) return <section className="border-t border-line px-4 pt-2 pb-4" data-task-usage>
-    <a className="text-control text-accent hover:underline" href={PLAN_USAGE_URL} target="_blank" rel="noreferrer">
+    <a className="text-control text-accent hover:underline" href={planUsage(selected)} target="_blank" rel="noreferrer">
       {account} · {t('plan.usage')}
     </a>
   </section>;
@@ -107,19 +109,19 @@ export default function TaskMonitor({ onLocate }: { onLocate: (task: RunningTask
     <button ref={trigger} type="button" className="canvas-toolbar-button" data-task-monitor-trigger
       aria-label={entry} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
       data-tooltip={entry} data-tooltip-icon-only onClick={() => setOpen(value => !value)}>
-      <Activity size={16} strokeWidth={1.75} aria-hidden />
+      <NodePulseIcon size={16} strokeWidth={1.75} aria-hidden />
       {tasks.length > 0 && <span className="text-meta font-medium tabular-nums" aria-hidden
         data-awaiting={tasks.some(task => task.awaitingApproval) || undefined}>{tasks.length}</span>}
     </button>
     {open && <div ref={panel} id={id} role="dialog" tabIndex={-1} aria-label={entry}
       className="canvas-tool-panel canvas-tool-menu" style={position} data-task-monitor-panel>
-      <div className="flex items-center gap-2 pt-2 pl-4 pr-2">
+      <header className="flex items-center gap-2 pl-4 pr-2">
         <h2 className="text-title font-semibold">{t('taskMonitor.title')}</h2>
         <span className="text-meta text-ink-muted tabular-nums">{tasks.length}</span>
         <button type="button" className="canvas-toolbar-button ml-auto" aria-label={t('common.close')} onClick={() => setOpen(false)}>
           <X size={16} strokeWidth={1.75} aria-hidden />
         </button>
-      </div>
+      </header>
       {!tasks.length ? <p className="px-4 pt-1 pb-4 text-control text-ink-muted">{t('taskMonitor.empty')}</p>
         : <ul className="task-monitor-list">
           {tasks.map(task => {

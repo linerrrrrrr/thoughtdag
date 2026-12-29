@@ -3,8 +3,8 @@ import { generateId, countTokens } from '../utils';
 import { useStore } from '../store';
 import { placeNewNodes } from './layout';
 import type { InsertionTarget } from './canvas-insertion';
-import { COLORS } from './constants';
-import { newNodeWidth } from './node-geometry';
+import { DEFAULT_NODE_WIDTH } from './constants';
+import { workingCardWidth } from './node-geometry';
 import { pruneHighlights } from './highlight-match';
 import { openPdf, processFile, readFileToAttachment, renderPdfRecognitionPage } from './attachments';
 import { internAttachment, loadNodePdfFile } from './attachment-vault';
@@ -15,7 +15,6 @@ import { getModelsOnce } from './use-models';
 import { contextSignal } from './context-policy';
 import { toast, useUiStore } from './ui-store';
 import { t, fmt, useI18n } from '../i18n';
-import { documentCopyText, isEditableDocument } from './document-copy';
 import { blankOfficeBlob, officeMime, type OfficeFormat } from './office-formats';
 import { adjacentFilePosition } from './single-file-nodes';
 import { condenseGuard } from './condense-guard';
@@ -38,10 +37,9 @@ const runnableExamples: Record<RunnableKind, string> = {
 };
 
 export function buildContentNode(
-  kind: 'markdown' | 'file' | 'link' | RunnableKind,
+  kind: 'markdown' | 'file' | 'link' | 'todo' | RunnableKind,
   position: { x: number; y: number },
   init?: { question?: string; linkUrl?: string; displayName?: string },
-  existingNodes: readonly ThoughtNode[] = [],
 ): ThoughtNode & { width: number } {
   const id = generateId();
   const question = init?.question ?? (isRunnableKind(kind) ? runnableExamples[kind] : '');
@@ -50,7 +48,7 @@ export function buildContentNode(
     id,
     type: 'thought',
     position,
-    width: newNodeWidth(existingNodes, kind),
+    width: DEFAULT_NODE_WIDTH,
     // big pastes start capped (body scrolls); short documents grow naturally
     ...(isRunnableKind(kind) || init?.question && init.question.length > 1200 ? { height: 480 } : {}),
     dragHandle: '.drag-handle',
@@ -77,7 +75,7 @@ export function spawnContentNode(
   getState = useStore.getState,
 ): string {
   const st = getState();
-  const node = buildContentNode(kind, typeof position === 'function' ? { x: 0, y: 0 } : position, init, st.nodes);
+  const node = buildContentNode(kind, typeof position === 'function' ? { x: 0, y: 0 } : position, init);
   if (kind === 'file' && init?.attachment) node.data.attachments = [init.attachment];
   if (init?.anchor) node.data.anchor = init.anchor;
   if (typeof position === 'function') node.position = position(node, st.nodes);
@@ -170,7 +168,8 @@ export function generateMaterialSummary(nodeId: string, name: string, text: stri
   const projectId = useProjects.getState().activeId;
   const node = useStore.getState().nodes.find((n) => n.id === nodeId);
   if (!node || !isContentKind(node.data.stepKind)) return;
-  // Labels follow the INTERFACE language (the digest precedent): an English
+  const fileId = node.data.stepKind === 'file' ? node.data.attachments?.[0]?.id : undefined;
+  // Labels follow the interface language: an English
   // paper on a Chinese map gets a Chinese plaque — the map speaks to its
   // reader, the material keeps its own language inside.
   const labelLang = useI18n.getState().lang === 'zh' ? 'Chinese' : 'English';
@@ -178,6 +177,8 @@ export function generateMaterialSummary(nodeId: string, name: string, text: stri
     { role: 'user', content: `A source material on a thinking map:\n\n[${name}]\n${text.slice(0, 6000)}\n\nCompress it for a map plaque. Output exactly ONE line in the format: topic | takeaway\n\ntopic: the subject as a bare noun phrase. Hard limit: 6 characters for CJK languages, 14 characters otherwise.\n\ntakeaway: what this material contains or claims, one plain clause. Hard limit: 18 characters for CJK languages, 40 characters otherwise.\n\nBoth in ${labelLang} (the reader's interface language), regardless of the material's language. Never use dash characters (—, –, -); use commas or colons instead. Output only that one line.` },
   ], { signal }).then(({ text: raw }) => {
     if (signal.aborted || useProjects.getState().switching || useProjects.getState().activeId !== projectId) return;
+    // A replacement can reuse this node while the original file's summary is in flight.
+    if (fileId && useStore.getState().nodes.find(n => n.id === nodeId)?.data.attachments?.[0]?.id !== fileId) return;
     const line = raw.trim().split('\n')[0].trim();
     const m = line.match(/^([^|｜]+?)\s*[|｜]\s*(.+)$/s);
     const topic = m ? m[1].trim() : undefined;
@@ -186,7 +187,8 @@ export function generateMaterialSummary(nodeId: string, name: string, text: stri
   }).catch(() => {});
 }
 
-export async function ingestFiles(nodeId: string, files: FileList | File[]): Promise<void> {
+/** Report committed attachments as soon as they are readable, before extraction completes. */
+export async function ingestFiles(nodeId: string, files: FileList | File[], onAttached?: (id: string) => void): Promise<void> {
   // An asynchronous file read must never land in a different project.
   const projectKey = useStore.persist.getOptions().name;
   const { useProjects } = await import('../store/projects');
@@ -209,7 +211,8 @@ export async function ingestFiles(nodeId: string, files: FileList | File[]): Pro
           // removes the imported document instead of leaving an empty card.
           // A file added to a connected material inherits its outgoing
           // connections, just as it did inside the original multi-file node.
-          const next = buildContentNode('file', target.position, undefined, state.nodes);
+          const next = buildContentNode('file', target.position);
+          next.width = workingCardWidth(target);
           next.position = adjacentFilePosition(state.nodes, target, next.width);
           destinationId = next.id;
           const outgoing = state.edges.filter(edge => edge.source === nodeId).map(edge => ({
@@ -228,6 +231,7 @@ export async function ingestFiles(nodeId: string, files: FileList | File[]): Pro
           destinationId = undefined;
           return false;
         }
+        onAttached?.(destinationId);
         if (destinationId !== nodeId && !notified) {
           toast('info', t('content.filesInSeparateNodes'));
           notified = true;
@@ -444,6 +448,8 @@ export async function recognizePdfPages(
 
   const parts: string[] = [];
   let winner: string | undefined; // sticky: once a model works, keep it for the rest
+  let incomplete = false;
+  let hasText = false;
   for await (const { page, total, image } of recognitionImages(att, stopped)) {
     if (stopped()) return;
     const order = winner ? [...candidates].sort((a, b) => (b.id === winner ? 1 : 0) - (a.id === winner ? 1 : 0)) : candidates;
@@ -460,82 +466,33 @@ export async function recognizePdfPages(
         if (/api.?key|unauthorized|forbidden|401|403|invalid/i.test(msg)) extractionAuthFailed.add(model.id);
       }
     }
+    if (pageMd === null) incomplete = true;
+    if (pageMd) hasText = true;
     parts.push(`${PDF_PAGE_MARK(page)}\n\n${pageMd ?? `*${fmt(t('reader.pageFail'), { n: page })}*`}`);
     onProgress(page, total);
   }
   if (stopped()) return;
-  if (!winner) {
-    toast('error', t('content.extractFailed'));
+  const store = useStore.getState();
+  const current = store.nodes.find(n => n.id === nodeId)?.data.attachments?.find(a => a.id === attId);
+  if (!current) return;
+  // Only replace the body that was present when recognition started.
+  if (current.editedText !== att.editedText || current.extractedText !== att.extractedText
+    || current.pdfFileRevision !== att.pdfFileRevision || current.nodeFileRevision !== att.nodeFileRevision) {
+    toast('info', t('reader.recognizeChanged'));
     return;
   }
-  useStore.getState().pushHistory();
-  useStore.getState().setAttachmentData(nodeId, attId, { extractedText: parts.join('\n\n'), extractedBy: winner });
-  useStore.getState().pushHistory();
+  if (!hasText || (incomplete && (att.editedText ?? att.extractedText)?.trim())) {
+    toast('error', t('reader.recognizeFailed'));
+    return;
+  }
+  store.pushHistory();
+  // A legacy edited copy would otherwise mask the new body in the reader and context.
+  store.setAttachmentData(nodeId, attId, {
+    extractedText: parts.join('\n\n'), extractedBy: winner, editedText: undefined, editedHtml: undefined,
+    digest: undefined, digestBy: undefined,
+  });
+  store.pushHistory();
   toast('success', t('reader.recognizeDone'));
-}
-
-/**
- * The reader's guided digest: one short, intuitive post (NOT a summary) in
- * the UI language, with (p.N) anchors that jump back into the original.
- * The digest is a NODE grown from the material — the One Rule applies: wire
- * it downstream and later questions ride the material's best compression
- * instead of its full text. The reader's digest tab is a view of this node;
- * versions/rerun/model provenance all come from node machinery (rerunNode
- * routes digestOf nodes through the digest prompt). Runs on the user's
- * selected model — a reading deliverable, not a background chore.
- */
-export async function generateDigest(nodeId: string, attId: string): Promise<boolean> {
-  const st = useStore.getState();
-  const att = st.nodes.find((n) => n.id === nodeId)?.data.attachments?.find((a) => a.id === attId);
-  if (!att || !(isEditableDocument(att) ? documentCopyText(att) : att.extractedText)?.trim()) return false;
-
-  let digestNode = st.nodes.find((n) => n.data.digestOf === attId);
-  if (!digestNode) {
-    const id = generateId();
-    const question = fmt(t('content.digestNodeQuestion'), { name: att.name });
-    const node: ThoughtNode = {
-      id,
-      type: 'thought',
-      width: newNodeWidth(st.nodes),
-      position: { x: 0, y: 0 },
-      dragHandle: '.drag-handle',
-      data: {
-        question,
-        digestOf: attId,
-        response: '', responses: [], responseIndex: -1,
-        isCollapsed: false, isEditing: false, isEditingResponse: false, isLoading: false,
-        tokenCount: countTokens(question),
-        highlights: [], highlightMode: 'tag',
-        attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [],
-      },
-    };
-    const edge = {
-      id: `edge-${nodeId}-${id}`,
-      source: nodeId,
-      target: id,
-      sourceHandle: 'continue',
-      targetHandle: 'top',
-      type: 'smoothstep',
-      style: { stroke: COLORS.accent, strokeWidth: 2 },
-      animated: false,
-      markerEnd: { type: 'arrowclosed' as const, color: COLORS.accent, width: 18, height: 18 },
-      data: {},
-    };
-    const edges = [...st.edges, edge];
-    st.pushHistory();
-    useStore.setState({ nodes: placeNewNodes([...st.nodes, node], edges, [id]), edges });
-    st.pushHistory();
-    digestNode = useStore.getState().nodes.find((n) => n.id === id);
-    if (!digestNode) return false;
-  }
-
-  await useStore.getState().rerunNode(digestNode.id);
-  const after = useStore.getState().nodes.find((n) => n.id === digestNode.id);
-  if (!after || after.data.generationFailed || !after.data.response.trim()) {
-    toast('error', t('content.digestFailed'));
-    return false;
-  }
-  return true;
 }
 
 /** Fetch the URL server-side and store the stamped text snapshot on the node. */

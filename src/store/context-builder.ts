@@ -3,12 +3,13 @@ import { isRunnableKind } from '../types';
 import { runnableRecord } from '../lib/runnable-record';
 import { documentCopyText, isEditableDocument } from '../lib/document-copy';
 import type { ThoughtEdge } from '../types';
+import { mindMapReferenceBlocks } from '../lib/mind-map-context';
 import { isChapterRulerHandle, partitionContext, referenceRangeHandle, type ContextReference } from '../lib/graph';
 import { isHighlightRulerHandle, linkedHighlight, referenceExcerpt, type OverviewRulerMark } from '../lib/overview-ruler';
 import { attachmentContextKey } from '../lib/attachment-fingerprint';
 import { isHtmlFile } from '../lib/html-file';
 import { isNotebook, notebookContext, notebookForAgent } from '../lib/notebook';
-import { isToolStep } from '../lib/turn-insight';
+import { forwardedThinking, isToolStep } from '../lib/turn-insight';
 import { countTokens } from '../utils';
 import { conversationHighlights, tagHighlights, visibleHighlights } from '../lib/highlight-match';
 import { highlightPromptFor, recordedHighlightPrompt } from '../lib/highlight-prompt';
@@ -36,7 +37,7 @@ export interface MessageSource {
   /** a message several attachments render into together (a turn's
    *  execution record): every one of them, attachmentId being the first */
   attachmentIds?: string[];
-  /** reference blocks: the referenced (dashed-edge source) node */
+  /** Source node of a single-node reference or root of a whole graph. */
   refSourceId?: string;
   /** Identity of the selected heading in the referenced node, including its source. */
   chapterHandle?: string;
@@ -461,7 +462,7 @@ function compileContext(
 
   closeLayer('material');
 
-  // ── L1b: references — one fenced block per dashed edge
+  // ── L1b: ordinary reference edges and explicit whole-graph references
   for (const ref of references) {
     if (ref.source.data.archived) continue;
     const content = referenceBlockContent(ref, excludeSet, explicitContextOnly, includeOverrides);
@@ -472,6 +473,13 @@ function compileContext(
       ...(handle && (isChapterRulerHandle(handle) ? { chapterHandle: handle } : { highlightHandle: handle })) });
   }
 
+  const target = nodes.find(n => n.id === nodeId);
+  if (target && !target.data.stepKind && !target.data.archived) {
+    for (const block of mindMapReferenceBlocks(target.data.graphReferenceIds, nodes, edges)) {
+      messages.push({ role: 'user', content: block.content });
+      sources.push({ layer: 'reference', refSourceId: block.id, part: 'reference' });
+    }
+  }
   closeLayer('reference');
 
   // Several ticks may feed one question even when their source turn is
@@ -533,7 +541,14 @@ function compileContext(
       }
     }
     if (node.data.response) {
-      const rendered = renderTurnPart(node, 'response');
+      // Keep the selected thinking with its answer in a single assistant turn.
+      // A reference, a live stream and the target's own answer stay separate.
+      const thinking = !explicitContextOnly && node.id !== nodeId && forwardedThinking(node.data);
+      const answer = renderTurnPart(node, 'response');
+      // The staleness judge and saved excerpts only need to know that the text changed.
+      const rendered = !thinking ? answer : toolSteps === 'raw'
+        ? `[Recorded thinking: ${djb2(thinking)}]\n${answer}`
+        : `[Recorded thinking]\n${thinking}\n\n[Answer]\n${answer}`;
       messages.push({ role: 'assistant', content: !explicitContextOnly && staleSet.has(node.id) ? `${STALE_MARK}\n${rendered}` : rendered });
       sources.push({ layer: 'chain', nodeId: node.id, part: 'response' });
     }

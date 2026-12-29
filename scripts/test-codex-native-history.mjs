@@ -240,7 +240,17 @@ try {
       if (expectResume) assert.ok(!Object.hasOwn(reqs.find(r => r.method === 'thread/resume').params, 'dynamicTools'));
       else {
         const start = reqs.find(r => r.method === 'thread/start').params;
-        assert.deepEqual(start.dynamicTools.map(t => t.name), ['canvas_list_nodes', 'canvas_read_node', 'canvas_read_office', 'canvas_propose_office', 'canvas_create_node', 'canvas_edit_node']);
+        assert.deepEqual(start.dynamicTools.map(t => t.name), [
+          'canvas_list_nodes', 'canvas_read_mindmap', 'canvas_edit_mindmap', 'canvas_research',
+          'canvas_read_node', 'canvas_read_office', 'canvas_propose_office', 'canvas_create_node', 'canvas_edit_node',
+        ]);
+        const research = start.dynamicTools.find(tool => tool.name === 'canvas_research').inputSchema;
+        assert.deepEqual(research.required, ['action', 'rootNumber', 'revision', 'nodeNumber']);
+        assert.equal(research.additionalProperties, false);
+        assert.equal(research.properties.windows.maximum, 4);
+        assert.equal(research.properties.rounds.maximum, 5);
+        assert.equal(research.properties.question.maxLength, 1000);
+        assert.ok(['wait', 'result', 'ask', 'withdraw'].every(action => research.properties.action.enum.includes(action)));
         assert.deepEqual(reqs.find(r => r.method === 'thread/inject_items').params.items, items);
       }
     });
