@@ -1,4 +1,6 @@
-import { defineConfig, type HeadConfig } from 'vitepress';
+import { existsSync } from 'node:fs';
+import { posix } from 'node:path';
+import { defineConfig, type DefaultTheme, type HeadConfig } from 'vitepress';
 
 const docsBase = process.env.DOCS_BASE || '/';
 const publicDocs = 'https://chenxiachan.github.io/thoughtdag/docs/';
@@ -122,7 +124,8 @@ const zhSidebar = [
   },
 ];
 
-const enTheme = {
+const editLinkPattern = 'https://github.com/chenxiachan/thoughtdag/edit/main/docs/:path';
+const enTheme: DefaultTheme.Config = {
   nav: [
     { text: 'Start', link: '/' },
     { text: 'Tutorials', link: '/tutorials/' },
@@ -133,12 +136,12 @@ const enTheme = {
   ],
   sidebar: enSidebar,
   outline: { label: 'On this page', level: [2, 3] },
-  editLink: { text: 'Edit this page on GitHub' },
+  editLink: { pattern: editLinkPattern, text: 'Edit this page on GitHub' },
   lastUpdated: { text: 'Last updated' },
   docFooter: { prev: 'Previous page', next: 'Next page' },
 };
 
-const zhTheme = {
+const zhTheme: DefaultTheme.Config = {
   nav: [
     { text: '开始', link: '/zh/' },
     { text: '教程', link: '/zh/tutorials/' },
@@ -149,7 +152,7 @@ const zhTheme = {
   ],
   sidebar: zhSidebar,
   outline: { label: '本页内容', level: [2, 3] },
-  editLink: { text: '在 GitHub 上编辑此页' },
+  editLink: { pattern: editLinkPattern, text: '在 GitHub 上编辑此页' },
   lastUpdated: { text: '最后更新' },
   docFooter: { prev: '上一页', next: '下一页' },
   footer: {
@@ -201,6 +204,27 @@ export default defineConfig({
   },
   markdown: {
     lineNumbers: true,
+    config(md) {
+      // Keep source links relative for local audits. Only files outside the
+      // published docs directory need a repository URL in the rendered site.
+      const renderLink = md.renderer.rules.link_open!;
+      md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+        const token = tokens[idx];
+        const href = token.attrGet('href');
+        if (href?.startsWith('../') && env.relativePath) {
+          const target = posix.join('docs', posix.dirname(env.relativePath.replaceAll('\\', '/')), href);
+          if (!target.startsWith('docs/')) {
+            const file = target.split(/[?#]/)[0];
+            if (file.startsWith('../') || !existsSync(new URL('../../' + file, import.meta.url))) {
+              throw new Error(`Missing repository link in ${env.relativePath}: ${href}`);
+            }
+            const repo = process.env.GITHUB_REPOSITORY || 'chenxiachan/thoughtdag';
+            token.attrSet('href', `https://github.com/${repo}/blob/main/${target}`);
+          }
+        }
+        return renderLink(tokens, idx, options, env, self);
+      };
+    },
   },
   head: [
     ['meta', { name: 'theme-color', content: '#f7f4ed' }],
@@ -250,10 +274,7 @@ export default defineConfig({
     socialLinks: [
       { icon: 'github', link: 'https://github.com/chenxiachan/thoughtdag' },
     ],
-    editLink: {
-      pattern: 'https://github.com/chenxiachan/thoughtdag/edit/main/docs/:path',
-      text: 'Edit this page on GitHub',
-    },
+    editLink: enTheme.editLink,
     footer: {
       message: 'ThoughtDAG is open source under the MIT License.',
       copyright: 'Documentation maintained with the product.',
