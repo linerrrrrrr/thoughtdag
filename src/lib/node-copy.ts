@@ -36,6 +36,11 @@ function copiedNodeData(data: ThoughtNode['data'], attachmentIds: ReadonlyMap<st
         const id = edgeIds.get(key);
         return id ? [[id, text]] : [];
       }))),
+    ...(data.sideCards && { sideCards: data.sideCards.map(card => ({
+      ...card, id: generateId(), cardThreadId: undefined,
+      contentVaultId: card.contentInVault ? card.contentVaultId ?? card.id : undefined,
+      officeFileId: undefined, officeNodeId: undefined,
+    })) }),
     attachments: (data.attachments ?? []).map(attachment => ({
       ...attachment,
       id: attachmentIds.get(attachment.id)!,
@@ -63,6 +68,8 @@ function copiedNodeData(data: ThoughtNode['data'], attachmentIds: ReadonlyMap<st
   };
   Reflect.deleteProperty(copy, 'canvasGroupId');
   Reflect.deleteProperty(copy, 'previousCanvasGroupId');
+  // Copy only the published Q&A. The source discussion belongs to the original.
+  delete copy.sideDiscussion;
   return copy;
 }
 

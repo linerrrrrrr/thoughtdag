@@ -1,4 +1,12 @@
 [
+  {"key":"CardStudioHost","file":"src/components/side-chat/SideChatSlot.tsx","symbol":"CardStudioHost","group":"canvas","selector":"[data-card-studio]"},
+  {"key":"CardWorkspace","file":"src/components/side-chat/CardWorkspace.tsx","symbol":"CardWorkspace","group":"canvas","selector":"[data-card-studio]"},
+  {"key":"CardPanel","file":"src/components/side-chat/CardWorkspace.tsx","symbol":"CardPanel","group":"canvas","selector":"[data-card-heading]"},
+  {"key":"ChatHeading","file":"src/components/side-chat/CardWorkspace.tsx","symbol":"ChatHeading","group":"canvas","selector":"[data-card-chat]"},
+  {"key":"FilePicker","file":"src/components/side-chat/CardWorkspace.tsx","symbol":"FilePicker","group":"canvas","selector":"[data-card-picker]"},
+  {"key":"CardStudio","file":"src/components/side-chat/CardWorkspace.tsx","symbol":"CardStudio","group":"canvas","selector":"[data-card-studio]"},
+  {"key":"SideStudio","file":"src/components/side-chat/SideStudio.tsx","symbol":"SideStudio","group":"canvas","selector":"[data-branch-studio]"},
+  {"key":"StudioTools","file":"src/components/side-chat/SideStudio.tsx","symbol":"StudioTools","group":"canvas","selector":"[data-branch-studio] [data-action-group=tool]"},
   {"key":"SideChatActions","file":"src/components/side-chat/SideChatActions.tsx","symbol":"SideChatActions","group":"canvas","selector":"[data-flow-actions]"},
   {"key":"SideChatMenu","file":"src/components/side-chat/SideChatActions.tsx","symbol":"SideChatMenu","group":"canvas","selector":"[data-new-chat]"},
   {"key":"ReturnToSide","file":"src/components/side-chat/SideChatActions.tsx","symbol":"ReturnToSide","group":"canvas","selector":"[data-back-chat]"},

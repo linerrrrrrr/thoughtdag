@@ -1,3 +1,7 @@
+.side-chat-turn [data-side-use] { margin-inline-start: auto; }
+@media (hover: hover) {
+  .side-chat-turn:not(:hover):not(:focus-within) [data-side-use] { opacity: 0; }
+}
 .side-chat-body {
   display: flex;
   flex-direction: column;

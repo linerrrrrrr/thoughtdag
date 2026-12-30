@@ -272,7 +272,7 @@ try {
       assert.ok(box.y >= canvas.y - 1 && box.y + box.height <= canvas.y + canvas.height + 1 && box.height >= 200, label);
     }
     await assertControlLayout(surface, label, {
-      selector: '.side-chat-head button, textarea, [data-ask-submit]', required: ['[data-chat-dock]', 'textarea', '[data-ask-submit]'],
+      selector: '.side-chat-head button, textarea, [data-ask-submit]', required: ['[data-side-options]', 'textarea', '[data-ask-submit]'],
     });
   }
   // Cross the minimum from both directions, without moving the camera to reveal the dock.
@@ -286,7 +286,7 @@ try {
     assert.ok(Math.abs((await owner.boundingBox()).y - y) < 1, 'The viewport must stay where the user left it');
     if (y === -70 || y === 580) await snapshot(y < 0 ? 'upper-edge' : 'lower-edge');
     if (y === above || y === 840) {
-      const selector = y === above ? '[data-ask-submit]' : '[data-chat-dock]';
+      const selector = y === above ? '[data-ask-submit]' : '[data-side-options]';
       await assertControlLayout(dock, 'Visible end of overflowing dock', { selector });
       await snapshot(y === above ? 'overflow-top' : 'overflow-bottom');
     }
@@ -489,7 +489,8 @@ try {
   await page.mouse.up();
   assert.ok((await owner.boundingBox()).x > header.x + 70, 'Owner must move during the drag');
   console.log('PASS live owner movement, automatic limits, zoom, manual sizing and reset');
-  await dock.locator('[data-chat-detach]').click();
+  await dock.locator('[data-side-options]').click();
+  await page.locator('[data-chat-detach]').click();
   const detached = page.locator('.react-flow__node[data-id="' + branch + '"]');
   await detached.locator('[data-back-chat]').waitFor();
   assert.ok((await detached.innerText()).includes(question));
@@ -526,6 +527,9 @@ try {
   await clickNodeAction(owner, '[data-new-chat]');
   await page.waitForFunction(() => document.querySelectorAll('[data-open-side]').length === 3);
   assert.equal(await dock.locator('[data-chat-locate]').count(), 0);
+  await dock.locator('[data-side-options]').click();
+  assert.equal(await dock.locator('[data-discussion-locate]').count(), 0, 'Plain chats have no passage to locate');
+  await dock.locator('[data-side-options]').click();
   await dock.locator('textarea').fill('直接提问');
   for (const level of ['summary', 'compact', 'full']) {
     await page.evaluate(detailLevel => {
@@ -675,6 +679,13 @@ try {
   await tip.click();
   assert.ok((await docPopup.innerText()).includes(passage));
   const documentBranch = await docPopup.getAttribute('data-branch');
+  const scroller = preview('second').locator('..');
+  assert.equal(await docPopup.locator('[data-chat-locate]').count(), 0);
+  assert.ok(await scroller.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop > 0; }));
+  await docPopup.locator('[data-side-options]').click();
+  await docPopup.locator('[data-discussion-locate]').click();
+  assert.equal(await scroller.evaluate(el => el.scrollTop), 0, 'The popup menu must return to the selected file passage');
+  assert.equal(await docPopup.locator('[data-discussion-locate]').count(), 0);
   await docPopup.locator('[data-chat-dock]').click();
   const docQuestion = '这里测量的是哪种温度？';
   await docDock.locator('textarea').fill(docQuestion);
@@ -685,7 +696,6 @@ try {
   assert.ok(sent.some(m => m.content.includes('[Branch focus]') && m.content.includes(passage) && m.content.includes('second.txt')),
     'The request must explicitly identify the selected passage and file');
   assert.equal(sent.at(-1).content, docQuestion);
-  const scroller = preview('second').locator('..');
   assert.ok(await scroller.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop > 0; }));
   await docDock.locator('[data-chat-locate]').click();
   assert.equal(await scroller.evaluate(el => el.scrollTop), 0, 'Locate must scroll the selected file');

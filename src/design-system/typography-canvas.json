@@ -1,5 +1,9 @@
 {
   "boundaries": {
+    "src/components/side-chat/SideDiscussionEditor.tsx": {
+      "[data-side-chat-controls]": "conversation",
+      "[data-side-discussion-editor]": "conversation"
+    },
     "src/components/pdf-reading/ReadingDock.tsx": { "SideChatFrame": "canvas-geometry" },
     "src/components/side-chat/SideChatFrame.tsx": { "[data-side-placement]": "canvas-geometry" },
     "src/components/pdf-reading/PdfActivityCard.tsx": { "[data-reading-stats]": "conversation" },
@@ -7,9 +11,20 @@
       "[data-menu-node]": "canvas-geometry",
       "[data-rail-chat]": "node-badge",
       "[data-rail-reading]": "node-badge",
+      "[data-rail-card]": "node-badge",
+      "[data-side-card-host]": "conversation",
       "[data-rail-new]": "node-badge",
       "[data-flow-fold]": "node-badge",
+      ".discussion-options": "conversation",
       ".side-chat-head": "conversation"
+    },
+    "src/components/side-chat/CardWorkspace.tsx": {
+      "[data-card-heading]": "conversation",
+      "[data-card-preview]": "native-document"
+    },
+    "src/components/side-chat/SideStudio.tsx": {
+      "[data-card-layer]": "portal",
+      ".card-chat": "conversation"
     },
     "src/components/side-chat/SideChatBody.tsx": {
       ".side-chat-body": "conversation",

@@ -26,9 +26,33 @@ In full view, click the chat icon in a document, Markdown, or link node’s head
 
 Select text in an answer, material, or code preview and click **Ask** beside it. You can also click **Ask about text** in the left toolbar first, then drag over the passage. Selecting the same passage again reopens its conversation. PDF and Office previews need selectable text. Quoting a passage leaves the file’s annotations unchanged. Under **Settings → Appearance & controls → Canvas controls**, you can turn each entry on or off independently. When both are off, you can still start a side chat from a node.
 
+The popup opens beside the selection. If you scroll away, choose **More actions → Show passage** to return to it. When docked, **Show passage** appears in the header and moves into **More actions** if space is tight.
+
 Click the double chevron on the left once to collapse the chat and again to hide the toolbar. While the toolbar is visible, click a chat icon to resume that conversation. Once both are hidden, click **Side chat** on the node to return to your last conversation and draft. Click **×** to close a popup.
 
 A side chat docked on the left fills the visible height of its node. As you pan up or down, the side chat shrinks to its minimum height and stays that size as it moves off the canvas with the node. Pan back to continue editing your draft.
+
+### Make a card from a side chat
+
+Click **Make card** in the upper left of a side chat. The conversation stays on the left. An editable slide opens on the right, or the card you were working on reopens. Use the dropdown next to the file name to switch cards or create a slide card (PPTX) or document card (DOCX). Type directly or click **Add to card** under a reply to insert its text. Both actions work without a model call.
+
+You can also ask the side chat to “Make a vocabulary card from this discussion.” The name above the message box shows which card the conversation uses. If you type a new title and then ask to “Change ‘In a sentence’ to ‘Usage’,” the model receives the version with your new title. Questions and edits in this window include the current card content, including unsaved changes. If you edit the card while the model is responding, the app keeps your latest edits.
+
+Click **Save card** to add the card to the source node’s left sidebar. Click the card icon to read it on its own or the pencil to resume editing. Closing the window keeps a draft for the current session. Save before leaving the project.
+
+If the document service cannot open a newly generated card, click **Save card** to keep the original file. You can still ask questions in read-only mode. Click **Retry** when the service is available to resume editing.
+
+### Update an answer or branch from a side chat
+
+Choose an action in the side chat header. The original Q&A, canvas nodes and downstream context stay unchanged until you confirm.
+
+- **Update answer** → **Apply version**. The preview jumps to the change. Switch to the original answer to compare. Applying keeps the question, earlier versions and side chat. Downstream nodes do not rerun automatically. Material nodes have no answer to update.
+- **Branch** → **Create branch**. A separate window keeps the conversation on the left and an editable Q&A on the right. Start writing in an empty chat or review a draft drawn from the discussion. Closing the window keeps your draft. Confirm to create one independent node. The discussion moves to the new node. Only the approved Q&A passes to follow-ups.
+- **Update Q&A** → **Apply version**. Continue the same discussion on the new node to revise its Q&A. The previous focus carries over. If you included attachments, review them before generating another draft.
+
+In the preview, expand **Based on turns** to check the sources or select **Adjust** to change the scope. In **⋯**, use **Customize summary** to choose the focus and materials. **Use this turn** and **Write manually** work without a model.
+
+Going back or clicking outside saves update and branch drafts separately. Select the corresponding action to resume. Escape discards the current draft. Select **Stop** during generation or **Undo** in the notification after confirming.
 
 ### **More actions** menu
 

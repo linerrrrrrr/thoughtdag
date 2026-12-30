@@ -27,6 +27,8 @@ export interface PdfAnnotation {
 
 export interface Attachment {
   id: string;
+  /** Conversation used to resume a side card. This does not grant model context. */
+  cardThreadId?: string;
   name: string;
   type: string; // MIME type
   size: number;
@@ -477,6 +479,15 @@ export interface ThoughtData extends Record<string, unknown> {
   sideChatWidth?: number;
   /** A conversation turn with no canvas footprint while it lives in a side window. */
   sideChatMember?: true;
+  /** Saved cards belong to this surface, independently of its question or material files. */
+  sideCards?: Attachment[];
+  /** Scope of the adopted Q&A. Its original discussion remains a hidden branch. */
+  sideDiscussion?: {
+    focus?: string;
+    focusNodeId?: string;
+    materialIds?: string[];
+    reviewedTurns?: { id: string; version: number; signature: string }[];
+  };
   /** Explicit question-bubble view. Only this answer version may preview the session draft. */
   questionBubbleVersion?: number;
   /** Canvas-only preferences; never change the content carried by an edge. */
@@ -734,6 +745,9 @@ export interface ThoughtEdge extends Edge {
     sideDock?: 'root' | 'turn';
     /** The thread was created without an explicit passage. */
     sidePlain?: boolean;
+    sideOrigin?: { question: string; quote: string; ownerId?: string; handle?: string; plain?: boolean };
+    sideDiscussionRoot?: true;
+    sideRevised?: true;
     /** A parent-to-child mind map branch used for layout and folding. */
     mindMap?: boolean;
     /** Only a mind map's parent-child branch carries two-way context. */

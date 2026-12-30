@@ -201,7 +201,7 @@ const sessionPath = (session: OfficeSessionAccess, suffix: string) => `/sessions
 
 export async function reopenOfficeDocument(session: OfficeSessionAccess, input: {
   name: string; content: string; lang: 'zh-CN' | 'en'; expectedBaseRevision?: string;
-  expectedDraftRevision?: string;
+  expectedDraftRevision?: string; asDraft?: true;
 }): Promise<OfficeRemoteSession> {
   return remoteSession(await request(sessionPath(session, 'reopen'), { session, body: input }), 'edit', input.name);
 }

@@ -278,6 +278,22 @@ export async function importNativeCanvas(file: File, options?: ProjectPlacement 
   if (!looksLikeCanvasNodes(parsed.nodes)) {
     return invalid(t('toast.importFailedShape'));
   }
+  // Side cards are independent Office packages, never capabilities for an
+  // existing file, another editor or a path from the importing machine.
+  const cardIds = new Set(parsed.nodes.flatMap(n => Array.isArray(n.data.attachments) ? n.data.attachments.map(file => file?.id) : []));
+  for (const { data } of parsed.nodes) {
+    if (data.sideCards === undefined) continue;
+    if (!Array.isArray(data.sideCards)) return invalid(t('library.invalidCanvasFile'));
+    for (const file of data.sideCards) {
+      if (!file || !file.id || typeof file.id !== 'string' || cardIds.has(file.id)
+        || typeof file.name !== 'string' || !/\.(pptx|docx)$/i.test(file.name) || typeof file.type !== 'string'
+        || file.officeFileId || file.officeNodeId || file.treePath || file.contentInVault
+        || !(typeof file.editedDocxContent === 'string' || typeof file.content === 'string' && file.content)) {
+        return invalid(t('library.invalidCanvasFile'));
+      }
+      cardIds.add(file.id);
+    }
+  }
   if ((parsed.fileFolders !== undefined && (!Array.isArray(parsed.fileFolders) || parsed.fileFolders.length > 10000 || !parsed.fileFolders.every(validCanvasPath))) ||
       parsed.nodes.some(n => n.data.attachments !== undefined && (!Array.isArray(n.data.attachments) ||
         n.data.attachments.some(a => !a || (a.treePath !== undefined && !validCanvasPath(a.treePath)))))) return invalid(t('library.invalidCanvasFile'));

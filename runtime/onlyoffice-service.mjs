@@ -548,8 +548,8 @@ export function createOnlyOfficeHost({ dataRoot, nativeOrigin, nativeConvert, ve
     } });
   }
 
-  async function freshSession(scope, mode, body, bytes, sourceRevision, replacing) {
-    await quota(bytes.length, { newSession: true, replacing });
+  async function freshSession(scope, mode, body, bytes, sourceRevision, replacing, saved) {
+    await quota(bytes.length + (saved?.length ?? 0), { newSession: true, replacing });
     const id = random(16);
     const previewOnly = body.previewOnly === true;
     const session = { version: 1, id, scope, name: body.name, fileType: officeType(body.name), mode, ...(previewOnly && { previewOnly: true }),
@@ -562,6 +562,13 @@ export function createOnlyOfficeHost({ dataRoot, nativeOrigin, nativeConvert, ve
     await directory(sessionDir(id));
     try {
       await atomicWrite(revisionFile(session, sourceRevision), bytes);
+      // An in-editor revision starts as a draft of the last user save. Keep
+      // both immutable packages before switching the editor's slot.
+      if (saved) {
+        session.baseRevision = hash(saved);
+        session.revisions[session.baseRevision] = { size: saved.length, createdAt: now(), issued: false };
+        await atomicWrite(revisionFile(session, session.baseRevision), saved);
+      }
       await persist(session);
       await atomicWrite(slotFile(scope, previewOnly ? 'preview' : mode), JSON.stringify({ id }));
       if (replacing) localActivity.delete(replacing);
@@ -831,7 +838,17 @@ export function createOnlyOfficeHost({ dataRoot, nativeOrigin, nativeConvert, ve
       // Explicitly choosing the current canonical file creates a separate
       // session. The former session and its key remain valid for exporting a
       // retained draft and for late final callbacks; neither can move this slot.
-      const session = await freshSession(previous.scope, previous.mode, body, bytes, sourceRevision, id);
+      let saved;
+      if (body.asDraft === true) {
+        if (body.expectedBaseRevision !== previous.baseRevision || body.expectedDraftRevision !== previous.draftRevision) {
+          throw fail(409, 'draft_revision_mismatch');
+        }
+        if (sourceRevision !== previous.baseRevision) {
+          saved = await readFile(revisionFile(previous, previous.baseRevision), options.maxBytes);
+          if (hash(saved) !== previous.baseRevision) throw fail(500, 'invalid_storage');
+        }
+      }
+      const session = await freshSession(previous.scope, previous.mode, body, bytes, sourceRevision, id, saved);
       return remoteSession(session, body.lang);
     });
   }

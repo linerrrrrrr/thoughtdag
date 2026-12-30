@@ -69,7 +69,12 @@
   box-shadow: none;
   background: transparent;
 }
-.side-chat-destinations { display: flex; align-items: center; margin-inline-end: auto; gap: var(--spacing-tight); }
+.side-chat-destinations { display: flex; align-items: center; margin-inline-end: auto; }
+.side-chat-destinations:not(:empty) {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-content);
+  background: var(--color-card);
+}
 .side-chat-actions { margin-inline-start: auto; flex: none; gap: var(--spacing-tight); }
 :is(.side-chat-actions,.side-chat-rail,.side-chat-head) button {
   display: inline-flex;

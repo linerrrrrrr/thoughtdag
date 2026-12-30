@@ -147,7 +147,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     await runNodeGeneration(set, get, id, { question, messages: ctx.messages, images: ctx.images, sources: ctx.sources, highlightPrompt: ctx.highlightPrompt });
   },
 
-  editQuestion: async (nodeId, question, execution, queued) => {
+  editQuestion: async (nodeId, question, execution, queued, card) => {
     if (condenseGuard()) return;
     const original = get().nodes.find(n => n.id === nodeId);
     if (!original || original.data.isLoading || original.data.mindMap) return;
@@ -201,7 +201,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     // — an edited question must not orphan or erase the versions written
     // against the old wording.
     await runNodeGeneration(set, get, nodeId, { question, messages: contextMessages, images: editCtx.images, versionMode: 'append',
-      sources: editCtx.sources, highlightPrompt: editCtx.highlightPrompt, queued });
+      sources: editCtx.sources, highlightPrompt: editCtx.highlightPrompt, queued, card });
   },
 
   regenerate: async (nodeId: string) => {

@@ -197,14 +197,22 @@ export const journeys = [
   row(chat, '复制回答与切换版本', 'DeleteResponseVersion ManualCopy MessageCopyButton ResponseVersions', {
     ...ui, layers: layer, data, read: partial('已覆盖消息复制和版本切换，需核对剪贴板受限宿主。', 'test-response-actions-ui.mjs'),
   }),
-  row(chat, '选文侧聊与停靠', 'MountedSideChats ReturnToSide SideChatActions SideChatBody SideChatComposer SideChatFrame SideChatMenu SideChatPick SideChatSelection SideChatSlot SideChatTurn SideChatWidth SideDestination SideRail SideSwitch SideWindow', {
+  row(chat, '选文侧聊与停靠', 'MountedSideChats ReturnToSide SideChatActions SideChatBody SideChatComposer SideChatFrame SideChatMenu SideChatPick SideChatSelection SideChatSlot SideChatTurn SideChatWidth SideDestination SideRail SideSwitch SideWindow CardWorkspace CardPanel ChatHeading FilePicker CardStudio CardStudioHost', {
     ...ui, layers: layer, read: reading,
     scale: partial('检查缩放时侧聊宽度、与来源的间距和对齐。窄屏另验。', 'test:side-chat'),
     edit: partial('切换侧聊和停靠时保留草稿。输入法与退出边界另验。', 'test:side-chat'),
     graph: partial('核对重复选文的来源、转为独立节点和返回。复杂分支另验。', 'test:side-chat'),
     data: partial('核对创建后的撤销与重做。跨版本恢复另验。', 'test:side-chat'),
     run: partial('停靠不发送，明确发送时携带选文和问题。取消与失败另验。', 'test:side-chat'),
-  }, ['src/lib/side-chat.ts', 'src/lib/side-chat-graph.ts']),
+  }, ['src/lib/side-chat.ts', 'src/lib/side-chat-graph.ts', 'src/lib/side-cards/turn.ts',
+    'src/lib/side-cards/document.ts', 'src/lib/side-cards/pptx-html.ts', 'src/lib/side-cards/pptx-merge.ts', 'src/lib/side-cards/render.ts']),
+  row(chat, '侧聊整理为问答', 'SideDiscussionEditor SideStudio StudioTools', {
+    ...ui, layers: layer, read: reading,
+    edit: partial('手动填写、选择一轮、生成草稿及统一采用。输入法另验。', 'test:side-chat'),
+    graph: partial('侧聊内预览，确认后创建一个独立节点或更新原回答。下游只接收正式问答。', 'test:side-chat'),
+    data: partial('保留讨论记录和回答版本，检查撤销及恢复。', 'test:side-chat'),
+    run: partial('按所选范围生成，模拟停止、无效来源和歧义。实际模型质量另验。', 'test:side-chat'),
+  }, ['src/lib/side-chat-distill.ts', 'src/lib/side-discussion.ts']),
   row(chat, '画布聊天', 'CanvasChat LadderJobCard', {
     ...ui, layers: layer, graph, edit, data, run,
     read: partial('画布聊天有独立跟随逻辑。', 'test-canvas-chat-stream-ui.mjs'),

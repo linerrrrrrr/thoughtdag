@@ -1,0 +1,171 @@
+.card-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  padding: clamp(8px, 5.25vh, 64px) clamp(8px, 4.2vw, 96px);
+}
+.card-studio {
+  width: min(100%, 108rem);
+  height: min(100%, 72rem);
+  display: grid;
+  grid-template: minmax(0, 1fr) / clamp(260px, 28.55%, 420px) minmax(0, 1fr);
+  gap: calc(4px / var(--ui-zoom, 1));
+  outline: none;
+  color: var(--color-ink);
+  text-align: start;
+  --conversation-surface: var(--color-card);
+}
+.card-studio .card-chat, .card-sheet {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-panel);
+  background: var(--color-card);
+  box-shadow: var(--shadow-lg);
+  overflow: clip;
+}
+.card-sheet {
+  container: card-sheet / inline-size;
+  display: flex;
+  flex-direction: column;
+}
+.card-layer[data-full=true] { padding: 0; }
+.card-layer[data-full=true] .card-studio { width: 100%; height: 100%; }
+.card-layer[data-full=true] :is(.card-chat,.card-sheet) { border-radius: 0; }
+.card-layer .card-chat { z-index: 1; }
+.card-document, .card-preview { display: flex; position: relative; min-width: 0; min-height: 0; flex: 1; }
+.card-preview { overflow: hidden; border-radius: 0 0 var(--radius-node) var(--radius-node); }
+.card-preview .pdf-navigation {
+  position: static;
+  justify-content: center;
+  padding-block-start: var(--spacing-related);
+}
+.side-chat-head[data-card-heading] { gap: var(--spacing-related); }
+.side-chat-head[data-card-heading] strong { flex: 1; min-width: 0; color: var(--color-ink); font-weight: 500; }
+.side-chat-head[data-card-heading] > svg { flex: none; color: var(--color-accent-strong); }
+.card-heading {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  min-height: max(54px, calc(var(--spacing-control-size) + 2 * var(--spacing-related)));
+  flex: none;
+  gap: var(--spacing-control-gap);
+  padding-inline: var(--spacing-related) var(--spacing-section-gap);
+  border-block-end: 1px solid var(--color-divider);
+  user-select: none;
+}
+.card-chat-heading { background: var(--color-reading-meta); }
+.card-chat-heading [data-card-chat], .card-file-heading [data-card-picker] {
+  gap: var(--spacing-control-gap);
+  padding-inline: var(--spacing-control-gap);
+  color: var(--color-ink);
+  font-weight: 500;
+}
+.card-chat-heading [data-card-chat] svg, .card-file-heading [data-card-picker] svg { color: var(--color-accent-strong); }
+.card-chat-heading [data-card-new-chat] { margin-inline-start: auto; }
+.card-turn-count, .card-save-status { color: var(--color-ink-muted); white-space: nowrap; margin-inline: var(--spacing-tight); }
+.card-picker { display: flex; }
+.card-file-heading .card-file-name[data-editor-frame] {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  border-radius: var(--radius-control);
+  font-weight: 600;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.card-file-heading .card-file-name[data-editor-frame]:focus-within { box-shadow: 0 0 0 1px var(--color-accent); }
+.card-file-name input[data-editor] {
+  width: auto;
+  field-sizing: content;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  outline: 0;
+  padding: var(--spacing-tight) 0 var(--spacing-tight) var(--spacing-control-gap);
+  text-overflow: ellipsis;
+}
+.card-file-name span { padding-inline-end: var(--spacing-tight); }
+.card-file-heading [data-action-group] { gap: var(--spacing-inline-action-hit-gap); }
+.card-heading [data-button], .card-heading svg { flex-shrink: 0; }
+.card-menu {
+  position: absolute;
+  top: calc(100% - var(--spacing-tight));
+  inset-inline-start: var(--spacing-related);
+  max-width: calc(100% - 2 * var(--spacing-related));
+  width: 19rem;
+  padding: var(--spacing-control-gap);
+  display: grid;
+  gap: var(--spacing-inline-action-hit-gap);
+  max-height: min(45vh, 26rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-content);
+  background: var(--color-card);
+  box-shadow: var(--shadow-lg);
+}
+.card-menu button {
+  display: flex;
+  gap: var(--spacing-related);
+  align-items: center;
+  min-height: var(--spacing-control-size);
+  text-align: start;
+  padding: var(--spacing-control-gap) var(--spacing-related);
+  border-radius: var(--radius-control);
+  min-width: 0;
+}
+.card-menu button[aria-pressed=true] { color: var(--color-accent-strong); background: var(--panel-selection); }
+.card-menu button:is(:hover,:focus-visible) { background: var(--color-wash); }
+.card-menu hr { border-color: var(--color-divider); margin-block: var(--spacing-tight); }
+.card-menu button span, .side-chat-head[data-card-heading] strong, .card-chat [data-card-target] span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-menu button span { flex: 1; }
+.card-chat [data-card-target] {
+  display: flex;
+  gap: var(--spacing-control-gap);
+  align-items: center;
+  margin: var(--spacing-related) var(--spacing-section-gap) 0;
+  color: var(--color-accent-strong);
+  min-width: 0;
+}
+.card-chat [data-card-target] > :not(:last-child) { flex: none; }
+.card-chat [data-card-target] span:last-child { color: var(--color-ink-muted); }
+.card-chat [data-card-target] span:last-child::before { content: '· '; }
+.card-chat .branch-log { padding-block-start: var(--spacing-section-gap); }
+.card-studio .card-chat .side-chat-turn button[data-side-use] {
+  gap: var(--spacing-control-gap);
+  width: auto;
+  padding-inline: var(--spacing-control-gap);
+  opacity: 1;
+  color: var(--color-ink-muted);
+}
+.card-chat .side-chat-turn button[data-side-use]:is(:hover,:focus-visible) { color: var(--color-accent-strong); }
+@container card-sheet (width < 36rem) {
+  .card-save-status { display: none; }
+  .card-heading { gap: var(--spacing-inline-action-hit-gap); padding-inline: var(--spacing-control-gap); }
+}
+@container card-sheet (width < 26rem) {
+  [data-card-full], .card-file-name span { display: none; }
+  .card-heading [data-card-save] { padding-inline: var(--spacing-related); }
+}
+@media (max-width: 920px), (max-height: 580px) {
+  .card-layer { padding: var(--spacing-related); }
+}
+@media (max-width: 700px) {
+  .card-studio { grid-template-columns: minmax(0, 38%) minmax(0, 1fr); }
+  .card-turn-count { display: none; }
+}

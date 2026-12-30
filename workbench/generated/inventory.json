@@ -928,6 +928,50 @@
     "storyId": "parts-content--card"
   },
   {
+    "key": "CardPanel",
+    "file": "src/components/side-chat/CardWorkspace.tsx",
+    "symbol": "CardPanel",
+    "group": "canvas",
+    "selector": "[data-card-heading]",
+    "title": "侧聊文档预览",
+    "category": "画布节点",
+    "description": "从预览标题栏进入文档工作区。",
+    "storyId": "parts-canvas--card-panel"
+  },
+  {
+    "key": "CardStudio",
+    "file": "src/components/side-chat/CardWorkspace.tsx",
+    "symbol": "CardStudio",
+    "group": "canvas",
+    "selector": "[data-card-studio]",
+    "title": "侧聊文档编辑",
+    "category": "画布节点",
+    "description": "检查标题、保存和退出操作。离线样例未连接编辑服务。",
+    "storyId": "parts-canvas--card-studio"
+  },
+  {
+    "key": "CardStudioHost",
+    "file": "src/components/side-chat/SideChatSlot.tsx",
+    "symbol": "CardStudioHost",
+    "group": "canvas",
+    "selector": "[data-card-studio]",
+    "title": "侧聊文档窗口",
+    "category": "画布节点",
+    "description": "在独立的编辑窗口中切换侧聊，关闭后返回原来的预览。",
+    "storyId": "parts-canvas--card-studio-host"
+  },
+  {
+    "key": "CardWorkspace",
+    "file": "src/components/side-chat/CardWorkspace.tsx",
+    "symbol": "CardWorkspace",
+    "group": "canvas",
+    "selector": "[data-card-studio]",
+    "title": "侧聊文档工作区",
+    "category": "画布节点",
+    "description": "检查对话与文档的并排布局，关闭后回到文档预览。",
+    "storyId": "parts-canvas--card-workspace"
+  },
+  {
     "key": "ChapterDivider",
     "file": "src/components/StructureManager.tsx",
     "symbol": "Divider",
@@ -1086,6 +1130,17 @@
     "category": "文档与附件",
     "description": "从原文定位树图节点，再从章节返回对应段落。",
     "storyId": "parts-content--chapter-workspace"
+  },
+  {
+    "key": "ChatHeading",
+    "file": "src/components/side-chat/CardWorkspace.tsx",
+    "symbol": "ChatHeading",
+    "group": "canvas",
+    "selector": "[data-card-chat]",
+    "title": "文档旁的对话切换",
+    "category": "画布节点",
+    "description": "打开侧聊列表，选择关联的对话。",
+    "storyId": "parts-canvas--chat-heading"
   },
   {
     "key": "ChoiceStrip",
@@ -1777,6 +1832,17 @@
     "title": "FileName",
     "preview": "product-page",
     "storyId": "parts-content--file-name"
+  },
+  {
+    "key": "FilePicker",
+    "file": "src/components/side-chat/CardWorkspace.tsx",
+    "symbol": "FilePicker",
+    "group": "canvas",
+    "selector": "[data-card-picker]",
+    "title": "侧聊文件菜单",
+    "category": "画布节点",
+    "description": "打开文件菜单，查看文档和演示文稿的操作。",
+    "storyId": "parts-canvas--file-picker"
   },
   {
     "key": "FilePreview",
@@ -4247,6 +4313,15 @@
     "storyId": "parts-canvas--side-destination"
   },
   {
+    "key": "SideDiscussionEditor",
+    "file": "src/components/side-chat/SideDiscussionEditor.tsx",
+    "symbol": "SideDiscussionEditor",
+    "group": "content",
+    "title": "SideDiscussionEditor",
+    "preview": "product-page",
+    "storyId": "parts-content--side-discussion-editor"
+  },
+  {
     "key": "SideRail",
     "file": "src/components/side-chat/SideChatSlot.tsx",
     "symbol": "SideRail",
@@ -4256,6 +4331,17 @@
     "category": "画布节点",
     "description": "点左侧双箭头收起侧聊，再点一次收起工具栏。",
     "storyId": "parts-canvas--side-rail"
+  },
+  {
+    "key": "SideStudio",
+    "file": "src/components/side-chat/SideStudio.tsx",
+    "symbol": "SideStudio",
+    "group": "canvas",
+    "selector": "[data-branch-studio]",
+    "title": "分出支线",
+    "category": "画布节点",
+    "description": "在左侧阅读原对话，在右侧编辑问答。确认创建才会增加节点。",
+    "storyId": "parts-canvas--side-studio"
   },
   {
     "key": "SideSwitch",
@@ -4388,6 +4474,17 @@
     "category": "文档与附件",
     "description": "展开河岸路线，沿着流带核对原文，按需调整章节。",
     "storyId": "parts-content--structure-manager"
+  },
+  {
+    "key": "StudioTools",
+    "file": "src/components/side-chat/SideStudio.tsx",
+    "symbol": "StudioTools",
+    "group": "canvas",
+    "selector": "[data-branch-studio] [data-action-group=tool]",
+    "title": "制卡与支线窗口操作",
+    "category": "画布节点",
+    "description": "最大化窗口、还原，再关闭返回原来的对话。",
+    "storyId": "parts-canvas--studio-tools"
   },
   {
     "key": "SubscriptionUsage",

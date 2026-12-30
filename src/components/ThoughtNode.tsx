@@ -905,7 +905,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
                 </span>
               )}
               {hasMultipleVersions && <ResponseVersions nodeId={id} index={data.responseIndex} count={data.responses.length} allowDelete={false} />}
-              {!isViewerMode && !data.archived && !emptyStop && <SideChatActions id={id} />}
+              {!isViewerMode && !data.archived && !emptyStop && <SideChatActions id={id} cards={data.sideCards?.length} />}
             </div>
           )}
 

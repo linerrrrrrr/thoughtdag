@@ -507,10 +507,18 @@ function compileContext(
   // Collapse is PURELY visual: these links always pass full text
   // (One Rule without asterisks). Budget control lives in the explicit
   // dials — archive, highlight filter, single-node references.
+  const discussionRoots = mainline.at(-1)?.data.sideChatMember
+    ? new Map(edges.filter(e => e.hidden && e.data?.sideDiscussionRoot).map(e => [e.target, e.data?.sideOrigin]))
+    : undefined;
   for (const node of mainline) {
     // Archived = pruned-but-kept: contributes NOTHING to context (the walk
     // itself already passed through it, so descendants keep their ancestry)
     if (node.data.archived) continue;
+    const origin = discussionRoots?.get(node.id);
+    if (origin && (origin.question || origin.quote)) {
+      messages.push({ role: 'user', content: '[Discussion source]\n' + [origin.question, origin.quote].filter(Boolean).join('\n') });
+      sources.push({ layer: 'chain', nodeId: node.id, part: 'question' });
+    }
     pushAttachments(node, 'chain');
     if (isRunnableKind(node.data.stepKind)) {
       messages.push({ role: 'user', content: runnableRecord(node.data) });
@@ -524,6 +532,10 @@ function compileContext(
       const source = focusSources.get(edge.source);
       if (!source) continue;
       const mark = linkedHighlight(source.data, edge);
+      if (!mark && node.data.sideChatMember && edge.hidden && edge.data?.sideRevised && edge.data.sideOrigin?.quote) {
+        messages.push({ role: 'user', content: '[Original passage]\n' + edge.data.sideOrigin.quote });
+        sources.push({ layer: 'chain', nodeId: source.id, part: 'question' });
+      }
       if (!mark) continue;
       if (mark.attachmentId && (excludeSet.has(mark.attachmentId)
         || !sources.some(item => item.nodeId === source.id && item.attachmentId === mark.attachmentId))) continue;

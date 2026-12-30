@@ -1,19 +1,24 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useReactFlow } from '@xyflow/react';
-import { ChevronsRight, LocateFixed, MessagesSquare, Plus, X } from 'lucide-react';
+import { BookMarked, ChevronsRight, Ellipsis, GitBranch, Loader2, LocateFixed, MessagesSquare, Plus, SquarePen, X } from 'lucide-react';
 import { useT } from '../../i18n';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { useUiStore } from '../../lib/ui-store';
 import { detachSide, sideDraftKey, sideThreads, type SideThread } from '../../lib/side-chat';
+import { SideDiscussionEditor } from './SideDiscussionEditor';
 import { motionDuration } from '../../lib/motion';
 import { useStore } from '../../store';
+import { isViewerMode } from '../../lib/viewer-mode';
+import { makeCard, openCardRail } from './card-actions';
 import { askSide, closeSide, minimizeSide, showSide, sideFold, useSideView, type SideView } from './side-chat-view';
 import { canvasRect, protect, passageRange, showPassage, sideSource, useSidePassages } from './side-chat-dom';
 import { SideChatFrame } from './SideChatFrame';
 import { passageLimits, useRevealSide, useSideViewport } from './use-side-viewport';
 import SideChatBody from './SideChatBody';
 import './SideChat.css';
+
+const CardWorkspace = lazy(() => import('./CardWorkspace'));
 
 type Mounted = { host: HTMLElement; view: SideView; threads: SideThread[] };
 
@@ -42,7 +47,8 @@ function SideRail({ view, threads, reading }: Mounted & { reading: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const readingOpen = !!view.reading && view.mode === 'dock';
-  const activeId = view.current;
+  const activeId = view.current ?? view.card;
+  const cards = useStore(state => state.nodes.find(node => node.id === view.owner)?.data.sideCards);
   useDismissableLayer({ open: view.mode === 'rail', refs: [root], priority: -.75,
     onDismiss: closeSide, restoreFocus: false, dismissOnOutside: false });
   useLayoutEffect(() => {
@@ -64,7 +70,7 @@ function SideRail({ view, threads, reading }: Mounted & { reading: boolean }) {
     el.addEventListener('scroll', update, { passive: true });
     layout();
     return () => { ro.disconnect(); el.removeEventListener('scroll', update); };
-  }, [activeId, readingOpen, threads.length]);
+  }, [activeId, readingOpen, threads.length, cards?.length]);
 
   const showReading = async () => {
     const { openPdfReview } = await import('../pdf-reading/review');
@@ -73,7 +79,7 @@ function SideRail({ view, threads, reading }: Mounted & { reading: boolean }) {
   const fold = sideFold(view);
   const label = t(fold.label);
   return <div className="side-chat-rail nodrag nopan" data-menu-node={view.owner} data-cursor="native" data-type-surface="canvas-geometry"
-    role="toolbar" aria-label={t(reading ? 'sideChat.panels' : 'sideChat.rail')} aria-orientation="vertical" data-selection-menu="" data-export-omit=""
+    role="toolbar" aria-label={t(cards?.length ? 'cards.panels' : reading ? 'sideChat.panels' : 'sideChat.rail')} aria-orientation="vertical" data-selection-menu="" data-export-omit=""
     ref={root} {...protect} onKeyDown={e => {
       if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
       if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
@@ -94,8 +100,12 @@ function SideRail({ view, threads, reading }: Mounted & { reading: boolean }) {
           <path strokeWidth="2.1" d="M8 17.1V14.3M12 17.1V10.9M16 17.1V13.5" />
         </svg>
       </button>}
+      {cards?.map(file => <button key={file.id} type="button" data-type-surface="node-badge" data-rail-card={file.id}
+        aria-label={file.name} data-tooltip={file.name} aria-pressed={view.card === file.id} onClick={() => openCardRail(view.owner, file.id)}>
+        <BookMarked size={15} aria-hidden />
+      </button>)}
       {threads.map((thread, i) => <SideSwitch key={thread.id} thread={thread} index={i} active={thread.id === view.current} />)}
-      {reading && <button type="button" data-type-surface="node-badge" data-rail-new=""
+      {(reading || !!cards?.length) && !isViewerMode && <button type="button" data-type-surface="node-badge" data-rail-new=""
         aria-label={t('sideChat.new')} data-tooltip={t('sideChat.new')} onClick={() => askSide(view.owner)}>
         <Plus size={15} />
       </button>}
@@ -106,7 +116,7 @@ function SideRail({ view, threads, reading }: Mounted & { reading: boolean }) {
 
 function SideDestination({ action, onClick }: { action: 'float' | 'dock' | 'detach'; onClick: () => void }) {
   const t = useT();
-  const title = t(action === 'float' ? 'sideChat.float' : action === 'dock' ? 'sideChat.dock' : 'sideChat.detach');
+  const title = t(action === 'float' ? 'sideChat.float' : action === 'dock' ? 'sideChat.dock' : 'discussion.expand');
   return <button type="button" data-form-action={action} data-chat-detach={action === 'detach' ? '' : undefined}
     data-chat-dock={action !== 'detach' ? '' : undefined} aria-label={title} data-tooltip={title}
     onMouseDown={event => event.preventDefault()} onClick={onClick}>
@@ -127,6 +137,10 @@ function SideWindow({ host, view, threads, thread, saved, nested = false }: Moun
 }) {
   const t = useT();
   const panel = useRef<HTMLElement>(null);
+  const [options, setOptions] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  useDismissableLayer({ open: options, refs: [trigger, menu], onDismiss: () => setOptions(false) });
   const flow = useReactFlow();
   const near = nested || view.mode === 'passage';
   useSidePassages(panel, thread, threads, !near);
@@ -218,17 +232,53 @@ function SideWindow({ host, view, threads, thread, saved, nested = false }: Moun
     requestAnimationFrame(() => void flow.fitView({ nodes: [{ id }], maxZoom: 1, padding: .25, duration: motionDuration(160) }));
   };
   const closeLabel = t('sideChat.closePopup');
+  const onCard = !!thread.edge.data?.sideDiscussionRoot;
+  const OrganizeIcon = onCard ? SquarePen : GitBranch;
   return <SideChatFrame {...{ host, panel, owner, saved, near, nested, answered }} branch={thread.id}>
-    <div className="side-chat-head" data-type-surface="conversation">
-      <div className="side-chat-destinations" role="group" aria-label={t('sideChat.mode')}>
-        <SideDestination action={near ? 'dock' : 'float'} onClick={morph} />
-        <SideDestination action="detach" onClick={detach} />
+    <SideDiscussionEditor thread={thread}>{({ begin, saved, savedRevision, canRevise, completed, busy, pending, stop }) => <>
+    <div className="side-chat-head" data-type-surface="conversation" data-has-goals={canRevise && completed || undefined}>
+      {pending ? <div className="discussion-running" role="status">
+        <Loader2 className="animate-spin" size={15} aria-hidden />
+        {t('discussion.generating')}
+        <button type="button" data-discussion-stop="" onClick={stop}>{t('actions.stop')}</button>
+      </div> : <>
+      <div className="side-chat-destinations">
+        {!isViewerMode && <button type="button" data-open-card="" disabled={busy} aria-label={t('cards.create')}
+          data-tooltip={t('cards.create')} onClick={() => void makeCard(view, thread.id)}>
+          <BookMarked size={15} aria-hidden /><span>{t('cards.create')}</span>
+        </button>}
+        {!isViewerMode && (!onCard || completed || saved) && <button type="button" data-side-organize="" disabled={busy}
+          aria-label={t(onCard ? 'discussion.again' : 'discussion.organize')}
+          data-has-draft={saved || undefined} data-tooltip={t(saved ? 'discussion.resume' : onCard ? 'discussion.againHint' : 'discussion.branchHint')}
+          onClick={() => begin(completed || saved ? 'summary' : 'manual')}>
+          <OrganizeIcon size={15} aria-hidden />
+          <span>{t(onCard ? 'discussion.again' : 'discussion.organize')}</span>
+        </button>}
+        {canRevise && (completed || savedRevision) && <button type="button" disabled={busy} data-side-revise=""
+          aria-label={t('discussion.acceptUpdate')} data-has-draft={savedRevision || undefined}
+          data-tooltip={t(savedRevision ? 'discussion.resume' : 'discussion.updateHint')} onClick={() => begin('revise')}>
+          <SquarePen size={15} aria-hidden /><span className="sr-only">{t('discussion.acceptUpdate')}</span>
+        </button>}
       </div>
-      {thread.mark && <button type="button" data-chat-locate="" aria-label={t('sideChat.locate')} data-tooltip={t('sideChat.locate')}
+      <SideDestination action={near ? 'dock' : 'float'} onClick={morph} />
+      {!near && thread.mark && <button type="button" data-chat-locate="" aria-label={t('sideChat.locate')} data-tooltip={t('sideChat.locate')}
         onClick={locate}><LocateFixed size={16} /></button>}
+      <button type="button" ref={trigger} data-side-options="" aria-label={t('discussion.options')} aria-expanded={options}
+        data-tooltip={t('discussion.options')} onClick={() => setOptions(value => !value)}><Ellipsis size={16} /></button>
+      </>}
       {near && <button type="button" data-chat-hide="" aria-label={closeLabel} data-tooltip={closeLabel} onClick={dismiss}><X size={16} /></button>}
     </div>
-    <SideChatBody thread={thread} near={near} autoFocus={view.focus === thread.id} />
+    {options && <div ref={menu} className="discussion-options text-control" data-selection-menu="" data-type-surface="conversation"
+      role="group" aria-label={t('discussion.options')}>
+      {answered && <button type="button" disabled={busy} data-side-custom="" onClick={() => { setOptions(false); begin('custom'); }}>{t('discussion.custom')}</button>}
+      <button type="button" disabled={busy} data-side-manual="" onClick={() => { setOptions(false); begin('manual'); }}>{t('discussion.manual')}</button>
+      {!onCard && <button type="button" disabled={busy} data-chat-detach="" onClick={detach}>
+        {t('discussion.expand')}</button>}
+      {thread.mark && <button type="button" data-discussion-locate="" onClick={() => { setOptions(false); locate(); }}>
+        {t('sideChat.locate')}</button>}
+    </div>}
+    <SideChatBody thread={thread} near={near} autoFocus={view.focus === thread.id} onUse={id => begin('turn', id)} />
+    </>}</SideDiscussionEditor>
   </SideChatFrame>;
 }
 
@@ -238,11 +288,13 @@ function MountedSideChats({ host, view, reading }: { host: HTMLElement; view: Si
   const threads = useMemo(() => sideThreads(nodes, edges).filter(thread => thread.surface === view.owner), [nodes, edges, view.owner]);
   const current = threads.find(thread => thread.id === view.current);
   const child = view.child && threads.find(thread => thread.id === view.child && thread.parent === view.current);
-  const saved = nodes.find(n => n.id === view.owner)?.data.sideChatWidth;
+  const data = nodes.find(n => n.id === view.owner)?.data;
+  const saved = data?.sideChatWidth;
+  const card = data?.sideCards?.find(file => file.id === view.card);
   const rail = view.mode === 'dock' || view.mode === 'rail';
   useLayoutEffect(() => {
-    if ((!current && view.current) || (!reading && (view.reading || !threads.length))) closeSide();
-  }, [current, view, threads.length, reading]);
+    if ((!current && view.current) || (view.card && !card) || (!reading && (view.reading || (!threads.length && !data?.sideCards?.length)))) closeSide();
+  }, [current, view, threads.length, reading, card, data?.sideCards?.length]);
   useLayoutEffect(() => {
     if (!rail) return;
     // Hold port clearance for this opening, even if the route changes during a drag.
@@ -265,15 +317,33 @@ function MountedSideChats({ host, view, reading }: { host: HTMLElement; view: Si
 
   return createPortal(<>
     {rail && <SideRail {...{ host, view, threads, reading }} />}
+    {card && <div className="contents" data-side-card-host="" data-type-surface="conversation">
+      <Suspense fallback={null}><CardWorkspace {...{ host, view, threads, saved, card }} /></Suspense>
+    </div>}
     {current && <SideWindow key={current.id} {...{ host, view, threads, saved }} thread={current} />}
     {child && <SideWindow key={child.id} {...{ host, view, threads }} thread={child} nested />}
   </>, host);
 }
 
+// Keep the open document mounted when the canvas hides its source node.
+export function CardStudioHost() {
+  const view = useSideView(s => s.view?.studio ? s.view : null);
+  const nodes = useStore(s => view ? s.nodes : null);
+  const edges = useStore(s => view ? s.edges : null);
+  const threads = useMemo(() => view && nodes && edges
+    ? sideThreads(nodes, edges).filter(thread => thread.surface === view.owner) : [], [view, nodes, edges]);
+  if (!view) return null;
+  return <div className="contents" data-side-card-host="" data-type-surface="conversation">
+    <Suspense fallback={null}>
+      <CardWorkspace view={view} threads={threads} current={threads.find(thread => thread.id === view.current)} />
+    </Suspense>
+  </div>;
+}
+
 // Only the active owner observes the thread graph. The node wrapper supplies
 // transient drag translation, selection stacking, scale and live dimensions.
 export function SideChatSlot({ id, reading = false }: { id: string; reading?: boolean }) {
-  const view = useSideView(s => s.view?.owner === id ? s.view : null);
+  const view = useSideView(s => s.view?.owner === id && !s.view.studio ? s.view : null);
   const [host, setHost] = useState<HTMLElement | null>(null);
   const bind = useCallback((el: HTMLSpanElement | null) => {
     setHost(el?.closest<HTMLElement>('.react-flow__node') ?? null);

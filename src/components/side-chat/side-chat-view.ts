@@ -8,6 +8,10 @@ export interface SideView {
   owner: string;
   current?: string;
   reading?: true;
+  /** A saved card in the rail, or a card being edited alongside the current thread. */
+  card?: string;
+  studio?: string;
+  returnTo?: SideView;
   mode: SideMode;
   child?: string;
   focus?: string;
@@ -48,34 +52,43 @@ export function askSide(owner: string, selection?: SideSelection, nested?: { sou
 // The same control folds one layer at a time, even when a PDF shares the rail.
 export function sideFold(view: SideView) {
   if (view.mode === 'rail') return { label: 'sideChat.hideRail', run: closeSide } as const;
-  return { label: view.reading ? 'sideChat.foldPanels' : 'sideChat.hide', run: () => minimizeSide(view.owner) } as const;
+  return { label: view.reading || view.card ? 'sideChat.foldPanels' : 'sideChat.hide', run: () => minimizeSide(view.owner) } as const;
 }
 
 export function resumeSide(owner: string, reading = false) {
   const { last } = useSideView.getState();
   const items = sideList(owner);
   const target = items.find(item => item.id === last.get(owner)) ?? items.at(-1);
+  const card = !target && useStore.getState().nodes.find(n => n.id === owner)?.data.sideCards?.at(-1);
   if (target) showSide(owner, target.id);
+  else if (card) useSideView.setState({ view: { owner, mode: 'dock', card: card.id } });
   else if (!reading) askSide(owner);
   // An empty PDF rail still has a reading panel. Opening it must not create a chat.
   else minimizeSide(owner);
 }
 
 // Do not scan the full graph once per mounted footer or on every streaming chunk.
-const indices = new WeakMap<ThoughtEdge[], Map<string, { count: number; detached: boolean }>>();
-const noChats = { count: 0, detached: false };
+interface SideInfo { count: number; detached: boolean; discussions: string[] }
+const indices = new WeakMap<ThoughtEdge[], Map<string, SideInfo>>();
+const noChats: SideInfo = { count: 0, detached: false, discussions: [] };
 function sideIndex(edges: ThoughtEdge[]) {
   const cached = indices.get(edges);
   if (cached) return cached;
-  const map = new Map<string, { count: number; detached: boolean }>();
+  const map = new Map<string, SideInfo>();
   const parent = new Map<string, string>();
   const entry = (id: string) => {
-    if (!map.has(id)) map.set(id, { ...noChats });
+    if (!map.has(id)) map.set(id, { ...noChats, discussions: [] });
     return map.get(id)!;
   };
   for (const edge of edges) if (edge.data?.sideDock && edge.hidden) parent.set(edge.target, edge.source);
   for (const edge of edges) {
     if (edge.data?.sideDock !== 'root') continue;
+    const original = edge.data.sideOrigin?.ownerId;
+    if (edge.data.sideDiscussionRoot && original) {
+      let surface = original;
+      for (let i = 0; i < parent.size && parent.has(surface); i++) surface = parent.get(surface)!;
+      entry(surface).discussions.push(edge.source);
+    }
     if (!edge.hidden) { entry(edge.target).detached = true; continue; }
     let surface = edge.source;
     for (let i = 0; i < parent.size && parent.has(surface); i++) surface = parent.get(surface)!;

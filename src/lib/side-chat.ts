@@ -132,6 +132,11 @@ export function createSide(owner: string, selection?: SideSelection): string | n
   const next = passage ? nodes.map(node => node.id === owner ? passage.source : node) : nodes;
   const turn = newTurn(next, passage?.source ?? source, 'root', passage?.handle);
   if (!turn) return issue(t(selection ? 'sideChat.missingQuote' : 'sideChat.unavailable'));
+  turn.edge.data = { ...turn.edge.data, sideOrigin: {
+    ownerId: owner, handle: passage?.handle, plain: !selection,
+    question: source.data.stepKind ? source.data.displayName ?? '' : source.data.question,
+    quote: selection?.text ?? (source.data.stepKind ? '' : source.data.response),
+  } };
   commit([...next, turn.node], [...edges, turn.edge]);
   return turn.node.id;
 }
@@ -156,13 +161,13 @@ export function ensureSideDraft(id: string): string | null {
   return turn.node.id;
 }
 
-export async function sendSide(id: string, raw: string, execution?: QuestionExecutionSelection): Promise<boolean> {
+export async function sendSide(id: string, raw: string, execution?: QuestionExecutionSelection, card?: import('./side-cards/turn').CardTurn): Promise<boolean> {
   if (locked()) return false;
   const thread = current(id);
   const last = thread?.turns.at(-1)?.node;
   const text = raw.trim();
   if (!thread || !last || !available(last) || !isSideDraft(last) || (!text && !last.data.attachments.length)) return false;
-  if (!thread.edge.data?.sidePlain && !thread.mark) {
+  if (!thread.edge.data?.sidePlain && !thread.mark && !(thread.edge.data?.sideRevised && thread.edge.data.sideOrigin?.quote)) {
     issue(t('sideChat.missingQuote'));
     return false;
   }
@@ -173,7 +178,7 @@ export async function sendSide(id: string, raw: string, execution?: QuestionExec
   const ui = useUiStore.getState();
   const key = sideDraftKey(last);
   const options = draftKey('question-execution', last);
-  const task = useStore.getState().editQuestion(last.id, text, execution ?? ui.questionExecutionDrafts[options]);
+  const task = useStore.getState().editQuestion(last.id, text, execution ?? ui.questionExecutionDrafts[options], undefined, card);
   const sent = !!useStore.getState().nodes.find(node => node.id === last.id)?.data.askedAt;
   if (sent) {
     ui.setDraft(key, '');
@@ -200,7 +205,7 @@ function disposable(node: ThoughtNode, parent: ThoughtNode, edges: ThoughtEdge[]
 export function detachSide(id: string): string | null {
   if (locked()) return null;
   const thread = current(id);
-  if (!thread || thread.turns.some(turn => !available(turn.node))) return issue(t('sideChat.unavailable'));
+  if (!thread || thread.edge.data?.sideDiscussionRoot || thread.turns.some(turn => !available(turn.node))) return issue(t('sideChat.unavailable'));
   const state = useStore.getState();
   const last = thread.turns.at(-1)!;
   const previous = thread.turns.at(-2);

@@ -57,6 +57,8 @@ Content leaves the device only through a feature that requires transfer:
 
 PDF files remain local during ordinary reading. Extracted text or selected material may be sent when it is included in a remote model request.
 
+Sending a question or regenerating a reply in the card editor shares the current card’s text and structure with the selected model. This includes unsaved changes, selected text and speaker notes. Images in slides contribute only their positions and alternative text. Typing, inserting a reply and saving a card do not call the model. Document editing and previews use the configured document service.
+
 ## Credentials
 
 Keys configured in the interface are kept in local application data and are not included in normal canvas backups. With disk storage enabled, settings files may contain plaintext keys; restrict operating-system access to the data directory. Review the policy of any model or tool endpoint you connect.

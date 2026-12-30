@@ -66,7 +66,7 @@ export type OfficeInspection = Awaited<ReturnType<typeof inspectOfficePackage>>;
 
 /** Replace the changed span only. Prefix/suffix runs keep their properties,
  * and unrelated media, layouts, notes and equations keep their package parts. */
-function replaceRuns(runs: Element[], before: string, after: string) {
+export function replaceRuns(runs: Element[], before: string, after: string) {
   if (!runs.length || runs.map(e => e.textContent).join('') !== before || /[\n\r\t]/.test(after)) throw invalid();
   let start = 0, end = before.length, newEnd = after.length;
   while (start < end && before[start] === after[start]) start++;
@@ -78,7 +78,9 @@ function replaceRuns(runs: Element[], before: string, after: string) {
   for (const run of runs) {
     const text = run.textContent ?? '';
     const next = offset + text.length;
-    if (next >= start && offset <= end) {
+    // A replacement at a run boundary inherits the characters being replaced.
+    // A pure insertion can still take the preceding run's formatting.
+    if (start === end ? !inserted && next >= start : next > start && offset < end) {
       const replacement = text.slice(0, Math.max(0, start - offset)) + (inserted ? '' : after.slice(start, newEnd))
         + text.slice(Math.max(0, end - offset));
       if (replacement !== text) {

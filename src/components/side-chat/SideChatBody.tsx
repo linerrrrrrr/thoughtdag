@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef } from 'react';
-import { RefreshCw, SlidersHorizontal, Square } from 'lucide-react';
+import { BookMarked, Focus, RefreshCw, SlidersHorizontal, Square } from 'lucide-react';
 import { useT } from '../../i18n';
 import { useStore } from '../../store';
 import { useProjects } from '../../store/projects';
@@ -14,7 +14,7 @@ import { isStoppedPlaceholder } from '../../lib/node-execution';
 import { importNodeFiles, nodeFilesPending, useNodeFilesPending } from '../../lib/node-file-import';
 import { shownGuidance } from '../../lib/prompt-queue/canvas-data';
 import { ensureSideDraft, isSideDraft, sendSide, sideDraftKey, type SideThread } from '../../lib/side-chat';
-import { useUiStore } from '../../lib/ui-store';
+import { toast, useUiStore } from '../../lib/ui-store';
 import { useDraftModelUnavailable } from '../../lib/use-models';
 import { useSessionDraft } from '../../lib/use-session-draft';
 import { useStreamFollow } from '../../lib/use-stream-follow';
@@ -30,9 +30,12 @@ import { AgentActivityView, AnswerWorkSummary } from '../ui/AgentActivityView';
 import AnswerProgress from '../ui/AnswerProgress';
 import { ApprovalCard } from '../ui/ApprovalCard';
 import { MessageCopyButton, ResponseVersions } from '../ui/ResponseActions';
+import { captureCardTurn } from './card-actions';
 import './SideChatBody.css';
 
-const SideChatTurn = memo(function SideChatTurn({ node, busy }: { node: ThoughtNode; busy: boolean }) {
+const SideChatTurn = memo(function SideChatTurn({ node, busy, onUse, threadId, card }: {
+  node: ThoughtNode; busy: boolean; onUse: (id: string) => void; threadId: string; card: boolean;
+}) {
   const t = useT();
   const { id, data } = node;
   const { highlights, questionHighlights, responseHighlights } = useConversationHighlights(data);
@@ -40,6 +43,15 @@ const SideChatTurn = memo(function SideChatTurn({ node, busy }: { node: ThoughtN
   const base = data.agentSession?.cwd ?? data.importSource?.cwd;
   const question = originalQuestionBeforeInstructions(data.question, activity);
   const answered = !!data.response && !isStoppedPlaceholder(data.response);
+  const useLabel = t(card ? 'cards.useTurn' : 'discussion.useTurn');
+  const rerun = () => {
+    try {
+      void useStore.getState().rerunNode(id, captureCardTurn(threadId, question))
+        .catch(() => toast('error', t('common.generationFailed')));
+    } catch {
+      toast('info', t('cards.unavailable'));
+    }
+  };
   return <div className="side-chat-turn" data-turn={id}>
     <div className="conversation-question">
       <SentQuestionAttachments nodeId={id} files={data.attachments} />
@@ -64,14 +76,20 @@ const SideChatTurn = memo(function SideChatTurn({ node, busy }: { node: ThoughtN
       {isStoppedPlaceholder(data.response) && <span className="text-control">{t('node.stoppedPlaceholder')}</span>}
       {!isViewerMode && <button type="button" aria-label={t('common.regenerate')} disabled={busy}
         className="inline-flex size-6 items-center justify-center rounded-control hover:bg-wash hover:text-accent disabled:opacity-30"
-        onClick={() => void useStore.getState().rerunNode(id)}><RefreshCw size={14} strokeWidth={1.75} aria-hidden /></button>}
+        onClick={rerun}><RefreshCw size={14} strokeWidth={1.75} aria-hidden /></button>}
       {answered && <MessageCopyButton kind="response" key={data.responseIndex} text={data.response} />}
       {data.responses.length > 1 && <ResponseVersions nodeId={id} index={data.responseIndex} count={data.responses.length} allowDelete={false} />}
+      {!isViewerMode && answered && !data.generationFailed &&
+        <button type="button" data-side-use="" disabled={busy} aria-label={useLabel} data-tooltip={useLabel}
+          className="inline-flex size-6 items-center justify-center rounded-control hover:bg-wash hover:text-accent"
+          onClick={() => onUse(id)}><Focus size={14} aria-hidden />{card && <span>{t('cards.insert')}</span>}</button>}
     </div>}
   </div>;
 });
 
-function SideChatComposer({ threadId, node, autoFocus }: { threadId: string; node: ThoughtNode; autoFocus: boolean }) {
+function SideChatComposer({ threadId, node, autoFocus, cardTitle }: {
+  threadId: string; node: ThoughtNode; autoFocus: boolean; cardTitle?: string;
+}) {
   const t = useT();
   const [draft, setDraft] = useSessionDraft(sideDraftKey(node), node.data.initialDraftText);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -99,9 +117,18 @@ function SideChatComposer({ threadId, node, autoFocus }: { threadId: string; nod
 
   const submit = async () => {
     if (sending.current || !draft.trim() || modelUnavailable || nodeFilesPending(node.id)) return;
+    let card;
+    try {
+      card = captureCardTurn(threadId, draft);
+    } catch {
+      toast('info', t('cards.unavailable'));
+      return;
+    }
     sending.current = true;
     try {
-      await sendSide(threadId, draft);
+      await sendSide(threadId, draft, undefined, card);
+    } catch {
+      toast('error', t('common.generationFailed'));
     } finally {
       sending.current = false;
     }
@@ -119,10 +146,13 @@ function SideChatComposer({ threadId, node, autoFocus }: { threadId: string; nod
       event.stopPropagation();
       void importNodeFiles(node.id, Array.from(event.dataTransfer.files));
     }}>
+    {cardTitle && <div data-card-target="" data-tooltip={t('cards.scope')} className="text-control">
+      <BookMarked size={14} aria-hidden /><span>{t('cards.current')}</span><span>{cardTitle}</span>
+    </div>}
     <div className="question-composer-content nowheel" data-cursor="text">
       <QuestionAttachments nodeId={node.id} />
       <textarea ref={field} data-editor="embedded" value={draft} rows={1} aria-label={t('panel.question')}
-        placeholder={t(threadId === node.id ? 'sideChat.placeholder' : 'common.followUp')}
+        placeholder={t(cardTitle ? 'cards.ask' : threadId === node.id ? 'sideChat.placeholder' : 'common.followUp')}
         className="nodrag nopan nowheel resize-none node-ask-textarea question-composer-input"
         onChange={event => setDraft(event.target.value)}
         onPaste={event => {
@@ -149,7 +179,9 @@ function SideChatComposer({ threadId, node, autoFocus }: { threadId: string; nod
 // Survive unmounts when a passage window docks or a different thread is shown.
 const readingPositions = new Map<string, number | 'end'>();
 
-export default function SideChatBody({ thread, near, autoFocus }: { thread: SideThread; near: boolean; autoFocus: boolean }) {
+export default function SideChatBody({ thread, near, autoFocus, onUse, cardTitle }: {
+  thread: SideThread; near: boolean; autoFocus: boolean; onUse: (id: string) => void; cardTitle?: string;
+}) {
   const { id, turns } = thread;
   const t = useT();
   const editor = useRef<HTMLDivElement>(null);
@@ -204,13 +236,15 @@ export default function SideChatBody({ thread, near, autoFocus }: { thread: Side
       <div ref={stream}>
         <NodeHighlightMessages nodeId={id} canvas editorRef={editor} />
         {!thread.edge.data?.sidePlain && !thread.mark &&
-          <div className="text-control text-ink-muted" role="status">{t('sideChat.missingQuote')}</div>}
-        {turns.map(({ node }) => !isSideDraft(node) && <SideChatTurn key={node.id} node={node} busy={!!running} />)}
+          <div className="text-control text-ink-muted" role="status">{thread.edge.data?.sideRevised && thread.edge.data.sideOrigin?.quote
+            ? '“' + thread.edge.data.sideOrigin.quote + '”' : t('sideChat.missingQuote')}</div>}
+        {turns.map(({ node }) => !isSideDraft(node) && <SideChatTurn key={node.id} onUse={onUse} node={node}
+          card={!!cardTitle} threadId={id} busy={!!running} />)}
       </div>
     </div>
     {!isViewerMode && (running ? <button type="button" data-button="quiet" className="side-chat-stop"
       onClick={() => useStore.getState().stopGeneration(running)}>
       <Square size={14} strokeWidth={1.75} aria-hidden />{t('actions.stop')}
-    </button> : draft && <SideChatComposer key={last.id} node={last} threadId={id} autoFocus={autoFocus} />)}
+    </button> : draft && <SideChatComposer key={last.id} node={last} threadId={id} autoFocus={autoFocus} cardTitle={cardTitle} />)}
   </section>;
 }

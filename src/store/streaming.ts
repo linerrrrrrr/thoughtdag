@@ -173,6 +173,7 @@ export async function runNodeGeneration(
     sources?: MessageSource[];
     highlightPrompt?: HighlightPromptSnapshot;
     queued?: QueuedAsk;
+    card?: import('../lib/side-cards/turn').CardTurn;
   },
 ): Promise<void> {
   // Read-only viewer: no generation whatsoever — belt-and-braces behind the
@@ -361,7 +362,7 @@ export async function runNodeGeneration(
   abortController.signal.throwIfAborted();
   // Text-only session continuations skip compiled history. A selected passage
   // must travel with its question, including when replaying an older branch.
-  const resumeNodeId = explicitOnly || repeating || messages.some(message => message.canvasSource?.part === 'highlight') ? undefined : nodeId;
+  const resumeNodeId = opts.card || explicitOnly || repeating || messages.some(message => message.canvasSource?.part === 'highlight') ? undefined : nodeId;
   const harnessRoute = await harnessOutbound(resumeNodeId, requestedModel, projectId ?? undefined);
   const agentRoute = harnessRoute ? undefined : await agentOutbound(requestedModel, resumeNodeId, projectId ?? undefined);
   // Check the local policy before reading saved node data, including on replay.
@@ -461,6 +462,16 @@ export async function runNodeGeneration(
         if (harnessRoute?.session || harnessRoute?.forkSession) harnessRoute.extraContext = rules;
       }
     }
+    const card = opts.card && await (await import('../lib/side-cards/turn')).prepareCardTurn(opts.card,
+      () => isCurrent() && !abortController.signal.aborted && !!currentData());
+    if (card) {
+      // Keep the local snapshot out of the question, graph and subsequent conversation history.
+      const last = messages.at(-1)!;
+      messages = [...messages.slice(0, -1), { ...last,
+        content: '<current-card-data>\n' + card.data + '\n</current-card-data>\n' + last.content }];
+      if (messages[0].role === 'system') messages[0] = { ...messages[0], content: messages[0].content + '\n\n' + card.instruction };
+      else messages.unshift({ role: 'system', content: card.instruction });
+    }
     // Context budget: browser-configured models carry their probed window.
     // When the wired context alone clearly exceeds it, fail fast with the
     // reason (and no spend) instead of a guaranteed upstream 400. countTokens
@@ -534,9 +545,9 @@ export async function runNodeGeneration(
       }));
     };
     let toolsSettled = false;
-    const response = await llmCallStream(messages, (_chunk, fullSoFar) => {
+    const rawResponse = await llmCallStream(messages, (_chunk, fullSoFar) => {
       if (!isCurrent()) return;
-      pushStream({ response: fullSoFar });
+      if (!opts.card?.write) pushStream({ response: fullSoFar });
       if (harnessRoute && !toolsSettled) {
         // the answer has begun: whatever step was still running is over
         toolsSettled = true;
@@ -562,6 +573,7 @@ export async function runNodeGeneration(
         publishQueueRun(observed);
       },
       onDispatch: (p) => {
+        if (opts.card && !opts.card.current()) throw new Error(t('cards.changed'));
         // A policy change during preparation or retry must not leak an old request.
         if (!explicitOnly) automaticSignal.throwIfAborted();
         const resuming = harnessRoute?.session || harnessRoute?.forkSession || agentRoute?.continue;
@@ -693,7 +705,7 @@ export async function runNodeGeneration(
     responseDurationMs = Math.round(performance.now() - startedAt);
     flushStream();
     if (!isCurrent() || !get().nodes.some(node => node.id === nodeId)) return;
-    if (!response.trim()) {
+    if (!rawResponse.trim()) {
       // The stream closed cleanly but the model sent nothing (upstream
       // hiccup, tool-only turn) — silent emptiness reads as a hang, so
       // surface it as a retryable failure instead.
@@ -704,10 +716,12 @@ export async function runNodeGeneration(
     if (!transportCompleted || abortController.signal.aborted) {
       // Keep a readable partial answer and the previous version. A truncated
       // stream cannot authorize deletion, memory writes or a dependent run.
-      writeFinal(response, false, 'interrupted');
+      writeFinal(opts.card?.write ? t('cards.stopped') : rawResponse, false, 'interrupted');
       get().settleNode(nodeId);
       return;
     }
+    const response = card ? await card.finish(rawResponse) : rawResponse;
+    if (!isCurrent() || !currentData()) return;
     // an agent turn is adopted from its session file BEFORE the node is marked
     // done: footprints and provenance land in the same step as the
     // answer, so a follow-up asked right away already continues the session

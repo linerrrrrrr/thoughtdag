@@ -179,8 +179,14 @@ export const sharedServer = new Set([
 
 // These journeys create their own servers but still follow fixture imports.
 const isolatedChecks = {
+  'test:side-cards': [
+    /^src\/lib\/side-cards\//, /^src\/components\/side-chat\/(?:CardWorkspace|card-actions|SideStudio|SideChatBody|SideChatSlot)\./,
+    /^src\/lib\/office-document-(?:session|client)\.ts$/, /^runtime\/onlyoffice-service\.mjs$/,
+    /^scripts\/test-side-cards-ui\.mjs$/,
+  ],
   'test:side-chat': [
-    /^src\/components\/(?:side-chat\/|(?:ThoughtNode|NodeContextMenu)\.tsx$)/, /^src\/lib\/side-chat(?:-[\w-]+)?\.ts$/,
+    /^src\/components\/(?:side-chat\/|(?:ThoughtNode|NodeContextMenu)\.tsx$)/, /^src\/lib\/side-(?:chat|discussion)(?:-[\w-]+)?\.ts$/,
+    /^scripts\/preview-side-discussion\.mjs$/,
   ],
   'test-web-citations-ui.mjs': [
     /^src\/components\/(?:Markdown|ThoughtNode|focus-panel\/ResponseSection)\.tsx$/,

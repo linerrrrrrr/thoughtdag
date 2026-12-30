@@ -50,6 +50,7 @@ export function OfficeNavigationMenu({ overview, disabled, onSelect }: {
 export interface OfficeDocumentEditorProps {
   nodeId: string;
   attachment: Attachment;
+  sideCard?: boolean;
   compact?: boolean;
   editDocument?: boolean;
   readOnly?: boolean;
@@ -71,10 +72,10 @@ export default function OfficeDocumentEditor(props: OfficeDocumentEditorProps) {
     {...props} readOnly={readOnly} projectId={projectId} />;
 }
 
-export function OfficeDocumentView({ projectId, nodeId, attachment, compact = false, readOnly = false, editDocument = false,
+export function OfficeDocumentView({ projectId, nodeId, attachment, compact = false, readOnly = false, editDocument = false, sideCard = false,
   onEditingChange, actionsHost, statusHost, renderNodeTools, rulerMark, reading, onRulerMarkHandled }: OfficeDocumentEditorProps & { projectId: string }) {
   const t = useT();
-  const session = useMemo(() => getOfficeSession(projectId, nodeId, attachment, readOnly), [projectId, nodeId, attachment, readOnly]);
+  const session = useMemo(() => getOfficeSession(projectId, nodeId, attachment, readOnly, sideCard), [projectId, nodeId, attachment, readOnly, sideCard]);
   useSyncExternalStore(subscribeOfficeDocuments, officeDocumentSnapshot);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const preview = useFileEditPreview(projectId, nodeId, attachment.id);
@@ -314,7 +315,7 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
     data-cursor={ownsView || needsService ? 'neutral' : 'action'}
     onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}
     onDoubleClick={event => { event.stopPropagation(); if (!ownsView && !needsService && !(event.target instanceof Element && event.target.closest('button, a, select'))) open(); }}>
-    {actionsHost && statusHost ? <>{createPortal(actions, actionsHost)}{createPortal(status, statusHost)}</>
+    {sideCard ? null : actionsHost && statusHost ? <>{createPortal(actions, actionsHost)}{createPortal(status, statusHost)}</>
       : <div data-type-surface="material-control" data-node-control className="office-document-chrome">{status}{actions}</div>}
     {hasPrevious && <p data-type-surface="material-control" data-node-control className="office-document-notice text-control"
       data-export-omit="files">{t('docx.previousCopy')}</p>}
@@ -343,6 +344,8 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
           onClick={open}>{t('officeDocument.retry')}</button>
         {!readOnly && <button type="button" data-button="quiet" data-office-settings-entry onClick={settings}>{t('officeDocument.checkSettings')}</button>}
         <button type="button" data-button="quiet" data-office-read onClick={read}>{t('officeDocument.keepReading')}</button>
+        {sideCard && <button type="button" data-button="quiet" data-card-export disabled={exporting}
+          onClick={() => void exportFile()}>{t('cards.export')}</button>}
       </div>
     </div>}
     <div className="office-document-body">
@@ -356,7 +359,7 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
             slides={session.slides} sheetId={session.readingSheet?.id} sheetTitle={session.readingSheet?.title}
             onSelectSheet={sheet => selectOfficeSheet(session, sheet)}
             markOwner={attachment} highlights={{ open: showHighlights, onOpenChange: setShowHighlights }}
-            canMark={!readOnly && !session.conflict && !session.saving
+            canMark={!sideCard && !readOnly && !session.conflict && !session.saving
               && (!session.dirty || session.readingEpoch === session.epoch)}
             source={!session.conflict && session.remote && session.readingSnapshot
               ? { access: session.remote, revision: session.readingSnapshot.draftRevision, content: session.readingSnapshot.content } : undefined}

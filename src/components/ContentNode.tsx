@@ -355,7 +355,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       <PanelLeftOpen size={16} strokeWidth={1.75} aria-hidden /><span>{t('reader.pdfDetails')}</span>
     </button>}
     {!documentReader && !agentRules && !isViewerMode && (singleFile || kind === 'markdown') && <ReadingEntry nodeId={id} data={data} compact />}
-    {sideChat && <SideChatActions id={id} reading={reading} />}
+    {sideChat && <SideChatActions id={id} reading={reading} cards={data.sideCards?.length} />}
     {!isViewerMode && canRead && <DocumentActionsMenu compact documentMenu={documentReader} key={onlyFile?.id} nodeReader={id} triggerRef={documentMenuButton}
       overflowDelete={singleFile && <button type="button" role="menuitem" data-document-delete-node data-divider
         className="object-action-danger" onClick={deleteNode}>
@@ -370,7 +370,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
         aria-haspopup="dialog" onClick={() => setReadingHistoryOpen(true)}>
         <BookOpenText size={15} strokeWidth={1.75} />{t('reading.entry')}
       </button>}
-      {sideChat && <SideChatMenu id={id} canCreate={!data.isLoading} />}
+      {sideChat && <SideChatMenu id={id} canCreate={!data.isLoading} cards={data.sideCards?.length} />}
       {singleDocument && <DocumentFreezeButton nodeId={id} attachment={singleDocument} inMenu />}
       {fileActions}
       {onlyFile && <>

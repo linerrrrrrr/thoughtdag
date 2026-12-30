@@ -252,19 +252,22 @@ async function mapNodeAttachments(nodes: ThoughtNode[], map: (file: Attachment) 
   };
   for (const node of nodes) {
     const attachments = node.data.attachments;
+    const cards = node.data.sideCards;
     const guidance = node.data.promptGuidance;
-    if (!attachments?.length && !guidance?.some(record => record.attachments.length)) {
+    if (!attachments?.length && !cards?.length && !guidance?.some(record => record.attachments.length)) {
       out.push(node);
       continue;
     }
     const next = attachments && await mapFiles(attachments);
+    const sideCards = cards && await mapFiles(cards);
     const promptGuidance = [];
     for (const record of guidance ?? []) {
       const files = await mapFiles(record.attachments);
       promptGuidance.push(files.every((file, index) => file === record.attachments[index]) ? record : { ...record, attachments: files });
     }
-    out.push(next?.some((file, index) => file !== attachments?.[index]) || promptGuidance?.some((record, index) => record !== guidance?.[index])
-      ? { ...node, data: { ...node.data, attachments: next, promptGuidance } } : node);
+    out.push(next?.some((file, index) => file !== attachments?.[index]) || sideCards?.some((file, index) => file !== cards?.[index])
+      || promptGuidance?.some((record, index) => record !== guidance?.[index])
+      ? { ...node, data: { ...node.data, attachments: next, ...(sideCards && { sideCards }), promptGuidance } } : node);
   }
   return out;
 }

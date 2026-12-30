@@ -138,7 +138,7 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
   const icon = 'text-ink-faint shrink-0';
   const fullCard = header ? !header.collapsed : !!kind && fullMaterial;
   const sideMenu = fullCard && !isViewerMode && !node.data.archived && !node.data.mindMap && kind !== 'frame' &&
-    <SideChatMenu id={nodeId} item={item} canCreate={!node.data.isLoading && (!!kind || hasResponse)} onClose={onClose} />;
+    <SideChatMenu id={nodeId} item={item} canCreate={!node.data.isLoading && (!!kind || hasResponse)} cards={node.data.sideCards?.length} onClose={onClose} />;
 
   const run = (fn: () => void) => () => { onClose(); fn(); };
   const files = hasCanvasFileHost() ? node.data.attachments?.filter(isFileMaterial) ?? [] : [];

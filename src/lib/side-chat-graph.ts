@@ -94,6 +94,14 @@ export function removeGraphItems({ nodes, edges }: { nodes: ThoughtNode[]; edges
   const released = new Set<string>();
   for (const edge of broken) {
     if (!byId.get(edge.target)?.hidden) continue;
+    const origin = edge.data?.sideOrigin;
+    // Deleting the card returns the intact discussion to its living source.
+    if (removed.has(edge.source) && edge.data?.sideDiscussionRoot && origin?.ownerId
+      && byId.has(origin.ownerId) && !removed.has(origin.ownerId)) {
+      links.push({ ...edge, source: origin.ownerId, sourceHandle: origin.handle ?? 'continue',
+        data: { sideDock: 'root', sidePlain: origin.plain || !origin.handle, sideOrigin: origin } });
+      continue;
+    }
     for (const turn of chain(edge)) {
       if (removed.has(turn.node.id)) break;
       released.add(turn.node.id);

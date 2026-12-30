@@ -15,7 +15,7 @@ import { hasNativeOfficeSource } from './office-formats';
     normal middleware. */
 export async function migrateActiveCanvasToVault(): Promise<void> {
   const { nodes } = useStore.getState();
-  if (!nodes.some(n => n.data.attachments?.some(a => needsOfficeMigration(a) ||
+  if (!nodes.some(n => n.data.sideCards?.some(a => a.content || a.editedDocxContent) || n.data.attachments?.some(a => needsOfficeMigration(a) ||
     ((a.type === 'application/pdf' || hasNativeOfficeSource(a)) && a.content && !a.contentInVault)))) return;
   const interned = await internNodes(nodes);
   // Guard against a project switch racing the async intern
@@ -40,6 +40,7 @@ export async function gcVaultAtBoot(): Promise<void> {
     };
     const keepNode = (n: ThoughtNode) => {
       for (const a of n.data.attachments ?? []) keep(a);
+      for (const a of n.data.sideCards ?? []) keep(a);
       for (const record of n.data.promptGuidance ?? []) for (const a of record.attachments) keep(a);
     };
     const canvas = useStore.getState();

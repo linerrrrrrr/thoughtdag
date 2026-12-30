@@ -178,6 +178,7 @@ export const RunnableWorkspace = { ...componentStory('RunnableWorkspace'), name:
 export const SearchBar = { ...componentStory('SearchBar'), name: "画布搜索" };
 export const SentQuestionAttachments = { ...componentStory('SentQuestionAttachments'), name: "已发送的附件" };
 export const SideChatFrame = { ...componentStory('SideChatFrame'), name: "SideChatFrame" };
+export const SideDiscussionEditor = { ...componentStory('SideDiscussionEditor'), name: "SideDiscussionEditor" };
 export const SourceContent = { ...componentStory('SourceContent'), name: "章节原始版面" };
 export const StreamingFileText = { ...componentStory('StreamingFileText'), name: "流式文件修改预览" };
 export const StructureEntry = { ...componentStory('StructureEntry'), name: "章节结构入口" };

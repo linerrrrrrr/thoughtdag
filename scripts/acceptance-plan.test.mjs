@@ -696,9 +696,15 @@ test('PDF extraction, compressed history and topic snapshots retain independent 
 });
 
 for (const [check, paths] of Object.entries({
+  'test:side-cards': ['src/lib/side-cards/turn.ts', 'src/lib/side-cards/pptx-html.ts', 'src/lib/side-cards/pptx-merge.ts',
+    'src/components/side-chat/CardWorkspace.tsx', 'src/components/side-chat/card-actions.ts', 'src/components/side-chat/SideStudio.tsx',
+    'src/lib/office-document-session.ts',
+    'scripts/test-side-card-conversion.mjs', 'scripts/test-side-cards-ui.mjs'],
   'test:side-chat': ['src/components/side-chat/SideChatSlot.tsx', 'src/components/side-chat/SideChatBody.css',
     'src/components/ThoughtNode.tsx', 'src/components/NodeContextMenu.tsx',
     'src/components/side-chat/side-chat-view.ts', 'src/lib/side-chat.ts', 'src/lib/side-chat-graph.ts',
+    'src/lib/side-discussion.ts', 'src/lib/side-chat-distill.ts',
+    'scripts/preview-side-discussion.mjs', 'scripts/test-side-discussion-ui.mjs', 'scripts/test-side-discussion.mjs', 'scripts/test-side-chat-distill.mjs',
     'scripts/test-side-chat.mjs', 'scripts/test-side-chat-ui.mjs', 'scripts/fixtures/vite-test-server.mjs'],
   'test-overview-ruler.mjs': ['src/lib/overview-ruler.ts', 'src/lib/docx-ruler-data.ts', 'src/lib/docx-highlight-drafts.ts',
     'src/lib/ruler-chapters.ts', 'src/lib/structure/model.ts', 'src/store/context-builder.ts', 'scripts/test-overview-ruler.mjs'],

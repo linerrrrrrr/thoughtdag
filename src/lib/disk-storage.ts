@@ -382,9 +382,8 @@ function auditAttachments(values: Map<string, unknown>): void {
     const envelope = (typeof original === 'string' ? JSON.parse(original) : original) as { state?: { nodes?: unknown[] } } | null;
     const nodes = Array.isArray(envelope?.state?.nodes) ? envelope.state.nodes : [];
     for (const node of nodes) {
-      const attachments = (node as { data?: { attachments?: unknown[] } })?.data?.attachments;
-      if (!Array.isArray(attachments)) continue;
-      for (const item of attachments) {
+      const data = (node as { data?: { attachments?: unknown[]; sideCards?: unknown[] } })?.data;
+      for (const item of [...(data?.attachments ?? []), ...(data?.sideCards ?? [])]) {
         const att = item as { id?: string; contentVaultId?: string; videoChunks?: string[]; contentInVault?: boolean; editedDocxRevision?: string; pdfFileRevision?: string };
         const vaultId = att?.contentVaultId ?? att?.id;
         if (att?.contentInVault && (att.videoChunks ?? [vaultId]).some(id => !id || !values.has(`att-content:${id}`))) throw new Error('An attachment source is missing');

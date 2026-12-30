@@ -104,6 +104,22 @@
           ]
         },
         {
+          "id": "side-discussion",
+          "name": "侧聊更新与支线",
+          "entry": "侧聊顶栏的更新回答、分出支线或更新问答",
+          "natural": "草稿在原侧聊位置替换对话，正文独立滚动，保留返回和确认操作。更新回答时默认定位新版改动处，可切换原回答对照。更多菜单位于触发按钮下方。",
+          "evidence": ["src/components/side-chat/SideDiscussionEditor.tsx#data-side-discussion-editor"]
+        },
+        {
+          "id": "side-card-studio",
+          "name": "制卡与分出支线",
+          "entry": "在侧聊中选择制卡或分出支线，也可在卡片预览标题栏进入编辑。",
+          "natural": "窗口在视口内居中，左侧保留对话，右侧显示文档或独立问答草稿。",
+          "fallback": "文档或问答在剩余宽度内显示，可以展开至整个视口。",
+          "coexistence": "按 Esc 先退出菜单、标题编辑或支线调整，再返回原来的侧聊或预览。",
+          "evidence": ["src/components/side-chat/SideStudio.tsx#data-card-studio", "src/components/side-chat/SideStudio.tsx#data-branch-studio", "src/components/side-chat/CardWorkspace.css#.card-layer"]
+        },
+        {
           "id": "topic-research",
           "name": "导图 AI 探索",
           "entry": "单选主题后的 AI 探索，或在任务列表中定位讨论",

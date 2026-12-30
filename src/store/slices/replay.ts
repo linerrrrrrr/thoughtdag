@@ -14,7 +14,7 @@ export const createReplaySlice: StateCreator<StoreState, [], [], ReplaySlice> = 
    * Regenerate a node IN PLACE from its incoming edges (standard context
    * walk — same one every node uses), appending to its version history.
    */
-  rerunNode: async (nodeId: string) => {
+  rerunNode: async (nodeId, card) => {
     if (condenseGuard()) return;
     const { nodes, edges } = get();
     const node = nodes.find((n) => n.id === nodeId);
@@ -63,6 +63,7 @@ export const createReplaySlice: StateCreator<StoreState, [], [], ReplaySlice> = 
       messages,
       images: ctx.images,
       highlightPrompt: ctx.highlightPrompt,
+      card,
       versionMode: 'append',
       sources: ctx.sources,
     });

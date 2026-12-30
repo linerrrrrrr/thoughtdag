@@ -180,7 +180,7 @@ function rewriteVault(raw, remapped, sourceKeys) {
   const graph = graphValue(encoded);
   let changed = false;
   for (const [i, node] of (graph?.state?.nodes ?? []).entries()) {
-    for (const [j, att] of (node?.data?.attachments ?? []).entries()) {
+    for (const list of ['attachments', 'sideCards']) for (const [j, att] of (node?.data?.[list] ?? []).entries()) {
       if (!att) continue;
       for (const [field, prefix, old, inline] of [
         ['contentVaultId', VAULT[0], att.contentInVault && (att.contentVaultId ?? att.id), att.content || undefined],
@@ -192,7 +192,7 @@ function rewriteVault(raw, remapped, sourceKeys) {
         if (!id) continue;
         changed = true;
         att[field] = id;
-        const at = JSON.stringify(['state', 'nodes', i, 'data', 'attachments', j, field]);
+        const at = JSON.stringify(['state', 'nodes', i, 'data', list, j, field]);
         encoded.special = encoded.special.filter(item => JSON.stringify(item.path) !== at);
       }
     }

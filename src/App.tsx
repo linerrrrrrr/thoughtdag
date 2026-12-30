@@ -141,6 +141,7 @@ import { initialFileHeight, renderResizeNodes, repeatsNodeMeasurements } from '.
 import { locateCanvasNode, viewportUnchanged } from './lib/canvas-node-navigation';
 import { motionDuration } from './lib/motion';
 import { resetSideView } from './components/side-chat/side-chat-view';
+import { CardStudioHost } from './components/side-chat/SideChatSlot';
 import { SideChatPick } from './components/side-chat/SideChatSelection';
 import { panelShift } from './lib/panel-shift';
 import { browserZoom, canvasZoom, screenZoom, screenToUi, uiToScreen } from './lib/ui-scale';
@@ -1871,6 +1872,7 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
               ? <TopicSelectionTools id={canvasSelection.nodes[0].id} other={canvasSelection.nodes[1].id}/> : null
         )}
         <CanvasWheelZoom />
+        {!isViewerMode && <CardStudioHost />}
         {!isViewerMode && geometryActive && <CanvasAlignmentGuides />}
         {!isViewerMode && Object.keys(queueEntries).length > 0 && <CanvasPromptQueues canvas={canvasRef} projectId={activeProjectId}
           reveal={queueReveal} revealedSequence={revealedQueueSequence} disabled={!!layoutPreview} />}

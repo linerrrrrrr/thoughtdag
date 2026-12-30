@@ -9,6 +9,7 @@ import { officeRuntime, officeDeployment, manageOfficeDeployment, type Deploymen
 import { activeOfficeSessions, canRequestOfficeClose, officeDocumentSnapshot, officeStatusLabel, requestOfficeClose,
   resetOfficeViews, subscribeOfficeDocuments, type OfficeDocumentSession } from '../../lib/office-document-session';
 import { documentModeChanged } from '../../lib/document-engine';
+import { resolveCard } from '../../lib/side-cards/drafts';
 import SettingsHelp from './SettingsHelp';
 import './OfficeSettings.css';
 
@@ -49,8 +50,9 @@ export default function OfficeSettings({ onClose }: { onClose: () => void }) {
   const origin = useUiStore(state => state.officeSettingsOrigin);
   const readerMatches = useUiStore(state => !origin?.reader || state.readerNodeId === origin.nodeId
     && (!state.readerAttachmentId || state.readerAttachmentId === origin.attachment.id));
-  const source = useStore(state => origin && state.nodes.find(node => node.id === origin.nodeId)
-    ?.data.attachments?.find(file => file.id === origin.attachment.id));
+  const source = useStore(state => origin && (state.nodes.find(node => node.id === origin.nodeId)
+    ?.data.attachments?.find(file => file.id === origin.attachment.id)
+    ?? resolveCard(state.nodes, { projectId: origin.projectId, nodeId: origin.nodeId, id: origin.attachment.id })));
   const canReturn = origin?.host?.isConnected && readerMatches && origin.projectId === projectId && source
     && source.nodeFileRevision === origin.attachment.nodeFileRevision && source.editedDocxRevision === origin.attachment.editedDocxRevision
     && source.content === origin.attachment.content && source.contentVaultId === origin.attachment.contentVaultId
@@ -124,11 +126,19 @@ export default function OfficeSettings({ onClose }: { onClose: () => void }) {
   const visit = async (session: OfficeDocumentSession) => {
     if ((useProjects.getState().activeId ?? 'default') !== session.projectId) await switchProject(session.projectId);
     if (!mounted.current) return;
-    const file = useStore.getState().nodes.find(node => node.id === session.nodeId)?.data.attachments?.find(item => item.id === session.attachment.id);
+    const nodes = useStore.getState().nodes;
+    const file = session.card ? resolveCard(nodes, session.card)
+      : nodes.find(node => node.id === session.nodeId)?.data.attachments?.find(item => item.id === session.attachment.id);
     if ((useProjects.getState().activeId ?? 'default') !== session.projectId || !file || file.documentFrozen
       || !activeOfficeSessions().includes(session)) throw new Error('Document unavailable');
     const ui = useUiStore.getState();
     if (!ui.apiKeyModalOpen || ui.apiKeyModalSection !== 'office') return;
+    if (session.card) {
+      const { resumeCardEditor } = await import('../side-chat/card-actions');
+      if (!mounted.current || !resumeCardEditor(session.card)) throw new Error('Card unavailable');
+      ui.setApiKeyModalOpen(false);
+      return;
+    }
     ui.setApiKeyModalOpen(false);
     ui.setReaderNodeId(session.nodeId, { attachmentId: session.attachment.id, editDocument: session.status !== 'error' && !session.conflict });
   };

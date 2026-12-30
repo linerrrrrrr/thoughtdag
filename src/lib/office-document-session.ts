@@ -16,6 +16,7 @@ import { browserZoom } from './ui-scale';
 import { createOfficeHighlightIndex } from './office-document-highlights';
 import { materialSource, publishTextReads, readEditedText, sourceBeforeSave, type DraftReads } from './reading/edited-text';
 import { createEmbeddedEditor } from './office-embedded';
+import { cardDraft, cardFileName, finishCard, publishCard, resolveCard, type CardKey } from './side-cards/drafts';
 import {
   acknowledgeOfficeDocument, closeOfficeDocument, loadOfficeApi, officeDocumentSnapshot as requestSnapshot, officeSessionStatus, openOfficeDocument, reopenOfficeDocument,
   OfficeDocumentError, type NativeOfficeEditor, type OfficeDocumentSnapshot, type OfficeEvent, type OfficeRecoverySession, type OfficeRemoteSession,
@@ -23,6 +24,9 @@ import {
 
 export interface OfficeDocumentSession {
   key: string;
+  card?: CardKey;
+  /** One pre-edit snapshot per card, discarded on manual input, save or release. */
+  cardUndo?: Pick<CardSnapshot, 'content' | 'page' | 'generation' | 'epoch'>;
   projectId: string;
   nodeId: string;
   attachment: Attachment;
@@ -127,10 +131,11 @@ function sameSource(a: Attachment, b: Attachment) {
 function currentAttachment(session: OfficeDocumentSession) {
   const projects = useProjects.getState();
   if (projects.switching || (projects.activeId ?? 'default') !== session.projectId) return;
+  if (session.card) return resolveCard(useStore.getState().nodes, session.card);
   return useStore.getState().nodes.find(node => node.id === session.nodeId)?.data.attachments?.find(att => att.id === session.attachment.id);
 }
 
-export function getOfficeSession(projectId: string, nodeId: string, attachment: Attachment, readOnly = false) {
+export function getOfficeSession(projectId: string, nodeId: string, attachment: Attachment, readOnly = false, sideCard = false) {
   const key = sessionKey(projectId, attachment, readOnly);
   const existing = sessions.get(key);
   if (existing) return existing;
@@ -146,6 +151,7 @@ export function getOfficeSession(projectId: string, nodeId: string, attachment: 
   document.body.append(root);
   const session: OfficeDocumentSession = {
     key, projectId, nodeId, attachment, readOnly, root, placement, hosts: new Set(), owner: null,
+    ...(sideCard && { card: { projectId, nodeId, id: attachment.id } }),
     slides: attachmentOfficeFormat(attachment) === 'pptx' ? new SlidePosition() : undefined,
     status: 'idle', dirty: false, pendingInput: false, saving: false, conflict: false,
     recoveredDraft: false, retainedDrafts: [], epoch: 0, generation: 0,
@@ -156,6 +162,7 @@ export function getOfficeSession(projectId: string, nodeId: string, attachment: 
 
 function destroyNative(session: OfficeDocumentSession) {
   session.generation++;
+  session.cardUndo = undefined;
   clearTimeout(session.readingTimer);
   session.readingTimer = undefined;
   session.readingTask = undefined;
@@ -519,7 +526,7 @@ export function refreshOfficeDocumentSnapshot(session: OfficeDocumentSession, sa
   return task;
 }
 
-export function startOfficeSession(session: OfficeDocumentSession, suppliedRemote?: OfficeRemoteSession): Promise<void> {
+export function startOfficeSession(session: OfficeDocumentSession, suppliedRemote?: OfficeRemoteSession, targetPage?: number): Promise<void> {
   if (session.closing) return Promise.resolve();
   if (session.starting) return session.starting;
   if (session.instance && session.status === 'ready' && !session.revoked) return Promise.resolve();
@@ -565,6 +572,13 @@ export function startOfficeSession(session: OfficeDocumentSession, suppliedRemot
       clearTimeout(session.readyTimer);
       session.readyTimer = undefined;
       session.status = 'ready';
+      if (session.slides && targetPage) {
+        session.slides.select(targetPage);
+        // Embedded editors accept navigation only after their document-ready event.
+        if (targetPage > 1) requestAnimationFrame(() => {
+          if (current() && session.status === 'ready') void session.instance?.navigate?.({ page: targetPage }).catch(() => {});
+        });
+      }
       session.root.querySelectorAll('iframe').forEach(iframe => { iframe.title = attachment.name; iframe.tabIndex = 0; });
       if (!session.readOnly) pollOfficeStatus(session, generation);
       if (remote.recoveredDraft) void refreshOfficeDocumentSnapshot(session, remote.draftRevision).catch(() => {});
@@ -582,7 +596,7 @@ export function startOfficeSession(session: OfficeDocumentSession, suppliedRemot
       onDocumentStateChange: event => {
         if (!current() || session.readOnly || typeof event.data !== 'boolean') return;
         session.pendingInput = !remote.embeddedOrigin && event.data;
-        if (event.data) { session.dirty = true; session.epoch++; }
+        if (event.data) { session.dirty = true; session.epoch++; session.cardUndo = undefined; }
         // false means sent to the document service, not committed to the canvas.
         scheduleOfficeReading(session);
         emit();
@@ -705,8 +719,45 @@ function pollOfficeStatus(session: OfficeDocumentSession, generation: number) {
   session.statusTimer = setTimeout(() => void poll(), 1500);
 }
 
+/** A generated file already exists even when the service could not open it.
+ * Only the original unopened bytes can be kept without an editor snapshot. */
+export function canKeepNewCard(session: OfficeDocumentSession) {
+  return !!session.card && session.status === 'error' && !session.readOnly && !isViewerMode
+    && !session.remote && !session.recovery && !session.instance && !session.conflict
+    && !session.dirty && !session.pendingInput && !session.ackRevision
+    && !!cardDraft(session.card)?.file?.content;
+}
+
+async function keepNewCard(session: OfficeDocumentSession, card: CardKey) {
+  const draft = cardDraft(card);
+  const file = draft?.file;
+  const generation = session.generation;
+  if (!file || currentAttachment(session) !== file || !canKeepNewCard(session)) throw new DocumentSourceError('document.editChanged');
+  session.saving = true;
+  emit();
+  try {
+    const patch = await officeRevisionPatch(file, new Blob([decodeBytes(file.content)], { type: sourceMime(file) }));
+    if (currentAttachment(session) !== file || generation !== session.generation || !canKeepNewCard(session)
+      || cardDraft(card) !== draft) throw new DocumentSourceError('document.editChanged');
+    const state = useStore.getState();
+    const nodes = publishCard(state.nodes, card, { ...file, ...patch }, draft);
+    state.pushHistory();
+    useStore.setState({ nodes });
+    session.attachment = currentAttachment(session)!;
+    finishCard(card, draft);
+    state.pushHistory();
+  } finally {
+    session.saving = false;
+    emit();
+  }
+}
+
 export async function saveOfficeSession(session: OfficeDocumentSession, allowDetached = false, explicitRevision?: string) {
-  if (session.saving || (!session.dirty && !session.ackRevision)) return;
+  const card = session.card;
+  const draft = card && cardDraft(card);
+  if (session.saving || (!session.dirty && !session.ackRevision && !draft)) return;
+  if (draft?.title !== undefined && !cardFileName(draft.title, 'pptx')) throw new DocumentSourceError('document.editChanged');
+  if (card && !explicitRevision && (session.owner || allowDetached) && canKeepNewCard(session)) return keepNewCard(session, card);
   while (session.sourceCheck) await session.sourceCheck;
   // The server coalesces simultaneous force-saves. Finish an earlier reading
   // snapshot before an explicit save requests its own up-to-date snapshot.
@@ -755,8 +806,8 @@ export async function saveOfficeSession(session: OfficeDocumentSession, allowDet
     const [patch, { saveNodeFile }] = await Promise.all([officeRevisionPatch(indexedSource, blob), import('./node-files')]);
     while (session.sourceCheck) await session.sourceCheck;
     assertCurrent();
-    await saveNodeFile(session.projectId, session.nodeId, source, snapshot.content, assertCurrent, diskRevision => {
-      patch.nodeFileRevision = diskRevision;
+    const publish = (diskRevision?: string) => {
+      if (!card) patch.nodeFileRevision = diskRevision;
       session.attachment = { ...currentAttachment(session)!, ...patch };
       sourceDigests.set(session.attachment, snapshot.draftRevision);
       session.ackRevision = snapshot.draftRevision;
@@ -766,7 +817,11 @@ export async function saveOfficeSession(session: OfficeDocumentSession, allowDet
       const state = useStore.getState();
       state.pushHistory();
       const before = sourceBeforeSave(session.nodeId, source.id, session.draftReads);
-      state.setAttachmentData(session.nodeId, source.id, patch);
+      if (card) {
+        useStore.setState({ nodes: publishCard(state.nodes, card, session.attachment, draft) });
+        session.cardUndo = undefined;
+        finishCard(card, draft);
+      } else state.setAttachmentData(session.nodeId, source.id, patch);
       const published = currentAttachment(session);
       if (published) {
         sourceDigests.set(published, snapshot.draftRevision);
@@ -778,7 +833,9 @@ export async function saveOfficeSession(session: OfficeDocumentSession, allowDet
       session.readingError = undefined;
       session.readingEpoch = epoch;
       state.pushHistory();
-    });
+    };
+    if (card) publish();
+    else await saveNodeFile(session.projectId, session.nodeId, source, snapshot.content, assertCurrent, publish);
     await acknowledgeOfficeDocument(remote, snapshot.draftRevision, snapshot.baseRevision);
     session.ackRevision = undefined;
     session.ackBaseRevision = undefined;
@@ -823,7 +880,51 @@ export async function exportOfficeSession(session: OfficeDocumentSession) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-export async function reopenOfficeSession(session: OfficeDocumentSession) {
+export interface CardSnapshot extends OfficeDocumentSnapshot {
+  epoch: number;
+  generation: number;
+  page: number;
+  selection?: string;
+}
+
+export function cardIsCurrent(session: OfficeDocumentSession, basis: Pick<CardSnapshot, 'epoch' | 'generation'>) {
+  const file = currentAttachment(session);
+  return !!(session.card && file && sameSource(session.attachment, file) && session.owner && session.remote
+    && !session.readOnly && !file.documentFrozen && !session.conflict && !session.revoked && !session.closing
+    && !session.saving && !session.pendingInput && !session.ackRevision && !session.sourceCheck
+    && session.status === 'ready' && session.epoch === basis.epoch && session.generation === basis.generation);
+}
+
+/** Read the live document at send time without publishing a file or authorizing a save. */
+export async function readOfficeCard(session: OfficeDocumentSession): Promise<CardSnapshot> {
+  const { epoch, generation } = session;
+  const check = () => {
+    if (!cardIsCurrent(session, { epoch, generation })) throw new DocumentSourceError('document.editChanged');
+  };
+  await waitForSentInput(session);
+  await session.readingTask;
+  check();
+  const selected = await session.instance?.getSelection?.().catch(() => undefined);
+  check();
+  const remote = session.remote!;
+  const snapshot = remote.embeddedOrigin || session.dirty ? await captureDocument(session, remote, 'reading')
+    : await requestSnapshot(remote, false, undefined, 'reading');
+  check();
+  session.readingSnapshot = snapshot;
+  session.readingEpoch = epoch;
+  remote.draftRevision = snapshot.draftRevision;
+  return { ...snapshot, epoch, generation, page: selected?.page ?? session.slides?.current ?? 1, selection: selected?.text };
+}
+
+interface CardReplacement {
+  basis: CardSnapshot;
+  content: string;
+  page: number;
+  current: () => boolean;
+  undo?: boolean;
+}
+
+export async function reopenOfficeSession(session: OfficeDocumentSession, edit?: CardReplacement) {
   const access = session.remote ?? session.recovery;
   const source = currentAttachment(session);
   if (!access || !source || session.readOnly || source.documentFrozen || session.saving || isViewerMode) {
@@ -831,9 +932,11 @@ export async function reopenOfficeSession(session: OfficeDocumentSession) {
   }
   const previousStatus = session.status;
   const generation = session.generation;
+  if (edit && (!edit.current() || !cardIsCurrent(session, edit.basis))) throw new DocumentSourceError('document.editChanged');
   const assertCurrent = () => {
     const current = currentAttachment(session);
-    if (!current || !sameSource(source, current) || current.documentFrozen || session.generation !== generation) {
+    if (!current || !sameSource(source, current) || current.documentFrozen || session.generation !== generation
+      || (edit && (!edit.current() || session.epoch !== edit.basis.epoch || session.pendingInput))) {
       throw new DocumentSourceError('document.editChanged');
     }
   };
@@ -847,18 +950,18 @@ export async function reopenOfficeSession(session: OfficeDocumentSession) {
   try {
     await waitForSentInput(session);
     assertCurrent();
-    const prior = session.remote && previousStatus === 'ready'
-      ? await captureDocument(session, session.remote) : await requestSnapshot(access, false);
-    const content = await loadDocumentContent(source);
+    const prior = edit?.basis ?? (session.remote && previousStatus === 'ready'
+      ? await captureDocument(session, session.remote) : await requestSnapshot(access, false));
+    const content = edit?.content ?? await loadDocumentContent(source);
     assertCurrent();
     if (!content) throw new Error('Document bytes are unavailable');
-    if (!session.retainedDrafts.some(draft => draft.access.id === access.id && draft.revision === prior.draftRevision)) {
+    if (!edit && !session.retainedDrafts.some(draft => draft.access.id === access.id && draft.revision === prior.draftRevision)) {
       session.retainedDrafts.push({ access: { id: access.id, clientToken: access.clientToken,
         baseRevision: prior.baseRevision, draftRevision: prior.draftRevision }, revision: prior.draftRevision, name: session.attachment.name });
     }
     const remote = await reopenOfficeDocument(access, { name: source.name, content,
       lang: useI18n.getState().lang === 'zh' ? 'zh-CN' : 'en', expectedBaseRevision: prior.baseRevision,
-      expectedDraftRevision: prior.draftRevision });
+      expectedDraftRevision: prior.draftRevision, ...(edit && { asDraft: true }) });
     // The server has already switched its slot. Keep that new capability even
     // if the canvas changed meanwhile; its stale source stays a conflict and
     // can be reopened again. No saved canvas bytes are written by this action.
@@ -877,7 +980,13 @@ export async function reopenOfficeSession(session: OfficeDocumentSession) {
     session.ackBaseRevision = undefined;
     session.nativeSaveFailed = undefined;
     session.error = undefined;
-    await startOfficeSession(session, remote);
+    await startOfficeSession(session, remote, edit?.page);
+    if (edit && session.remote === remote) {
+      session.recoveredDraft = false;
+      if (!edit.undo && !session.epoch) {
+        session.cardUndo = { content: edit.basis.content, page: edit.basis.page, generation: session.generation, epoch: session.epoch };
+      }
+    }
   } catch (error) {
     if (session.generation === generation) session.status = previousStatus;
     session.error = error;
@@ -925,8 +1034,13 @@ export function officeStatusLabel(session: OfficeDocumentSession, reading = fals
   return session.status === 'ready' ? 'officeDocument.saved' : 'officeDocument.reading';
 }
 
+function pendingCard(session: OfficeDocumentSession) {
+  const draft = session.card && cardDraft(session.card);
+  return !!draft && (draft.title !== undefined || !!draft.generated);
+}
+
 export const pendingOfficeSessions = () => [...sessions.values()].filter(session => !session.readOnly
-  && (session.dirty || session.pendingInput || session.saving || session.ackRevision || session.closing));
+  && (session.dirty || session.pendingInput || session.saving || session.ackRevision || session.closing || pendingCard(session)));
 
 export const activeOfficeSessions = () => [...sessions.values()].filter(session => !session.readOnly
   && (session.status !== 'idle' || session.closing || session.saving || session.dirty || session.ackRevision));
@@ -949,8 +1063,9 @@ export function canRequestOfficeClose(session: OfficeDocumentSession): boolean {
 
 /** Keep the frame and its undo stack alive until the host has retired the
  * exact reviewed revisions. A stale callback must never revive a discard. */
-export async function requestOfficeClose(session: OfficeDocumentSession): Promise<boolean> {
+export async function requestOfficeClose(session: OfficeDocumentSession, confirmCardRemoval?: () => Promise<boolean>): Promise<boolean> {
   if (!canRequestOfficeClose(session)) return false;
+  if (confirmCardRemoval && !session.card) return false;
   if (session.readOnly) {
     hideOfficeSession(session);
     destroyNative(session);
@@ -971,7 +1086,11 @@ export async function requestOfficeClose(session: OfficeDocumentSession): Promis
     if (status?.hasDraft) session.dirty = true;
     const epoch = session.epoch;
     let choice: CloseDecision | undefined;
-    if (session.dirty || session.pendingInput || session.ackRevision) {
+    const draft = session.card && cardDraft(session.card);
+    if (confirmCardRemoval) {
+      if (!await confirmCardRemoval()) return false;
+      choice = 'discard';
+    } else if (session.dirty || session.pendingInput || session.ackRevision || pendingCard(session)) {
       choice = await new Promise<CloseDecision>(resolve => {
         review = { session, decide: value => { review = undefined; resolve(value); emit(); } };
         emit();
@@ -980,6 +1099,7 @@ export async function requestOfficeClose(session: OfficeDocumentSession): Promis
     }
     const requireCurrent = () => {
       if (generation !== session.generation || session.epoch !== epoch || session.saving
+        || (session.card && choice === 'discard' && draft !== cardDraft(session.card))
         || remote !== (session.remote ?? session.recovery)) throw new DocumentSourceError('document.editChanged');
     };
     requireCurrent();
@@ -993,6 +1113,7 @@ export async function requestOfficeClose(session: OfficeDocumentSession): Promis
       requireCurrent();
       await closeOfficeDocument(remote, revisions, choice === 'discard');
     }
+    if (session.card && choice === 'discard' && draft === cardDraft(session.card)) finishCard(session.card, draft);
     hideOfficeSession(session);
     destroyNative(session);
     Object.assign(session, {

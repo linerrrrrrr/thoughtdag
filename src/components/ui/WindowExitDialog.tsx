@@ -4,6 +4,7 @@ import { fmt, useT } from '../../i18n';
 import { useStore } from '../../store';
 import { useTopicBodyEdit } from '../../lib/mind-map-editing';
 import { hasNativeOfficeSource } from '../../lib/office-formats';
+import { resolveCard, type CardKey } from '../../lib/side-cards/drafts';
 import { switchProject, useProjects } from '../../store/projects';
 import { canRequestOfficeClose, exportOfficeSession, officeCloseReview, officeDocumentSnapshot, pendingOfficeSessions, requestOfficeClose, subscribeOfficeDocuments } from '../../lib/office-document-session';
 import { clearExitPdfFailures, getExitPdfFailures, getPendingPdfSaves, pdfDocumentKey, subscribePdfSaves } from '../../lib/pdf-document-cache';
@@ -72,11 +73,17 @@ export default function WindowExitDialog({ request }: { request: ExitRequest }) 
     catch { setError(failure); }
     finally { setBusy(false); }
   };
-  const review = async (projectId: string, nodeId: string, attachmentId: string, office = false) => {
+  const review = async (projectId: string, nodeId: string, attachmentId: string, office = false, card?: CardKey) => {
     if (!dismissModalsForNavigation(dialog.current)) { setError(t('exit.finishOperation')); return; }
     if ((activeId ?? 'default') !== projectId) await switchProject(projectId);
     const current = useProjects.getState();
     if (current.switching || (current.activeId ?? 'default') !== projectId) { setError(t('exit.openFailed')); return; }
+    if (card) {
+      const { resumeCardEditor } = await import('../side-chat/card-actions');
+      if (!resumeCardEditor(card)) { setError(t('exit.documentUnavailable')); return; }
+      finish();
+      return;
+    }
     const att = useStore.getState().nodes.find(node => node.id === nodeId)?.data.attachments?.find(att => att.id === attachmentId);
     if (!att || att.documentFrozen || (office && !hasNativeOfficeSource(att))) {
       setError(t(office ? 'exit.documentUnavailable' : 'document.originalUnavailable')); return;
@@ -120,7 +127,8 @@ export default function WindowExitDialog({ request }: { request: ExitRequest }) 
             const project = projects.find(item => item.id === doc.projectId);
             const current = (activeId ?? 'default') === doc.projectId;
             const node = current ? nodes.find(item => item.id === doc.nodeId) : undefined;
-            const available = current ? node?.data.attachments?.some(att => att.id === doc.attachment.id && !att.documentFrozen && hasNativeOfficeSource(att)) : !!project;
+            const available = !current ? !!project : doc.card ? !!resolveCard(nodes, doc.card)
+              : node?.data.attachments?.some(att => att.id === doc.attachment.id && !att.documentFrozen && hasNativeOfficeSource(att));
             return <li key={doc.key} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <div id={description} className="min-w-0 flex-1 basis-32 [overflow-wrap:anywhere]">
                 <p className="font-medium text-body">{name}</p>
@@ -133,7 +141,7 @@ export default function WindowExitDialog({ request }: { request: ExitRequest }) 
                 <button type="button" data-button="secondary" disabled={busy || switching || !canRequestOfficeClose(doc)} aria-describedby={description}
                   onClick={() => void requestOfficeClose(doc)}>{t('officeDocument.close')}</button>
                 {available && <button type="button" data-button="secondary" disabled={busy || switching} aria-describedby={description}
-                  onClick={() => void run(() => review(doc.projectId, doc.nodeId, doc.attachment.id, true), t('exit.openFailed'))}>{t('exit.review')}</button>}
+                  onClick={() => void run(() => review(doc.projectId, doc.nodeId, doc.attachment.id, true, doc.card), t('exit.openFailed'))}>{t('exit.review')}</button>}
               </div>
               {!available && <p className="w-full text-ink-muted">{t('exit.documentUnavailable')}</p>}
             </li>;

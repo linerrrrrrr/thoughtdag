@@ -56,7 +56,7 @@ function resolvePart(part: string, target: string) {
   return segments.join('/');
 }
 
-function packageReader(zip: JSZip) {
+export function packageReader(zip: JSZip) {
   // A bounded index is derived data. Never truncate the underlying file to fit it.
   let remaining = 48 * 1024 * 1024;
   const budget = { cells: 50000, chars: 1500000, truncated: false };

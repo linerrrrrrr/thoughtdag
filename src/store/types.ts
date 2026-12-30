@@ -128,7 +128,7 @@ export interface AddQuestionOptions {
 
 export interface LlmSlice {
   addQuestion: (question: string, opts?: AddQuestionOptions) => void;
-  editQuestion: (nodeId: string, question: string, execution?: QuestionExecutionSelection, queued?: QueuedAsk) => void | Promise<void>;
+  editQuestion: (nodeId: string, question: string, execution?: QuestionExecutionSelection, queued?: QueuedAsk, card?: import('../lib/side-cards/turn').CardTurn) => void | Promise<void>;
   regenerate: (nodeId: string) => void;
   batchMergeSummarize: (nodeIds: string[], deleteAfter?: boolean, intent?: string) => void;
   /** Weave the highlights of the selected nodes into one cited passage.
@@ -151,7 +151,7 @@ export interface HighlightSlice {
 
 export interface ReplaySlice {
   /** Regenerate a node in place from its incoming edges, appending a version. */
-  rerunNode: (nodeId: string) => Promise<void>;
+  rerunNode: (nodeId: string, card?: import('../lib/side-cards/turn').CardTurn) => Promise<void>;
 }
 
 export interface AttachmentSlice {

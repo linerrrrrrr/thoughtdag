@@ -320,6 +320,30 @@ try {
   assert.equal(JSON.parse(text).baseRevision, digest(newer));
   pass('callbacks and save requests leave canonical baseline unchanged until explicit acknowledgement');
 
+  const cardScope = { projectId: 'card', nodeId: 'source', attachmentId: 'card-one' };
+  const base = (await example.create(original, { scope: cardScope })).result;
+  const updateDraft = (remote, expected) => example.route(remote, 'reopen', { method: 'POST', data: {
+    name: 'card.docx', content: edited.toString('base64'), lang: 'en', asDraft: true, ...expected,
+  } });
+  const prior = { expectedBaseRevision: digest(original), expectedDraftRevision: digest(original) };
+  assert.equal((await updateDraft(base, {})).status, 409);
+  assert.equal((await updateDraft(base, { ...prior, expectedDraftRevision: digest(newer) })).status, 409);
+  const working = await updateDraft(base, prior);
+  assert.equal(working.status, 200);
+  assert.equal(working.result.baseRevision, digest(original));
+  assert.equal(working.result.draftRevision, digest(edited));
+  assert.equal(working.result.recoveredDraft, true);
+  assert.ok(working.result.config.document.url.endsWith(digest(edited)));
+  assert.equal((await updateDraft(base, prior)).status, 409);
+  const savedCard = await example.route(working.result, 'document?revision=' + digest(original));
+  assert.deepEqual(Buffer.from(savedCard.result.content, 'base64'), original);
+  assert.equal((await example.create(original, { scope: cardScope })).result.id, working.result.id);
+  assert.equal((await example.route(working.result, 'close', { method: 'POST', data: {
+    ...prior, expectedDraftRevision: digest(edited), discard: true,
+  } })).status, 200);
+  assert.equal((await example.create(original, { scope: cardScope })).result.draftRevision, digest(original));
+  pass('card replacement checks both revisions, preserves the saved baseline and discards only the new draft');
+
   const cleanScope = { projectId: 'clean-reload', nodeId: 'node', attachmentId: 'attachment' };
   const clean = (await example.create(original, { scope: cleanScope })).result;
   let cleanSettled = false;

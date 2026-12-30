@@ -55,6 +55,7 @@ export const samples = {
 };
 
 export const externalSamples = {
+  SideDiscussionEditor: ['侧聊更新回答、分出支线、撤销与草稿预览', 'test:side-chat'],
   PdfActivityCard: ['PDF 纸面边界、阅读统计和同一目录下的侧聊切换', 'test-pdf-reading-layout-ui.mjs', 'test-pdf-reading-dock-ui.mjs'],
   ResearchPanel: ['导图探索的提案、评议、标记和窄屏操作', 'test:topic-research-ui'],
   TodoList: ['待办清单生成提示的文字、底色与尺寸', 'test:todo-ui'],
