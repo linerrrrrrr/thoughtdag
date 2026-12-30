@@ -1,7 +1,7 @@
 import { useLayoutEffect, type RefObject } from 'react';
 import type { Attachment } from '../types';
 import { currentStructure, readingCopy } from './structure/model';
-import { readingBand, readingCut, readingInk, type RulerExtent } from './ruler-gradient';
+import { bandPaint, coveredInk, inkProgress, readingBand, readingEdge, readingInk, type RulerExtent } from './ruler-gradient';
 import { rulerSizeDefaults, type RulerDesign } from './ruler-design';
 import type { RulerLine } from './ruler-ports';
 
@@ -80,12 +80,15 @@ export function documentLines(file: Attachment, height: number): RulerLine[] {
   return lengths.map((length, i) => ({ length, top: height * (i + .5) / lengths.length }));
 }
 
-export function miniatureLines(lines: RulerLine[], ticks: readonly { top: number; mark: { chapter?: { kind: string } } }[],
+export function miniatureLines(lines: RulerLine[], ticks: readonly { top: number; kind: string; stack?: { inkHeight: number } }[],
   step: number, height: number, numbered: boolean, numberSize = rulerSizeDefaults.numberSize, scale = 1) {
   step *= scale;
   const skips = new Set<number>(), groups = new Map<number, { sum: number; count: number }>();
-  for (const { top, mark } of ticks) {
-    const gap = (numbered && mark.chapter?.kind === 'chapter' ? numberSize / 2 + 1.2 : 2.8) * scale;
+  for (const { top, kind, stack } of ticks) {
+    // A miniature line crossing the stack would look like another member.
+    const labelHeight = numbered && kind === 'chapter' ? numberSize * scale : 0;
+    const inkHeight = Math.max(labelHeight, stack?.inkHeight ?? 0);
+    const gap = Math.max(2.8 * scale, inkHeight / 2 + 1.2 * scale);
     for (let i = Math.ceil((top - gap) / step); i <= (top + gap) / step; i++) skips.add(i);
   }
   for (const line of lines) {
@@ -132,7 +135,8 @@ export function useRulerReading(ref: RefObject<HTMLDivElement | null>, design: R
         const visible = scroller.clientHeight / scroller.scrollHeight;
         band = readingBand(design, height, extent, count, pageCount, visible);
         shade.style.height = band.length + 'px';
-        shade.style.backgroundImage = dark ? band.dark : band.light;
+        shade.style.backgroundImage = bandPaint(dark ? band.dark : band.light, readingEdge(design.nodeGap).width * scale);
+        shade.style.maskImage = band.mask;
       }
       const position = Math.min(1, Math.max(0, scroller.scrollTop / (scroller.scrollHeight - scroller.clientHeight)));
       const start = band.at(position);
@@ -143,7 +147,12 @@ export function useRulerReading(ref: RefObject<HTMLDivElement | null>, design: R
         const z = (top - start) / band.length;
         const depth = band.depth(z);
         const highlight = mark.dataset.rulerKind === 'highlight';
-        const ink = design.method === 'slant' ? '' : readingInk(design, depth, band.maxWhite, highlight, dark, mark.ariaCurrent === 'true');
+        const slant = design.method === 'slant';
+        const edge = slant ? 100 * inkProgress(design, depth) : 0;
+        const covered = edge ? coveredInk(design, dark) : '';
+        // The dot uses its own radial gradient, so it samples the cut at its center.
+        const ink = !slant ? readingInk(design, depth, dark)
+          : highlight && design.point && edge > 50 ? covered : '';
         if (mark.style.getPropertyValue('--reading-ink') !== ink) mark.style.setProperty('--reading-ink', ink);
         // Sample the entire digit height across a shoulder. A single sample at
         // mid-height can otherwise wash out both digits at the same time.
@@ -155,7 +164,7 @@ export function useRulerReading(ref: RefObject<HTMLDivElement | null>, design: R
           if (design.method !== 'slant' && z >= -radius && z <= 1 + radius && ramp.depth(z - radius) !== ramp.depth(z + radius)) {
             const stops = Array.from({ length: 9 }, (_, i) => {
               const d = ramp.depth(z + radius * (i / 4 - 1));
-              return readingInk(design, d, ramp.maxWhite, false, dark, mark.ariaCurrent === 'true') || 'var(--ruler-base-ink)';
+              return readingInk(design, d, dark) || 'var(--ruler-base-ink)';
             });
             digits = 'linear-gradient(to bottom, ' + stops.join(',') + ')';
           }
@@ -171,9 +180,8 @@ export function useRulerReading(ref: RefObject<HTMLDivElement | null>, design: R
           }
           if (mark.style.getPropertyValue('--reading-digits') !== digits) mark.style.setProperty('--reading-digits', digits);
         }
-        if (design.method === 'slant') {
-          const edge = 100 * readingCut(design, depth, band.gain, band.crossing, dark);
-          const cut = edge ? 'linear-gradient(' + (z < .5 ? '339' : '159') + 'deg, white ' +
+        if (slant) {
+          const cut = edge ? 'linear-gradient(' + (z < .5 ? '339' : '159') + 'deg, ' + covered + ' ' +
             edge + '%, var(--ruler-base-ink) ' + edge + '%)' : '';
           mark.style.setProperty('--reading-cut', cut);
         }

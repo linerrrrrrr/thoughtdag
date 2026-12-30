@@ -369,8 +369,10 @@ try {
       for (const zoom of [1, .215]) {
         const ref = await rendererSnapshot('Workbench', story, lighting, zoom);
         const tickHeight = (lighting === 'dark' ? 3 * Math.max(.5, zoom) : 2.5 * zoom) * 1.04 * .6;
-        const trackWidth = (17 * 8 / 12 + 1 + 12 * .45) * zoom;
-        const rulerTip = 10 * zoom + trackWidth;
+        // The default number-line preset has a bare 2 px rail. Its ticks
+        // still end at the far edge of the full chapter label and dash.
+        const trackWidth = 2 * zoom;
+        const rulerTip = (10 + 17 * 8 / 12 + 1 + 12 * .45) * zoom;
         for (const [name, expected] of Object.entries({ rulerGap: 10 * zoom, rulerTip, tickWidth: 15 * zoom, tickHeight, trackWidth })) {
           assert.ok(Math.abs(ref.metrics[name] - expected) < .08, `Workbench ruler ${name} at ${zoom}×: ${ref.metrics[name]}`);
         }

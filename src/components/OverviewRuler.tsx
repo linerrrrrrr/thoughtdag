@@ -1,5 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
-import { Handle, Position, useNodeConnections, useStore as useFlowStore } from '@xyflow/react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { flushSync } from 'react-dom';
+import { Handle, Position, useNodeConnections, useStore as useFlowStore, useStoreApi } from '@xyflow/react';
+import { XYHandle } from '@xyflow/system';
 import { useBatchedNodeInternals } from '../lib/use-batched-node-internals';
 import type { ThoughtData } from '../types';
 import { fmt, useT } from '../i18n';
@@ -12,8 +14,9 @@ import { rulerDimensionStyles } from '../lib/canvas-dimensions';
 import { useRulerAppearance } from '../lib/overview-ruler-style';
 import { rulerDesign, rulerLane, rulerPlan, rulerNumberScale } from '../lib/ruler-design';
 import { documentLines, measuredLines, miniatureLines, useRulerReading } from '../lib/ruler-reading';
-import { chapterNumbers, rulerMapSize, rulerRail } from '../lib/ruler-glyph';
-import { rulerPositions, condensedChapters } from '../lib/ruler-ports';
+import { readingEdge } from '../lib/ruler-gradient';
+import { chapterNumbers, rulerMapSize, rulerRail, rulerStack } from '../lib/ruler-glyph';
+import { rulerPositions, condensedChapters, rulerStackRoom } from '../lib/ruler-ports';
 import { findHighlightedPassage, findSectionRange, revealHighlight, revealMountedPdfHighlight } from '../lib/highlight-navigation';
 import { revealHtmlHighlight } from '../lib/html-highlights';
 import { indexRulerHeadings, rulerHeadingRange } from '../lib/ruler-heading-navigation';
@@ -25,8 +28,16 @@ import { hasNativeDocxSource, isDocxDocument } from '../lib/document-copy';
 import { useStore } from '../store';
 import { subscribeDocxHighlights } from '../lib/docx-highlight-drafts';
 import { liveDocxRulerData } from '../lib/docx-ruler-data';
-import PdfLayerPicker from './PdfLayerPicker';
+import { indexRulerStacks } from '../lib/ruler-branches';
+import { RulerWiring } from '../lib/use-ruler-wiring';
+import { referenceSummary } from '../lib/ruler-reference-labels';
+import RulerReferencePicker from './RulerReferencePicker';
 import './OverviewRuler.css';
+
+function stackColor(mark: OverviewRulerMark, kind: string) {
+  const type = mark.chapter?.kind ?? 'highlight';
+  return type === kind ? 'currentColor' : `var(--ruler-${type}-color)`;
+}
 
 function findRulerPassage(scopes: Iterable<HTMLElement>, mark: OverviewRulerMark) {
   if (!mark.chapter) return findHighlightedPassage(scopes, mark.text, mark.occurrence, mark.guidanceId);
@@ -88,6 +99,70 @@ function jumpToRulerMark(id: string, data: ThoughtData, mark: OverviewRulerMark,
     }
   }
   openReader();
+}
+
+/** A picker row is a gesture origin, not a second port. Give React Flow the
+ * member's actual handle at the shared tick and use its normal drop pipeline. */
+function useStackWire(nodeId: string, close: () => void) {
+  const flow = useStoreApi();
+  const [wiring, setWiring] = useState<string>();
+  const active = useRef<PointerEvent | null>(null);
+  const cancel = useCallback(() => {
+    if (!active.current) return;
+    active.current = null;
+    flow.getState().cancelConnection();
+    document.body.classList.remove('tdag-connecting');
+  }, [flow]);
+  const dismiss = useCallback(() => { cancel(); setWiring(undefined); close(); }, [cancel, close]);
+  useLayoutEffect(() => {
+    if (!wiring) return;
+    const cancelPointer = (e: PointerEvent) => { if (active.current?.pointerId === e.pointerId) dismiss(); };
+    window.addEventListener('blur', dismiss);
+    window.addEventListener('pointercancel', cancelPointer);
+    return () => {
+      window.removeEventListener('blur', dismiss);
+      window.removeEventListener('pointercancel', cancelPointer);
+      cancel();
+    };
+  }, [wiring, cancel, dismiss]);
+  function start(anchor: HTMLElement, handleId: string, event: PointerEvent) {
+    const nodeElement = anchor.closest<HTMLDivElement>('.react-flow__node');
+    const state = flow.getState();
+    if (!nodeElement || !state.nodesConnectable || state.connection.inProgress ||
+        state.nodeLookup.get(nodeId)?.connectable === false) return;
+    // Only materialize the pressed item, even for a stack of thousands.
+    flushSync(() => setWiring(handleId));
+    if (anchor.dataset.handleid !== handleId) {
+      state.updateNodeInternals(new Map([[nodeId, { id: nodeId, nodeElement, force: true }]]), { triggerFitView: false });
+    }
+    const current = flow.getState();
+    if (!current.nodeLookup.get(nodeId)?.internals.handleBounds?.source?.some(handle => handle.id === handleId)) {
+      setWiring(undefined);
+      return;
+    }
+    active.current = event;
+    XYHandle.onPointerDown(event, {
+      nodeId, handleId, handleDomNode: anchor, flowId: current.rfId, isTarget: false, dragThreshold: 0,
+      domNode: current.domNode, lib: current.lib, nodeLookup: current.nodeLookup,
+      connectionMode: current.connectionMode, connectionRadius: current.connectionRadius,
+      isValidConnection: current.isValidConnection, onConnectStart: current.onConnectStart,
+      updateConnection: current.updateConnection, cancelConnection: current.cancelConnection,
+      autoPanOnConnect: current.autoPanOnConnect, autoPanSpeed: current.autoPanSpeed,
+      // Escape may precede mouseup while the pointer is parked at an edge.
+      panBy: delta => active.current === event ? current.panBy(delta) : Promise.resolve(false),
+      getTransform: () => flow.getState().transform,
+      getFromHandle: () => active.current === event ? flow.getState().connection.fromHandle : null,
+      onConnect: link => { if (active.current === event) flow.getState().onConnect?.(link); },
+      onConnectEnd: (up, connection) => {
+        if (active.current !== event) return;
+        active.current = null;
+        setWiring(undefined);
+        close();
+        flow.getState().onConnectEnd?.(up, connection);
+      },
+    });
+  }
+  return { wiring, start, dismiss };
 }
 
 /** Every tick is a measured canvas port, including ticks outside the current reading viewport. */
@@ -153,10 +228,12 @@ export default function OverviewRuler({ id, data, textSurface, reduced }: { id: 
     [marks, trackHeight, appearance, layout?.tops, design, samples, layout?.source]);
   const spans = useMemo(() => new Map(extent.chapterSpans.map(span => [span.id, span])), [extent]);
   const { ticks } = extent;
+  const bridge = useContext(RulerWiring);
+  const stacks = useMemo(() => indexRulerStacks(ticks), [ticks]);
+  useLayoutEffect(() => {
+    if (stacks.size) return bridge?.register(id, stacks);
+  }, [bridge, stacks, id]);
   const map = rulerMapSize(design, columns[0].width);
-  const lines = useMemo(() => !extent.lines.length ? [] : miniatureLines(extent.lines, ticks.filter(tick =>
-    !rulerLane(design, tick.mark.chapter?.kind ?? 'highlight')), design.step, trackHeight, design.mark !== 'ticks', design.numberSize, scale),
-    [extent, ticks, design, trackHeight, scale]);
   const railInsets = plan.layout.trackContent ? layout?.contentTrack : layout?.nodeTrack;
   // The cue center follows the marks. Only its soft ends may extend into
   // unused rail space. A shorter background never clips the active range.
@@ -176,10 +253,13 @@ export default function OverviewRuler({ id, data, textSurface, reduced }: { id: 
     return files;
   }, [data.attachments, data.stepKind, hasRulerWire, reduced]);
   const [choice, setChoice] = useState<{ anchor: HTMLElement; id: string } | null>(null);
+  const closePicker = useCallback(() => setChoice(null), []);
+  const wire = useStackWire(id, closePicker);
   const choices = choice && ticks.find(tick => tick.mark.id === choice.id || tick.members?.some(entry => entry.id === choice.id))?.members;
   const [picked, setPicked] = useState<string>();
   const ports = useMemo(() => {
     const wired = new Set(connections.map(edge => edge.sourceHandle));
+    if (wire.wiring) wired.add(wire.wiring);
     const compact = design.mark !== 'ticks' ? condensedChapters(ticks, design.numberSize, scale) : undefined;
     // On short cards a shared highlight can cross the adjacent chapter number.
     // Reserve the digits only where the two drawings actually meet. Keep the
@@ -198,6 +278,7 @@ export default function OverviewRuler({ id, data, textSurface, reduced }: { id: 
         glyph = { ...glyph, left, width: glyph.end - left };
       }
       const number = glyph.labelX === undefined ? undefined : numbers.get(tick.mark.id);
+      const stack = tick.members && rulerStack(design, glyph, kind, tick.members.length, rulerStackRoom(ticks, i, design), scale);
       const linked = wired.has(tick.mark.id) || tick.members?.some(member => wired.has(member.id));
       // Split overlapping targets at the gap between tracks, otherwise let
       // the whole row respond. The visible handle retains its exact bounds.
@@ -212,20 +293,23 @@ export default function OverviewRuler({ id, data, textSurface, reduced }: { id: 
       const gap = compact?.size ? nearest : Infinity;
       const pdfNumber = numbered && nearest >= 20 && tick.mark.attachmentId && tick.mark.documentMarkId
         ? pdfNumbers.get(tick.mark.attachmentId)?.get(tick.mark.documentMarkId) : undefined;
-      const port = { ...tick, lane, glyph, kind, number, pdfNumber, linked, paired, condensed, gap, alias: false };
+      const port = { ...tick, lane, glyph, kind, number, pdfNumber, linked, paired, condensed, gap, stack, tickId: tick.mark.id, alias: false };
       if (!tick.members) return [port];
       const mark = tick.members.find(item => item.id === picked) ?? tick.mark;
       return [{ ...port, mark }, ...tick.members.filter(item => item !== mark && wired.has(item.id))
         .map(item => ({ ...port, mark: item, alias: true }))];
     });
-  }, [ticks, connections, picked, glyphs, numbers, pdfNumbers, design, scale]);
+  }, [ticks, connections, picked, glyphs, numbers, pdfNumbers, design, scale, wire.wiring]);
+  const lines = useMemo(() => !extent.lines.length ? [] : miniatureLines(extent.lines,
+    ports.filter(port => !port.lane && !port.alias), design.step, trackHeight, design.mark !== 'ticks', design.numberSize, scale),
+    [extent.lines, ports, design, trackHeight, scale]);
   const fallbackBorder = 'var(--ruler-parent-border, var(--node-shell-stroke, 1px))';
   const borderRight = layout ? `${layout.borderRight}px` : fallbackBorder;
   const hadMarks = useRef(false);
   useLayoutEffect(() => {
-    if (ticks.length || hadMarks.current) updateNodeInternals(id, hasRulerWire ? rulerRef.current : null);
+    if (!wire.wiring && (ticks.length || hadMarks.current)) updateNodeInternals(id, hasRulerWire ? rulerRef.current : null);
     hadMarks.current = ticks.length > 0;
-  }, [id, ticks, ports, borderRight, layout?.top, layout?.bottom, hasRulerWire, updateNodeInternals]);
+  }, [id, ticks, ports, borderRight, layout?.top, layout?.bottom, hasRulerWire, updateNodeInternals, wire.wiring]);
   if (!mounted) return null;
   const inset = Math.min(plan.layout.gap * scale, rulerGeometry.axisOffset - rulerGeometry.tickWidth / 2);
   return <div ref={rulerRef} className="overview-ruler nodrag nopan" data-overview-ruler data-type-surface="canvas-geometry"
@@ -248,7 +332,8 @@ export default function OverviewRuler({ id, data, textSurface, reduced }: { id: 
       style={{ ...railInsets, left: col.left * scale - inset, width: (plan.layout.solid || passive ? col.width : 2) * scale }} />)}
     {passive && <span data-ruler-projection aria-hidden="true"
       style={{ left: columns[0].left * scale - inset, width: columns[0].width * scale,
-        clipPath: `inset(${clipStart}px 0 ${trackHeight - clipEnd}px round 3px)` }}>
+        '--ruler-band-left': plan.progress ? -readingEdge(design.nodeGap).inset * scale + 'px' : undefined,
+        clipPath: `inset(${clipStart}px 0 ${trackHeight - clipEnd}px var(--ruler-band-left, 0px) round 3px)` } as CSSProperties}>
       {plan.progress && <span data-reading-band hidden />}
       {lines.length > 0 && <svg data-ruler-lines width={columns[0].width * scale} height="100%"
         viewBox={`0 0 ${columns[0].width} ${Math.max(1, trackHeight)}`} preserveAspectRatio="none">
@@ -256,13 +341,18 @@ export default function OverviewRuler({ id, data, textSurface, reduced }: { id: 
           strokeWidth={map.weight * scale} />
       </svg>}
     </span>}
-    {choice && choices && <PdfLayerPicker anchor={choice.anchor}
-      entries={choices} action="jump" chapters={!!choices[0]?.chapter} onClose={() => setChoice(null)} onPick={item => {
-        setChoice(null);
+    {choice && choices && <RulerReferencePicker anchor={choice.anchor} source={id} marks={marks}
+      entries={choices} onClose={wire.dismiss}
+      wiring={!!wire.wiring} onWire={connectable ? (chosen, event) => {
+        bridge?.arm({ source: id, anchor: choice.anchor, entries: choices, marks, chosen });
+        wire.start(choice.anchor, chosen[0].id, event);
+      } : undefined}
+      onPick={item => {
+        closePicker();
         setPicked(item.id);
         jumpToRulerMark(id, data, item, choice.anchor);
       }} />}
-    {ports.map(({ mark, top, lane, glyph, kind: inkKind, number, pdfNumber, linked, paired, condensed, gap, members, alias }) => {
+    {ports.map(({ mark, top, lane, glyph, kind: inkKind, number, pdfNumber, linked, paired, condensed, gap, members, stack, tickId, alias }) => {
       const splitLeft = paired && lane < columns.length - 1;
       const hitStart = paired && lane ? columns[lane].left - 2 : Math.max(1, plan.layout.gap - 4);
       const hitEnd = splitLeft ? columns[lane].right + 2 : outer + 4;
@@ -273,13 +363,18 @@ export default function OverviewRuler({ id, data, textSurface, reduced }: { id: 
         '--ruler-hit-start': (hitStart - glyph.left) * scale + 'px',
         '--ruler-row-width': (hitEnd - hitStart) * scale + 'px',
         '--ruler-hit-width': splitLeft ? '0px' : undefined,
-        '--ruler-count-x': members && mark.chapter ? (outer + 5 - glyph.left) * scale + 'px' : undefined,
         '--ruler-neighbor-gap': gap > 0 && gap < rulerGeometry.hitHeight * scale ? gap + 'px' : undefined,
         '--ruler-number-x': glyph.labelX === undefined ? undefined : (glyph.labelX - glyph.left) * scale + 'px',
       } as CSSProperties;
       if (alias) return <Handle key={mark.id} id={mark.id} type="source" position={Position.Right}
         isConnectable={false} className="overview-ruler-mark" data-ruler-alias aria-hidden="true"
         style={{ ...style, opacity: 0, pointerEvents: 'none' }} />;
+      // A press on a different card clears the old selection during pointerdown.
+      // Arm the same mouse/touch event React Flow uses to start the wire.
+      const arm = (event: React.SyntheticEvent<HTMLElement>) => {
+        delete event.currentTarget.dataset.rulerDragged;
+        if (connectable && members) bridge?.arm({ source: id, anchor: event.currentTarget, entries: members, marks });
+      };
       const open = (anchor: HTMLElement) => {
         if (members) setChoice({ anchor, id: mark.id });
         else { setPicked(mark.id); jumpToRulerMark(id, data, mark, anchor); }
@@ -288,23 +383,26 @@ export default function OverviewRuler({ id, data, textSurface, reduced }: { id: 
       const passage = excerpt.length > 160 ? excerpt.slice(0, 159) + '…' : excerpt || t('overviewRuler.area');
       const location = mark.page ? fmt(t('overviewRuler.page'), { page: mark.page, text: passage }) : passage;
       const kind = mark.chapter?.kind;
-      const span = plan.chapter.span && kind === 'chapter' ? spans.get(mark.id) : undefined;
+      const span = plan.chapter.span && inkKind === 'chapter' ? spans.get(tickId) : undefined;
       const readLabel = mark.section && mark.chapter ? fmt(t('structure.jump'), { level: mark.chapter.depth, text: location }) : kind
         ? fmt(t(kind === 'chapter' ? 'overviewRuler.jumpChapter' : 'overviewRuler.jumpSection'), { text: location })
         : fmt(t('overviewRuler.jump'), { text: location });
-      const label = members ? fmt(t(mark.chapter ? 'structure.pickHeading' : 'pdfDocument.chooseJump'), { n: members.length }) + ' · ' + location
+      const label = members ? (connectable ? fmt(t('rulerRefs.mixedHint'), { summary: referenceSummary(members, t) }) : referenceSummary(members, t))
         : !connectable ? readLabel : kind ? fmt(t('overviewRuler.connectHeading'), { heading: readLabel })
         : fmt(t('overviewRuler.extend'), { text: location });
-      return <Handle key={mark.id} id={mark.id} type="source" position={Position.Right}
+      // Keep the painted element tracked by the reading gradient when the picked source changes.
+      return <Handle key={members ? 'stack:' + tickId : mark.id} id={mark.id} type="source" position={Position.Right}
         isConnectable={connectable} isConnectableStart={connectable} isConnectableEnd={false}
         className="overview-ruler-mark nodrag nopan" data-overview-ruler-mark={mark.id} data-ruler-kind={inkKind}
         data-ruler-main={lane === 0 || undefined} data-ruler-number={number} data-ruler-condensed={condensed || undefined}
         data-ruler-linked={linked || undefined} aria-current={picked === mark.id || undefined}
         data-export-ruler-label={readLabel} style={style}
-        data-ruler-stacked={!!members || undefined} data-pdf-count={mark.chapter ? members?.length : undefined}
+        data-ruler-stacked={!!members || undefined} data-pdf-count={inkKind !== 'highlight' ? members?.length : undefined}
+        data-mixed-stack={members && inkKind !== 'highlight' && members.some(m => !m.chapter) || undefined}
         aria-haspopup={members ? 'dialog' : undefined}
+        aria-expanded={members ? choice?.id === mark.id && !wire.wiring : undefined}
         role="button" tabIndex={0} aria-label={label} data-tooltip-trigger-only={kind ? true : undefined}
-        onPointerDownCapture={event => { delete event.currentTarget.dataset.rulerDragged; }}
+        onMouseDownCapture={arm} onTouchStartCapture={arm}
         onClickCapture={event => {
           event.stopPropagation();
           if (!event.currentTarget.dataset.rulerDragged) open(event.currentTarget);
@@ -319,6 +417,12 @@ export default function OverviewRuler({ id, data, textSurface, reduced }: { id: 
           style={{ left: (columns[lane].left - glyph.left - 2) * scale, top: `calc(50% + ${span.top - top}px)`,
             height: Math.max(1, span.bottom - span.top - 3) }} />}
         {number && <span aria-hidden="true" className="ruler-number" data-type-surface="ruler-number">{number}</span>}
+        {stack && members && <span aria-hidden="true" data-ruler-stack={stack.rows} style={{
+          width: stack.width, height: stack.height, marginTop: -stack.inkHeight / 2,
+          background: (members[0].chapter?.kind ?? 'highlight') !== inkKind ? stackColor(members[0], inkKind) : undefined,
+          boxShadow: Array.from({ length: stack.rows - 1 }, (_, i) =>
+            '0 ' + (i + 1) * stack.pitch + 'px 0 ' + stackColor(members[i + 1], inkKind)).join(','),
+        }} />}
         {pdfNumber != null && <span aria-hidden="true" data-pdf-highlight-number={pdfNumber}
           data-attachment-id={mark.attachmentId}>{String(pdfNumber).padStart(2, '0')}</span>}
       </Handle>;

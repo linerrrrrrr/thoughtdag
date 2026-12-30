@@ -240,18 +240,26 @@ try {
   await markdownScroll.evaluate(el => { el.scrollTop = 0; });
   await secondMarkdownTick.click();
   await assertInReadingViewport(latePassage(card('note')));
-  await marks('note').first().focus();
-  await page.keyboard.press('Enter');
+  const earlyStack = card('note').locator('[data-mixed-stack]').first();
+  const earlyHighlight = page.locator('[data-ref-menu] [data-pdf-layer*="/text/"]').first();
+  await earlyStack.press('Enter');
+  const earlyHeadings = page.locator('[data-ref-menu] [data-pdf-layer*="/chapter/"]');
+  await earlyHighlight.waitFor();
+  assert.equal(await earlyHeadings.filter({ hasText: '测量方法' }).count(), 1);
+  await earlyHighlight.press('Enter');
   await assertInReadingViewport(passage(card('note'), '起始观测'));
   console.log('PASS repeat clicks and keyboard activation navigate to the requested occurrence in the material');
 
   const sectionTicks = card('note').locator('[data-ruler-kind="section"]');
   const lastSection = scope => scope.locator('h3[data-ruler-heading="测量方法"]').last();
-  assert.equal(await sectionTicks.count(), 2, 'A heading inside a block quote has no section port');
+  assert.equal(await sectionTicks.count(), 1, 'The first section shares the mixed stack and a quoted heading has no port');
   await sectionTicks.last().press('Enter');
   await assertInReadingViewport(lastSection(card('note')));
   assert.equal(await reader.count(), 0);
 
+  // Keyboard navigation may leave the prior node selected. The first
+  // pointer click on a different node would then only clear the selection.
+  await page.evaluate(() => window.__store.getState().setSelectedNodeIds([]));
   const answerTick = marks('target').last();
   await answerTick.click();
   await assertInReadingViewport(latePassage(card('target').locator('[data-conversation-answer]')));
@@ -297,17 +305,22 @@ try {
   await card('note').locator('[data-node-overview-surface="compact"]').waitFor();
   await reader.waitFor({ state: 'detached' });
   assert.equal(await page.evaluate(() => window.__store.getState().selectedNodeId), 'file');
-  await secondMarkdownTick.click();
+  const compactStack = card('note').locator('[data-mixed-stack]').last();
+  await compactStack.click();
   assert.equal(await page.evaluate(() => window.__store.getState().selectedNodeId), null);
   assert.equal(await reader.count(), 0, 'A first click on a different card only clears selection');
-  await secondMarkdownTick.click();
+  assert.equal(await page.locator('[data-ref-menu]').count(), 0);
+  await compactStack.click();
+  await page.locator('[data-ref-menu] [data-pdf-layer="ruler/text//repeated/1"]').click();
   const readingSurface = page.locator('[data-reader-docked] [data-reader-highlight-content]');
   await assertInReadingViewport(latePassage(readingSurface));
   assert.equal(await page.evaluate(() => window.__ui.getState().readerNodeId), 'note',
     'The next ruler click opens the requested material');
-  await marks('note').first().click();
+  await earlyStack.click();
+  await earlyHighlight.click();
   await assertInReadingViewport(passage(readingSurface, '起始观测'));
-  await sectionTicks.last().click();
+  await compactStack.click();
+  await earlyHeadings.filter({ hasText: '测量方法' }).last().click();
   await assertInReadingViewport(lastSection(readingSurface));
   assert.equal(await lastSection(readingSurface).getAttribute('data-ruler-destination'), '');
   assert.deepEqual(await graph(), beforeJumps, 'Navigation must never create a question or a wire');
@@ -343,7 +356,9 @@ try {
   console.log('PASS a highlight in the combined reader stays on the selected attachment after reopening');
   await page.evaluate(() => window.__ui.getState().setReaderNodeId(null));
   await reader.waitFor({ state: 'detached' });
-  await card('two-files').locator('[data-ruler-kind="chapter"][data-overview-ruler-mark*="/second/"]').press('Enter');
+  const secondFileTick = card('two-files').locator('[data-ruler-kind="chapter"][data-overview-ruler-mark*="/second/"]');
+  await secondFileTick.press('Enter');
+  if (await secondFileTick.getAttribute('data-mixed-stack')) await earlyHeadings.first().press('Enter');
   await assertInReadingViewport(secondFile.locator('h2[data-ruler-destination]'));
   assert.equal(await firstFile.count(), 0);
   console.log('PASS repeated Markdown sections and attachment chapters land on their own headings in cards and readers');

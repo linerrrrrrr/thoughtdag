@@ -121,7 +121,13 @@ export function referenceBlockContent(
 ): string {
   if (ref.edge && (ref.rangeHandle || referenceRangeHandle(ref.edge))) {
     const text = referenceExcerpt({ ...ref, edge: ref.edge }, excludedAttachmentIds, explicitContextOnly, includedAttachmentIds);
-    return text ? `[Reference]\n${text}` : '';
+    if (!text) return '';
+    const prompt = ref.edge.data?.highlightPrompt;
+    const handle = ref.rangeHandle ?? referenceRangeHandle(ref.edge);
+    const content = isChapterRulerHandle(handle) && prompt
+      ? typeof prompt === 'string' ? text + '\n' + prompt : prompt.before + text + prompt.after
+      : text;
+    return `[Reference]\n${content}`;
   }
   const lines: string[] = [`[Reference: ${nodeTitle(ref.source)}]`];
   if (isRunnableKind(ref.source.data.stepKind)) lines.push(runnableRecord(ref.source.data));

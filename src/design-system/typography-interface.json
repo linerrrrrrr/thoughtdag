@@ -112,6 +112,9 @@
     "src/components/HighlightBranchLink.tsx": {
       "[data-highlight-branch-picker]": "portal"
     },
+    "src/components/RulerReferencePicker.tsx": {
+      "[data-ref-menu]": "portal"
+    },
     "src/components/PdfLayerPicker.tsx": {
       ".pdf-layer-picker": "portal"
     },

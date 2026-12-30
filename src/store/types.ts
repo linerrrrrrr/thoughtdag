@@ -60,7 +60,7 @@ export interface NodeSlice {
   setEditing: (nodeId: string, editing: boolean, surface?: 'canvas' | 'panel') => void;
   setEditingResponse: (nodeId: string, editing: boolean, surface?: 'canvas' | 'panel') => void;
   duplicateNode: (nodeId: string) => void;
-  addCrossLink: (sourceId: string, targetId: string, sourceHandle?: string | null) => void;
+  addCrossLink: (sourceId: string, targetId: string, sourceHandle?: string | null, stack?: { additional: string[]; order: string[] }) => void;
   /** Convert between continuation (effective upstream, materials included)
    *  and single-node reference (source turn only). Cycle-guarded. */
   setEdgeStructural: (edgeId: string, structural: boolean) => void;

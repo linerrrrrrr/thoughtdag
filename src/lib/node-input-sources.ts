@@ -1,7 +1,8 @@
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { upstreamParts } from '../store/context-builder';
 import { carriesContext, directedContextEdges } from './graph';
-import { isHighlightRulerHandle, overviewRulerMarks } from './overview-ruler';
+import { overviewRulerMarks } from './overview-ruler';
+import { isBranchInput } from './ruler-branches';
 
 export function referencedHeading(node: ThoughtNode, handle: string | undefined) {
   return handle ? overviewRulerMarks(node.data).find(mark => mark.id === handle && mark.chapter) : undefined;
@@ -14,7 +15,7 @@ export function hasHighlightInput(edges: ThoughtEdge[], nodeId: string) {
   if (!targets) {
     targets = new Set<string>();
     for (const edge of edges) {
-      if (isHighlightRulerHandle(edge.sourceHandle) && carriesContext(edge)) targets.add(edge.target);
+      if (isBranchInput(edge) && carriesContext(edge)) targets.add(edge.target);
     }
     branchTargets.set(edges, targets);
   }

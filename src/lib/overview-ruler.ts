@@ -49,10 +49,10 @@ export interface OverviewRulerTick { mark: OverviewRulerMark; left: number; top:
 
 /** Only the visible tick is shared. Member IDs remain the source of truth
  * for connections, including when a resize changes the available slots. */
-function packPdfTicks(sorted: OverviewRulerTick[], height: number) {
+function packPdfTicks(sorted: OverviewRulerTick[], height: number, groupPages: boolean) {
   // Share one painted tick per attachment page, while preserving every chapter port.
   const pages = new Map<string, OverviewRulerTick>();
-  sorted = sorted.filter(tick => {
+  if (groupPages) sorted = sorted.filter(tick => {
     const { mark } = tick;
     if (!mark.page || !mark.section || !mark.chapter) return true;
     const key = mark.attachmentId + '/' + mark.page;
@@ -94,12 +94,12 @@ const tickCache = new WeakMap<OverviewRulerMark[], { trackHeight: number; ticks:
  * Roomy passages keep their measured positions. A full rail divides its
  * remaining height evenly while preserving a separate port for each mark. */
 export function overviewRulerTicks(marks: OverviewRulerMark[], trackHeight: number,
-  measured?: ReadonlyMap<string, number>): OverviewRulerTick[] {
-  const previous = !measured?.size ? tickCache.get(marks) : undefined;
+  measured?: ReadonlyMap<string, number>, groupPages = true): OverviewRulerTick[] {
+  const previous = groupPages && !measured?.size ? tickCache.get(marks) : undefined;
   if (previous?.trackHeight === trackHeight) return previous.ticks;
   const sorted = marks.map(mark => ({ mark, left: 0, width: rulerGeometry.tickWidth,
     top: measured?.get(mark.id) ?? mark.fraction * trackHeight })).sort((a, b) => a.top - b.top);
-  const ticks = packPdfTicks(sorted, trackHeight);
+  const ticks = packPdfTicks(sorted, trackHeight, groupPages);
   const spacing = Math.min(rulerGeometry.hitHeight, trackHeight / Math.max(1, ticks.length - 1));
   const forward: number[] = [];
   for (let i = 0; i < ticks.length; i++) {
@@ -112,7 +112,7 @@ export function overviewRulerTicks(marks: OverviewRulerMark[], trackHeight: numb
     ticks[i].top = Math.min(bottom, Math.max(i * spacing, (forward[i] + backward) / 2));
     backward -= spacing;
   }
-  if (!measured?.size) tickCache.set(marks, { trackHeight, ticks });
+  if (groupPages && !measured?.size) tickCache.set(marks, { trackHeight, ticks });
   return ticks;
 }
 

@@ -85,7 +85,7 @@ import { useEdgeRoutingPreferences } from './lib/edge-routing-preferences';
 import AttachmentHost from './components/AttachmentHost';
 import { StructureHost } from './components/StructureEntry';
 import { foldedBranches } from './lib/structure/ruler';
-import { rulerDisplay } from './lib/overview-ruler';
+import { isOverviewRulerHandle, rulerDisplay } from './lib/overview-ruler';
 import { useAttachmentNavigation } from './lib/open-attachment';
 import FocusPanel from './components/focus-panel';
 import { translatedNodes, type GroupOffset } from './lib/selection-move';
@@ -124,6 +124,8 @@ import { useProjects, switchProject } from './store/projects';
 import { isContentKind, spawnContentNode, ingestFiles, fetchLinkIntoNode, clipboardTextToMarkdown } from './lib/content';
 import { openCanvasRules } from './lib/agents/canvas-rules';
 import { createQuestionDraft } from './lib/question-draft';
+import { RulerDropMenu } from './components/RulerReferencePicker';
+import { RulerWiring, useRulerWiring } from './lib/use-ruler-wiring';
 import { generateId, isImeComposing } from './utils';
 import { recapToMarkdown, recapCamera } from './lib/recap';
 import { isRunnableKind, type Attachment, type ThoughtNode as ThoughtNodeType, type ThoughtEdge } from './types';
@@ -330,13 +332,17 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
     useCanvasEditing.getState().reset();
     useUiStore.getState().setPanelOpen(false);
   }, [activeProjectId]);
+  const cancelRulerWire = useCallback(() => geometryFlow.current?.getState().cancelConnection(), []);
+  const { bridge, start: startRuler, finish: finishRuler, active: activeRuler, release: releaseRuler,
+    drop: rulerDrop, dismiss: dismissRuler, wireIds, wires } = useRulerWiring(edges, cancelRulerWire);
   const openEdgeEditor = useCallback((id: string) => {
     if (isViewerMode) return;
     useCanvasEditing.getState().detachSelectionRegion();
     useStore.getState().setSelectedNodeIds([]);
-    useStore.setState((state) => ({ edges: state.edges.map((edge) => ({ ...edge, selected: edge.id === id })) }));
+    const ids = new Set(wireIds(id));
+    useStore.setState((state) => ({ edges: state.edges.map((edge) => ({ ...edge, selected: ids.has(edge.id) })) }));
     useCanvasEditing.getState().requestProperties();
-  }, []);
+  }, [wireIds]);
   const undoable = useMemo(() => undoState({ nodes, edges, history, historyIndex, queueEntries }), [nodes, edges, history, historyIndex, queueEntries]);
   const t = useT();
   const undoHint = fmt(t('canvas.shortcutHint'), { action: t('canvas.undo'), shortcut: canvasShortcuts.undo.display });
@@ -869,9 +875,11 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
 
   const onEdgesChange: OnEdgesChange = useCallback(
     (changes) => {
-      if (changes.length) setEdges(applyEdgeChanges(changes, useStore.getState().edges));
+      if (changes.length) setEdges(applyEdgeChanges(changes.flatMap<typeof changes[number]>(change =>
+        change.type === 'select' || change.type === 'remove'
+          ? wireIds(change.id).map(id => ({ ...change, id })) : [change]), useStore.getState().edges));
     },
-    [setEdges]
+    [setEdges, wireIds]
   );
 
   // Use React Flow's native press, drag threshold and edge panning. The
@@ -989,19 +997,20 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
   const deleteEdge = useCallback(
     (edgeId: string) => {
       setEdgeMenu(null);
+      const ids = wireIds(edgeId);
       void confirmDeletion({ title: ti('selection.deleteEdges'), message: fmt(ti('selection.deleteEdgesConfirm'), { n: 1 }) })
-        .then(ok => { if (ok) deleteEdges([edgeId]); });
+        .then(ok => { if (ok) deleteEdges(ids); });
     },
-    [deleteEdges]
+    [deleteEdges, wireIds]
   );
 
   const onConnect: OnConnect = useCallback(
     (connection) => {
-      if (connection.source && connection.target) {
+      if (!activeRuler.current && connection.source && connection.target) {
         addCrossLink(connection.source, connection.target, connection.sourceHandle);
       }
     },
-    [addCrossLink]
+    [addCrossLink, activeRuler]
   );
 
   const revealPromptQueue = useCallback((projectId: string, nodeId: string) => {
@@ -1034,8 +1043,9 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
     // A touch release can synthesize a click on the original tick after wiring.
     const tick = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-overview-ruler-mark]') : null;
     if (tick) tick.dataset.rulerDragged = 'true';
+    startRuler(start.nodeId, start.handleId);
     queueGesture.current = null;
-    if (!isViewerMode && !tick && start.nodeId && start.handleType === 'source') {
+    if (!isViewerMode && !isOverviewRulerHandle(start.handleId) && start.nodeId && start.handleType === 'source') {
       const node = useStore.getState().nodes.find(item => item.id === start.nodeId);
       const project = useProjects.getState();
       if (!project.switching && project.activeId && supportsPromptQueue(node) && node.data.isLoading) {
@@ -1044,14 +1054,15 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
     }
     window.getSelection()?.removeAllRanges();
     document.body.classList.add('tdag-connecting');
-  }, []);
+  }, [startRuler]);
   // A blank drop creates an unsent question. A heading carries its selected
   // section into that draft; an ordinary source starts a follow-up.
   const onConnectEnd = useCallback<NonNullable<React.ComponentProps<typeof ReactFlow>['onConnectEnd']>>((event, connectionState) => {
     document.body.classList.remove('tdag-connecting');
     const queueOrigin = queueGesture.current;
     queueGesture.current = null;
-    if (connectionState.isValid) return; // landed on a handle — onConnect owns it
+    const origin = finishRuler();
+    if (origin === 'cancelled' || (connectionState.isValid && !origin)) return;
     if (connectionState.fromHandle?.type !== 'source' || !connectionState.fromNode) return;
     const parentId = connectionState.fromNode.id;
     const sourceHandle = connectionState.fromHandle.id;
@@ -1064,13 +1075,18 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
     // A dock shares its owner's layer but is outside the node's connection target.
     if (surface?.closest('[data-queue-owner]')) return;
     const overNode = surface?.closest('.react-flow__node');
-    if (overNode) {
-      const targetId = overNode.getAttribute('data-id');
+    const destination = connectionState.isValid ? connectionState.toNode?.id : undefined;
+    if (overNode || destination) {
+      const targetId = destination ?? overNode?.getAttribute('data-id');
       if (targetId && targetId !== parentId) {
         const tgt = useStore.getState().nodes.find((n) => n.id === targetId);
         if (!tgt || tgt.connectable === false || tgt.data.stepKind === 'frame') return;
-        if (fixedLayout && !tgt.data.mindMap && supportsFixedPorts(tgt.data.stepKind) && !surface?.closest('[data-node-input-region]')) return;
-        addCrossLink(parentId, targetId, sourceHandle);
+        if (!destination && fixedLayout && !tgt.data.mindMap && supportsFixedPorts(tgt.data.stepKind) && !surface?.closest('[data-node-input-region]')) return;
+        if (origin) releaseRuler(origin, { x: clientX, y: clientY }, targetId, rows =>
+          addCrossLink(parentId, targetId, rows[0].id, {
+            additional: rows.slice(1).map(m => m.id), order: origin.entries.map(m => m.id),
+          }));
+        else addCrossLink(parentId, targetId, sourceHandle);
       }
       return;
     }
@@ -1078,18 +1094,22 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
       if (surface?.matches('.react-flow__pane') && canvasRef.current?.contains(surface)) revealPromptQueue(queueOrigin.projectId, parentId);
       return;
     }
-    if (fixedLayout && !surface?.matches('.react-flow__pane')) return;
+    if ((origin || fixedLayout) && !surface?.matches('.react-flow__pane')) return;
     const end = rfInstance.current?.screenToFlowPosition({ x: clientX, y: clientY }, { snapToGrid: false });
     if (!end) return;
     if (connectionState.fromNode.data.mindMap) return;
-    const id = createQuestionDraft({ connectionEnd: end, connectionLayout: fixedLayout, parentId, sourceHandle });
-    const node = useStore.getState().nodes.find(item => item.id === id);
-    if (node) {
-      pendingConnectionDrops.current.set(node.id, { parentId, sourceHandle, end, node });
-      // The pointer already chose a visible location; keep this viewport and zoom.
-      prevNodeCount.current = useStore.getState().nodes.length;
-    }
-  }, [fixedLayout, addCrossLink, revealPromptQueue]);
+    const create = (handle: typeof sourceHandle, additionalHandles?: string[]) => {
+      const id = createQuestionDraft({ connectionEnd: end, connectionLayout: fixedLayout, parentId, sourceHandle: handle, additionalHandles });
+      const node = useStore.getState().nodes.find(item => item.id === id);
+      if (node) {
+        pendingConnectionDrops.current.set(node.id, { parentId, sourceHandle: handle, end, node });
+        // The pointer already chose a visible location; keep this viewport and zoom.
+        prevNodeCount.current = useStore.getState().nodes.length;
+      }
+    };
+    if (origin) releaseRuler(origin, { x: clientX, y: clientY }, undefined, rows => create(rows[0].id, rows.slice(1).map(m => m.id)));
+    else create(sourceHandle);
+  }, [fixedLayout, addCrossLink, revealPromptQueue, finishRuler, releaseRuler]);
 
   // Reading and formatting have independent targets. Single clicks only select.
   const attachmentNavigation = useAttachmentNavigation(pendingAttachments);
@@ -1371,14 +1391,14 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
           void confirmNodeDeletion({ nodeIds: selectedNodeIds, edgeIds: selectedEdgeIds });
         } else if (selectedEdgeIds.length) {
           e.preventDefault();
-          void confirmDeletion({ title: ti('selection.deleteEdges'), message: fmt(ti('selection.deleteEdgesConfirm'), { n: selectedEdgeIds.length }) })
+          void confirmDeletion({ title: ti('selection.deleteEdges'), message: fmt(ti('selection.deleteEdgesConfirm'), { n: wires.filter(edge => edge.selected).length }) })
             .then(ok => { if (ok) deleteEdges(selectedEdgeIds); });
         }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [undo, redo, selectedNodeId, selectedNodeIds, setSelectedNodeId, setSelectedNodeIds, edges, deleteEdges, centerNode]);
+  }, [undo, redo, selectedNodeId, selectedNodeIds, setSelectedNodeId, setSelectedNodeIds, edges, wires, deleteEdges, centerNode]);
 
   const handleSubmit = (execution?: AddQuestionOptions['execution']) => {
     const attachments = landingAttachmentsRef.current;
@@ -1558,7 +1578,7 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
     // Theme mapping: storage keeps the canonical light hex
     // as the edge's semantic identity, the render layer resolves it against
     // the active theme — old backups need no migration.
-    const base = edges.map((e) => {
+    const base = wires.map((e) => {
       const strokeSlot = typeof e.style?.stroke === 'string' ? LEGACY_EDGE_HEX[e.style.stroke.toUpperCase()] : undefined;
       const marker = e.markerEnd && typeof e.markerEnd === 'object' ? { ...e.markerEnd, ...EDGE_ARROW_GEOMETRY } : undefined;
       const markerSlot = typeof marker?.color === 'string' ? LEGACY_EDGE_HEX[marker.color.toUpperCase()] : undefined;
@@ -1602,7 +1622,7 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
       });
     }
     return base;
-  }, [edges, themePalette, focusSets]);
+  }, [wires, themePalette, focusSets]);
 
   const highlightsVersion = useSyncExternalStore(subscribeDocxHighlights, docxHighlightsVersion);
   const routingNodes = useMemo(() => displayNodes.map(node => liveDocxRulerNode(node, highlightsVersion)), [displayNodes, highlightsVersion]);
@@ -1719,6 +1739,7 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
           }
         }}
       >
+      <RulerWiring.Provider value={bridge}>
       <CanvasEdgeRouting.Provider value={routingContext}>
       <CanvasConnectionLayout.Provider value={fixedLayout}>
       <ReactFlow
@@ -1886,6 +1907,8 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
       </ReactFlow>
       </CanvasConnectionLayout.Provider>
       </CanvasEdgeRouting.Provider>
+      </RulerWiring.Provider>
+      {rulerDrop && <RulerDropMenu drop={rulerDrop} onClose={dismissRuler} />}
 
       {/* Initial input */}
       {isViewerMode && !hasNodes && (

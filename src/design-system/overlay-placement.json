@@ -873,6 +873,18 @@
           ]
         },
         {
+          "id": "ruler-refs",
+          "name": "标尺引用清单",
+          "entry": "点击堆叠刻度，或把整簇拖到空白处或已有节点。",
+          "natural": "点击时清单靠近刻度，拖放时靠近落点。两处沿用相同的顺序、行高和多选框。",
+          "fallback": "按可用空间左右避让，上下限高。长清单分页，勾选跨页保留。",
+          "coexistence": "选项拖出时隐藏清单。整簇松手后保留待确认连线，外点或 Esc 取消。",
+          "evidence": [
+            "src/components/RulerReferencePicker.tsx#data-ref-menu",
+            "src/components/RulerReferencePicker.tsx#data-pending-line"
+          ]
+        },
+        {
           "id": "pdf-layer-picker",
           "name": "PDF 重叠高亮选择",
           "entry": "使用橡皮或评论点击重叠的高亮，或点击概览标尺上的聚合刻度。",

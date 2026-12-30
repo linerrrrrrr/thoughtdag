@@ -151,6 +151,7 @@
     "src/components/NodeTokenUsage.tsx": ["NodeTokenUsage"],
     "src/components/NotebookView.tsx": ["NotebookCells", "NotebookView", "Output"],
     "src/components/OverviewRuler.tsx": ["OverviewRuler"],
+    "src/components/RulerReferencePicker.tsx": ["RulerReferencePicker", "RulerDropMenu"],
     "src/components/PdfLayerPicker.tsx": ["PdfLayerPicker"],
     "src/components/PdfHighlightList.tsx": ["PdfHighlightList"],
     "src/components/PdfPageTools.tsx": ["PdfPageTools"],

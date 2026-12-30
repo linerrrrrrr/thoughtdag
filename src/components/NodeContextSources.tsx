@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useShallow } from 'zustand/react/shallow';
 import { GitMerge, X } from 'lucide-react';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
 import { useContextInspection } from '../lib/context-inspection';
 import { inputGraph } from '../lib/node-input-sources';
+import { isBranchInput } from '../lib/ruler-branches';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { followAnchoredMenu } from '../lib/anchored-menu';
 import { copyText } from '../lib/export';
@@ -47,7 +49,10 @@ function trackHeaderDivider(label: HTMLElement) {
 /** The two actions share a border but keep separate hit targets and focus. */
 export default function NodeContextSources({ nodeId, nodeNumber }: { nodeId: string; nodeNumber?: number }) {
   const t = useT();
-  const count = useStore(state => inputGraph(state).incoming.get(nodeId)?.length ?? 0);
+  const { count, references } = useStore(useShallow(state => {
+    const incoming = inputGraph(state).incoming.get(nodeId);
+    return { count: incoming?.length ?? 0, references: incoming?.every(isBranchInput) };
+  }));
   const projectId = useProjects(state => state.activeId);
   const open = useContextInspection(state => !state.inline && state.targetId === nodeId);
   const close = useContextInspection(state => state.close);
@@ -81,7 +86,7 @@ export default function NodeContextSources({ nodeId, nodeNumber }: { nodeId: str
   }, [hasNumber, nodeId]);
   if (!hasNumber && count < 2) return null;
   const code = hasNumber ? `#${nodeNumber}` : '';
-  const label = fmt(t('contextSources.count'), { n: count });
+  const label = fmt(t(references ? 'contextSources.referenceCount' : 'contextSources.count'), { n: count });
   return <>
     <div ref={reference} className="node-reference-label nodrag nopan"
       onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}

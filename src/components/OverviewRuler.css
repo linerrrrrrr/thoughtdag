@@ -24,7 +24,7 @@
 }
 .overview-ruler [data-ruler-lane][data-ruler-solid] { background: var(--ruler-chapter-track); }
 .overview-ruler [data-ruler-highlight-track][data-ruler-solid] { background: var(--ruler-highlight-track); }
-.overview-ruler [data-reading-band] { position: absolute; inset: 0 0 auto; }
+.overview-ruler [data-reading-band] { position: absolute; inset: 0 0 auto var(--ruler-band-left, 0px); }
 .overview-ruler [data-ruler-span] {
   position: absolute;
   width: calc(2px * var(--ruler-drawing-scale));
@@ -96,6 +96,13 @@
   border-radius: var(--radius-tag);
 }
 .overview-ruler .overview-ruler-mark[data-ruler-condensed]:is(:hover, :focus-visible) .ruler-number { z-index: 3; }
+/* A revealed number has its own opaque background above the reading band. */
+.overview-ruler[data-ruler-reading] .overview-ruler-mark[data-ruler-condensed] .ruler-number {
+  color: var(--ruler-base-ink);
+  background-image: none;
+  background-clip: border-box;
+  -webkit-text-fill-color: currentColor;
+}
 .overview-ruler[data-ruler-dot] .overview-ruler-mark[data-ruler-kind='highlight']:not([data-ruler-linked], .connectingfrom) {
   --ruler-painted-height: calc(2 * var(--ruler-dot-radius));
   min-width: var(--ruler-painted-height);
@@ -127,8 +134,35 @@
   border-start-end-radius: 0;
   border-end-end-radius: 0;
 }
-.overview-ruler .overview-ruler-mark[data-ruler-stacked] {
-  box-shadow: 0 -3px 0 color-mix(in srgb, var(--ruler-ink) 55%, transparent);
+/* Paint each member inside one port. The hit area, label and wire geometry
+   still belong to the original handle, including in the dot and slant modes. */
+.overview-ruler[data-ruler-label] .react-flow__handle.overview-ruler-mark[data-ruler-stacked] {
+  background: none;
+}
+.overview-ruler [data-ruler-stack] {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  pointer-events: none;
+  background: currentColor;
+  border-radius: 2px;
+}
+.overview-ruler[data-ruler-label='number'] [data-ruler-number] [data-ruler-stack] {
+  right: auto;
+  left: calc(100% + var(--ruler-drawing-scale) * 1px);
+  /* These ticks sit in the gutter, outside the reading gradient. */
+  color: var(--ruler-base-ink);
+}
+.overview-ruler[data-ruler-label='number'] [data-ruler-condensed]:not(:hover, :focus-visible, [aria-current='true']) [data-ruler-stack] {
+  left: auto;
+  right: 0;
+}
+.overview-ruler[data-ruler-reading='slant']:not([data-ruler-label='number']) [data-ruler-main] [data-ruler-stack] {
+  background-image: var(--reading-cut, none);
+}
+[data-pdf-layer][data-cursor='draggable'] {
+  touch-action: none;
+  user-select: none;
 }
 /* Only decorate the port. Its measured bounds and ::after hit target stay intact. */
 .overview-ruler-mark > [data-pdf-highlight-number] {
@@ -155,21 +189,6 @@
 }
 .overview-ruler-mark:focus-visible > [data-pdf-highlight-number] {
   outline: 1px solid var(--color-accent);
-}
-.overview-ruler-mark[data-pdf-count]::before {
-  content: attr(data-pdf-count);
-  pointer-events: auto;
-  position: absolute;
-  left: var(--ruler-count-x);
-  top: 50%;
-  transform: translateY(-50%);
-  padding-inline: 3px;
-  border-radius: var(--radius-control);
-  background: var(--color-card);
-  color: var(--color-ink-muted);
-  font-size: var(--text-meta);
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
 }
 .overview-ruler .overview-ruler-mark[data-ruler-alias]::after { display: none; }
 /* Grow the hit area away from the card. Centering a screen-sized target on

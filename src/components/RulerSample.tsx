@@ -1,6 +1,6 @@
 import { useId, useMemo } from 'react';
 import { rulerPreset, rulerNumberScale, type OverviewRulerStyle, type RulerDesign } from '../lib/ruler-design';
-import { bandTones, readingCut, readingInk, referenceReadingBand } from '../lib/ruler-gradient';
+import { coveredInk, inkProgress, readingEdge, readingInk, referenceReadingBand } from '../lib/ruler-gradient';
 import { rulerGlyph, rulerMapSize, rulerRail } from '../lib/ruler-glyph';
 
 /** Both settings diagrams use the canvas geometry. The compact version includes a card for scale. */
@@ -13,9 +13,9 @@ export function RulerSample({ style, width, sampleId, tall = false, strip = fals
   const inset = tall ? 8 : 3;
   const { columns, outer: end } = rulerRail(design);
   const main = columns[0];
+  const edge = readingEdge(design.nodeGap);
   const map = rulerMapSize(design, main.width);
   const span = Math.max(38, end + 3);
-  const tone = 'rgb(' + bandTones[design.tone].join(' ') + ')';
   const yOf = (i: number) => strip ? 11 + i * 18 : tall ? 18 + i * 30 : 10 + i * 12;
   return <svg aria-hidden="true" className="settings-ruler-sample text-meta" data-ruler-sample={sampleId ?? style}
     width={strip ? 46 : tall ? 40 : 72} height={strip ? 78 : tall ? 128 : 48} viewBox={`0 0 ${span + (tall || strip ? 2 : 44)} ${height}`}>
@@ -30,11 +30,26 @@ export function RulerSample({ style, width, sampleId, tall = false, strip = fals
         height={height - 2 * inset} rx={Math.min(3, col.width / 2)}
         fill={i && i === columns.length - 1 ? 'var(--ruler-highlight-track)' : 'var(--ruler-chapter-track)'} />)}
       {band && <>
-        <defs><linearGradient id={gradient} x2="0" y2="1">
-          {Array.from({ length: 25 }, (_, i) => <stop key={i} offset={i / 24} stopColor={tone}
-            stopOpacity={band.gain * band.depth(i / 24)} />)}
-        </linearGradient></defs>
-        <rect x={main.left} y={height * .14} width={main.width} height={height * .52} fill={`url(#${gradient})`} />
+        <defs>
+          <linearGradient id={gradient} x2="0" y2="1">
+            {Array.from({ length: 25 }, (_, i) =>
+              <stop key={i} offset={i / 24} stopColor="white" stopOpacity={band.depth(i / 24)} />)}
+          </linearGradient>
+          <mask id={gradient + '-fade'}>
+            <rect x={main.left - edge.inset} width={main.width + edge.inset}
+              height={height * .52} fill={`url(#${gradient})`} />
+          </mask>
+          <linearGradient id={gradient + '-wash'}>
+            <stop stopColor={`light-dark(${band.light.near}, ${band.dark.near})`} />
+            <stop offset="1" stopColor={`light-dark(${band.light.far}, ${band.dark.far})`} />
+          </linearGradient>
+        </defs>
+        <g mask={`url(#${gradient}-fade)`} transform={`translate(0 ${height * .14})`}>
+          <rect data-ruler-sample-edge="" x={main.left - edge.inset} width={edge.width} height={height * .52}
+            fill={`light-dark(${band.light.edge}, ${band.dark.edge})`} />
+          <rect x={main.left - edge.inset + edge.width} width={main.width + edge.inset - edge.width}
+            height={height * .52} fill={`url(#${gradient}-wash)`} />
+        </g>
       </>}
       {design.lines && <path stroke="var(--ruler-section-color)" strokeOpacity=".56" strokeWidth={map.weight}
         d={Array.from({ length: Math.floor((height - 2 * inset) / design.step) }, (_,i) => {
@@ -46,11 +61,13 @@ export function RulerSample({ style, width, sampleId, tall = false, strip = fals
         const glyph = rulerGlyph(style, kind, width, 2, design);
         const base = 'var(--ruler-' + kind + '-color)';
         const depth = band?.depth((yOf(i) / height - .14) / .52) ?? 0;
-        const ink = !band || i === 2 && design.lanes === 'separate' ? base : design.method === 'slant'
-          ? readingCut(design, depth, band.gain, band.crossing, false) > .5 ? 'white' : base
-          : readingInk(design, depth, band.maxWhite, kind === 'highlight', false).replace('var(--ruler-base-ink)', base) || base;
+        const ink = (dark: boolean) => {
+          if (!band || !depth || kind === 'highlight' && design.lanes === 'separate') return base;
+          if (design.method === 'slant') return inkProgress(design, depth) > .5 ? coveredInk(design, dark) : base;
+          return readingInk(design, depth, dark).replace('var(--ruler-base-ink)', base) || base;
+        };
         return <g key={i} transform={`translate(0 ${yOf(i)})`}
-          fill={ink}>
+          fill={band ? `light-dark(${ink(false)}, ${ink(true)})` : base}>
           {glyph.labelX != null && <text transform={`translate(${glyph.labelX}) scale(${rulerNumberScale(design)})`} textAnchor="middle" dominantBaseline="central">{i === 0 ? '01' : '02'}</text>}
           {design.point && kind === 'highlight'
             ? <circle cx={glyph.end - glyph.height / 2} r={glyph.height / 2} />

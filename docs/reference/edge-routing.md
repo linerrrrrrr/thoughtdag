@@ -6,6 +6,8 @@ segment before joining the curved or rounded route. Facing, aligned ports remain
 straight; curved mode does not add a decorative bow to an aligned connection.
 
 This contract covers the editor, connection previews, and offline HTML reader.
+
+On the canvas, references from one stacked ruler mark to the same destination share one path, hit area and arrow. Select and delete them together. Each passage keeps its original source handle, context rules and editable prompt. Recompute the group when the ruler layout changes. Separate marks or destinations keep their own paths.
 It does not change continuation/single-node-reference semantics, the connection
 editor's commit behavior, or the order of nodes in a conversation chain. Routing
 preferences change the view; they do not rewrite the model's context inputs.

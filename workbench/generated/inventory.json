@@ -3808,6 +3808,15 @@
     "storyId": "parts-controls--ruler-design-panel"
   },
   {
+    "key": "RulerDropMenu",
+    "file": "src/components/RulerReferencePicker.tsx",
+    "symbol": "RulerDropMenu",
+    "group": "content",
+    "title": "RulerDropMenu",
+    "preview": "product-page",
+    "storyId": "parts-content--ruler-drop-menu"
+  },
+  {
     "key": "RulerIcon",
     "file": "src/components/StructureEntry.tsx",
     "symbol": "RulerIcon",
@@ -3863,6 +3872,15 @@
     "title": "RulerReadingCurves",
     "preview": "product-page",
     "storyId": "parts-controls--ruler-reading-curves"
+  },
+  {
+    "key": "RulerReferencePicker",
+    "file": "src/components/RulerReferencePicker.tsx",
+    "symbol": "RulerReferencePicker",
+    "group": "content",
+    "title": "RulerReferencePicker",
+    "preview": "product-page",
+    "storyId": "parts-content--ruler-reference-picker"
   },
   {
     "key": "RulerSample",

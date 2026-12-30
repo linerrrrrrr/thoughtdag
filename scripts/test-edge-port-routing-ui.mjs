@@ -494,6 +494,118 @@ try {
   assertRoute(left, 10);
   assert.deepEqual((await graph()).edges, savedBranches, 'rerouting cannot rewrite branch hierarchy, context or saved aliases');
   check('full-bend topic routes stay smooth across zoom and offline export, then reorient after a real drag');
+  // A mixed cluster is a single wire on the canvas with independently
+  // editable source ranges. Exercise the mounted rail and real drag pipeline.
+  await page.evaluate(async () => {
+    const question = '# 城市树荫\n\n路面温度下降。\n\n' + '比较相同时间的观测结果。\n\n'.repeat(70);
+    const nodes = [{ id: 'report', type: 'thought', width: 480, height: 450, position: { x: 96, y: 160 },
+      dragHandle: '.drag-handle', data: { stepKind: 'markdown', question, response: '', responses: [], responseIndex: -1,
+        detailLevel: 'full', tokenCount: 0, attachments: [], highlightMode: 'tag',
+        highlights: [{ id: 'shade', text: '城市树荫' }, { id: 'cool', text: '路面温度下降' }] } }];
+    window.__canvasEditing.getState().reset();
+    window.__store.setState({ nodes, edges: [], selectedNodeIds: [], selectedNodeId: null,
+      history: [{ nodes, edges: [] }], historyIndex: 0 });
+    await window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 });
+  });
+  await settle();
+  const cluster = page.locator('[data-id=report] [data-mixed-stack]').first();
+  const referenceMenu = page.locator('[data-ref-menu]');
+  const checklist = referenceMenu.locator('[data-ref-check]');
+  const releaseCluster = async (x, y, cancel = false) => {
+    const bounds = await cluster.boundingBox();
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, y, { steps: 16 });
+    if (cancel) await page.keyboard.press('Escape');
+    await page.mouse.up();
+    if (!cancel) await page.locator('[data-drop-picker]').waitFor();
+  };
+  await cluster.click();
+  const sourceRows = await checklist.evaluateAll(items => items.map(item => item.dataset.refCheck));
+  assert.ok(sourceRows.length >= 2);
+  assert.ok(sourceRows.some(id => id.includes('/chapter/')) && sourceRows.some(id => id.includes('/text/')));
+  await page.keyboard.press('Escape');
+  await releaseCluster(1010, 376, true);
+  await settle();
+  assert.equal(await referenceMenu.count(), 0);
+  assert.equal((await graph()).nodes.length, 1);
+  await releaseCluster(1010, 376);
+  assert.deepEqual(await checklist.evaluateAll(items => items.map(item => item.dataset.refCheck)), sourceRows);
+  const confirmRefs = referenceMenu.locator('[data-commit-refs]');
+  assert.ok(await confirmRefs.isDisabled());
+  await referenceMenu.locator('[data-check-all]').click();
+  assert.equal((await graph()).edges.length, 0);
+  await page.keyboard.press('Escape');
+  assert.equal((await graph()).edges.length, 0);
+  await releaseCluster(1010, 376);
+  await referenceMenu.locator('[data-check-all]').click();
+  await confirmRefs.click();
+  await settle();
+  const assertCluster = async () => {
+    assert.equal(await page.locator('.react-flow__edge-path').count(), 1);
+    assert.equal(await page.locator('[data-edge-direction]').count(), 1);
+    assert.equal(await page.locator('.react-flow__node [data-highlight-branch-for]').count(), sourceRows.length);
+    assert.equal(await page.locator('[data-highlight-branch-for]').filter({ hasText: 'Apply the following user request' }).count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.__store.getState().edges.map(e => e.sourceHandle)), sourceRows);
+  };
+  await assertCluster();
+  // Only the selected node renders its context trigger.
+  assert.equal(await page.locator('[data-context-sources-trigger]').getAttribute('aria-label'), `引用 · ${sourceRows.length} 项`);
+  await page.evaluate(() => window.__store.getState().undo());
+  await settle();
+  assert.equal((await graph()).edges.length, 0);
+  await page.evaluate(() => window.__store.getState().redo());
+  await settle();
+  await assertCluster();
+  await page.evaluate(() => {
+    const { nodes, edges } = window.__store.getState();
+    window.__store.setState(JSON.parse(JSON.stringify({ nodes, edges })));
+  });
+  await settle();
+  await assertCluster();
+  check('mixed ruler choices, cancellation, a single path and arrow, independent references, undo and reload');
+  const chapterBox = page.locator('[data-highlight-branch-for]').filter({ hasText: '第 01 章' });
+  await chapterBox.click();
+  const branchEditor = page.locator('[data-branch-prompt-editor] textarea');
+  await branchEditor.press('Control+Home');
+  await page.keyboard.insertText('比较 ');
+  await page.locator('[data-branch-prompt-editor] [data-editor-action="save"]').click();
+  await settle();
+  assert.match(await chapterBox.textContent(), /比较 城市树荫/);
+  const draftNode = page.locator('.react-flow__node:not([data-id="report"])');
+  const draftBounds = await draftNode.boundingBox();
+  await releaseCluster(draftBounds.x + 90, draftBounds.y + 64);
+  assert.equal(await referenceMenu.locator('[data-ref-check]:disabled').count(), sourceRows.length);
+  assert.ok(await confirmRefs.isDisabled());
+  await page.keyboard.press('Escape');
+  await assertCluster();
+  const groupPoint = await page.locator('.react-flow__edge-path').evaluate(path => {
+    const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+    return [point.x, point.y];
+  });
+  await page.mouse.click(...groupPoint);
+  await settle();
+  assert.equal(await page.evaluate(() => window.__store.getState().edges.filter(edge => edge.selected).length), sourceRows.length);
+  await page.keyboard.press('Delete');
+  const deletion = page.getByRole('alertdialog');
+  assert.match(await deletion.innerText(), /1 条连线/);
+  await deletion.locator('[data-button="danger"]').click();
+  await settle();
+  assert.equal((await graph()).edges.length, 0);
+  assert.equal((await graph()).nodes.length, 2);
+  await page.evaluate(() => window.__store.getState().undo());
+  await settle();
+  await assertCluster();
+  assert.match(await chapterBox.textContent(), /比较 城市树荫/);
+  check('chapter edits survive grouped selection, removal and undo without duplicating existing inputs');
+  const stackExport = await page.evaluate(async () => {
+    const { nodes, edges } = window.__store.getState();
+    const html = await window.__portExport('章节与高亮', nodes, edges);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    return [doc.querySelectorAll('.react-flow__edge-path').length, doc.querySelectorAll('[data-edge-direction]').length];
+  });
+  assert.deepEqual(stackExport, [1, 1]);
+  check('offline export of the active graph preserves one path and arrow per ruler stack and destination');
   assert.deepEqual(errors, []); assert.deepEqual(writes, []);
   passed = true;
 } finally {

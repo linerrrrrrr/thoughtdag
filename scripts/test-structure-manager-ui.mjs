@@ -590,29 +590,95 @@ try {
   await apply();
   await tickCount(2);
   assert.deepEqual(await offline(), [['0', '1'], ['1', '1'], ['2', '2']]);
+  const sharedTick = ticks.first();
+  assert.equal(await sharedTick.getAttribute('data-pdf-count'), '2');
+  assert.match(await sharedTick.getAttribute('aria-label'), /2/);
+  assert.equal(await sharedTick.evaluate(el => getComputedStyle(el, '::before').content), 'none');
+  assert.equal(await sharedTick.locator('[data-ruler-stack]').getAttribute('data-ruler-stack'), '2');
   await ticks.first().click();
   await waitFor('[data-pdf-layer]', 2);
+  const secondHeading = page.locator('[data-pdf-layer]').nth(1);
+  const secondId = await secondHeading.getAttribute('data-pdf-layer');
+  assert.notEqual(secondId, await sharedTick.getAttribute('data-overview-ruler-mark'));
+  const portBefore = await sharedTick.boundingBox();
+  const pageY = () => card.locator('.pdf-page-viewport').first().evaluate(el => el.scrollTop);
+  const originalY = await pageY();
+  const startHeadingWire = async () => {
+    const pos = await point(secondHeading);
+    await page.mouse.move(pos.x, pos.y);
+    await page.mouse.down();
+    await page.mouse.move(pos.x + 2, pos.y + 1);
+    assert.ok(await secondHeading.isVisible());
+    await page.mouse.move(destination.x, destination.y, { steps: 12 });
+    await page.locator('body.tdag-connecting .react-flow__connection').waitFor();
+    assert.equal(await secondHeading.isVisible(), false);
+    assert.equal(await pageY(), originalY);
+  };
+  await startHeadingWire();
   await esc();
+  await page.mouse.up();
+  await waitFor('body.tdag-connecting', 0);
+  assert.equal(await page.evaluate(() => window.__store.getState().edges.length), 0);
+  await sharedTick.click();
+  await startHeadingWire();
+  await page.mouse.up();
+  const waitForHeadingWire = () => page.waitForFunction(id => window.__store.getState().edges.some(edge =>
+    edge.source === 'paper' && edge.sourceHandle === id && edge.data?.chapterHandle === id), secondId);
+  await waitForHeadingWire();
+  assert.equal(await pageY(), originalY);
+  const savedAppearance = await page.evaluate(async () =>
+    (await import('/src/lib/overview-ruler-style.ts')).getRulerAppearance());
+  for (const style of ['number-line', 'number', 'dual-track', 'single-gradient', 'minimap', 'marginalia']) {
+    await page.evaluate(async style => (await import('/src/lib/overview-ruler-style.ts')).setRulerAppearance({ style }), style);
+    await card.locator('[data-ruler-style="' + style + '"]').waitFor();
+    const mark = await sharedTick.evaluate(el => {
+      const alias = el.closest('[data-overview-ruler]').querySelector('[data-ruler-alias]');
+      const ink = el.querySelector('[data-ruler-stack]');
+      const box = el.getBoundingClientRect();
+      return { id: alias?.dataset.handleid, aligned: alias?.getBoundingClientRect().right === box.right,
+        rows: ink?.dataset.rulerStack, shadow: ink && getComputedStyle(ink).boxShadow };
+    });
+    assert.equal(mark.id, secondId, style);
+    assert.ok(mark.aligned && mark.rows === '2' && mark.shadow !== 'none', style);
+    assert.equal(await page.evaluate(() => window.__store.getState().edges[0]?.sourceHandle), secondId);
+    assert.equal(await pageY(), originalY);
+  }
+  await page.evaluate(async pref => (await import('/src/lib/overview-ruler-style.ts')).setRulerAppearance(pref), savedAppearance);
+  await canvasUndo();
+  await page.waitForFunction(() => window.__store.getState().edges.length === 0);
+  assert.deepEqual(await sharedTick.boundingBox(), portBefore);
+  await sharedTick.click();
+  await secondHeading.click();
+  await waitFor('[data-pdf-layer]', 0);
+  assert.equal(await sharedTick.getAttribute('data-overview-ruler-mark'), secondId);
+  console.log('PASS same-page row drag, cancel, exact section reference across six presets, undo and click');
   await ticks.nth(1).click();
   await page.waitForFunction(() => document.querySelector('[data-pdf-page][data-page="2"]')?.getBoundingClientRect().top < innerHeight * .7);
   if (!await q('[data-material-reader]').isVisible()) await clickNodeAction(card, '[data-open-export-reader]');
   await waitFor('[data-reader-tick]', 2);
   await q('[data-reader-tick]').click();
   await waitFor('[data-pdf-layer]', 2);
+  assert.equal(await page.locator('[data-pdf-layer][data-cursor="draggable"]').count(), 0);
   await page.locator('[data-pdf-layer]').nth(1).click();
   await waitFor('[data-pdf-layer]', 0);
   console.log('PASS PDF originals, overview preview without jumping, same-page chapter picker, offline anchors and navigation');
+  await page.evaluate(() => window.__ui.getState().setReaderNodeId(null));
+  await canvasRedo();
+  await waitForHeadingWire();
   await page.evaluate(async () => (await import('/src/lib/persistence.ts')).flushPendingWrites());
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__rf && window.__store?.persist.hasHydrated() && window.__projects?.getState().activeId,
     null, { timeout: 60000 });
   await tickCount(2);
   assert.equal((await saved()).sections.length, 3);
+  await waitForHeadingWire();
+  assert.equal(await card.locator('[data-ruler-alias]').getAttribute('data-handleid'), secondId);
+  await page.evaluate(() => window.__rf.setViewport({ x: 12, y: 38, zoom: 1 }, { duration: 0 }));
   await open();
   await q('.st-scroll [data-page-canvas="1"][data-complete]').waitFor({ timeout: 30000 });
   assert.ok(await button('apply').isDisabled());
   await closePanel();
-  console.log('PASS applied chapter ranges, stored original and ruler anchors after reopening the canvas');
+  console.log('PASS chapter ranges, stored original and the selected same-page wire after redo and reopening the canvas');
 
   const doc = new Document({ sections: [{ children: [
     new Paragraph({ text: 'Street observations', heading: HeadingLevel.HEADING_1 }), new Paragraph('Sunlight and shade.'),

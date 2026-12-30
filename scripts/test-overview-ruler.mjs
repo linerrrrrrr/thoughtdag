@@ -4,19 +4,20 @@ import { build } from 'esbuild';
 const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
   export * from './src/lib/overview-ruler.ts';
   export * from './src/lib/ruler-design.ts';
-  export { readingBand, readingInk, readingLightness, readingCut } from './src/lib/ruler-gradient.ts';
-  export { documentLines } from './src/lib/ruler-reading.ts';
+  export { appendRulerLinks, indexRulerStacks, rulerWires } from './src/lib/ruler-branches.ts';
+  export { bandPaint, readingBand, readingEdge, readingInk, inkProgress } from './src/lib/ruler-gradient.ts';
+  export { documentLines, miniatureLines } from './src/lib/ruler-reading.ts';
   export { structureRevision } from './src/lib/structure/model.ts';
-  export { canvasRulerTicks, rulerPositions, condensedChapters } from './src/lib/ruler-ports.ts';
-  export { rulerGlyph, rulerRail, rulerMapSize, chapterNumbers } from './src/lib/ruler-glyph.ts';
+  export { canvasRulerTicks, rulerPositions, condensedChapters, rulerStackRoom } from './src/lib/ruler-ports.ts';
+  export { rulerGlyph, rulerRail, rulerMapSize, chapterNumbers, rulerStack } from './src/lib/ruler-glyph.ts';
   export * from './src/lib/docx-ruler-data.ts';
   export { setDraftDocxHighlights } from './src/lib/docx-highlight-drafts.ts';
   export { buildIncomingContext, upstreamFingerprint, upstreamParts } from './src/store/context-builder.ts';
 ` }, bundle: true, platform: 'node', format: 'esm', loader: { '.css': 'text' }, write: false });
-const { overviewRulerMarks, overviewRulerTicks, isOverviewRulerHandle, resolveRulerHandle, remapOverviewRulerHandle,
+const { appendRulerLinks, indexRulerStacks, rulerWires, overviewRulerMarks, overviewRulerTicks, isOverviewRulerHandle, resolveRulerHandle, remapOverviewRulerHandle,
   rulerPreset, rulerDesign, rulerPlan, OVERVIEW_RULER_STYLES, withRulerDesign, withRulerPreset, normalizeRulerAppearance, sameRulerDesign, rulerColumns, rulerRail,
-  rulerNodeGap, rulerMapSize, normalizeDesign, rulerSelection,
-  readingBand, readingInk, readingLightness, readingCut, documentLines, structureRevision, rulerPositions, canvasRulerTicks, condensedChapters, rulerGlyph, chapterNumbers, liveDocxRulerData, savedDocxRulerEdges, setDraftDocxHighlights, rulerChapterExcerpt,
+  rulerNodeGap, rulerMapSize, normalizeDesign, rulerSelection, rulerStackRoom, rulerStack, miniatureLines,
+  bandPaint, readingBand, readingEdge, readingInk, inkProgress, documentLines, structureRevision, rulerPositions, canvasRulerTicks, condensedChapters, rulerGlyph, chapterNumbers, liveDocxRulerData, savedDocxRulerEdges, setDraftDocxHighlights, rulerChapterExcerpt,
   buildIncomingContext, upstreamFingerprint, upstreamParts } =
   await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`);
 const base = { question: '', response: '', attachments: [], highlights: [] };
@@ -57,12 +58,32 @@ assert.deepEqual(packed.map(tick => tick.mark.id), crowded.map(mark => mark.id))
 assert.ok(packed.every(tick => tick.left === 0 && tick.width === 20), 'Crowding never creates an extra column');
 assert.equal(overviewRulerTicks(repeat, 100), fallbackTicks, 'Screen coordinates never enter the source geometry cache');
 const sharedRow = [{ ...crowded[0], chapter: { kind: 'chapter' } }, crowded[1]];
-assert.deepEqual(canvasRulerTicks(sharedRow, 100, 'number').map(tick => tick.top), [43, 57]);
-const separated = canvasRulerTicks(sharedRow, 100, 'dual-track');
-assert.deepEqual(separated.map(tick => tick.top), [50, 50], 'Independent tracks preserve co-located passages');
-assert.equal(canvasRulerTicks(sharedRow, 100, 'dual-track'), separated);
-assert.deepEqual(canvasRulerTicks(sharedRow, 100, 'dual-track', new Map([['0', 12], ['1', 11]]))
-  .map(tick => [tick.mark.id, tick.top]), [['1', 11], ['0', 12]], 'Measured lanes retain keyboard reading order');
+for (const style of ['number-line', 'number', 'single-gradient', 'dual-track', 'minimap', 'marginalia']) {
+  const ticks = canvasRulerTicks(sharedRow, 100, style);
+  assert.equal(ticks.length, 1, style);
+  assert.equal(ticks[0].top, 50);
+  assert.deepEqual(ticks[0].members, sharedRow);
+  assert.equal(canvasRulerTicks(sharedRow, 100, style), ticks);
+}
+const measuredStack = canvasRulerTicks(sharedRow, 100, 'dual-track', new Map([['0', 12], ['1', 11]]));
+assert.deepEqual(measuredStack[0].members.map(m => m.id), ['1', '0'], 'Use the original measured order before packing lanes');
+assert.equal(measuredStack[0].mark.id, '0', 'The chapter still owns its number');
+const spaced = canvasRulerTicks(sharedRow, 100, 'dual-track', new Map([['0', 12], ['1', 45]]));
+assert.deepEqual(spaced.map(tick => tick.top), [12, 45]);
+const sameSource = new Map([['paper', indexRulerStacks(measuredStack)]]);
+const links = ['0', '1', '2', '1'].map((sourceHandle, i) => ({
+  id: 'wire-' + i, source: 'paper', target: i === 3 ? 'other' : 'answer', sourceHandle,
+}));
+const view = rulerWires(links, sameSource);
+assert.deepEqual(view.edges.map(e => e.id), ['wire-0', 'wire-2', 'wire-3']);
+assert.deepEqual(view.groups.get('wire-0'), ['wire-0','wire-1']);
+assert.equal(links.length, 4, 'Combining wires must preserve all source references');
+const sharedStacks = new Map([...sameSource, ['copy', sameSource.get('paper')]]);
+const anotherSource = { ...links[0], source: 'copy', id: 'copy-wire' };
+assert.equal(rulerWires([...links, anotherSource], sharedStacks).edges.at(-1), anotherSource);
+assert.deepEqual(appendRulerLinks([links[0], links[2], links[3]], [links[1]], ['1', '0']),
+  [links[1], links[2], links[3], links[0]], 'An earlier addition only reorders the matching stack and target');
+assert.equal(rulerWires(links, new Map([['paper', indexRulerStacks(spaced)]])).edges, links);
 const pref = normalizeRulerAppearance({ style: 'dual-track', trackWidth: 9 });
 assert.deepEqual(pref, { style: 'dual-track', trackWidth: 9 });
 assert.equal(rulerDesign(pref).width, 9, 'An explicitly saved legacy width still renders');
@@ -123,13 +144,27 @@ const previousBand = normalizeRulerAppearance({ style: 'reading' });
 assert.deepEqual(previousBand.design, { ...rulerPreset('number-line'), mark: 'ticks', reading: true, solid: true });
 const indexed = normalizeRulerAppearance({ style: 'highlight-index' }).design;
 assert.ok(indexed.point && indexed.lanes === 'separate' && indexed.mark === 'ticks');
-assert.deepEqual(canvasRulerTicks(sharedRow, 100, 'number-line', undefined, indexed).map(t => t.top), [50, 50]);
+assert.deepEqual(canvasRulerTicks(sharedRow, 100, 'number-line', undefined, indexed)[0].members, sharedRow);
 const layered = Array.from({ length: 100 }, (_, i) => ({
   ...crowded[0], id: 'layer-' + i, page: 2, attachmentId: 'pdf', pdfRect: [.1, .2, .1, .1],
 }));
 const stacked = canvasRulerTicks(layered, 100, 'number-line', undefined, indexed);
 assert.equal(stacked.length, 1);
 assert.deepEqual(stacked[0].members.map(m => m.id), layered.map(m => m.id));
+const coincident = [
+  { top: 20, mark: { chapter: { kind: 'chapter' } } },
+  { top: 20, mark: {} },
+  { top: 26, mark: { chapter: { kind: 'section' } } },
+];
+assert.equal(rulerStackRoom(coincident, 0, indexed), 6, 'A highlight in another lane never compresses the heading');
+assert.equal(rulerStackRoom(coincident, 1, indexed), Infinity);
+assert.equal(rulerStackRoom(coincident, 2, indexed), 6);
+const miniRows = Array.from({ length: 11 }, (_, i) => ({ top: 10 + 2 * i, length: .6 }));
+const miniPlan = rulerPreset('minimap');
+const miniStack = rulerStack(miniPlan, rulerRail(miniPlan).glyphs.chapter, 'chapter', 5, 14, 1);
+const drawRows = stack => miniatureLines(miniRows, [{ top: 20, kind: 'chapter', stack }], 2, 40, false).map(line => line.top);
+assert.deepEqual(drawRows(undefined), [10, 12, 14, 16, 24, 26, 28, 30], 'Keep ordinary tick clearance');
+assert.deepEqual(drawRows(miniStack), [10, 12, 28, 30], 'Background strokes cannot be mistaken for stack members');
 for (const style of styles) {
   const seed = withRulerPreset(pref, style);
   const design = rulerDesign(seed);
@@ -138,6 +173,17 @@ for (const style of styles) {
   for (const kind of ['chapter', 'section', 'highlight']) {
     const glyph = rulerGlyph(style, kind, 9, 3, design);
     assert.ok(rail.outer >= glyph.end);
+    for (const count of [2, 3, 4, 5, 2048]) {
+      for (const scale of [1, 1.5, 3]) {
+        const { rows, pitch, height, width } = rulerStack(design, glyph, kind, count, 7, scale);
+        assert.equal(rows, Math.min(count, 5));
+        assert.ok(height > 0 && pitch > height && (rows - 1) * pitch + height < 7);
+        if (kind === 'chapter' && design.mark === 'number') {
+          assert.ok(width + scale < 4 * scale, 'Ticks fit in the gutter next to the digits');
+        } else if (kind === 'highlight' && design.point) assert.equal(width, height);
+        else assert.equal(width, glyph.width * scale);
+      }
+    }
   }
   const draft = withRulerDesign(seed, mixedDesign);
   assert.deepEqual(rulerPlan(rulerDesign(draft)), rulerPlan(mixedDesign), 'Entry preset does not affect the combined design');
@@ -294,16 +340,53 @@ for (const f of [0, .2, .5, .8, 1]) {
   assert.ok(Math.abs(gradient.at(f) + gradient.length / 2 - short.at(f) - short.length / 2) < 1e-6);
 }
 assert.equal(gradient.depth(.5), 1);
-assert.equal(readingInk(light, 1, gradient.maxWhite, false, false), 'rgb(255,255,255)');
-assert.equal(readingInk(light, 0, gradient.maxWhite, false, false), '');
-assert.equal(readingBand({ ...light, power: 25 }, 900, bounds, 3).maxWhite, 0);
+const lightTones = [[50,120,201], [20,127,118], [92,113,137]];
+const lightInk = [[18,62,118], [16,78,72], [35,57,79]];
+const edgeTones = [[126,197,255], [194,178,255], [193,196,199]];
+const nearTones = [[97,159,234], [157,139,227], [151,157,164]];
+const farTones = [[64,123,208], [119,96,198], [117,128,140]];
+for (const gap of [0, 1, 2, 3, 10]) {
+  const edge = readingEdge(gap);
+  assert.equal(edge.inset, Math.min(gap, 3));
+  assert.equal(edge.width, Math.min(gap, 2));
+}
+const luminance = rgb => rgb.reduce((sum, channel, i) => {
+  const s = channel / 255;
+  return sum + [.2126, .7152, .0722][i] * (s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4);
+}, 0);
+for (const solid of [false, true]) for (const tone of [0, 1, 2]) for (const power of [25, 80, 100]) {
+  const design = { ...light, tone, power, solid };
+  const band = readingBand(design, 900, bounds, 3);
+  assert.equal(band.at(.4), gradient.at(.4));
+  assert.equal(band.mask, gradient.mask, 'Tone and strength do not move the fades');
+  for (const dark of [false, true]) {
+    const paper = dark ? solid ? [51,66,86] : [23,27,34] : solid ? [226,232,239] : [244,245,247];
+    const paint = bandPaint(dark ? band.dark : band.light, 2);
+    const stops = paint.match(/rgb\([^)]+\)/g).map(stop => stop.match(/[\d.]+/g).map(Number));
+    assert.deepEqual(stops.map(stop => stop.slice(0, 3)), dark
+      ? [edgeTones[tone], nearTones[tone], farTones[tone]] : Array(3).fill(lightTones[tone]));
+    assert.match(paint, /0 2px, rgb\([^)]+\) 2px/);
+    if (power === 80) assert.deepEqual(stops.map(stop => Math.round(stop[3] * 255)), dark ? [255, 102, 54] : [255, 56, 23]);
+    assert.equal(readingInk(design, 0, dark), '');
+    assert.match(readingInk(design, .45, dark), /color-mix\(in srgb, var\(--ruler-base-ink\)/);
+    const rgb = readingInk(design, 1, dark).match(/\d+/g).map(Number);
+    assert.deepEqual(rgb, dark ? [236, 237, 255] : lightInk[tone]);
+    for (const stop of stops.slice(1)) {
+      const fill = paper.map((channel, i) => channel + (stop[i] - channel) * stop[3]);
+      const ratio = (luminance(rgb) + .05) / (luminance(fill) + .05);
+      assert.ok((dark ? ratio : 1 / ratio) >= 4.5, 'Read marks over either end of the wash');
+    }
+  }
+  const diagonal = normalizeDesign({ ...design, method: 'slant' });
+  assert.equal(inkProgress(diagonal, 0), 0);
+  assert.equal(inkProgress(diagonal, 1), 1);
+}
 const tunedCurves = { ...light, bandTop: 18, bandBottom: 57, inkStart: 19, inkEnd: 64 };
-assert.equal(readingLightness(light, .29, 1, false), 0);
-near(readingLightness(light, .58, 1, false), 1, 'End of single-track ink transition');
-assert.ok(readingLightness(tunedCurves, .26, 1, false) > 0);
-assert.equal(readingLightness(tunedCurves, .64, 1, false), 1);
-assert.equal(readingLightness(tunedCurves, 1, 0, false), 0);
-assert.ok(readingCut(tunedCurves, .52, .9, .54, false) > readingCut(rulerPreset('number-line'), .52, .9, .54, false));
+assert.equal(inkProgress(light, .29), 0);
+near(inkProgress(light, .58), 1, 'End of single-track ink transition');
+assert.ok(inkProgress(tunedCurves, .26) > 0);
+assert.equal(inkProgress(tunedCurves, .64), 1);
+assert.ok(inkProgress(tunedCurves, .52) > inkProgress(rulerPreset('number-line'), .52));
 assert.deepEqual(normalizeRulerAppearance({ style: 'single-gradient', design: tunedCurves }).design, tunedCurves);
 assert.deepEqual(normalizeRulerAppearance({ saved: [{ name: 'Test', params: tunedCurves }] }).saved[0].params, tunedCurves);
 const oldNarrow = normalizeDesign({ method: 'complement' });
@@ -317,8 +400,8 @@ for (const method of ['luminance', 'complement', 'slant']) {
     const originalBand = readingBand({ ...light, method }, 900, bounds, 3, pages, visible);
     const next = readingBand({ ...tunedCurves, method }, 900, bounds, 3, pages, visible);
     assert.equal(originalBand.length, next.length);
-    assert.notEqual(originalBand.light, next.light);
-    assert.notEqual(originalBand.dark, next.dark);
+    assert.deepEqual(originalBand.light, next.light, 'Changing the curve preserves the palette');
+    assert.notEqual(originalBand.mask, next.mask);
     for (const f of [0, .1, .3, .7, 1]) assert.equal(originalBand.at(f), next.at(f));
     for (const [bandTop, bandBottom] of [[12, 54], [46, 54], [46, 88], [12, 88]]) {
       const curve = readingBand({ ...tunedCurves, method, bandTop, bandBottom }, 900, bounds, 3, pages, visible);
@@ -525,6 +608,12 @@ const sentExcerpts = scopedContext.messages.filter(m => m.canvasSource.chapterHa
 assert.equal(upstreamParts(later.id, nodes, chapterEdges)[fileNode.id].text, sentExcerpts,
   'Source inspection and change detection use exactly the chapter content sent');
 assert.match(modelText, /Nested evidence/);
+const annotated = incoming(nodes, chapterEdges.map((edge, i) => i !== 1 ? edge : {
+  ...edge, data: { ...edge.data, highlightPrompt: { before: 'Compare{', after: '}with the results' } },
+}));
+const amended = annotated.messages.find(m => m.canvasSource.chapterHandle === otherParent.id).content;
+assert.match(amended, /Compare\{[\s\S]*Another parent\.\}with the results/);
+assert.doesNotMatch(amended, /Unrelated upstream|Repeated sibling|Intro outside/);
 assert.match(modelText, /Another parent/);
 assert.doesNotMatch(modelText, /Unrelated upstream|Intro outside|Repeated sibling|Text outside first chapter/);
 assert.deepEqual(scopedContext.images, []);

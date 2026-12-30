@@ -105,9 +105,10 @@ export const journeys = [
     layout: covered('按画布可用宽高收纳，保留阅读面板、打开状态和真实命中区。放大后工具组和创建菜单仍可分别滚动。',
       'test:layout-visibility', 'test-toolbar-responsive-ui.mjs', 'test-canvas-creation-ui.mjs', 'test-node-navigation-ui.mjs'),
   }),
-  row(canvas, '对象显示、概览与标尺', 'NodeDispatch CanvasDetailChoices CanvasDetailControl NodeDetailControls NodeOverview NodeOverviewBody OverviewRuler LadderMorph ZoomText', {
+  row(canvas, '对象显示、概览与标尺', 'NodeDispatch CanvasDetailChoices CanvasDetailControl NodeDetailControls NodeOverview NodeOverviewBody OverviewRuler RulerReferencePicker RulerDropMenu LadderMorph ZoomText', {
     ...ui, type: cursorChecks('刻度的悬停、连线与松开。', 'test-overview-ruler-navigation-ui.mjs'),
-    layers: layer, graph: partial('按原文标识检查标尺发线与位置映射，其他层级操作仍须核对。', 'test-ruler-projection.mjs', 'test-overview-ruler-ui.mjs'),
+    layers: layer, graph: partial('按原文标识检查标尺发线与位置映射。叠层列表覆盖混合多选、同一目标单线单箭头、逐项拖线、取消、撤销和切换六种预设后的引用。其他层级操作仍须核对。',
+      'test-ruler-projection.mjs', 'test-overview-ruler-ui.mjs', 'test:structure', 'test-pdf-stacks-ui.mjs', 'test-edge-port-routing-ui.mjs'),
     read: partial('复核滚动与阅读渐变、密集刻度、不同篇幅的纵向映射。各种原文重排另验。', 'test-overview-ruler.mjs', 'test-ruler-projection.mjs'),
     scale: covered('概览层级、画布字号、起始边线、输入坞底色和滚轮缩放过程中的标尺、刻度、线宽与命中。',
       'test-overview-ruler-ui.mjs',

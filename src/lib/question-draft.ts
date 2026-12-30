@@ -10,13 +10,14 @@ import { useUiStore } from './ui-store';
 import { inheritedNodeExecution } from './node-execution';
 import { positionNodeAtConnectionEnd, positionNodeFromOutput, rulerSourceHandle, type AnchorSide } from './edge-anchors';
 import { liveDocxRulerNode } from './docx-ruler-data';
-import { isChapterRulerHandle, resolveRulerHandle } from './overview-ruler';
+import { isChapterRulerHandle, overviewRulerMarks, resolveRulerHandle } from './overview-ruler';
 import type { ConnectionLayout } from './connection-layout-preferences';
 import type { StoreState } from '../store/types';
 
 export interface QuestionDraftOptions {
   parentId?: string;
   sourceHandle?: string | null;
+  additionalHandles?: string[];
   position?: InsertionTarget;
   /** Released wire tip in canvas coordinates; anchors the new input when a parent exists. */
   connectionEnd?: { x: number; y: number };
@@ -35,6 +36,15 @@ export function createQuestionDraft(options: QuestionDraftOptions = {}): string 
   const parent = !!options.parentId;
   const deselectedEdges = state.edges.map((existing) => existing.selected ? { ...existing, selected: false } : existing);
   const edges = edge ? [...deselectedEdges, edge] : deselectedEdges;
+  if (edge && options.additionalHandles?.length) {
+    const source = state.nodes.find(n => n.id === edge.source);
+    if (!source) return null;
+    const available = new Set(overviewRulerMarks(liveDocxRulerNode(source).data).map(m => m.id));
+    for (const handle of new Set(options.additionalHandles)) {
+      if (!available.has(handle)) return null;
+      if (handle !== edge.sourceHandle) edges.push(draftEdge(edge.source, node.id, handle, generateId()));
+    }
+  }
   const nodes = [...state.nodes.map((existing) => existing.selected ? { ...existing, selected: false } : existing), node];
   state.pushHistory();
   useStore.setState({
@@ -43,6 +53,17 @@ export function createQuestionDraft(options: QuestionDraftOptions = {}): string 
   });
   useStore.getState().pushHistory();
   return node.id;
+}
+
+function draftEdge(source: string, id: string, mark?: string, suffix = ''): ThoughtEdge {
+  return {
+    id: `edge-${source}-${id}` + suffix, source, target: id,
+    sourceHandle: mark ?? 'continue', targetHandle: 'top',
+    type: 'smoothstep', animated: false,
+    style: { stroke: COLORS.accent, strokeWidth: 2, ...(isChapterRulerHandle(mark) && { strokeDasharray: '8 4' }) },
+    markerEnd: { type: 'arrowclosed', color: COLORS.accent, ...EDGE_ARROW_GEOMETRY },
+    data: isChapterRulerHandle(mark) ? { isCrossLink: true, chapterHandle: mark } : {},
+  };
 }
 
 export function buildQuestionDraft(state: Pick<StoreState, 'nodes'>, options: QuestionDraftOptions, id: string) {
@@ -65,14 +86,7 @@ export function buildQuestionDraft(state: Pick<StoreState, 'nodes'>, options: Qu
       // Search and recall choices are snapshotted only by an explicit send.
     },
   };
-  const edge: ThoughtEdge | undefined = parent ? {
-    id: `edge-${parent.id}-${id}`, source: parent.id, target: id,
-    sourceHandle: mark ?? 'continue', targetHandle: 'top',
-    type: 'smoothstep', animated: false,
-    style: { stroke: COLORS.accent, strokeWidth: 2, ...(isChapterRulerHandle(mark) && { strokeDasharray: '8 4' }) },
-    markerEnd: { type: 'arrowclosed', color: COLORS.accent, ...EDGE_ARROW_GEOMETRY },
-    data: isChapterRulerHandle(mark) ? { isCrossLink: true, chapterHandle: mark } : {},
-  } : undefined;
+  const edge = parent ? draftEdge(parent.id, id, mark) : undefined;
   if (options.position) node.position = typeof options.position === 'function' ? options.position(node, state.nodes) : options.position;
   if (rulerParent && options.connectionEnd) node.position = positionNodeAtConnectionEnd(rulerParent, node, options.connectionEnd, undefined, options.connectionLayout, options.sourceHandle);
   else if (parent && options.extensionSide && !options.position) node.position = positionNodeFromOutput(parent, node, state.nodes, options.extensionSide);

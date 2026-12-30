@@ -11,6 +11,24 @@ export interface RulerGlyph {
   labelX?: number;
 }
 
+/** Stacks share a single measured outlet. Fit their ink between neighboring
+ * rows on this lane, never changing the port or moving the chapter label. */
+export function rulerStack(design: RulerDesign, glyph: RulerGlyph, kind: RulerKind,
+  count: number, room: number, scale: number) {
+  const rows = Math.min(count, 5);
+  const numberOnly = kind === 'chapter' && design.mark === 'number';
+  const point = kind === 'section' ? design.section === 'point' : kind === 'highlight' && design.point;
+  // Fractional camera offsets can distribute a thin stroke over two pixels.
+  // Leave a visible interval even then, within the available row height.
+  const pitch = Math.min(2.5 * scale, room / rows);
+  const height = Math.min(pitch * (point ? .68 : .45),
+    (numberOnly ? design.numberSize * .07 : glyph.height) * scale);
+  // The number-only rail has no dash slot. Use the inner part of the
+  // four-unit gutter, leaving the adjacent highlight lane untouched.
+  const width = point ? height : (numberOnly ? Math.min(2, design.numberSize * .25) : glyph.width) * scale;
+  return { rows, pitch, height, width, inkHeight: height + (rows - 1) * pitch };
+}
+
 export function rulerRail(design: RulerDesign, digits = 2) {
   const columns = rulerColumns(design, digits);
   const glyphs = {

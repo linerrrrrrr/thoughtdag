@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { fmt, useT } from '../i18n';
+import { passageLabel } from '../lib/ruler-reference-labels';
 import { DEFAULT_HIGHLIGHT_PROMPT, highlightPromptFor, readHighlightPrompt, subscribeHighlightPrompt } from '../lib/highlight-prompt';
 import { editPromptText, promptText, samePrompt } from '../lib/highlight-prompt-text';
 import { hasHighlightInput, inputGraph } from '../lib/node-input-sources';
@@ -25,19 +26,26 @@ export function NodeHighlightMessages({ nodeId, canvas, editorRef }: Props) {
   const [activeKey, setActiveKey] = useState<string | null>(null);
   if (activeKey && !inputs?.some(item => item.draftKey === activeKey && !item.target.isLoading)) setActiveKey(null);
   if (!inputs?.length) return null;
+  const numbered = new Set<string>();
+  const documents = new Set<string>();
+  for (const { edge, mark } of inputs) {
+    if (mark.chapter || (mark.page && documents.has(edge.source))) numbered.add(edge.source);
+    if (mark.page) documents.add(edge.source);
+  }
   return <div className="branch-messages nowheel nopan nodrag" ref={editorRef}>
     {inputs.map(input => <BranchMessage key={input.draftKey} input={input} canvas={canvas}
-      editing={input.draftKey === activeKey} setActiveKey={setActiveKey} />)}
+      showNumber={numbered.has(input.edge.source)} editing={input.draftKey === activeKey} setActiveKey={setActiveKey} />)}
   </div>;
 }
 
-function BranchMessage({ input, canvas, editing, setActiveKey }: {
+function BranchMessage({ input, canvas, showNumber, editing, setActiveKey }: {
+  showNumber: boolean;
   input: ReturnType<typeof questionBranches>[number];
   canvas?: boolean;
   editing: boolean;
   setActiveKey: (key: string | null) => void;
 }) {
-  const { edge, mark, target, draftKey } = input;
+  const { edge, mark, number, target, draftKey } = input;
   const t = useT();
   const id = useId();
   const editor = useRef<HTMLDivElement>(null);
@@ -46,11 +54,12 @@ function BranchMessage({ input, canvas, editing, setActiveKey }: {
   const mirror = useRef<HTMLDivElement>(null);
   const selectionStart = useRef(Infinity);
   const global = useSyncExternalStore(subscribeHighlightPrompt, readHighlightPrompt, readHighlightPrompt);
-  const saved = edge.data?.highlightPrompt || (isViewerMode ? DEFAULT_HIGHLIGHT_PROMPT : global);
+  const fallback = mark.chapter ? { before: '', after: '' } : isViewerMode ? DEFAULT_HIGHLIGHT_PROMPT : global;
+  const saved = edge.data?.highlightPrompt || fallback;
   const draft = branchDraft(useUiStore(state => state.drafts[draftKey]));
   const locked = target.isLoading || isViewerMode;
-  const prompt = target.liveHighlightPrompt || (isViewerMode && target.response)
-    ? highlightPromptFor(target, edge) : (draft ?? saved) || global;
+  const prompt = !mark.chapter && (target.liveHighlightPrompt || (isViewerMode && target.response))
+    ? highlightPromptFor(target, edge) : (draft ?? saved) || fallback;
   const parts = promptText(prompt);
   const word = mark.text.replace(/\r\n?/g, '\n');
   const value = parts.before + word + parts.after;
@@ -128,14 +137,15 @@ function BranchMessage({ input, canvas, editing, setActiveKey }: {
           useUiStore.getState().setDraft(draftKey, '', !!edge.data?.highlightPrompt);
           textarea.current?.focus();
           textarea.current?.setSelectionRange(0, 0);
-        }}>{t('highlight.promptReset')}</button>
+        }}>{t(mark.chapter ? 'rulerRefs.reset' : 'highlight.promptReset')}</button>
       <button type="button" data-editor-action="save" onClick={save}>{t('highlight.savePrompt')}</button>
     </div>
   </div>;
 
   const content = <span className="whitespace-pre-wrap">
     {draft !== undefined && !locked && <span className="block text-meta">{t('highlight.promptUnsaved')}</span>}
-    {parts.before}<span className="font-medium">{word}</span>{parts.after}
+    {number && showNumber && <span className="font-medium">{passageLabel(mark, number, t)}{'　'}</span>}
+    {parts.before}<span className="font-medium">{word}</span>{showNumber && prompt === DEFAULT_HIGHLIGHT_PROMPT ? null : parts.after}
     {occurrence && <span className="block text-meta">{occurrence}</span>}
   </span>;
   return <div className={canvas ? 'conversation-question' : 'focus-user-turn'}>

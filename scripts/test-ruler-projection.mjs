@@ -39,7 +39,9 @@ const notes = rulerPositions(book, 240, 'marginalia', undefined, marginalia, [],
 assert.deepEqual(flat.chapterSpans.map(s => s.bottom - s.top), [120,60,30,30]);
 assert.deepEqual(notes.chapterSpans, flat.chapterSpans);
 near(notes.project(120.025), 120.025);
-near(notes.ticks.find(t => t.mark.id === 'ref').top, 120.025);
+const shared = notes.ticks.find(t => t.members?.some(m => m.id === 'ref'));
+near(shared.top, 120);
+assert.deepEqual(shared.members.map(m => m.id), ['ch1', 'ref']);
 near(readingBand(marginalia, 240, notes, 5).pivot(.5), 120);
 assert.deepEqual(canvasRulerTicks(book, 240, 'marginalia'), notes.ticks);
 const crowded = [...book, ...[.51,.52,.53,.54,.55].map((fraction,i) =>
@@ -47,9 +49,9 @@ const crowded = [...book, ...[.51,.52,.53,.54,.55].map((fraction,i) =>
 const packed = rulerPositions(crowded, 240, 'marginalia', undefined, marginalia);
 assert.deepEqual(packed.chapterSpans, notes.chapterSpans);
 assert.deepEqual(packed.ticks, canvasRulerTicks(crowded, 240, 'marginalia'));
-const sections = packed.ticks.filter(t => t.mark.chapter?.kind === 'section');
-assert.equal(sections.length, 5);
-assert.ok(sections.every((t,i) => t.top > (sections[i-1]?.top ?? 0) && t.top < 240));
+const cluster = packed.ticks.find(t => t.mark.id === 'ch1');
+assert.deepEqual(cluster.members.map(m => m.id), ['ch1', 'ref', 'section0', 'section1', 'section2', 'section3', 'section4']);
+assert.ok(packed.ticks.every((t,i) => (!i || t.top > packed.ticks[i-1].top) && t.top < 240));
 for (const marks of [[], chapters([.5]), chapters([0,0,.8,1])]) {
   const extent = rulerPositions(marks, 240, 'single-gradient', undefined, light);
   assert.equal(extent.active, true);

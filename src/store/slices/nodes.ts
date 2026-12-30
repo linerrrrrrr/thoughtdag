@@ -25,8 +25,9 @@ import { applySelectionGeometry } from '../../lib/node-geometry';
 import { recordedNodeWidth } from '../../lib/node-content-height';
 import { applyEdgeSettings, applyBatchEdgeSettings, readEdgeSettings } from '../../lib/edge-edit';
 import { rulerSourceHandle } from '../../lib/edge-anchors';
+import { appendRulerLinks } from '../../lib/ruler-branches';
 import { liveDocxRulerData } from '../../lib/docx-ruler-data';
-import { isChapterRulerHandle, isHighlightRulerHandle, resolveRulerHandle } from '../../lib/overview-ruler';
+import { isChapterRulerHandle, isHighlightRulerHandle, overviewRulerMarks, resolveRulerHandle } from '../../lib/overview-ruler';
 import { canvasLayoutInputKey, planCanvasLayout } from '../../lib/canvas-layout';
 import { canvasSelectionFragment } from '../../lib/canvas-selection';
 import { questionHeightRatio } from '../../lib/conversation-split';
@@ -214,7 +215,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     get().pushHistory();
   },
 
-  addCrossLink: (sourceId, targetId, sourceHandle) => {
+  addCrossLink: (sourceId, targetId, sourceHandle, stack) => {
     const { edges, nodes } = get();
     const src = nodes.find(n => n.id === sourceId), tgt = nodes.find(n => n.id === targetId);
     if (!src || !tgt || sourceId === targetId || src.connectable === false || tgt.connectable === false
@@ -224,51 +225,63 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     const rulerData = liveDocxRulerData(src.data);
     if (markId && resolveRulerHandle(rulerData, markId) !== markId) return;
     const visual = !!src.data.mindMap || !!tgt.data.mindMap || isMaterial(tgt);
-    // A range is independent of a whole-node wire, even if its mark was
-    // deleted. Symmetric wires already cover the reverse gesture.
-    if (edges.some(edge => {
+    const additionalHandles = stack?.additional ?? [];
+    const requested = new Set([markId, ...additionalHandles]);
+    if (additionalHandles.length) {
+      const available = new Set(overviewRulerMarks(rulerData).map(mark => mark.id));
+      if (!markId || additionalHandles.some(handle => !available.has(handle))) return;
+    }
+    // Preserve independent range identities while committing one gesture.
+    for (const edge of edges) {
       if (edge.source === sourceId && edge.target === targetId) {
-        const origin = referenceRangeHandle(edge) ?? resolveRulerHandle(rulerData, edge.sourceHandle) ?? rulerSourceHandle(edge.sourceHandle);
-        return origin === markId;
+        const handle = referenceRangeHandle(edge) ?? edge.sourceHandle;
+        requested.delete(resolveRulerHandle(rulerData, handle) ?? rulerSourceHandle(handle));
+      } else if (!markId && edge.source === targetId && edge.target === sourceId && !referenceRangeHandle(edge) && !rulerSourceHandle(edge.sourceHandle)) {
+        const role = edgeRelation(edge);
+        if (role === 'bidirectional' || (visual && role === 'association')) return;
       }
-      if (markId || edge.source !== targetId || edge.target !== sourceId || referenceRangeHandle(edge) || rulerSourceHandle(edge.sourceHandle)) return false;
-      const role = edgeRelation(edge);
-      return role === 'bidirectional' || (visual && role === 'association');
-    })) return;
-
+    }
+    if (!requested.size) return;
     const vertical = tgt.position.y > src.position.y + 60
       && Math.abs(tgt.position.x - src.position.x) < 320;
-    let newEdge: ThoughtEdge = {
-      id: `crosslink-${generateId()}`,
-      source: sourceId,
-      sourceHandle: markId ?? (vertical ? 'continue' : 'branch'),
-      target: targetId,
-      targetHandle: vertical ? 'top' : 'left',
-      type: 'smoothstep',
-      style: { stroke: COLORS.accent, strokeDasharray: visual ? '2 5' : '8 4', strokeWidth: 2 },
-      animated: !visual,
-      data: { ...(visual ? { isAssociation: true } : { isCrossLink: true }), createdAt: new Date().toISOString(),
-        ...(isChapterRulerHandle(markId) && { chapterHandle: markId }),
-        ...(isMaterial(tgt) && isHighlightRulerHandle(markId) && { highlightHandle: markId }) },
-    };
-    // Preserve the existing material-highlight follow-up gesture. New
-    // material targets keep their range dormant until the user shares it.
-    if (!visual && isMaterial(src) && isHighlightRulerHandle(markId)) {
-      const result = applyEdgeSettings(newEdge, nodes, edges, { ...readEdgeSettings(newEdge), relation: 'continue' });
-      if (result.ok) newEdge = result.edge;
-      else if (result.error === 'cycle') toast('error', t('edge.cycleBlocked'));
-      else return;
+    const added: ThoughtEdge[] = [];
+    for (const markId of requested) {
+      let newEdge: ThoughtEdge = {
+        id: `crosslink-${generateId()}`,
+        source: sourceId,
+        sourceHandle: markId ?? (vertical ? 'continue' : 'branch'),
+        target: targetId,
+        targetHandle: vertical ? 'top' : 'left',
+        type: 'smoothstep',
+        style: { stroke: COLORS.accent, strokeDasharray: visual ? '2 5' : '8 4', strokeWidth: 2 },
+        animated: !visual,
+        data: { ...(visual ? { isAssociation: true } : { isCrossLink: true }), createdAt: new Date().toISOString(),
+          ...(isChapterRulerHandle(markId) && { chapterHandle: markId }),
+          ...(isMaterial(tgt) && isHighlightRulerHandle(markId) && { highlightHandle: markId }) },
+      };
+      // Preserve the existing material-highlight follow-up gesture. New
+      // material targets keep their range dormant until the user shares it.
+      if (!visual && isMaterial(src) && isHighlightRulerHandle(markId)) {
+        const result = applyEdgeSettings(newEdge, nodes, edges, { ...readEdgeSettings(newEdge), relation: 'continue' });
+        if (result.ok) newEdge = result.edge;
+        else {
+          if (result.error === 'cycle') toast('error', t('edge.cycleBlocked'));
+          return;
+        }
+      }
+      added.push(newEdge);
     }
+    const newEdge = added[0];
     get().pushHistory();
     const withFiles = tgt.data.stepKind === 'todo' && src.data.stepKind === 'file' && !markId && !visual
       ? addTodoFiles(tgt.data, src.data.attachments) : tgt.data;
     set((state) => ({
-      edges: [...state.edges, newEdge],
+      edges: appendRulerLinks(state.edges, added, stack?.order),
       ...(withFiles !== tgt.data && { nodes: state.nodes.map(n => n.id === targetId ? { ...n, data: withFiles } : n) }),
     }));
     get().logEvent('connect', newEdge.id);
     get().pushHistory();
-    if (visual || isMaterial(src) || isChapterRulerHandle(markId)) return;
+    if (added.length > 1 || visual || isMaterial(src) || isChapterRulerHandle(markId)) return;
     // Price tag at the moment of connection — BOTH prices, so it's a
     // decision, not a nudge. When the source has no upstream chain the two
     // relationships carry the same conversation, so no choice is needed.

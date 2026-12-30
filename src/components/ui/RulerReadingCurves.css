@@ -84,6 +84,7 @@
 }
 .ruler-curves-swatch, .ruler-curves-x { grid-column: 2; }
 .ruler-curves-swatch {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(13, minmax(0, 1fr));
   align-items: center;
@@ -98,6 +99,8 @@
 .ruler-curves-swatch[data-solid] { background-color: var(--ruler-sample-track); }
 .ruler-curves-swatch[data-dark] { color-scheme: dark; }
 
+.ruler-curves-fill { position: absolute; inset: 0; border-radius: inherit; }
+.ruler-curves-swatch > span { position: relative; }
 .ruler-curves-swatch > span:not(:empty) { background-clip: text; }
 .ruler-curves-swatch > span:empty {
   justify-self: center;

@@ -1,7 +1,22 @@
 import { overviewRulerTicks, rulerGeometry, type OverviewRulerMark, type OverviewRulerTick } from './overview-ruler';
+import { comparePassages } from './ruler-branches';
 import { rulerLane, rulerPreset, rulerSizeDefaults, type OverviewRulerStyle, type RulerDesign } from './ruler-design.ts';
 
 const dualTracks = new WeakMap<OverviewRulerMark[], { height: number; ticks: OverviewRulerTick[] }>();
+
+/** Only marks on the same track compete for the vertical space of a stack. */
+export function rulerStackRoom(ticks: OverviewRulerTick[], index: number, design: RulerDesign) {
+  const here = ticks[index];
+  const lane = rulerLane(design, here.mark.chapter?.kind ?? 'highlight');
+  const distance = (step: number) => {
+    for (let i = index + step; ticks[i]; i += step) {
+      const other = ticks[i];
+      if (rulerLane(design, other.mark.chapter?.kind ?? 'highlight') === lane) return Math.abs(other.top - here.top);
+    }
+    return Infinity;
+  };
+  return Math.min(distance(-1), distance(1));
+}
 
 /** Thin only the labels, never the ports. Reserve room for the last chapter
  * when the first and last numbers both fit in the available height. */
@@ -70,15 +85,37 @@ export function canvasRulerTicks(marks: OverviewRulerMark[], height: number, sty
   return ticks;
 }
 
-/** A heading and a highlight can occupy exactly the same row in different
- * lanes. Pack each lane independently, keeping DOM and keyboard order vertical. */
+/** Resolve collisions in the original projection, before lanes or packing
+ * move a mark. Separate documents and page boundaries break dense runs. */
 function packTracks(marks: OverviewRulerMark[], height: number, design: RulerDesign, measured?: ReadonlyMap<string, number>) {
-  if (design.lanes === 'shared') return overviewRulerTicks(marks, height, measured);
-  const previous = !measured?.size ? dualTracks.get(marks) : undefined;
+  const shared = design.lanes === 'shared';
+  if (!marks.some(mark => mark.chapter)) return overviewRulerTicks(marks, height, measured);
+  const mixed = marks.some(mark => !mark.chapter);
+  const cache = shared ? sharedTracks : dualTracks;
+  const previous = !measured?.size ? cache.get(marks) : undefined;
   if (previous?.height === height) return previous.ticks;
-  const lanes: OverviewRulerMark[][] = [[], []];
-  for (const mark of marks) lanes[rulerLane(design, mark.chapter?.kind ?? 'highlight')].push(mark);
-  const ticks = lanes.flatMap(lane => overviewRulerTicks(lane, height, measured)).sort((a,b) => a.top - b.top);
-  if (!measured?.size) dualTracks.set(marks, { height, ticks });
+  const y = (m: OverviewRulerMark) => measured?.get(m.id) ?? m.fraction * height;
+  const ordered = [...marks].sort((a, b) => y(a) - y(b) || comparePassages(a, b));
+  const lanes: OverviewRulerMark[][] = shared ? [[]] : [[], []];
+  const stacks = new Map<OverviewRulerMark, OverviewRulerMark[]>();
+  const place = (mark: OverviewRulerMark) => lanes[shared ? 0 : rulerLane(design, mark.chapter?.kind ?? 'highlight')].push(mark);
+  for (let start = 0; start < ordered.length;) {
+    let end = start + 1;
+    const first = ordered[start];
+    while (end < ordered.length && first.attachmentId === ordered[end].attachmentId
+      && first.page === ordered[end].page && y(ordered[end]) - y(ordered[end - 1]) < rulerGeometry.hitHeight) end++;
+    const run = ordered.slice(start, end);
+    const heading = run.find(m => m.chapter?.kind === 'chapter') ?? run.find(m => m.chapter);
+    if (run.length > 1 && heading && mixed && (first.page || run.some(m => !m.chapter))) {
+      stacks.set(heading, run);
+      place(heading);
+    } else run.forEach(place);
+    start = end;
+  }
+  const ticks = lanes.flatMap(lane => overviewRulerTicks(lane, height, measured, !mixed)).sort((a, b) => a.top - b.top);
+  for (const tick of ticks) if (stacks.has(tick.mark)) tick.members = stacks.get(tick.mark);
+  if (!measured?.size) cache.set(marks, { height, ticks });
   return ticks;
 }
+
+const sharedTracks = new WeakMap<OverviewRulerMark[], { height: number; ticks: OverviewRulerTick[] }>();

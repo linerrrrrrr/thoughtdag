@@ -65,6 +65,9 @@
   padding-block: var(--spacing-control-gap) var(--spacing-related);
 }
 .ruler-designer .canvas-layout-choice svg { max-width: 100%; }
+/* The comparison canvas has its own lighting, independent of the controls. */
+.ruler-designer[data-ruler-theme="dark"] .settings-ruler-sample { color-scheme: dark; }
+.ruler-designer[data-ruler-theme="light"] .settings-ruler-sample { color-scheme: light; }
 .ruler-views .visual-playback { border: 0; padding-top: 0; }
 .ruler-slider {
   display: grid;
@@ -77,8 +80,10 @@
 .ruler-designer :is([data-ruler-page="sizes"], [data-ruler-page="window"]) .ruler-slider + .ruler-slider { margin-top: 0; }
 .ruler-slider input { width: 100%; min-width: 0; accent-color: var(--color-accent); }
 .ruler-slider output { text-align: end; font-variant-numeric: tabular-nums; }
-.ruler-tone {
+.ruler-designer .ruler-tone {
   display: inline-block;
+  flex: none;
+  padding: 0;
   width: 8px;
   height: 8px;
   margin-inline-end: var(--spacing-related);

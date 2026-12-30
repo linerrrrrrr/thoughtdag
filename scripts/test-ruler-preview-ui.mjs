@@ -102,6 +102,19 @@ await withInteractionApp(async (page, settle) => {
     await ruler.waitFor();
     await settle();
   };
+  // Keep both highlights clear of adjacent headings so their individual
+  // dimensions, colors and pointer targets can be measured at every preset.
+  await page.evaluate(async () => {
+    const { makeWetlands } = await window.__importLive('/src/lib/visual-scene.ts');
+    const { set } = await window.__importLive('/src/lib/disk-storage.ts');
+    const { nodes } = await makeWetlands({ pdf: '' });
+    const chat = nodes.find(n => n.id === 'chat');
+    chat.width = 340;
+    chat.height = 420;
+    // Avoid zooming a single card to fill the window after a reload.
+    const center = { x: chat.position.x + chat.width / 2, y: chat.position.y + chat.height / 2, zoom: 1 };
+    await set('thoughtdag:visual-scene:v1', { graph: { nodes: [chat], edges: [] }, center });
+  });
   await openSettingsSection(page, 'nodes');
   await settings.locator('[data-ruler-appearance]').waitFor();
   await assertPresets(settings);
@@ -173,7 +186,8 @@ await withInteractionApp(async (page, settle) => {
         const rect = el.getBoundingClientRect();
         return rect.top + rect.height / 2;
       };
-      const fraction = pane.scrollTop / (pane.scrollHeight - pane.clientHeight);
+      // Zoom can leave fractional scrollTop just beyond the integer layout range.
+      const fraction = Math.min(1, Math.max(0, pane.scrollTop / (pane.scrollHeight - pane.clientHeight)));
       const [top, bottom] = fill ? full : content;
       // Filled marks retain half of their 14-unit hit target at either end.
       const pad = fill ? 7 * window.__rf.getZoom() : 0;
@@ -529,7 +543,10 @@ await withInteractionApp(async (page, settle) => {
     strokes.push(stroke);
   }
   assert.notEqual(strokes[0], strokes[1], 'Band and ink have distinct colors');
-  const bandPaint = () => band.evaluate(el => getComputedStyle(el).backgroundImage);
+  const bandPaint = () => band.evaluate(el => {
+    const style = getComputedStyle(el);
+    return style.backgroundImage + ' ' + style.maskImage;
+  });
   const marks = ruler.locator('[data-ruler-main]');
   const inkPaint = () => marks.evaluateAll(els => els.map(el => {
     const number = el.querySelector('.ruler-number');
@@ -563,7 +580,7 @@ await withInteractionApp(async (page, settle) => {
   };
   await scroll(.48);
   const bandTop = await drag('band', 'bandTop', 32, bandPaint);
-  // A mark on a solid plateau stays white. Sample a shoulder to test the transition.
+  // A mark on the plateau keeps its full contrast. Sample a shoulder to test the transition.
   const onShoulder = () => marks.evaluateAll(els => els.some(el =>
     ['--reading-ink', '--reading-digits'].some(name => el.style.getPropertyValue(name).includes('color-mix'))));
   for (let i = 1; i < 80 && !await onShoulder(); i++) await scroll(i / 80);
@@ -694,10 +711,54 @@ await withInteractionApp(async (page, settle) => {
   assert.equal(await gapSlider.inputValue(), '8');
   assert.ok(Math.abs((await horizontalOffsets()).gap - 8) < .1, 'Restored span keeps the chosen gap');
   await focusRuler();
-  await card.locator('.visual-bar button:first-of-type').click();
   await click('[data-ruler-method="complement"] + span');
   await node.locator('[data-ruler-reading="complement"]').waitFor();
   await page.waitForTimeout(350);
+  const chapter = ruler.locator('[data-ruler-number="02"]');
+  await scroll(await chapter.evaluate(el => parseFloat(el.style.top) / 100));
+  const beforeColors = await position();
+  const swatch = curves.locator('.ruler-curves-swatch');
+  const sample = strip.locator('[data-ruler-sample="single-gradient"]');
+  const assertPalette = async (labels, chips, inks) => {
+    assert.deepEqual(await reading.locator('[data-ruler-tone] + span').allTextContents(), labels);
+    const tones = reading.locator('.ruler-tone');
+    assert.deepEqual(await tones.evaluateAll(els => els.map(el => getComputedStyle(el).backgroundColor)), chips);
+    assert.ok(await tones.evaluateAll(els => els.every(el => el.offsetWidth === 8 && el.offsetHeight === 8)),
+      'Swatches keep their circular shape in the segmented control');
+    assert.equal(await sample.locator('[data-ruler-sample-edge]').evaluate(el => getComputedStyle(el).fill), chips[0]);
+    assert.equal(await sample.locator('g > g:not([mask])').nth(1).evaluate(el => getComputedStyle(el).fill), inks[0]);
+    for (const tone of [1, 2, 0]) {
+      await click(`[data-ruler-tone="${tone}"] + span`);
+      await settle();
+      assert.ok((await bandPaint()).includes(chips[tone]));
+      assert.ok(await swatch.locator('.ruler-curves-fill').evaluate((el, edge) => {
+        const style = getComputedStyle(el);
+        return style.backgroundImage.includes(edge) && style.backgroundImage.includes(' 2px') && style.maskImage.includes('linear-gradient');
+      }, chips[tone]), 'The reading preview shows the selected two-pixel edge and fade');
+      assert.ok(await band.evaluate(el => {
+        const style = getComputedStyle(el);
+        const scale = Number(style.getPropertyValue('--ruler-drawing-scale'));
+        return style.maskImage.includes('linear-gradient') && Math.abs(parseFloat(style.left) + 3 * scale) < .01;
+      }), 'Fade and edge stay in the gutter');
+      assert.equal(await swatch.locator('span').nth(6).evaluate(el => getComputedStyle(el).color), inks[tone]);
+      assert.equal(await chapter.evaluate(el => getComputedStyle(el).color), inks[tone]);
+      assert.deepEqual(await position(), beforeColors);
+    }
+  };
+  await assertPalette(['晴蓝', '青瓷', '青灰'],
+    ['rgb(50, 120, 201)', 'rgb(20, 127, 118)', 'rgb(92, 113, 137)'],
+    ['rgb(18, 62, 118)', 'rgb(16, 78, 72)', 'rgb(35, 57, 79)']);
+  // Switch only the preview. The surrounding settings page remains light.
+  await card.locator('.visual-bar button:first-of-type').click();
+  await card.locator('[data-ruler-theme="dark"]').waitFor();
+  await settle();
+  await assertPalette(['冰蓝', '雾紫', '雾银'],
+    ['rgb(126, 197, 255)', 'rgb(194, 178, 255)', 'rgb(193, 196, 199)'], Array(3).fill('rgb(236, 237, 255)'));
+  await click('[data-ruler-method="slant"] + span');
+  await settle();
+  assert.match(await chapter.locator('.ruler-number').evaluate(el => getComputedStyle(el).backgroundImage), /rgb\(236, 237, 255\) 100%/);
+  await click('[data-ruler-method="complement"] + span');
+  await settle();
   await shot('adjust');
   await page.setViewportSize({ width: 930, height: 690 });
   await focusRuler();
@@ -742,6 +803,7 @@ await withInteractionApp(async (page, settle) => {
   await close(true);
   assert.equal((await saved()).saved, undefined);
   const lastSaved = await saved();
+  await page.setViewportSize(desktop);
   await page.evaluate(() => { location.hash = 'settings/nodes/ruler/number'; });
   await card.locator('[data-visual-apply]:enabled').waitFor({ timeout: 30000 });
   const highlights = ruler.locator('[data-ruler-kind="highlight"]');
@@ -780,6 +842,26 @@ await withInteractionApp(async (page, settle) => {
   assert.equal(await highlights.count(), 2);
   await highlights.first().click();
   await ruler.locator('[data-ruler-kind="highlight"][aria-current="true"]').waitFor();
+  if (await card.locator('[data-ruler-theme="light"]').count()) await card.locator('.visual-bar button:first-of-type').click();
+  await click('[data-ruler-layer="reading"]');
+  await click('[data-ruler-tone="2"] + span');
+  await click('[data-ruler-method="slant"] + span');
+  const dot = ruler.locator('[data-ruler-kind="highlight"]:not([data-ruler-linked])').first();
+  await scroll(await dot.evaluate(el => parseFloat(el.style.top) / 100));
+  const dotPaint = () => dot.evaluate(el => getComputedStyle(el).backgroundImage);
+  assert.match(await dotPaint(), /radial-gradient\(.*rgb\(236, 237, 255\)/);
+  await card.locator('.visual-bar button:first-of-type').click();
+  await card.locator('[data-ruler-theme="light"]').waitFor();
+  await settle();
+  assert.match(await dotPaint(), /radial-gradient\(.*rgb\(35, 57, 79\)/);
+  await click('[data-ruler-lanes="separate"] + span');
+  await settle();
+  assert.equal(await dot.getAttribute('data-ruler-main'), null);
+  assert.doesNotMatch(await dotPaint(), /rgb\(35, 57, 79\)/);
+  await card.locator('.visual-bar button:first-of-type').click();
+  await card.locator('[data-ruler-theme="dark"]').waitFor();
+  await settle();
+  assert.doesNotMatch(await dotPaint(), /rgb\(236, 237, 255\)/);
   await close(false);
   assert.deepEqual(await saved(), lastSaved, 'Opening a preset directly must not apply it');
   await open('[data-ruler-customize]');

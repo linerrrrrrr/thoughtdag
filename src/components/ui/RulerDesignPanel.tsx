@@ -3,7 +3,7 @@ import { BookOpen, Columns2, Ruler, Scaling, type LucideIcon } from 'lucide-reac
 import { useT } from '../../i18n';
 import { RULER_LINE_STEPS, rulerCurveDefaults, rulerDesign, rulerNumberWidth, rulerPlan, rulerSizeLimits, type RulerSizeKey, withRulerDesign, type RulerAppearance, type RulerDesign } from '../../lib/ruler-design';
 import type { VisualSettings } from '../../lib/visual-settings';
-import { bandTones } from '../../lib/ruler-gradient';
+import { bandColor } from '../../lib/ruler-gradient';
 import { NodeDetailChoices, RulerPresetChoices } from '../CanvasPreferences';
 import CanvasLayoutChoices from '../CanvasLayoutChoices';
 import CanvasSettingSwitch from '../CanvasSettingSwitch';
@@ -114,9 +114,9 @@ export function RulerDesignPanel({ value, onChange, detail, setDetail, dark }: {
           <RulerSlider label={t('overviewRuler.tail')} min={0} max={70} value={d.tail} unit="%" divisor={10} onChange={tail => patch({ tail })} />
           <RulerSlider label={t('overviewRuler.power')} min={25} max={100} value={d.power} unit="%" onChange={power => patch({ power })} />
           <CanvasLayoutChoices label={t('overviewRuler.tone')} value={String(d.tone)} optionMarker="data-ruler-tone"
-            choices={(['blue', 'teal', 'violet'] as const).map((key, i) => ({
+            choices={(dark ? ['iceBlue', 'mistViolet', 'mistSilver'] as const : ['skyBlue', 'celadon', 'blueGray'] as const).map((key, i) => ({
               value: String(i), label: t(`overviewRuler.${key}`),
-              preview: <span aria-hidden="true" className="ruler-tone" style={{ backgroundColor: 'rgb(' + bandTones[i].join(' ') + ')' }} />,
+              preview: <span aria-hidden="true" className="ruler-tone" style={{ backgroundColor: bandColor(i, dark) }} />,
             }))}
             onChange={v => patch({ tone: Number(v) })} />
           <CanvasLayoutChoices label={t('overviewRuler.method')} value={d.method} optionMarker="data-ruler-method"
@@ -145,7 +145,7 @@ export function RulerDesignPanel({ value, onChange, detail, setDetail, dark }: {
           onChange={() => patch({ lines: !d.lines })} />
       </> },
   ];
-  return <section className="ruler-designer" data-ruler-designer>
+  return <section className="ruler-designer" data-ruler-designer data-ruler-theme={dark ? 'dark' : 'light'}>
     <NodeDetailChoices detail={detail} setDetail={setDetail} />
     <RulerPresetChoices preview ruler={value} onRuler={onChange} />
     <RulerViews label={t('visual.parameters')} views={views} />

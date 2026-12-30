@@ -3,8 +3,10 @@ import { useProjects } from '../store/projects';
 import type { HighlightPrompt } from '../types';
 import { highlightPromptFor, readHighlightPrompt } from './highlight-prompt';
 import { isHighlightPromptText, samePrompt } from './highlight-prompt-text';
-import { hasHighlightInput, inputGraph } from './node-input-sources';
-import { linkedHighlight } from './overview-ruler';
+import { hasHighlightInput, inputGraph, referencedHeading } from './node-input-sources';
+import { linkedHighlight, rulerDisplay } from './overview-ruler';
+import { chapterReferenceHandle } from './graph';
+import { passageNumbers } from './ruler-branches';
 import { useUiStore } from './ui-store';
 
 /** Resolve the same ordered set of branch fields for display and submission. */
@@ -13,9 +15,12 @@ export function questionBranches(graph: ReturnType<typeof inputGraph>, nodeId: s
   if (!target || target.archived) return [];
   return (graph.incoming.get(nodeId) ?? []).flatMap(edge => {
     const source = graph.byId.get(edge.source);
-    const mark = source && linkedHighlight(source.data, edge);
-    if (!mark || (mark.attachmentId && (edge.data?.isCrossLink || target.excludedAttachmentIds?.includes(mark.attachmentId)))) return [];
-    return [{ edge, mark, target, draftKey: JSON.stringify(['branch-prompt', projectId, edge.id, mark.id]) }];
+    if (!source || source.data.archived) return [];
+    const handle = chapterReferenceHandle(edge);
+    const mark = handle ? referencedHeading(source, handle) : linkedHighlight(source.data, edge);
+    if (!mark || (mark.attachmentId && ((!handle && edge.data?.isCrossLink) || target.excludedAttachmentIds?.includes(mark.attachmentId)))) return [];
+    const number = passageNumbers(rulerDisplay(source.data).visible).get(mark.id);
+    return [{ edge, mark, number, target, draftKey: JSON.stringify(['branch-prompt', projectId, edge.id, mark.id]) }];
   });
 }
 
@@ -48,8 +53,9 @@ export function finishBranchDrafts(nodeId: string, action: 'submit' | 'save', ed
       prompts.set(edge.id, draft);
     }
     if (action === 'submit') {
-      const next = (draft ?? edge.data?.highlightPrompt) || readHighlightPrompt();
-      if (!samePrompt(next, highlightPromptFor(target, edge))) changed = true;
+      const chapter = chapterReferenceHandle(edge);
+      const next = (draft ?? edge.data?.highlightPrompt) || (chapter ? { before: '', after: '' } : readHighlightPrompt());
+      if (!samePrompt(next, chapter ? edge.data?.highlightPrompt || { before: '', after: '' } : highlightPromptFor(target, edge))) changed = true;
     }
   }
   if (prompts.size) {

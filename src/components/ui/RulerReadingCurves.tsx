@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useT } from '../../i18n';
 import { curveLimits, type RulerCurveKey, type RulerDesign } from '../../lib/ruler-design';
-import { cutDepth, readingCut, readingInk, readingLightness, referenceReadingBand } from '../../lib/ruler-gradient';
+import { bandPaint, coveredInk, inkProgress, readingInk, referenceReadingBand } from '../../lib/ruler-gradient';
 import './RulerReadingCurves.css';
 
 const keys: RulerCurveKey[] = ['bandTop', 'bandBottom', 'inkStart', 'inkEnd'];
@@ -16,10 +16,9 @@ function plot(value: (x: number) => number) {
 function profile(d: RulerDesign, dark: boolean) {
   const band = referenceReadingBand(d);
   const slant = d.method === 'slant';
-  const strength = (x: number) => band.gain * band.depth(x);
-  const light = (x: number) => slant ? readingCut(d, band.depth(x), band.gain, band.crossing, dark)
-    : readingLightness(d, band.depth(x), band.maxWhite, dark);
-  const level = (x: number) => slant ? cutDepth(band.depth(x), band.gain, band.crossing, dark) : band.depth(x);
+  const colors = dark ? band.dark : band.light;
+  const strength = (x: number) => colors.strength * band.depth(x);
+  const ink = (x: number) => inkProgress(d, band.depth(x));
   const core = d.maxLength / band.length;
   const inset = (1 - core) / 2;
 
@@ -30,7 +29,7 @@ function profile(d: RulerDesign, dark: boolean) {
     let lo = 0, hi = .5;
     for (let i = 0; i < 18; i++) {
       const x = (lo + hi) / 2;
-      if (level(side(x)) < v) lo = x;
+      if (band.depth(side(x)) < v) lo = x;
       else hi = x;
     }
     return side((lo + hi) / 2);
@@ -38,13 +37,13 @@ function profile(d: RulerDesign, dark: boolean) {
 
   function fromX(key: RulerCurveKey, x: number) {
     if (key === 'bandTop' || key === 'bandBottom') return (x - inset) / core * 100;
-    return level(key === 'inkStart' ? clamp(x, 0, .5) : clamp(x, .5, 1)) * 100;
+    return band.depth(key === 'inkStart' ? clamp(x, 0, .5) : clamp(x, .5, 1)) * 100;
   }
 
   function tick(x: number) {
-    if (!slant) return { color: readingInk(d, band.depth(x), band.maxWhite, false, dark) || 'var(--ruler-base-ink)' };
-    const cut = percent(light(x));
-    return { backgroundImage: 'linear-gradient(' + (x < .5 ? '249' : '69') + 'deg, white ' + cut +
+    if (!slant) return { color: readingInk(d, band.depth(x), dark) || 'var(--ruler-base-ink)' };
+    const cut = percent(ink(x));
+    return { backgroundImage: 'linear-gradient(' + (x < .5 ? '249' : '69') + 'deg, ' + coveredInk(d, dark) + ' ' + cut +
       ', var(--ruler-base-ink) ' + cut + ')', color: 'transparent' };
   }
 
@@ -54,7 +53,7 @@ function profile(d: RulerDesign, dark: boolean) {
     const x = position(key);
     const isBand = key === 'bandTop' || key === 'bandBottom';
     const left = key === 'bandTop' || key === 'inkStart';
-    const y = isBand ? strength(x) : light(x);
+    const y = isBand ? strength(x) : ink(x);
     const pin = left ? clamp(x, .025, .472) : clamp(x, .528, .975);
     return { key, isBand, x, y, pin, left };
   });
@@ -64,8 +63,9 @@ function profile(d: RulerDesign, dark: boolean) {
     if (Math.abs(blue.pin - mark.pin) < gap) mark.pin = blue.pin + (mark.left ? -gap : gap);
   }
 
-  const paint = (dark ? band.dark : band.light).replace('180deg', '90deg').replace('159deg', '69deg');
-  return { strength, light, handles, fromX, paint, tick };
+  const across = (gradient: string) => gradient.replace('180deg', '90deg').replace('159deg', '69deg');
+  const paint = { backgroundImage: bandPaint(colors, 2, true), maskImage: across(band.mask) };
+  return { strength, ink, handles, fromX, paint, tick };
 }
 
 export function RulerReadingCurves({ design: d, dark, onChange }: {
@@ -77,12 +77,13 @@ export function RulerReadingCurves({ design: d, dark, onChange }: {
   const [moving, setMoving] = useState<RulerCurveKey>();
   const chart = profile(d, dark);
   const label = moving ?? active;
+  const curveLabel = (key: RulerCurveKey) => t(`overviewRuler.${key}`);
   const band = plot(chart.strength);
   return <div className="ruler-curves text-meta" data-ruler-curves>
     <div className="ruler-curves-legend">
       <span data-series="band">{t('overviewRuler.curveBand')}</span>
       <span data-series="ink">{t('overviewRuler.method')}</span>
-      <span className="text-ink-muted">{label ? t(`overviewRuler.${label}`) + ' ' + d[label] + '%' : t('overviewRuler.curveHint')}</span>
+      <span className="text-ink-muted">{label ? curveLabel(label) + ' ' + d[label] + '%' : t('overviewRuler.curveHint')}</span>
     </div>
     <div className="ruler-curves-grid">
       <div className="ruler-curves-y text-ink-muted" aria-hidden="true"><span>100%</span><span>50%</span><span>0</span></div>
@@ -92,7 +93,7 @@ export function RulerReadingCurves({ design: d, dark, onChange }: {
           <path d="M0 50H240M120 0V100" stroke="var(--color-divider)" strokeDasharray="3 4" />
           <path d={band + 'L240 100H0Z'} data-series="band" fill="currentColor" fillOpacity=".07" />
           <path d={band} data-series="band" data-ruler-function="band" />
-          <path d={plot(chart.light)} data-series="ink" data-ruler-function="ink" />
+          <path d={plot(chart.ink)} data-series="ink" data-ruler-function="ink" />
           {chart.handles.map(({ key, x, pin, y, isBand }) => x !== pin &&
             <line key={key} x1={240 * x} x2={240 * pin} y1={100 * (1 - y)} y2={100 * (1 - y)}
               stroke="currentColor" data-series={isBand ? 'band' : 'ink'} vectorEffect="non-scaling-stroke" />)}
@@ -106,7 +107,7 @@ export function RulerReadingCurves({ design: d, dark, onChange }: {
           return <div key={key} data-curve-handle={key} data-series={isBand ? 'band' : 'ink'}
             data-cursor={moving === key ? 'dragging' : 'resize-width'}
             style={{ left: percent(pin), top: percent(1 - y) }} role="slider" tabIndex={0}
-            aria-label={t(`overviewRuler.${key}`)} aria-valuemin={min} aria-valuemax={max}
+            aria-label={curveLabel(key)} aria-valuemin={min} aria-valuemax={max}
             aria-valuenow={d[key]} aria-valuetext={d[key] + '%'}
             onFocus={() => setActive(key)} onBlur={() => setActive(undefined)}
             onPointerEnter={() => setActive(key)}
@@ -140,7 +141,8 @@ export function RulerReadingCurves({ design: d, dark, onChange }: {
         })}
       </div>
       <div className="ruler-curves-swatch" data-dark={dark || undefined} data-solid={d.solid || undefined}
-        aria-hidden="true" style={{ backgroundImage: chart.paint }}>
+        aria-hidden="true">
+        <div className="ruler-curves-fill" style={chart.paint} />
         {Array.from({ length: 13 }, (_, i) => <span key={i} style={chart.tick((i + .5) / 13)}>
           {i === 1 ? '03' : i === 6 ? '04' : i === 11 ? '05' : null}
         </span>)}
