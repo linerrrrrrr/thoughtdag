@@ -45,15 +45,19 @@ export function askSide(owner: string, selection?: SideSelection, nested?: { sou
   else showSide(owner, id, selection ? 'passage' : 'dock', true);
 }
 
-export function toggleSide(owner: string, reading = false) {
-  const { view, last } = useSideView.getState();
-  if (view?.owner === owner && view.mode === 'dock' && (reading || !view.reading)) return closeSide();
+// The same control folds one layer at a time, even when a PDF shares the rail.
+export function sideFold(view: SideView) {
+  if (view.mode === 'rail') return { label: 'sideChat.hideRail', run: closeSide } as const;
+  return { label: view.reading ? 'sideChat.foldPanels' : 'sideChat.hide', run: () => minimizeSide(view.owner) } as const;
+}
+
+export function resumeSide(owner: string, reading = false) {
+  const { last } = useSideView.getState();
   const items = sideList(owner);
   const target = items.find(item => item.id === last.get(owner)) ?? items.at(-1);
   if (target) showSide(owner, target.id);
   else if (!reading) askSide(owner);
   // An empty PDF rail still has a reading panel. Opening it must not create a chat.
-  else if (view?.owner === owner && view.mode === 'rail') closeSide();
   else minimizeSide(owner);
 }
 

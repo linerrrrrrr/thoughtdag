@@ -15,30 +15,21 @@
   --rule: var(--color-divider);
   --active: var(--panel-selection-ink);
   --purple: var(--color-accent);
-  --chart-fill: color-mix(in srgb, var(--color-accent) 81%, var(--color-card));
+  --chart-fill: color-mix(in srgb, var(--purple) 64%, var(--color-card));
 }
 .rc-card .rc-body {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
+  overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-width: thin;
+  container: reading-body / size;
   overscroll-behavior: contain;
   min-height: 0;
-  scrollbar-width: thin;
-  scroll-padding: 6px;
 }
 .rc-body > * {
   flex: none;
-}
-.rc-body .rc-graph {
-  flex: 1 0 212px;
-}
-.rc-grid {
-  display: flex;
-  flex-direction: column;
-}
-.rc-grid .rc-plot {
-  flex: 1 0 112px;
 }
 .rc-card button:focus-visible {
   outline: 2px solid var(--color-accent);
@@ -58,141 +49,65 @@
   color: var(--active);
   font-weight: 500;
 }
-.rc-card button[aria-expanded='true'] .drop,
 .rc-card button[aria-expanded='true'].legend svg {
   transform: rotate(180deg);
 }
-.rc-card button svg,
-.rc-metric-label svg {
+.rc-card button svg {
   flex: none;
   stroke-width: 1.75;
 }
-.rc-card .rc-dates {
-  padding: var(--pad) var(--pad) var(--row);
-}
-.rc-card .date-root,
-.rc-card .date-switch,
-.rc-card .quick-days,
 .rc-card .legend,
 .rc-card .reverse {
   display: flex;
   align-items: center;
 }
-.rc-card .date-root {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--gap);
-}
-.rc-card .date-switch,
-.rc-card .legend {
-  height: var(--spacing-control-size);
-  color: var(--ink);
-  background: var(--color-field);
-  gap: var(--gap);
-  padding-inline: 10px var(--gap);
-}
-.rc-card .date-switch {
-  min-width: 176px;
-  justify-content: space-between;
-}
-.rc-card .date-switch svg,
 .rc-card .legend svg {
   color: var(--muted);
 }
-.rc-card .quick-days {
-  gap: var(--spacing-control-gap);
-}
-.rc-card .quick-days button {
-  height: var(--spacing-control-size);
-  padding-inline: 10px;
-}
-.rc-card .rc-metrics {
-  display: grid;
-  grid-template-columns: 1.28fr 1fr 0.89fr;
-  margin-inline: var(--pad);
-  gap: var(--gap);
-  border-bottom: 1px solid var(--rule);
-}
-.rc-card .rc-metrics > * {
-  position: relative;
+.rc-heading {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: flex-start;
-  padding: 10px var(--row) 14px;
-  gap: 5px;
-  min-height: 84px;
-  min-width: 0;
-  white-space: nowrap;
-}
-.rc-card .rc-metrics button[aria-pressed='true'] {
-  background: transparent;
-  color: var(--active);
-}
-.rc-card .rc-metrics button[aria-pressed='true']:hover {
-  background-color: color-mix(in srgb, var(--purple) 6%, transparent);
-}
-.rc-card .rc-metrics button[aria-pressed='true']::after {
-  content: '';
-  height: 3px;
-  position: absolute;
-  bottom: -1px;
-  inset-inline: 0;
-  border-radius: 2px;
-  background: var(--purple);
-}
-.rc-metric-label {
-  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  color: var(--muted);
+  justify-content: space-between;
+  gap: var(--gap);
+  padding: var(--gap) var(--pad) 0;
 }
-.rc-card button[aria-pressed='true'] .rc-metric-label,
-.rc-card button[aria-pressed='true'] .rc-value b {
-  color: var(--active);
-}
-.rc-value {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
-  color: var(--muted);
-  font-weight: 400;
-  line-height: var(--text-control--line-height);
-}
-.rc-value b {
-  font-size: var(--text-page);
-  line-height: var(--text-page--line-height);
-  font-weight: 600;
+.rc-heading strong {
   color: var(--ink);
-  letter-spacing: -0.015em;
+  font-weight: 600;
 }
-.rc-card .rc-days {
-  padding-inline-start: 20px;
+.rc-switch {
+  display: flex;
+  border-radius: var(--radius-control);
+  padding: 3px;
+  background: var(--color-field);
 }
-.rc-days::before {
-  content: '';
-  position: absolute;
-  inset-inline-start: 0;
-  inset-block: 20px;
-  background: var(--rule);
-  width: 1px;
+.rc-switch button {
+  min-height: calc(var(--spacing-control-size) - 6px);
+  padding-inline: var(--row);
+  border-radius: calc(var(--radius-control) - 2px);
+}
+.rc-card .rc-switch [aria-pressed='true'] {
+  background: var(--color-card);
+  color: var(--color-accent-strong);
+  box-shadow: var(--shadow-sm);
 }
 .rc-graph {
-  --axis: 30px;
   display: grid;
-  grid-template-columns: 51px minmax(0, 1fr);
-  gap: 15px;
+  flex: 1 1 0;
+  min-height: 0;
+  grid-template-columns: 43px minmax(0, 1fr);
+  gap: var(--gap);
   position: relative;
-  padding: 28px 26px 18px 10px;
+  padding-inline: 2px var(--pad);
   isolation: isolate;
 }
 .rc-scale,
 .rc-plot {
   position: relative;
-  min-height: 112px;
+  min-height: 0;
 }
 .rc-scale {
-  margin-bottom: calc(var(--axis) + 24px);
+  margin-bottom: 24px;
 }
 .rc-scale span {
   position: absolute;
@@ -203,24 +118,14 @@
   line-height: var(--text-meta--line-height);
 }
 .rc-grid {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   position: relative;
   min-width: 0;
-  touch-action: none;
-  outline-offset: 5px;
 }
-.rc-card .rc-grid[data-pointer]:focus,
-.rc-card .rc-grid[data-pointer] button[data-grip]:focus {
-  outline: none;
-}
-.rc-card .rc-grid:not([data-pointer]):focus-visible {
-  border-radius: var(--radius-control);
-  outline-offset: 8px;
-}
-.rc-grid[data-selecting] {
-  user-select: none;
-}
-.rc-grid :where(.rc-plot, .rc-ticks) {
-  pointer-events: none;
+.rc-grid .rc-plot {
+  flex: 1 1 0;
 }
 .rc-gridline {
   position: absolute;
@@ -231,121 +136,23 @@
 .rc-gridline:nth-child(4) {
   border-bottom-style: solid;
 }
-.rc-bin,
-.rc-selection {
+.rc-bin {
   position: absolute;
   inset-block: 0;
-}
-.rc-selection {
-  background: color-mix(in srgb, var(--purple) 7%, transparent);
-  box-shadow:
-    inset 1px 0 0 var(--panel-selection),
-    inset -1px 0 0 var(--panel-selection);
-}
-.rc-bin {
   display: flex;
   align-items: flex-end;
   justify-content: center;
 }
-.rc-bin[data-hovered] {
-  background: var(--panel-selection);
-}
 .rc-bar {
   display: block;
   background: var(--chart-fill);
-  width: 68%;
+  width: 69%;
   max-height: 100%;
   min-height: 2px;
   border-radius: 2px 2px 0 0;
 }
-.rc-bin[data-outside] .rc-bar {
-  background: color-mix(in srgb, var(--muted) 27%, var(--color-card));
-}
-.rc-bin[data-hovered] .rc-bar {
-  background: var(--active);
-}
-.rc-bubble {
-  position: absolute;
-  top: -9px;
-  transform: translate(-50%, -100%);
-  display: grid;
-  justify-items: center;
-  gap: 1px;
-  background: var(--color-card);
-  color: var(--muted);
-  min-width: 130px;
-  white-space: nowrap;
-  box-shadow: var(--shadow-lg);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-content);
-  padding: 6px 10px;
-}
-.rc-bubble strong {
-  color: var(--ink);
-  font-weight: 600;
-}
-.rc-axis {
-  height: var(--axis);
-  position: relative;
-  margin-top: 6px;
-}
-.rc-track {
-  position: absolute;
-  inset-inline: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  height: 5px;
-  background: var(--color-divider);
-  border-radius: 3px;
-}
-.rc-track > span {
-  position: absolute;
-  inset-block: 0;
-  background: color-mix(in srgb, var(--purple) 64%, var(--color-card));
-  border-radius: inherit;
-}
-.rc-track > span:before {
-  content: '';
-  position: absolute;
-  inset: -8px 0;
-}
-.rc-card button[data-grip] {
-  position: absolute;
-  top: 50%;
-  transform: translate(-70%, -50%);
-  width: 21px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  touch-action: none;
-}
-.rc-card button[data-grip='end'] {
-  transform: translate(-30%, -50%);
-}
-.rc-card button[data-grip] i {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 12px;
-  height: 20px;
-  background: var(--color-card);
-  border: 1.5px solid var(--purple);
-  border-radius: 4px;
-}
-.rc-card button[data-grip] i:before {
-  content: '';
-  width: 3px;
-  height: 8px;
-  border-inline: 1px solid var(--purple);
-}
-.rc-card button[data-grip]:enabled:hover {
-  background: transparent;
-}
-.rc-card button[data-grip]:is(:focus-visible, :hover) i {
-  background: var(--panel-selection);
-}
 .rc-ticks {
+  margin-top: 6px;
   height: 18px;
   position: relative;
   color: var(--muted);
@@ -356,53 +163,45 @@
   transform: translateX(-50%);
   white-space: nowrap;
 }
-.rc-ticks span:first-child {
-  transform: translateX(-20%);
-}
-.rc-ticks span:last-child {
-  transform: translateX(-80%);
-}
 .rc-style {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--gap);
-  padding: var(--row) var(--pad) 14px;
-  border-top: 1px solid var(--rule);
+  margin-inline: var(--pad);
+  padding-block: var(--pad) var(--row);
+  border-bottom: 1px solid var(--rule);
 }
 .rc-colors,
 .rc-card .opacity {
   display: flex;
   align-items: center;
-  gap: var(--row);
+  gap: var(--gap);
   min-height: var(--spacing-control-size);
 }
+.rc-card .opacity,
+.rc-colors .color-root {
+  flex: 1;
+  min-width: 0;
+}
 .rc-label {
-  flex: 0 0 84px;
   color: var(--ink);
   white-space: nowrap;
 }
 .rc-card .legend {
-  min-width: 106px;
-  justify-content: space-between;
-}
-.rc-key {
-  display: flex;
-  align-items: center;
+  width: 100%;
+  height: var(--spacing-control-size);
   gap: var(--gap);
-  flex: auto;
-  white-space: nowrap;
-  color: var(--muted);
 }
-.rc-key .spectrum,
-.rc-caption i {
+.rc-card .spectrum {
   display: block;
   flex: 1;
   height: 12px;
   border-radius: 3px;
   box-shadow: inset 0 0 0 1px rgb(23 30 43 / 0.08);
 }
-.rc-card .reverse {
-  justify-content: center;
+.rc-card .rc-colors :is(.reverse, [data-switch-map]) {
+  display: grid;
+  place-items: center;
   flex: none;
   width: var(--spacing-control-size);
   height: var(--spacing-control-size);
@@ -419,10 +218,6 @@
   min-width: 40px;
   text-align: right;
 }
-.canvas-popup.date-pop .day-modes {
-  margin-top: 0;
-}
-.canvas-popup.date-pop .day-modes button[aria-pressed='true'],
 .canvas-popup.colors-pop .choices button[aria-pressed='true'] {
   background: var(--panel-selection);
   color: var(--panel-selection-ink);
@@ -430,98 +225,501 @@
 .canvas-popup.colors-pop .choices button {
   height: 36px;
 }
-@container read-card (max-width:500px) {
-  .rc-card .rc-metrics > * {
-    padding-inline: 6px;
-  }
-  .rc-card .quick-days button {
-    padding-inline: 7px;
-  }
-  .rc-card .rc-days {
-    padding-inline-start: 10px;
-  }
-  .rc-card .rc-colors,
-  .rc-card .opacity {
-    gap: 8px;
-  }
-  .rc-card .rc-label {
-    flex-basis: 75px;
-  }
-  .rc-card .legend {
-    min-width: 94px;
-  }
-}
-@container read-card (max-width:457px) {
-  .rc-card .date-root {
-    justify-content: center;
-  }
-  .rc-card .date-switch,
-  .rc-card .quick-days {
-    width: 100%;
-  }
-  .rc-card .quick-days button {
-    flex: 1;
-  }
-  .rc-card .rc-metric-label svg {
-    display: none;
-  }
-  .rc-card .rc-value b {
-    font-size: var(--text-section);
-  }
-  .rc-card .rc-metrics {
-    gap: 0;
-    grid-template-columns: 1.4fr 1fr 0.82fr;
-  }
-  .rc-card .rc-colors {
-    display: grid;
-    grid-template-columns: 75px minmax(0, 1fr) auto;
-  }
-  .rc-card .legend {
-    width: 100%;
-    min-width: 0;
-    padding-inline: 6px;
-    gap: 4px;
-  }
-  .rc-card .legend > span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .rc-card .rc-key {
-    grid-column: 1/-1;
-    grid-row: 2;
-  }
-  .rc-card .rc-graph {
-    grid-template-columns: 48px 1fr;
-    padding-inline: 5px 22px;
-  }
+@container read-card (max-width: 457px) {
   .rc-card .rc-ticks span:nth-child(even) {
     display: none;
   }
 }
-@container read-card (max-width:364px) {
-  .rc-card .rc-value {
-    gap: 3px;
+@container read-card (max-width: 315px) {
+  .rc-card .rc-colors,
+  .rc-card .legend {
+    gap: var(--spacing-control-gap);
   }
-  .rc-card .rc-metrics {
-    grid-template-columns: 1.4fr 1fr;
+}
+@container read-card (max-width: 265px) {
+  .rc-body {
+    --pad: var(--spacing-related);
   }
-  .rc-card .rc-metrics .rc-days {
-    flex-direction: row;
-    grid-column: 1/-1;
-    align-items: center;
-    min-height: 0;
-    gap: 12px;
-    padding: 6px;
+  .rc-switch button {
+    padding-inline: var(--gap);
   }
-  .rc-card .rc-days .rc-value b {
-    font-size: var(--text-control);
-    line-height: var(--text-control--line-height);
+}
+
+.rc-trend {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.rc-trend .rc-heading {
+  flex: none;
+  padding-top: clamp(10px, calc(10px + (100cqh - 112px) * 0.05), 12px);
+}
+.rc-calendar {
+  container: date-stream / size;
+  position: relative;
+  overflow: clip;
+  min-height: 0;
+  margin-inline: var(--pad);
+}
+.rc-calendar table {
+  position: absolute;
+  bottom: 6px;
+  inset-inline: 0;
+  display: flex;
+  flex-direction: column;
+  height: max(79px, calc(100% - 17px));
+  min-height: 0;
+  border-collapse: collapse;
+  table-layout: fixed;
+  border-spacing: 0;
+  width: 100%;
+  max-width: 294px;
+  margin-inline: auto;
+  text-align: center;
+}
+.rc-calendar :is(th, td) {
+  border: 0;
+  padding: 0;
+}
+.rc-calendar .rc-stamp {
+  text-align: left;
+  height: 24px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.rc-calendar .rc-week th {
+  height: 27px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.rc-calendar .rc-calendar-grid td {
+  height: 28px;
+  vertical-align: middle;
+}
+.rc-calendar-grid time {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 24px;
+  margin-inline: auto;
+  color: var(--muted);
+  border-radius: var(--radius-control);
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--color-field) 60%, var(--color-card));
+}
+.rc-calendar-grid [data-tone='1'] {
+  --tint: 10%;
+}
+.rc-calendar-grid [data-tone='2'] {
+  --tint: 17%;
+}
+.rc-calendar-grid [data-tone='3'] {
+  --tint: 25%;
+}
+.rc-calendar-grid [data-tone='4'] {
+  --tint: 35%;
+}
+.rc-calendar-grid [data-tone]:not([data-tone='0']) time {
+  background: color-mix(in srgb, var(--purple) var(--tint), var(--color-card));
+  color: var(--color-ink);
+  font-weight: 500;
+}
+.rc-calendar-grid [data-tone] time[aria-current='date'] {
+  background: var(--color-accent-strong);
+  color: var(--color-card);
+  font-weight: 600;
+}
+.rc-calendar-grid [data-future] time {
+  opacity: 0.43;
+}
+.rc-card .rc-tabs {
+  margin: 12px var(--pad) 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  flex: none;
+}
+.rc-card .rc-tabs button {
+  padding: 0 var(--spacing-control-gap);
+  min-width: 0;
+}
+.rc-card .rc-tabs button[aria-selected='true'] {
+  background: var(--color-card);
+  color: var(--color-accent-strong);
+  font-weight: 500;
+  box-shadow: var(--shadow-sm);
+}
+.rc-body > [role='tabpanel'] {
+  min-height: 0;
+  flex: 1 1 0;
+}
+.rc-body > [role='tabpanel'][hidden] {
+  display: none;
+}
+.rc-overview {
+  display: flex;
+  flex-direction: column;
+}
+.rc-tail .hist-sections {
+  border-top: 1px solid var(--rule);
+  padding-bottom: 2px;
+}
+.rc-counts {
+  overflow-anchor: none;
+  padding: 0 var(--pad) var(--pad);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  min-width: 0;
+}
+/* At very small heights the controls and counts share a single scroll area. */
+@container reading-body (height < 230px) {
+  .rc-body > .rc-counts[role='tabpanel'] {
+    flex: none;
+    overflow: visible;
   }
-  .rc-card .quick-days {
-    flex-wrap: wrap;
+}
+.rc-distribution {
+  padding: var(--row) 0 12px;
+  border-bottom: 1px solid var(--rule);
+}
+.rc-group-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--gap);
+  min-height: 28px;
+}
+.rc-group-heading > strong {
+  font-weight: 600;
+}
+.rc-group-heading .text-meta {
+  color: var(--muted);
+}
+.rc-count-total {
+  margin-inline-start: auto;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.rc-count-total b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.rc-proportion {
+  display: flex;
+  height: 7px;
+  border-radius: 4px;
+  overflow: hidden;
+  margin: 10px 0 8px;
+  background: var(--color-field);
+}
+.rc-distribution [data-order='0'] {
+  background: var(--purple);
+}
+.rc-distribution [data-order='1'] {
+  background: color-mix(in srgb, var(--purple) 62%, var(--color-card));
+}
+.rc-distribution [data-order='2'] {
+  background: color-mix(in srgb, var(--purple) 29%, var(--color-card));
+}
+.rc-count-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 8px minmax(0, 1fr) auto 42px;
+  min-height: 30px;
+  column-gap: var(--gap);
+  color: var(--muted);
+}
+.rc-count-row i {
+  height: 8px;
+  border-radius: 3px;
+}
+.rc-count-row > span:nth-last-child(2) {
+  color: var(--ink);
+  white-space: nowrap;
+}
+.rc-count-row > span:last-child {
+  text-align: right;
+}
+.rc-tools {
+  padding-top: var(--row);
+}
+.rc-tools .reading-actions button {
+  color: var(--color-accent-strong);
+}
+.rc-tools .reading-stack > button:not(.reading-next) {
+  min-height: var(--spacing-control-size);
+  text-align: start;
+  white-space: normal;
+}
+.rc-tools .reading-next {
+  white-space: normal;
+  text-align: start;
+}
+.rc-tools .reading-next .text-control {
+  color: var(--ink);
+}
+.rc-tools .reading-stack {
+  min-width: 0;
+}
+.rc-tools .reading-meter {
+  margin-top: -4px;
+}
+.rc-tools [data-reading-words] h3 {
+  overflow-wrap: anywhere;
+}
+@container read-card (max-width:285px) {
+  .rc-count-row {
+    grid-template-columns: 8px minmax(0, 1fr) auto 38px;
   }
-  .rc-card .quick-days button {
-    padding-inline: 3px;
+}
+.rc-layout .rc-plot button.rc-bin {
+  padding: 0;
+  border-radius: 3px 3px 0 0;
+  min-width: 0;
+  background: transparent;
+}
+.rc-layout .rc-plot button.rc-bin:is([data-hovered], [aria-pressed='true']) {
+  background: var(--panel-selection);
+}
+.rc-layout .rc-plot .rc-bin[data-today] .rc-bar {
+  background: var(--purple);
+}
+.rc-layout .rc-plot .rc-bin:is([data-hovered], [aria-pressed='true']) .rc-bar {
+  background: var(--color-accent-strong);
+}
+.rc-layout .rc-plot .rc-bin[aria-pressed='true']::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--purple);
+  box-shadow: 0 0 0 1px var(--color-card);
+}
+.rc-layout .rc-plot .rc-bin[data-hovered]:empty::after {
+  content: '';
+  height: 2px;
+  width: 70%;
+  background: var(--purple);
+}
+.rc-layout .rc-quiet {
+  pointer-events: none;
+}
+.rc-layout .rc-calendar-grid button {
+  width: 100%;
+  display: grid;
+  place-items: center;
+  height: 28px;
+  background: transparent;
+  padding: 0;
+}
+.rc-layout .rc-calendar-grid button:disabled {
+  opacity: 1;
+}
+.rc-layout .rc-calendar-grid button:is([data-hovered], :focus-visible) time {
+  box-shadow: inset 0 0 0 1.5px var(--color-accent-strong);
+  color: var(--color-accent-strong);
+  background: var(--panel-selection);
+  font-weight: 600;
+}
+.rc-layout .rc-calendar-grid button:focus-visible {
+  outline: 0;
+}
+.rc-layout .rc-calendar-grid button[aria-pressed='true'] time,
+.rc-layout .rc-calendar-grid button:is(:focus-visible, [data-hovered]) time[aria-current] {
+  color: var(--color-card);
+  background: var(--color-accent-strong);
+  box-shadow:
+    inset 0 0 0 1px var(--color-accent-strong),
+    inset 0 0 0 2px var(--color-card);
+  font-weight: 600;
+}
+.rc-layout
+  .rc-calendar-grid:has(button[aria-pressed='true'])
+  button[aria-pressed='false']:not([data-hovered])
+  time[aria-current] {
+  box-shadow: inset 0 0 0 1px var(--purple);
+  color: var(--color-accent-strong);
+  background: var(--color-card);
+}
+.rc-readout,
+.rc-when,
+.rc-pair {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.rc-readout {
+  height: 18px;
+  flex: none;
+  margin-top: 6px;
+  justify-content: space-between;
+  margin-left: calc(var(--pad) - 45px - var(--gap));
+  font-variant-numeric: tabular-nums;
+}
+.rc-when {
+  color: var(--color-accent-strong);
+}
+.rc-when strong {
+  font-weight: 600;
+}
+.rc-pair {
+  gap: var(--gap);
+  color: var(--ink);
+}
+.rc-pair b {
+  font-weight: 500;
+}
+.rc-pair i {
+  font-style: normal;
+  color: var(--muted);
+}
+.rc-readout .rc-when button[data-unpin] {
+  color: var(--color-accent-strong);
+  display: grid;
+  place-items: center;
+  height: 24px;
+  width: 24px;
+  margin-left: -5px;
+}
+.rc-when button[data-unpin] svg {
+  fill: var(--panel-selection);
+}
+
+/* The dock and chart never switch layouts when just the height changes. */
+[data-reading-slot] .hist-card .hist-head.side-chat-head {
+  height: calc(var(--side-head-height, 54px) - 1px);
+}
+.rc-layout {
+  /* Preserve the measured details first, then grow the chart and the calendar. */
+  --summary-height: min(var(--detail-height, 175px), 100%);
+  --extra-height: max(0px, 100% - var(--summary-height));
+  --plot-height: min(var(--extra-height), max(132px, round(down, var(--extra-height) / 2, 1px)));
+  display: grid;
+  flex: 1 1 0;
+  min-height: 0;
+  position: relative;
+  grid-template-rows: var(--plot-height) minmax(0, 1fr) var(--summary-height);
+  grid-template-columns: minmax(0, 1fr);
+  overflow: clip;
+}
+.rc-layout .rc-trend {
+  container: daily-trend / size;
+  overflow: clip;
+}
+.rc-layout[data-detail-only] .rc-tail .hist-sections {
+  border-color: transparent;
+}
+@container daily-trend (height < 112px) {
+  .rc-layout .rc-trend .rc-heading {
+    height: clamp(22px, 100cqh - 36px, 42px);
+    padding-top: clamp(0px, 100cqh - 68px, 10px);
+  }
+  .rc-trend .rc-ticks,
+  .rc-trend .rc-readout {
+    flex: none;
+    margin-top: clamp(0px, 100cqh - 96px, 6px);
+    height: clamp(0px, 100cqh - 78px, 18px);
+  }
+  .rc-trend .rc-scale {
+    margin-bottom: clamp(0px, 100cqh - 78px, 24px);
+  }
+}
+@container daily-trend (height < 101px) {
+  .rc-trend .rc-ticks,
+  .rc-trend .rc-readout {
+    visibility: hidden;
+  }
+}
+@container daily-trend (height < 76px) {
+  .rc-layout .rc-trend .rc-heading {
+    padding-top: clamp(0px, 100cqh - 68px, 8px);
+  }
+  .rc-trend .rc-heading .rc-switch {
+    display: none;
+  }
+}
+.rc-layout .rc-trend .rc-graph {
+  padding-block: clamp(5px, calc(5px + (100cqh - 94px) * 0.155), 15px)
+    clamp(4px, calc(4px + (100cqh - 94px) * 0.11), 11px);
+}
+@container daily-trend (max-height:145px) {
+  .rc-trend .rc-scale span:nth-child(2),
+  .rc-trend .rc-scale span:nth-child(3) {
+    visibility: hidden;
+  }
+}
+.rc-tail-clip {
+  min-height: 0;
+  overflow: clip;
+}
+.rc-tail {
+  position: relative;
+  display: flow-root;
+}
+.rc-calendar:not([aria-hidden])::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  background: var(--rule);
+}
+.rc-calendar :is(thead, tbody) {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  flex: none;
+}
+.rc-calendar thead {
+  position: relative;
+  z-index: 1;
+  background: var(--color-card);
+}
+.rc-calendar .rc-calendar-grid {
+  position: absolute;
+  inset-inline: 0;
+}
+@container date-stream (height < 90px) {
+  .rc-calendar .rc-stamp {
+    visibility: hidden;
+  }
+}
+@container date-stream (height < 63px) {
+  .rc-calendar .rc-week {
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rc-calendar-grid tr {
+    animation: reading-week-in 100ms ease-out;
+  }
+  .rc-tail [data-time-source],
+  .rc-calendar .rc-stamp,
+  .rc-calendar .rc-week {
+    transition: opacity 100ms ease-out;
+  }
+  .rc-tail [inert] {
+    opacity: 0;
+  }
+  @container date-stream (height < 90px) {
+    .rc-calendar .rc-stamp {
+      opacity: 0;
+    }
+  }
+  @container date-stream (height < 63px) {
+    .rc-calendar .rc-week {
+      opacity: 0;
+    }
+  }
+}
+@keyframes reading-week-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }

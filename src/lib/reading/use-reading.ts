@@ -11,6 +11,8 @@ import { t } from '../../i18n';
 import { toast, useUiStore } from '../ui-store';
 import { findSource, readingSource } from './sources';
 import { pointRange } from './range';
+import { observeNativeSelection } from './native-selection';
+import type { DraftReads } from './edited-text';
 
 /** This is a temporary reading tool. Only one material owns the cursor. */
 export const useReadingMode = create<{ key: string | null }>(() => ({ key: null }));
@@ -59,6 +61,15 @@ export function pdfQuotes(source: ReadingSource, pages: { page: number; text?: s
   ]);
 }
 
+export function useNativeReading(root: RefObject<HTMLElement | null>, nodeId: string, fileId: string | undefined,
+  selector: string, enabled: boolean, draft?: () => DraftReads) {
+  const project = useProjects.getState().activeId;
+  useEffect(() => {
+    if (!enabled || !root.current || isViewerMode) return;
+    return observeNativeSelection(root.current, nodeId, fileId, selector, draft?.());
+  }, [root, nodeId, fileId, selector, enabled, draft, project]);
+}
+
 /** Confine observation to the mounted reading surface. No document-wide mouse
  * listener, coordinates, raw key stream or passive page views are persisted. */
 export function useReadingGestures(root: RefObject<HTMLElement | null>, nodeId: string, fileId: string | undefined,
@@ -66,6 +77,7 @@ export function useReadingGestures(root: RefObject<HTMLElement | null>, nodeId: 
   const key = readingKey(nodeId, fileId);
   const selected = useReadingMode(s => s.key === key);
   const active = enabled && (selected || pen) && !isViewerMode;
+  useNativeReading(root, nodeId, fileId, selector, enabled && !active);
   useDismissableLayer({ open: active && selected && !pen, refs: [root], dismissOnOutside: false,
     restoreFocus: false, onDismiss: () => useReadingMode.setState({ key: null }) });
   useEffect(() => {

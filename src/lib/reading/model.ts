@@ -135,6 +135,25 @@ export function markRead(record: ReadingRecord, marks: Omit<ReadMark, 'count' | 
   return { ...record, reads, gestures: (record.gestures ?? 0) + Number(marks.some(m => m.kind !== 'dwell')) };
 }
 
+/** Carry text evidence through an explicit save only where it still has a
+ * unique destination. Do not reuse page coordinates from other revisions. */
+export function rebaseTextReads(record: ReadingRecord, before: ReadingSource, after: ReadingSource): ReadingRecord {
+  if (record.pdfJournal || before.video || after.video || before.nodeId !== after.nodeId || before.fileId !== after.fileId) return {};
+  const reads: ReadMark[] = [];
+  let gestures = 0;
+  for (const mark of record.reads ?? []) {
+    const text = compact(mark.text);
+    const pos = mark.start;
+    const prefix = pos === undefined ? '' : before.text.slice(Math.max(0, pos - 48), pos);
+    const suffix = pos === undefined ? '' : before.text.slice(pos + text.length, pos + text.length + 48);
+    const start = findPassage(after, text, undefined, prefix, suffix);
+    if (start === undefined) continue;
+    reads.push({ ...mark, start, page: undefined });
+    if (mark.kind !== 'dwell') gestures += mark.count;
+  }
+  return { ...(record.paused && { paused: true }), ...(reads.length && { reads, gestures }) };
+}
+
 /** Count deliberate passes over this occurrence, including a wider selection
  * around it. Equal words elsewhere and a resting pointer are independent. */
 export function passageCount(record: ReadingRecord | undefined, quote: Pick<Quote, 'start' | 'text' | 'page'>) {

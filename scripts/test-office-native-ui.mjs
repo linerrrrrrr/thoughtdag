@@ -43,7 +43,7 @@ async function open(format, source) {
     document.body.append(container);
     const mount = document.createElement('div');
     container.append(mount);
-    const doc = window[format] = { remote, changes: 0, saves: 0 };
+    const doc = window[format] = { remote, changes: 0, saves: 0, reads: [] };
     const { promise, resolve, reject } = Promise.withResolvers();
     const timer = setTimeout(() => reject(new Error('Open timed out')), 25000);
     doc.instance = await embedded.createEmbeddedEditor(mount, remote, {
@@ -51,6 +51,8 @@ async function open(format, source) {
       onError: event => { console.error(event.data); reject(event.data); },
       onDocumentStateChange() { doc.changes++; },
       onRequestSave() { doc.saves++; },
+      onReadingSelection({ data }) { doc.reads.push(data.text); },
+      onReadingEnd({ data }) { if (data) doc.reads.pop(); },
     });
     await promise.finally(() => clearTimeout(timer));
   }, { format, content: source.toString('base64') }));
@@ -182,11 +184,16 @@ try {
     });
     const selected = await page.evaluate(f => window[f].instance.getSelection(), format);
     assert.match(selected.text, /nativetest/i);
+    await page.waitForTimeout(600);
+    const readings = () => page.evaluate(f => window[f].reads, format);
+    if (format === 'xlsx') assert.deepEqual(await readings(), [], 'A cell selection is not reading');
+    else assert.deepEqual(await readings(), [selected.text.trim()], format + ' counts one extended text selection');
     await page.screenshot({ path: path.join(output, format + '.png') });
     const first = await capture(format, 'draft');
     assert.match(first.xml, /nativetest/i);
     await page.evaluate(({ f, selected }) => window[f].instance.replaceSelection(selected, 'UpdatedText'), { f: format, selected });
     const updated = await capture(format, 'confirmed');
+    assert.deepEqual(await readings(), [], 'A replacement cancels the corresponding read');
     assert.match(updated.xml, /updatedtext/i);
     assert.doesNotMatch(updated.xml, /nativetest/i);
     assert.equal(await page.evaluate(({ f, selected }) => window[f].instance.replaceSelection(selected, 'stale')

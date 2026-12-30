@@ -91,8 +91,11 @@ await withInteractionApp(
     });
     const wave = node.locator('[data-action=wave]');
     const frame = node.locator('[data-action=guide]');
-    await wave.click();
-    await node.locator('[data-wave-tools]').waitFor();
+    assert.equal(await wave.count(), 0);
+    await node.locator('[data-document-more]').click();
+    await page.locator('[data-document-actions-menu] [data-review-entry]').click();
+    await node.locator('[data-history-card] [data-action=wave]').click();
+    assert.equal(await page.locator('[data-wave-tools]').count(), 0);
     await page.keyboard.down('ArrowRight');
     await page.waitForTimeout(830);
     await page.keyboard.up('ArrowRight');
@@ -104,8 +107,52 @@ await withInteractionApp(
     assert.equal(await frame.getAttribute('aria-pressed'), 'false');
     assert.equal(await wave.getAttribute('aria-pressed'), 'true');
     await node.locator('canvas[data-reading-lens]').first().waitFor();
+    const settings = node.locator('[data-action=wave-settings]');
+    await settings.click();
+    const tools = page.locator('[data-reading-popup] [data-wave-tools]');
+    await tools.waitFor();
+    assert.equal(await node.locator('[data-wave-tools]').count(), 0);
+    assert.ok(await tools.evaluate(el => el.scrollWidth <= el.clientWidth && [...el.querySelectorAll('input')].every(input =>
+      input.clientWidth >= 200 && input.clientHeight >= 28)));
+    const offset = await node.locator('[data-wave-position]').getAttribute('data-wave-position');
+    await tools.locator('[data-dir="1"]').click();
+    await page.waitForFunction(before => document.querySelector('[data-wave-position]')?.dataset.wavePosition !== before, offset);
+    assert.ok(await tools.isVisible());
+    // Keep the popover open while both the dock width and camera change.
+    const dock = node.locator('[data-reading-slot]');
+    const popup = page.locator('[data-reading-popup]');
+    async function checkLensEdges(label) {
+      await settle();
+      const [cardBox, menuBox] = await Promise.all([dock.boundingBox(), popup.boundingBox()]);
+      assert.ok(menuBox && cardBox, 'Lens settings remain open ' + label);
+      assert.ok(Math.abs(menuBox.x - cardBox.x) < 1 &&
+        Math.abs(menuBox.x + menuBox.width - cardBox.x - cardBox.width) < 1, 'Lens menu follows both dock edges ' + label);
+      assert.ok(await popup.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'No cropped lens controls ' + label);
+      return cardBox.width;
+    }
+    for (const [width, zoom] of [[256, .18], [256, .5], [320, .8], [420, 1.25], [320, 2], [320, 1]]) {
+      await page.evaluate(sideChatWidth => window.__store.setState(s => ({
+        nodes: s.nodes.map(n => ({ ...n, data: { ...n.data, sideChatWidth } })),
+      })), width);
+      await setInitialCamera(page, { x: 120 + (width + 8) * zoom, y: 105, zoom });
+      const paintedWidth = await checkLensEdges('at ' + zoom);
+      assert.ok(Math.abs(paintedWidth - width * zoom) < 1);
+      if (zoom === .8 || zoom === 1.25) {
+        const grip = await dock.locator('[data-side-width]').boundingBox();
+        const x = grip.x + grip.width / 2, y = grip.y + grip.height * .75;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x - 40, y, { steps: 6 });
+        assert.ok(Math.abs(await checkLensEdges('during a drag') - paintedWidth - 40) < 1);
+        if (zoom === .8) await page.keyboard.press('Escape');
+        await page.mouse.up();
+        const finalWidth = await checkLensEdges('after the drag');
+        assert.ok(Math.abs(finalWidth - paintedWidth - (zoom === .8 ? 0 : 40)) < 1);
+      }
+    }
+    console.log('PASS lens settings follow the entire dock at 18–200% zoom');
     await frame.click();
-    await node.locator('[data-wave-tools]').waitFor({ state: 'hidden' });
+    await tools.waitFor({ state: 'detached' });
     await page.keyboard.press('ArrowDown');
     await page.waitForTimeout(230);
     const y1 = await body.evaluate((el) => el.scrollTop);
@@ -118,6 +165,7 @@ await withInteractionApp(
     assert.ok(Math.abs((await body.evaluate((el) => el.scrollTop)) - y1) < 1);
     await wave.click();
     await page.mouse.move(80, 80);
+    if (process.env.PDF_READING_QA) await page.screenshot({path: process.env.PDF_READING_QA + '/lens-card.png'});
     for (const [width, height] of [
       [780, 660],
       [480, 590],
@@ -134,6 +182,9 @@ await withInteractionApp(
       const blocked = await node.evaluate((node) => {
         const bar = node.querySelector('.pdf-document-toolbar');
         const problems = bar.scrollWidth > bar.clientWidth + 1 ? ['overflow'] : [];
+        for (const svg of bar.querySelectorAll('[data-pdf-mode] svg')) {
+          if (!svg.getBoundingClientRect().width) problems.push('hidden ' + svg.parentElement.dataset.pdfMode);
+        }
         for (const el of node.querySelectorAll('.material-header button,.pdf-document-toolbar :is(button,input)')) {
           const { x, y, width, height } = el.getBoundingClientRect();
           if (!width || el.disabled) continue;

@@ -39,37 +39,52 @@ function allocate({ measured, estimates }, emit) {
     if (start < end) emit(start, end - start, spans);
   }
 }
-export function daily(entries) {
+const timingParts = () => ({ advance: 0, frame: 0, tip: 0, 'wave-rest': 0, inferred: 0 });
+const behaviorCounts = () => ({ drag: 0, select: 0, pen: 0, tip: 0, 'wave-rest': 0, frame: 0 });
+export function daily(entries, collectHeat = true) {
   const { contacts, rests, revisits } = combine(entries);
   const days = new Map(),
     windows = new Map();
   function row(date) {
-    if (!days.has(date)) days.set(date, { date, items: [], count: 0, revisits: 0, ms: 0, inferred: 0 });
+    if (!days.has(date)) days.set(date, { date, items: [], parts: timingParts(), counts: behaviorCounts(), count: 0, revisits: 0, ms: 0 });
     return days.get(date);
   }
   function add(date, kind, ms, spans) {
     const bucket = row(date);
     if (kind === 'count') bucket.count++;
-    else if (kind === 'inferred') bucket.inferred += ms;
-    else bucket.ms += ms;
-    bucket.items.push({ kind, ms, spans });
+    else {
+      bucket.parts[kind] += ms;
+      if (kind !== 'inferred') bucket.ms += ms;
+    }
+    if (collectHeat) bucket.items.push({ kind, ms, spans });
+  }
+  function locations(spans) {
+    if (!spans?.length) return [];
+    if (collectHeat) return spans.filter(located);
+    return spans.some(located) ? spans : [];
   }
   function elapsed(book, at, { kind, ms, spans }) {
-    const hit = (spans || []).filter(located);
+    const hit = locations(spans);
     if (!hit.length || !Number.isFinite(ms) || ms <= 0) return;
     if (kind === 'inferred') {
       if (!windows.has(book)) windows.set(book, { measured: [], estimates: [] });
       windows.get(book).estimates.push({ at, ms, spans: hit });
       return;
     }
+    // A pause belongs to the day it started, even when its duration spans midnight.
+    if (kind !== 'advance') row(day(at)).counts[kind]++;
     windows.get(book)?.measured.push([at, at + ms]);
     split(at, ms, (date, n) => add(date, kind, n, hit));
   }
   for (const r of contacts) {
     // A drag or keyboard selection is counted once, even after an annotation.
     if (r.kind === 'advance') continue;
-    const spans = r.spans.filter(located);
-    if (spans.length) add(day(r.at), 'count', 0, spans);
+    const spans = locations(r.spans);
+    if (spans.length) {
+      const date = day(r.at);
+      row(date).counts[r.kind]++;
+      add(date, 'count', 0, spans);
+    }
   }
   // One return trajectory may cover multiple fragments of the same drag.
   for (const r of revisits) if (r.spans?.some(located)) row(day(r.at)).revisits++;
@@ -88,25 +103,27 @@ export function daily(entries) {
 export function totals(days, period, includeInferred = false) {
   const rows = [],
     items = [],
-    parts = { advance: 0, frame: 0, tip: 0, 'wave-rest': 0, inferred: 0 };
+    counts = behaviorCounts(),
+    parts = timingParts();
   let ms = 0,
     count = 0,
     active = 0,
     revisits = 0;
   for (const r of days) {
-    const value = r.ms + (includeInferred ? r.inferred : 0);
+    const value = r.ms + (includeInferred ? r.parts.inferred : 0);
     if (value || r.count) rows.push({ date: r.date, seconds: value / 1000, count: r.count });
     if (period.from && (r.date < period.from || r.date > period.to)) continue;
     if (value || r.count) active++;
     count += r.count;
     ms += value;
     revisits += r.revisits;
+    for (const kind in counts) counts[kind] += r.counts[kind];
+    for (const kind in parts) parts[kind] += r.parts[kind];
     for (const item of r.items) {
-      if (item.kind !== 'count') parts[item.kind] += item.ms;
       if (includeInferred || item.kind !== 'inferred') items.push(item);
     }
   }
-  return { rows, items, parts, count, revisits, seconds: ms / 1000, active };
+  return { rows, items, parts, counts, count, revisits, seconds: ms / 1000, active };
 }
 // Store half-open segments. Time is shared across text in a frame, never multiplied by its length.
 export function project(items, time) {

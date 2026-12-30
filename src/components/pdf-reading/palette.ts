@@ -6,7 +6,7 @@ export function validPalette(config: Palette) {
     names.includes(config.name) &&
     typeof config.rev === 'boolean' &&
     Number.isFinite(config.opacity) &&
-    config.opacity >= 10 &&
+    config.opacity >= 0 &&
     config.opacity <= 50
   );
 }

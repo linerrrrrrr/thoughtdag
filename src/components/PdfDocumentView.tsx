@@ -189,7 +189,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
   };
   const effectiveMode = readOnly || clipMode || error || !loaded ? 'read' : mode;
   const reading = !!loaded && !readOnly && !clipMode && !error && savedPages === undefined && attachment.type === 'application/pdf';
-  const readingTools = usePdfReading(root, nodeId, attachment.id, !compact, reading, attachment.extractedText, attachment.numPages);
+  usePdfReading(root, nodeId, attachment.id, !compact, reading, attachment.extractedText, attachment.numPages);
   // Pen taps still select a word. Only the committed annotation records the passage.
   useReadingGestures(pageViewport, nodeId, attachment.id, '.tdag-textlayer', reading && effectiveMode === 'highlight', true);
   const readingScale = useReadingPageScale(pageViewport, compact && reading);
@@ -521,7 +521,6 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
         <Icon size={16} strokeWidth={1.75} />
       </button>
     ))}
-    {reading && <div ref={readingTools} className="pdf-reading-tools" data-export-omit="" />}
     {!!entries.length && <button type="button" className="pdf-document-tool text-control text-ink-muted" data-pdf-highlight-toggle
       data-export-omit disabled={clipMode} aria-expanded={showList} aria-controls={showList ? listId : undefined}
       aria-label={t('highlight.title') + ' ' + entries.length} data-tooltip={t('highlight.title')} data-tooltip-icon-only

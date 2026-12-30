@@ -116,6 +116,7 @@ try {
   const answer = owner.locator('[data-conversation-answer]');
   const popup = owner.locator('[data-side-placement="passage"]'), dock = owner.locator('[data-side-placement="left"]');
   const rail = owner.locator('.side-chat-rail'), switches = rail.locator('[data-open-side]');
+  const fold = rail.locator('[data-flow-fold]');
   const grip = dock.locator('[data-side-width]');
   const camera = { x: 545, y: 131, zoom: 1 };
   const branches = () => page.evaluate(() => window.__store.getState().edges
@@ -271,7 +272,7 @@ try {
       assert.ok(box.y >= canvas.y - 1 && box.y + box.height <= canvas.y + canvas.height + 1 && box.height >= 200, label);
     }
     await assertControlLayout(surface, label, {
-      selector: '.side-chat-head button, textarea, [data-ask-submit]', required: ['[data-chat-hide]', 'textarea', '[data-ask-submit]'],
+      selector: '.side-chat-head button, textarea, [data-ask-submit]', required: ['[data-chat-dock]', 'textarea', '[data-ask-submit]'],
     });
   }
   // Cross the minimum from both directions, without moving the camera to reveal the dock.
@@ -285,7 +286,7 @@ try {
     assert.ok(Math.abs((await owner.boundingBox()).y - y) < 1, 'The viewport must stay where the user left it');
     if (y === -70 || y === 580) await snapshot(y < 0 ? 'upper-edge' : 'lower-edge');
     if (y === above || y === 840) {
-      const selector = y === above ? '[data-ask-submit]' : '[data-chat-hide]';
+      const selector = y === above ? '[data-ask-submit]' : '[data-chat-dock]';
       await assertControlLayout(dock, 'Visible end of overflowing dock', { selector });
       await snapshot(y === above ? 'overflow-top' : 'overflow-bottom');
     }
@@ -420,12 +421,22 @@ try {
   await page.evaluate(async () => (await window.__importLive('/src/i18n/index.ts')).useI18n.getState().setLang('zh'));
   await page.evaluate(async () => (await window.__importLive('/src/lib/appearance.ts')).useAppearance.getState().setLighting('light'));
   await dock.locator('[data-chat-dock]').click();
+  assert.equal(await popup.locator('[data-chat-hide]').getAttribute('aria-label'), '关闭小窗');
   await popup.locator('[data-chat-dock]').click();
-  await dock.locator('[data-chat-hide]').click();
+  assert.equal(await dock.locator('[data-chat-hide]').count(), 0);
+  assert.equal(await fold.getAttribute('aria-label'), '收起侧聊');
+  assert.equal(await resume.getAttribute('aria-label'), '收起侧聊');
+  await fold.click();
   await dock.waitFor({ state: 'detached' });
+  assert.equal(await fold.getAttribute('aria-label'), '收起工具栏');
+  assert.equal(await resume.getAttribute('aria-label'), '收起工具栏');
   await switches.last().click();
   assert.equal(await dock.locator('textarea').inputValue(), '新问题草稿');
-  await rail.locator('[data-flow-fold]').click();
+  assert.equal(await fold.getAttribute('data-tooltip'), '收起侧聊');
+  await fold.click();
+  await dock.waitFor({ state: 'detached' });
+  assert.equal(await fold.getAttribute('data-tooltip'), '收起工具栏');
+  await fold.click();
   await rail.waitFor({ state: 'detached' });
   await resume.click();
   assert.equal(await dock.locator('textarea').inputValue(), '新问题草稿');
@@ -452,7 +463,11 @@ try {
   await page.mouse.move(x - 64, y, { steps: 5 });
   await geometry(400, .8);
   await page.mouse.up();
-  await rail.locator('[data-flow-fold]').click();
+  await resume.click();
+  await dock.waitFor({ state: 'detached' });
+  assert.ok(await rail.isVisible());
+  await resume.click();
+  await rail.waitFor({ state: 'detached' });
   await resume.click();
   await geometry(400, .8);
   await grip.dblclick();
@@ -680,6 +695,9 @@ try {
   await setInitialCamera(page, camera);
   await docResume.click();
   await docDock.waitFor({ state: 'detached' });
+  assert.ok(await documentNode.locator('[data-flow-fold]').isVisible());
+  await docResume.click();
+  await documentNode.locator('[data-flow-fold]').waitFor({ state: 'detached' });
   await select(preview('first'), passage);
   await tip.click();
   assert.notEqual(await docPopup.getAttribute('data-branch'), documentBranch, 'Identical text in another file is a new conversation');
@@ -716,6 +734,9 @@ try {
     await card.locator('[data-side-placement="left"] textarea').waitFor();
     await clickNodeAction(card, '[data-show-side]');
     await card.locator('[data-side-placement]').waitFor({ state: 'detached' });
+    assert.ok(await card.locator('[data-flow-fold]').isVisible());
+    await clickNodeAction(card, '[data-show-side]');
+    await card.locator('[data-flow-fold]').waitFor({ state: 'detached' });
     if (kind === 'python') {
       await select(card.locator('.runnable-code-preview-source code'), 'print(6)');
       await tip.click();

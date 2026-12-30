@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { CanvasPopup } from './canvas-popup';
-import { Check, ChevronDown, ArrowLeftRight } from 'lucide-react';
+import { Check, ChevronDown, ArrowLeftRight, PanelRight } from 'lucide-react';
 import { gradient, names, type Palette } from './palette';
 export function ColorMenu({
   config,
@@ -9,8 +9,12 @@ export function ColorMenu({
   isTime,
   en,
   limit,
+  map,
+  toggleMap,
 }: {
-  limit: string;
+  map: boolean;
+  toggleMap: () => void;
+  limit: string | null;
   config: Palette;
   setConfig: (p: Palette) => void;
   tryName: (name: string) => void;
@@ -56,21 +60,53 @@ export function ColorMenu({
   const display = (s: string) => (en && s === '阅读紫' ? 'Violet' : s);
   const now = peek || name;
   const min = isTime ? (en ? '0 s' : '0 秒') : en ? '0' : '0 次';
-  const max = limit;
+  const heat = opacity > 0;
+  const mapLabel = map ? (en ? 'Hide overview' : '收起原文概览') : en ? 'Show overview' : '展开原文概览';
+  const paletteLabel = (en ? 'Change palette, ' : '更换色带，当前为 ') + display(name);
+  const hint = en ? 'Set opacity to 0% to turn off the heatmap' : '不透明度调到 0% 即关闭热力图';
   return (
-    <div className="rc-style nodrag nopan">
+    <div className="rc-style nodrag nopan" data-review-controls="">
       <div className="rc-colors">
-        <span className="rc-label">{en ? 'Palette' : '热力图色带'}</span>
+        <label className="opacity">
+          <span className="rc-label" data-tooltip={hint}>{en ? 'Heatmap' : '热力图'}</span>
+          <input
+            type="range"
+            aria-label={en ? 'Heatmap opacity' : '热力图不透明度'}
+            aria-valuetext={heat ? opacity + '%' : en ? '0%, off' : '0%，已关闭'}
+            min="0"
+            max="50"
+            step="1"
+            value={opacity}
+            onChange={(e) => setConfig({ ...config, opacity: Number(e.target.value) })}
+          />
+          <output>{opacity}%</output>
+        </label>
+        <button
+          type="button"
+          data-switch-map=""
+          aria-label={mapLabel}
+          data-tooltip={mapLabel}
+          aria-pressed={map}
+          onClick={toggleMap}
+        >
+          <PanelRight size={16} />
+        </button>
+      </div>
+      <div className="rc-colors">
         <div className="color-root" onKeyDown={move}>
           <button
-            className="legend"
-            aria-label={(en ? 'Palette, ' : '更换色带，当前为 ') + display(name)}
+            type="button"
+            className="legend text-meta"
+            aria-label={paletteLabel}
+            data-tooltip={open ? undefined : paletteLabel}
             ref={btn}
             aria-haspopup="dialog"
             aria-expanded={open}
             onClick={() => (open ? close() : setOpen(true))}
           >
-            <span>{display(now)}</span>
+            {limit && <span>{min}</span>}
+            <i className="spectrum" aria-hidden="true" style={{ background: gradient(now, rev) }} />
+            {limit && <span>{limit}</span>}
             <ChevronDown size={14} />
           </button>
           {open && (
@@ -105,12 +141,8 @@ export function ColorMenu({
             </CanvasPopup>
           )}
         </div>
-        <div className="rc-key text-meta" data-tooltip={en ? 'Unrecorded text stays clear' : '没有记录的文字保持原样'}>
-          <span>{min}</span>
-          <i className="spectrum" style={{ background: gradient(now, rev) }} />
-          <span>{max}</span>
-        </div>
         <button
+          type="button"
           className="reverse"
           aria-label={en ? 'Reverse palette' : '反转色带'}
           aria-pressed={rev}
@@ -119,19 +151,6 @@ export function ColorMenu({
           <ArrowLeftRight size={16} />
         </button>
       </div>
-      <label className="opacity">
-        <span className="rc-label">{en ? 'Opacity' : '不透明度'}</span>
-        <input
-          type="range"
-          aria-label={en ? 'Heatmap opacity' : '热力图不透明度'}
-          min="10"
-          max="50"
-          step="1"
-          value={opacity}
-          onChange={(e) => setConfig({ ...config, opacity: Number(e.target.value) })}
-        />
-        <output>{opacity}%</output>
-      </label>
     </div>
   );
 }

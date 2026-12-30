@@ -13,6 +13,7 @@ import { toast } from './ui-store';
 import { blockWindowUnload } from './window-exit';
 import { browserZoom } from './ui-scale';
 import { createOfficeHighlightIndex } from './office-document-highlights';
+import { materialSource, publishTextReads, readEditedText, sourceBeforeSave, type DraftReads } from './reading/edited-text';
 import { createEmbeddedEditor } from './office-embedded';
 import {
   acknowledgeOfficeDocument, closeOfficeDocument, loadOfficeApi, officeDocumentSnapshot as requestSnapshot, officeSessionStatus, openOfficeDocument, reopenOfficeDocument,
@@ -66,6 +67,7 @@ export interface OfficeDocumentSession {
   readingEpoch?: number;
   readingTask?: Promise<OfficeDocumentSnapshot | undefined>;
   readingTimer?: ReturnType<typeof setTimeout>;
+  draftReads?: DraftReads;
   highlightIndex?: ReturnType<typeof createOfficeHighlightIndex>;
 }
 
@@ -147,6 +149,7 @@ function destroyNative(session: OfficeDocumentSession) {
   session.readingTask = undefined;
   session.readingEpoch = undefined;
   session.readingSnapshot = undefined;
+  session.draftReads = undefined;
   session.readingError = undefined;
   session.highlightIndex?.dispose();
   session.highlightIndex = undefined;
@@ -589,8 +592,22 @@ export function startOfficeSession(session: OfficeDocumentSession, suppliedRemot
     };
     if (api) session.instance = new api.DocEditor(mount.id, { ...remote.config, events });
     else {
+      let undoSelection: (() => void) | undefined;
       const editor = await createEmbeddedEditor(mount, remote, {
         ...events,
+        onReadingSelection: ({ data }) => {
+          if (!current() || !session.owner?.isConnected || session.root.hidden || session.status !== 'ready' ||
+            session.conflict || session.revoked || session.closing || !currentAttachment(session)) return;
+          const source = materialSource(session.nodeId, session.attachment.id);
+          if (!source) return;
+          const surface = session.owner.closest('.react-flow__node') ? 'node' : 'detail';
+          const { text, ms } = data as { text: string; ms: number };
+          undoSelection = readEditedText(source, { text, ms, surface }, session.draftReads ??= new Set());
+        },
+        onReadingEnd: ({ data }) => {
+          if (current() && data === true) undoSelection?.();
+          undoSelection = undefined;
+        },
         onRequestSave: () => {
           if (!current() || session.readOnly || !session.owner || session.closing) return;
           void saveOfficeSession(session).catch(error => {
@@ -736,12 +753,14 @@ export async function saveOfficeSession(session: OfficeDocumentSession, allowDet
       session.ackLatestRevision = latest.draftRevision;
       const state = useStore.getState();
       state.pushHistory();
+      const before = sourceBeforeSave(session.nodeId, source.id, session.draftReads);
       state.setAttachmentData(session.nodeId, source.id, patch);
       const published = currentAttachment(session);
       if (published) {
         sourceDigests.set(published, snapshot.draftRevision);
         session.attachment = published;
         session.highlightIndex?.saved(published, snapshot.draftRevision);
+        publishTextReads(before, session.draftReads ?? new Set());
       }
       session.readingSnapshot = { ...snapshot, baseRevision: snapshot.draftRevision };
       session.readingError = undefined;

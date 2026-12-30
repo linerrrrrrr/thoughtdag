@@ -1,7 +1,8 @@
 // Coordinate one active lens and reading frame across mounted PDF surfaces.
 // The owning React views register explicitly. No polling or document-wide DOM scans.
 import { compact, recordKey } from './model';
-import { appendPdfActivity, pdfActivity, pdfProgress, savePdfProgress } from './records';
+import { appendPdfActivity, pdfActivity, pdfProgress, savePdfProgress, selectionCheckpoint } from './records';
+import { watchSelection } from './native-selection';
 import { readPdfTextSelection } from '../pdf-text-selection';
 import { createPath, observeSelections } from './observed-gap';
 import { createCursor } from './pdf-lens';
@@ -20,7 +21,7 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
   let eventId = 0;
   let batch = null;
   function paused(v) {
-    return v.reviewing || !canRecord(v.book);
+    return !canRecord(v.book);
   }
   function journal(v, kind, meta = {}, at = Date.now()) {
     if (!v || paused(v)) return;
@@ -120,7 +121,6 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
       copyFor,
       svg,
       focus,
-      focusBody,
       views,
       on,
       indexPage,
@@ -137,11 +137,22 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
       setAid,
       inSelection,
       tip,
+      scheduleSample,
     }
   );
   const gaps = observeSelections({ visible, layersInRect, indexPage, journal, paused, blocked, guide });
   const detailView = () => [...views.values()].find((v) => v.detail && v.el.isConnected);
   const viewAt = (target) => views.get(target?.closest?.('[data-pdf-document]'));
+  const inStats = (target) =>
+    target?.closest?.(
+      '[data-history-card],[data-review-controls],[data-heat-map],[data-reading-popup],[data-reading-slot],.side-chat-rail'
+    );
+  // Capture runs before the card's own handlers, including overview jumps.
+  function suspendForStats() {
+    if (!active) return;
+    keysSuspended = true;
+    pauseReading();
+  }
   function inSelection() {
     return window.getSelection()?.isCollapsed === false;
   }
@@ -153,7 +164,7 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
   function blocked() {
     return (
       !!q('[role=alertdialog],[role=menu],[role=listbox],[data-pdf-comment-editor],[data-editor-frame]:focus-within') ||
-      all('[role=dialog]').some((m) => m.getClientRects().length && !m.contains(active?.view))
+      all('[role=dialog]').some((m) => m.getClientRects().length && !m.contains(active?.view) && !m.contains(active?.waveGroup))
     );
   }
 
@@ -208,8 +219,9 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
     }
   }
 
-  // Aid visibility is independent of the gesture recorder. A document owns one aid across surfaces.
+  // A document remembers the preferred aid. Only the surface with the open card activates it.
   function setAid(v, mode) {
+    if (!v.reviewing) return;
     gaps.cancel();
     if (active !== v) focus(v);
     cursor.pause();
@@ -225,12 +237,7 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
     saveProgress(v, { aid: mode });
     if (mode !== 'off' && !q('[data-pdf-mode="read"][aria-pressed="true"]', v.el))
       q('[data-pdf-mode="read"]', v.el)?.click();
-    for (const w of views.values())
-      if (v.book === w.book) {
-        w.enabled = mode === 'guide';
-        w.wave = mode === 'wave';
-        sync(w);
-      }
+    sync(v);
     v.dirty = true;
     layout();
     if (v.enabled) {
@@ -242,7 +249,7 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
     if (v.wave) cursor.start(v, start);
   }
 
-  function bar(v, toolbar) {
+  function createTools(v) {
     const group = document.createElement('div');
     group.dataset.readingTools = '';
     group.className = 'text-control';
@@ -266,21 +273,23 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
       b.onmousedown = (e) => e.preventDefault();
       b.onclick = (e) => {
         e.stopPropagation();
+        if (!v.reviewing) return;
         focus(v);
         fn(e);
         sync(v);
-        if (!v.reviewing) focusBody(v);
+        focusBody(v);
       };
       parent.append(b);
       return b;
     };
     const aids = section(group, 'pdf-reading-aids', copyFor('辅助阅读', 'Reading aids'));
-    const frame = section(aids, 'pdf-reading-frame', copyFor('阅读框', 'Guide'));
-    const frameLabel = svg('M2 5h16v10H2zM5 10h10') + '<span>' + copyFor('阅读框', 'Guide') + '</span>';
-    v.toggle = btn(frame, 'guide', copyFor('显示或关闭阅读框', 'Toggle reading guide'), frameLabel, () => {
+    const frameName = copyFor('聚焦框', 'Focus frame');
+    const frame = section(aids, 'pdf-reading-frame', frameName);
+    const frameLabel = svg('M2 5h16v10H2zM5 10h10') + '<span>' + frameName + '</span>';
+    v.toggle = btn(frame, 'guide', copyFor('显示或关闭聚焦框', 'Toggle focus frame'), frameLabel, () => {
       setAid(v, v.enabled ? 'off' : 'guide');
     });
-    v.styleBtn = btn(frame, 'style', copyFor('切换阅读框样式', 'Change guide style'), '', () => {
+    v.styleBtn = btn(frame, 'style', copyFor('切换聚焦框样式', 'Change focus frame style'), '', () => {
       variant = (variant + 1) % variants.length;
       save('style', variant);
       if (!v.enabled) setAid(v, 'guide');
@@ -291,24 +300,28 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
       settle();
     });
     const lens = svg('M15 8.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0ZM13.2 13.2 18 18M6 11l2.5-5.5L11 11M7 9.5h3');
+    v.waveSlot = section(aids, 'pdf-reading-wave', copyFor('逐字镜', 'Text lens'));
     v.waveBtn = btn(
-      aids,
+      v.waveSlot,
       'wave',
-      copyFor('逐字放大 · ← → 推进', 'Magnify characters · ← → to move'),
-      lens + '<span>' + copyFor('逐字<span>放大</span>', 'Lens') + '</span>',
+      copyFor('逐字镜 · ← → 推进', 'Text lens · ← → to move'),
+      lens + '<span>' + copyFor('逐字镜', 'Text lens') + '</span>',
       () => setAid(v, v.wave ? 'off' : 'wave')
     );
 
-    toolbar.append(group);
-    cursor.mount(v, toolbar);
-    sync(v);
+    v.tools = group;
+    cursor.mount(v);
   }
   function sync(v) {
+    v.enabled = v.reviewing && v.book.aid === 'guide';
+    v.wave = v.reviewing && v.book.aid === 'wave';
+    if (!v.tools) return;
+    if (!v.wave) v.el.removeAttribute('data-wave-position');
     v.toggle.setAttribute('aria-pressed', String(v.enabled));
     v.waveBtn.setAttribute('aria-pressed', String(v.wave));
     v.el.toggleAttribute('data-wave', v.wave);
     cursor.controls(v);
-    const label = copyFor('切换阅读框样式', 'Change guide style') + ' · ' + copyFor(...variants[variant]);
+    const label = copyFor('切换聚焦框样式', 'Change focus frame style') + ' · ' + copyFor(...variants[variant]);
     if (v.styleBtn.dataset.tooltip !== label) {
       v.styleBtn.dataset.tooltip = label;
       v.styleBtn.setAttribute('aria-label', label);
@@ -325,7 +338,7 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
   const camera = new MutationObserver(() => {
     if (active && !active.detail) queue();
   });
-  function mount({ el, toolbar, source, project, detail, onSelection, zoom }) {
+  function mount({ el, source, project, detail, onSelection, zoom }) {
     const key = recordKey(source);
     const sibling = [...views.values()].find((w) => w.book.project === project && w.book.key === key);
     const progress = pdfProgress(source) ?? {};
@@ -350,13 +363,13 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
       lastX: sc.scrollLeft,
       onSelection,
       dirty: true,
-      enabled: book.aid === 'guide',
-      wave: book.aid === 'wave',
+      reviewing: false,
+      enabled: false,
+      wave: false,
       shape: book.shape,
     };
     views.set(el, v);
     cursor.install(v);
-    bar(v, toolbar);
     resizeObserver.observe(view);
     if (sc !== view) resizeObserver.observe(sc);
     const observer = new MutationObserver((entries) => {
@@ -385,7 +398,9 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
     queue();
     return () => {
       observer.disconnect();
+      v.releaseSelection?.();
       clearTimeout(v.timer);
+      clearTimeout(v.sampleTimer);
       resizeObserver.unobserve(view);
       if (sc !== view) resizeObserver.unobserve(sc);
       if (active === v) {
@@ -396,7 +411,6 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
         }
       }
       views.delete(el);
-      toolbar.replaceChildren();
       el.removeAttribute('data-wave');
       el.removeAttribute('data-wave-position');
       if (v.reviewing) el.removeAttribute('data-heat');
@@ -495,7 +509,7 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
         v.dirty = false;
       }
     const v = active;
-    if (!v || v.reviewing || !v.el.isConnected || blocked() || q('[data-pdf-region-layer][data-clip-overlay]', v.el)) {
+    if (!v || !v.el.isConnected || blocked() || q('[data-pdf-region-layer][data-clip-overlay]', v.el)) {
       end();
       hide();
       release();
@@ -673,11 +687,7 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
     if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || !['ArrowDown', 'PageDown', ' '].includes(e.key))
       gaps.cancel();
     const v = active;
-    if (
-      v?.reviewing ||
-      e.target.closest?.('[data-review-controls],[data-reading-popup],[data-history-card],[data-heat-map]')
-    )
-      return;
+    if (inStats(e.target)) return;
     if (
       keysSuspended ||
       !v ||
@@ -694,7 +704,7 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
       return;
     // Leave canvas shortcuts to the canvas, and all editor keys to the focused field.
     if (!v.el.contains(e.target) && !(v.detail && e.target === document.body)) return;
-    if (cursor.key(v, e)) return;
+    if (v.reviewing && cursor.key(v, e)) return;
     if (e.ctrlKey || e.metaKey) {
       if (!['=', '+', '-', '0'].includes(e.key) || !document.hasFocus()) return;
       e.preventDefault();
@@ -703,7 +713,7 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
       else stepZoom(v, e.key === '-' ? -1 : 1);
       return;
     }
-    if (e.shiftKey || !['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown'].includes(e.key) || !box) return;
+    if (!v.reviewing || e.shiftKey || !['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown'].includes(e.key) || !box) return;
     if (e.target?.closest?.('button:not(.pdf-document-tool),[role=slider],[role=spinbutton],video,audio')) return;
     if (
       !v.detail &&
@@ -746,9 +756,12 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
   }
   on(window, 'keydown', key);
   on(document, 'focusin', (e) => {
+    if (inStats(e.target)) return suspendForStats();
     const v = viewAt(e.target);
-    if (v && !v.reviewing) focus(v);
-    else if (active && !v && !guide.contains(e.target)) {
+    if (v) {
+      keysSuspended = !v.view.contains(e.target);
+      focus(v);
+    } else if (active && !guide.contains(e.target)) {
       keysSuspended = true;
       pauseReading();
     }
@@ -756,11 +769,8 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
   on(window, 'wheel', (e) => {
     const v = viewAt(e.target) || (guide.contains(e.target) ? active : null);
     if (v !== active || e.deltaY < 0 || e.deltaX || e.ctrlKey || e.metaKey) gaps.cancel();
-    if (
-      v?.reviewing ||
-      e.target.closest?.('[data-history-card],[data-heat-map],[data-reading-popup],.side-chat-window,.side-chat-rail')
-    )
-      return;
+    if (inStats(e.target)) return suspendForStats();
+    if (e.target.closest?.('.side-chat-window')) return;
     const controls = e.target.closest?.('.pdf-document-controls');
     if (controls && controls.scrollHeight > controls.clientHeight) return;
     if (!v || e.altKey || blocked()) return;
@@ -825,7 +835,7 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
       return;
     }
     const v = viewAt(e.target);
-    if (!v || v.reviewing || press || (active?.wave && active !== v) || (!v.detail && detailView() && active !== v))
+    if (!v || inStats(e.target) || press || (active?.wave && active !== v) || (!v.detail && detailView() && active !== v))
       return;
     if (v !== active && !press && !e.buttons && !following && v.enabled) focus(v);
     if (active !== v || guide.hidden) return;
@@ -839,13 +849,9 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
     settle();
   });
   on(window, 'pointerdown', (e) => {
+    if (inStats(e.target)) return suspendForStats();
     const prior = gaps.take(viewAt(e.target));
     if (e.pointerType !== 'mouse' || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-    if (
-      viewAt(e.target)?.reviewing ||
-      e.target.closest?.('[data-history-card],[data-review-controls],[data-heat-map],[data-reading-popup]')
-    )
-      return;
     if (e.target.closest?.('[data-wave-tools]')) return;
     cursor.beforePointer(e);
     const grip = e.target.closest?.('[data-focus-guide] [data-side]');
@@ -902,9 +908,10 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
       can: !guide.hidden && (!!following || inside(e.clientX, e.clientY)),
       body: !!e.target.closest('.tdag-textlayer'),
       prior,
+      checkpoint: mode === 'read' && !paused(v) ? selectionCheckpoint(v.book.source) : null,
       path: createPath(),
     };
-    cursor.pointer(v, e, press);
+    if (v.reviewing) cursor.pointer(v, e, press);
     guide.setAttribute('data-selecting', '');
   });
   on(window, 'pointerup', (e) => {
@@ -920,7 +927,7 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
     }
     if (press?.id !== e.pointerId) return;
     end();
-    const { v, can, body, x, y, time, mode, hit, prior, path } = press;
+    const { v, can, body, x, y, time, mode, hit, prior, path, checkpoint } = press;
     press = null;
     guide.removeAttribute('data-selecting');
     if (v !== active) return;
@@ -955,6 +962,15 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
           batch = null;
           if (events.length) appendPdfActivity(v.book.source, events);
         }
+        if (checkpoint && events.length) {
+          const undo = checkpoint();
+          v.releaseSelection?.();
+          v.releaseSelection = watchSelection(() => () => {
+            undo?.();
+            v.selectionPass = v.lastPass = null;
+            gaps.cancel();
+          }, () => !sel.isCollapsed && sel.getRangeAt(0) === range);
+        }
       }
     }
     if (!inSelection()) focusBody(v);
@@ -983,7 +999,10 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
     }
   }
 
-  on(window, 'blur', pauseReading);
+  // Blurring a card button while starting a text selection is not a window blur.
+  on(window, 'blur', (e) => {
+    if (e.target === window) pauseReading();
+  });
   on(window, 'resize', gaps.cancel);
   on(document, 'compositionstart', gaps.cancel);
   on(document, 'beforeinput', gaps.cancel);
@@ -1190,13 +1209,35 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
     return sorted;
   }
   let pending, hold, checkpoint;
+  // A running interval is shown only in the review snapshot. Its completed
+  // duration is committed once by end() or the lens checkpoint.
+  function sample(v) {
+    if (!v.reviewing || paused(v) || v !== active) return;
+    if (hold?.view === v) {
+      const ms = holdDuration(hold);
+      if (ms >= 180) return { at: hold.at, event: { kind: hold.kind, ...hold.meta, ms } };
+    }
+    return cursor.sample(v);
+  }
+  function scheduleSample(v) {
+    if (!v.reviewing || v.sampleTimer || paused(v)) return;
+    v.sampleTimer = setTimeout(() => {
+      v.sampleTimer = 0;
+      if (!v.el.isConnected || !sample(v)) return;
+      v.el.dispatchEvent(new Event('pdf-reading-sample'));
+      scheduleSample(v);
+    }, 760);
+  }
+  function holdDuration(interval) {
+    return Math.round(clamp(Math.min(performance.now(), interval.until) - interval.since, 0, 30000));
+  }
   function end() {
     clearTimeout(pending);
     clearTimeout(checkpoint);
     if (!hold) return;
     const old = hold;
     hold = null;
-    const ms = Math.round(clamp(Math.min(performance.now(), old.until) - old.since, 0, 30000));
+    const ms = holdDuration(old);
     if (old.kind === 'tip' && ms >= 400 && press?.index)
       press.path.move(old.meta.spans[0], performance.now(), press.index);
     if (ms >= 180) journal(old.view, old.kind, { ...old.meta, ms }, old.at);
@@ -1243,6 +1284,7 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
       const focus = capture(v);
       if (!focus) return;
       hold = { view: v, since, until, at, ...focus };
+      scheduleSample(v);
       checkpoint = setTimeout(end, Math.max(0, until - performance.now()));
     }, 180);
   }
@@ -1275,21 +1317,36 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
     pageAt,
     visible,
     async entries(v) {
-      return pdfActivity(v.book.source);
+      const entries = pdfActivity(v.book.source);
+      const live = sample(v);
+      if (live) {
+        const key = [v.book.key, live.at, session, eventId + 1];
+        entries.push([key, { ...live.event, surface: v.detail ? 'detail' : 'node' }]);
+      }
+      return entries;
     },
     step: stepZoom,
     open(v) {
       focus(v);
       pauseReading();
-      cursor.leave(v);
       const s = getSelection();
       if (s?.anchorNode && v.view.contains(s.anchorNode)) s.removeAllRanges();
+      if (!v.tools) createTools(v);
       v.reviewing = true;
-      v.el.setAttribute('data-heat', '');
+      sync(v);
+      cursor.arrive(v);
       layout();
     },
     close(v, restoreFocus = true) {
+      if (v === active) {
+        pauseReading();
+        cursor.leave(v);
+        guide.hidden = true;
+      }
+      clearTimeout(v.sampleTimer);
+      v.sampleTimer = 0;
       v.reviewing = false;
+      sync(v);
       v.interacted = false;
       v.selectionPass = null;
       v.el.removeAttribute('data-heat');

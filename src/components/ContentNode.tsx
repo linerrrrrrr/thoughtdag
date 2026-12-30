@@ -36,7 +36,7 @@ import { StructureEntry } from './StructureEntry';
 import { ReadingEntry } from './ReadingTools';
 import { VideoPreview } from './VideoMaterial';
 import { videoType } from '../lib/video';
-import { useReadingGestures } from '../lib/reading/use-reading';
+import { useReadingGestures, useNativeReading } from '../lib/reading/use-reading';
 import DocumentActionsMenu from './DocumentActionsMenu';
 import DocumentOriginalButton from './DocumentOriginalButton';
 import { fileIdentity } from '../lib/file-identity';
@@ -160,11 +160,6 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   };
   const edit = useInlineEditDismiss({ active: editing, ref: editRef, onOutside: () => setEditing(false), onCancel: cancel,
     restoreFocusRef: markdownSurfaceRef, ignoreOutside: event => isGeometryControl(event.target), ignoreFocusOutside: isGeometryControl });
-  const guidedReading = useReadingGestures(markdownSurfaceRef, id, undefined, '[data-reading-text]', kind === 'markdown' && !editing);
-  const canStartMarkdownEdit = kind === 'markdown' && !guidedReading && !editing && !isViewerMode;
-  const { previewProps: markdownPreviewProps, point: markdownPoint } = useMarkdownEditSurface(
-    t(hasMarkdownChanges ? 'reader.resumeMarkdown' : 'content.editMarkdown'), 'doubleClick', () => setEditing(true));
-
   const attachments = data.attachments || [];
   const canRead = kind !== 'file' || attachments.length > 0;
   const onlyFile = kind === 'file' && attachments.length === 1 ? attachments[0] : undefined;
@@ -214,6 +209,16 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
     ? !editing && !!data.question
     : kind === 'file' ? attachments.length > 0 : !linkLoading && !data.linkTitle?.startsWith('⚠'));
   const overview = (glyphTier && overviewAllowed) || showPlaque;
+  // The reduced card unmounts the reading surface. Rebind when its body returns.
+  const guidedReading = useReadingGestures(markdownSurfaceRef, id, undefined, '[data-reading-text]', kind === 'markdown' && !agentRules && !editing && !overview);
+  useNativeReading(markdownSurfaceRef, id, undefined, '[data-markdown-editor] textarea',
+    kind === 'markdown' && !agentRules && editing, markdownDraft.reads);
+  useNativeReading(markdownSurfaceRef, id, undefined, '[data-file-text-preview],[data-document-rich-body]',
+    kind === 'file' && !agentRules && !overview && !singleNativeDocument && singleDocument?.type !== 'application/pdf');
+  const canStartMarkdownEdit = kind === 'markdown' && !guidedReading && !editing && !isViewerMode;
+  const { previewProps: markdownPreviewProps, point: markdownPoint } = useMarkdownEditSurface(
+    t(hasMarkdownChanges ? 'reader.resumeMarkdown' : 'content.editMarkdown'), 'doubleClick', () => setEditing(true));
+
   const canMeasure = !overview && !editingMaterial && !linkLoading && !pdfImport &&
     !attachments.some(att => hasNativeOfficeSource(att) || att.isExtracting);
   const shortHeight = kind === 'file' ? 340 : 220;

@@ -1,7 +1,7 @@
 import type { PdfActivityEntry } from '../../lib/reading/pdf-journal';
-import type { Filter } from './canvas-date';
 
 type Span = NonNullable<PdfActivityEntry[1]['spans']>[number];
+type Counts = Record<'drag' | 'select' | 'pen' | 'tip' | 'wave-rest' | 'frame', number>;
 type Timing = 'tip' | 'frame' | 'advance' | 'wave-rest' | 'inferred';
 type Item = { kind: Timing | 'count'; ms: number; spans: Span[] };
 export interface DayBucket {
@@ -9,11 +9,13 @@ export interface DayBucket {
   count: number;
   revisits: number;
   ms: number;
-  inferred: number;
+  counts: Counts;
+  parts: Record<Timing, number>;
   items: Item[];
 }
 export interface Summary {
   rows: { date: string; seconds: number; count: number }[];
+  counts: Counts;
   parts: Record<Timing, number>;
   items: Item[];
   count: number;
@@ -36,7 +38,7 @@ export interface HeatModel {
 }
 
 export function day(at: number): string;
-export function daily(entries: PdfActivityEntry[]): DayBucket[];
-export function totals(days: DayBucket[], period: Filter, includeInferred?: boolean): Summary;
+export function daily(entries: PdfActivityEntry[], collectHeat?: boolean): DayBucket[];
+export function totals(days: DayBucket[], period: { from: string; to: string }, includeInferred?: boolean): Summary;
 export function project(items: Item[], time: boolean): HeatModel;
 export function intensity(value: number, model: HeatModel): number;

@@ -1,10 +1,11 @@
-import { useRef, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useRef, type KeyboardEvent, type MouseEvent } from 'react';
 import type { ReadingPoint } from './markdown-viewport';
 import { isImeComposing } from '../utils';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
 import { saveContentNodeSource } from './content';
 import { useUiStore } from './ui-store';
+import { sourceBeforeSave, publishTextReads, type DraftReads } from './reading/edited-text';
 import { nodeDraftKey } from './node-draft-key';
 
 /** Make the reading surface itself the entry point while leaving embedded controls and text selection usable. */
@@ -41,16 +42,26 @@ export function useMarkdownDraft(id: string, saved: string) {
   const projectId = useProjects(state => state.activeId);
   const key = nodeDraftKey('markdown', projectId, id);
   const retained = useUiStore(state => state.drafts[key]);
-  const clear = () => useUiStore.getState().setDraft(key, '');
+  const pending = useRef<{ key: string; reads: DraftReads } | null>(null);
+  const reads = useCallback(() => {
+    if (pending.current?.key !== key) pending.current = { key, reads: new Set() };
+    return pending.current.reads;
+  }, [key]);
+  const clear = () => {
+    pending.current = null;
+    useUiStore.getState().setDraft(key, '');
+  };
   const save = () => {
     const node = useStore.getState().nodes.find(item => item.id === id);
     if (!node || useProjects.getState().activeId !== projectId) return false;
     const draft = useUiStore.getState().drafts[key] ?? node.data.question;
     const source = draft.trim() ? draft : '';
+    const before = sourceBeforeSave(id, undefined, reads());
     if (!saveContentNodeSource(id, 'markdown', source)) return false;
+    publishTextReads(before, reads());
     clear();
     return true;
   };
-  return { key, value: retained ?? saved, hasDraft: retained !== undefined,
+  return { key, reads, value: retained ?? saved, hasDraft: retained !== undefined,
     change: (value: string) => useUiStore.getState().setDraft(key, value, true), clear, save };
 }

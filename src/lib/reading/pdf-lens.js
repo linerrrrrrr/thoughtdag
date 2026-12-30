@@ -18,7 +18,6 @@ export function createCursor(
     copyFor,
     svg,
     focus,
-    focusBody,
     views,
     on,
     indexPage,
@@ -35,6 +34,7 @@ export function createCursor(
     setAid,
     inSelection,
     tip,
+    scheduleSample,
   }
 ) {
   let speed = clamp(Number(pref('speed', 6)) || 6, 0.5, 16),
@@ -42,7 +42,6 @@ export function createCursor(
   const sheet = (v, p) => v.view.querySelector('[data-pdf-page][data-page="' + p + '"]');
   const legal = (v) =>
     v &&
-    !v.reviewing &&
     v === state.active &&
     v.wave &&
     v.el.isConnected &&
@@ -76,12 +75,12 @@ export function createCursor(
     v.view.tabIndex = -1;
     v.view.style.outline = 'none';
   }
-  function mount(v, toolbar) {
+  function mount(v) {
     const group = document.createElement('div');
     group.className = 'text-control nodrag nopan nowheel';
     group.dataset.waveTools = '';
     group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', copyFor('逐字放大', 'Character lens'));
+    group.setAttribute('aria-label', copyFor('逐字镜', 'Text lens'));
     const arrow = (dir, d, title) =>
       '<button type="button" class="pdf-document-tool" data-dir="' +
       dir +
@@ -97,19 +96,19 @@ export function createCursor(
     const back = arrow(-1, 'M17 10H3M9 4l-6 6 6 6', copyFor('后退 ←', 'Back ←'));
     const forward = arrow(1, 'M3 10h14m-6-6 6 6-6 6', copyFor('前进 →', 'Forward →'));
     group.innerHTML =
-      '<div class="wave-step">' +
+      '<div class="wave-step"><strong>' + copyFor('逐字镜', 'Text lens') + '</strong>' +
       back +
       forward +
       '</div>' +
       '<label><span>' +
-      copyFor('速度', 'Speed') +
+      copyFor('长按速度', 'Hold speed') +
       '</span><input type="range" min="0.5" max="16" step="0.5" data-rate aria-label="' +
       copyFor('长按速度', 'Hold speed') +
       '"><output></output></label>' +
       '<label><span>' +
-      copyFor('放大', 'Lens') +
+      copyFor('倍率', 'Zoom') +
       '</span><input type="range" min="1" max="2" step="0.05" data-zoom aria-label="' +
-      copyFor('放大幅度', 'Magnification') +
+      copyFor('逐字镜倍率', 'Text lens magnification') +
       '"><output></output></label>';
     v.waveGroup = group;
     v.speed = q('[data-rate]', group);
@@ -134,11 +133,6 @@ export function createCursor(
         refresh();
         layout(v);
       });
-      input.addEventListener('pointerup', () =>
-        requestAnimationFrame(() => {
-          if (state.active === v) focusBody(v);
-        })
-      );
     }
     for (const button of all('button', group)) {
       const dir = +button.dataset.dir;
@@ -147,7 +141,6 @@ export function createCursor(
         e.preventDefault();
         e.stopPropagation();
         focus(v);
-        focusBody(v);
         button.setPointerCapture(e.pointerId);
         begin(v, e, dir, button);
       });
@@ -161,14 +154,12 @@ export function createCursor(
       button.addEventListener('click', (e) => {
         if (e.detail === 0) {
           focus(v);
-          focusBody(v);
           begin(v, e, dir, button);
           releaseStep();
         }
       });
     }
     for (const ev of ['click', 'dblclick']) group.addEventListener(ev, (e) => e.stopPropagation());
-    toolbar.append(group);
   }
   function controls(v) {
     if (!v.waveGroup) return;
@@ -808,26 +799,33 @@ export function createCursor(
     } else h.spans.push([u.page, u.a, u.b]);
     h.count++;
   }
+  function travel(h, now) {
+    return {
+      pass: h.pass,
+      part: h.part,
+      spans: h.spans,
+      dir: h.dir,
+      n: h.count,
+      ms: Math.max(0, Math.round(now - h.since)),
+      rate: speed,
+      boost: h.boost,
+      from: h.from,
+      to: pair(h.u),
+    };
+  }
+  function sample(v) {
+    const h = run;
+    if (!h || h.v !== v || !h.count || h.selecting || h.jumping) return;
+    const event = { kind: 'advance', ...travel(h, performance.now()) };
+    // addTravel extends the last span in place while the key stays down.
+    event.spans = h.spans.map((span) => [...span]);
+    return { at: h.at, event };
+  }
   function checkpointRun(h, last) {
     if (!h.count || h.selecting) return;
     const now = performance.now();
-    journal(
-      h.v,
-      'advance',
-      {
-        pass: h.pass,
-        part: h.part++,
-        spans: h.spans,
-        dir: h.dir,
-        n: h.count,
-        ms: Math.max(0, Math.round(now - h.since)),
-        rate: speed,
-        boost: h.boost,
-        from: h.from,
-        to: pair(h.u),
-      },
-      h.at
-    );
+    journal(h.v, 'advance', travel(h, now), h.at);
+    h.part++;
     h.v.lastAdvance = h.pass;
     h.since = now;
     h.at = Date.now();
@@ -896,6 +894,7 @@ export function createCursor(
     place(h.v, to);
     if (!h.selecting) {
       addTravel(h, to);
+      scheduleSample(h.v);
       if (h.count >= 48 || performance.now() - h.since > 5000) checkpointRun(h, false);
     }
     if (old.row !== to.row || h.v.zoom > 1 || !h.revealed || !inView(h.v, to)) reveal(h.v, to);
@@ -1036,6 +1035,7 @@ export function createCursor(
       jumping = e.ctrlKey && !selecting;
     const boost = !e.ctrlKey && dir === 1 && lastTap?.source === source && lastTap.v === v && now - lastTap.time <= 310;
     lastTap = null;
+    if (!v.reviewing) return;
     if (!v.wave) setAid(v, 'wave');
     if (!legal(v)) return;
     const a = visible(v);
@@ -1137,6 +1137,7 @@ export function createCursor(
     }
   }
   return {
+    sample,
     dismiss,
     busy: () => !!run,
     toFrame,

@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  compact, findPassage, indexText, lastPassage, markRead, passageCount, readingProgress,
+  compact, findPassage, indexText, lastPassage, markRead, passageCount, readingProgress, rebaseTextReads,
   recordKey, sourceRef, union, wordEvidence, type Quote, type ReadingSource,
 } from '../src/lib/reading/model.ts';
+import { pageSpans } from '../src/lib/reading/pdf-journal.ts';
 import { readingArchive } from '../src/lib/reading/archive.ts';
 import type { ThoughtNode } from '../src/types.ts';
 
@@ -79,4 +80,24 @@ test('a multi-page gesture counts once and dwell time never moves the bookmark o
   assert.equal(markRead(paused, [mark], now + 4), paused);
   assert.equal(markRead(paused, [{ ...mark, kind: 'dwell' }], now + 5), paused);
   assert.deepEqual(union([[1, 3], [2, 7], [7, 10], [11, 12], [0, 0], [0, Infinity]]), [[1, 10], [11, 12]]);
+});
+
+test('an edit preserves anchored text without assigning deleted or ambiguous passages', () => {
+  const doc = (text: string): ReadingSource => ({ nodeId: 'n', name: 'Notes', revision: text, ...indexText(text) });
+  const a = doc('start unique here. Keep. Discard.');
+  const b = doc('New text. start unique here. Keep. Keep.');
+  const record = markRead({}, [{ kind: 'drag', text: 'unique', start: 5, ms: 90 }], now);
+  const extra = markRead(record, [{ kind: 'drag', text: 'Discard', start: 20, ms: 10 }], now);
+  const ambiguous = markRead(extra, [{ kind: 'drag', text: 'Keep', ms: 0 }], now);
+  const mapped = rebaseTextReads({ ...ambiguous, paused: true }, a, b);
+  assert.equal(mapped.paused, true);
+  assert.equal(mapped.gestures, 1);
+  assert.equal(mapped.reads?.[0].start, b.text.indexOf('unique'));
+  assert.equal(ambiguous.gestures, 3);
+});
+
+test('the extracted PDF text selection uses page-local spans and skips empty pages', () => {
+  assert.deepEqual(pageSpans(pdf, quote.start!, quote.start! + line.length), [[3, 0, line.length]]);
+  assert.deepEqual(pageSpans(pdf, quote.start! - 2, quote.start! + 1),
+    [[1, quote.start! - 2, quote.start!], [3, 0, 1]]);
 });

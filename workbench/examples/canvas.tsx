@@ -70,7 +70,7 @@ export const canvasExamples: Record<string, Example> = {
   MountedSideChats: example(nodes, '侧聊与来源节点', '在选文小窗和左侧停靠之间切换，核对来源。', side.PopupExample, 'side-chat/SideChatSlot'),
   SideWindow: example(nodes, '选文提问小窗', '查看引用，输入追问或停靠到节点左侧。', side.PopupExample, 'side-chat/SideChatSlot'),
   SideSwitch: example(nodes, '切换侧聊', '切换到另一段对话，观察图标和对话内容。', side.DockExample, 'side-chat/SideChatSlot'),
-  SideRail: example(nodes, '侧聊工具栏', '点减号收起对话，使用双箭头收起工具栏。', side.DockExample, 'side-chat/SideChatSlot'),
+  SideRail: example(nodes, '侧聊工具栏', '点左侧双箭头收起侧聊，再点一次收起工具栏。', side.DockExample, 'side-chat/SideChatSlot'),
   SideDestination: example(nodes, '侧聊显示方式', '将对话转为选文小窗或画布上的独立节点。', side.DockExample, 'side-chat/SideChatSlot'),
   SideChatPick: example(controls, '画布划词提问', '左侧工具栏已开启划词提问。在任一节点的回答中拖选文字即可打开提问小窗，按 Esc 可退出划词。', side.PickExample, 'side-chat/SideChatSelection'),
   SideChatSelection: example(nodes, '在侧聊中划词', '选中侧聊回答里的文字，再点提问打开小窗。', side.DockExample, 'side-chat/SideChatSelection'),

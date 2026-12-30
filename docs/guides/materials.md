@@ -35,19 +35,35 @@ In the original PDF, DOCX, XLSX, or PPTX preview, a floating toolbar at the bott
 
 PDF and image views also expose relevant zoom, region-clipping, and recognition controls. When a scanned PDF has no selectable text, switch to extracted text or use recognition; recognition and image understanding that call a model use your [model configuration](/guides/models-tools#connect-and-select-a-model).
 
+## Select text while reading and editing
+
+Dragging across text counts as a read even when the activity panel is closed. In a Markdown node or the reader, drag or extend a selection with Shift while editing. The built-in document editor also tracks text selections. Selecting cells alone does not count.
+
+During editing, a selection counts after it stays in place for about 450 ms. Extending it counts as one pass. Copying, cutting, pasting, deleting, replacing or starting composition on that selection cancels the pass. Typing, moving the caret and using Select All do not count. New draft passages enter the record only after saving. Only passages that can still be located carry over to a new revision.
+
 ## Review PDF reading activity
 
-Tracking is on by default. The node and reader share the same PDF history. Open **Reading activity** from the top-right menu and choose **Dwell time** or **Selections** to switch heatmaps.
+Tracking is on by default. The node and reader share the same PDF history. Open **Reading activity** from the top-right menu or the side rail. Both **Overview** and **Reads & pauses** show the last 30 days. Tracking continues in either view.
 
-Statistics and side chats share a resizable panel to the left of the node. Resizing it affects both. Collapse the card to keep the heatmap visible. Click the chart icon on the side rail to reopen the card, or **Original** to exit the heatmap.
+**Overview** shows daily trends above a continuous calendar. Each row starts on Monday. A taller card reveals more weeks. As the card gets shorter, the calendar disappears first, followed by the chart and then individual time rows.
+
+Select **Time** or **Count** to change the metric for the chart, calendar and heatmap. Hover over a bar or date to see the time and selection count for that day. Click to pin it. Click again or press Esc to unpin. If the other view does not show that date, it shifts to include it. Your place in the PDF and the time range for the heatmap and breakdown stay the same. Use the left and right arrow keys to move by day or the up and down arrows in the calendar to move by week.
+
+Statistics and side chats share a resizable panel to the left of the node. Click the double chevron once to collapse the card and again to hide the toolbar. Tracking continues when you collapse the card or switch to a side chat. Reopening the card restores your display choices.
+
+**Focus frame** and **Text lens** appear in the first row of the card body in both views. Collapsing the card or switching to a chat stops these tools, their shortcuts and their timers. Ordinary text selections still count.
+
+The **Heatmap** controls stay below the reading tools. Drag the slider to change opacity or select the color scale to change the palette. At **0%**, the heatmap disappears from the PDF and the overview, and heatmap processing stops. Use the button beside the slider to show or hide the **document overview** independently. You can still preview and jump to passages at 0%.
 
 - **Select text** and pause while holding the mouse button down to record time at the selection endpoint. Releasing the button stops the timer. Hovering alone adds no time.
-- **Guide** records time on text inside the frame. Click inside to move it with the pointer, then click again to pin it.
-- **Lens** lets you step backward or forward with ← and →. **Breakdown** shows movement and pauses separately.
+- **Focus frame** records time on text inside the frame. Click inside to move it with the pointer, then click again to pin it.
+- **Text lens** magnifies the current character. Press ← or → to step, or hold a key to keep moving. Use the sliders icon next to Text lens to change the hold speed and magnification or step with the arrows in the popover. The popover stays as wide as the reading card when you resize the panel or zoom the canvas. Esc closes the popover and leaves the reading card open. The card shows movement and pauses separately.
 
-**Include estimated reading** is off by default. It adds estimated time for text visible between two valid selections, excluding time already measured. It adds no selections.
+The bottom of **Overview** lists time at the selection endpoint, guided movement and stops, and time inside the focus frame. **Include estimated reading** is off by default. The card shows the estimate separately. Turning it on adds estimated time for text visible between two valid selections, excluding time already measured. It adds no selections.
 
-**Pause tracking** keeps your history. Choose **Resume tracking** to continue. Expand **View reading and dwell history** to search and jump to a passage or choose **Clear history for this material**.
+**Reads & pauses** shows counts and percentages by source. Adjusting a selection or highlighting it afterwards counts as one selection. Guided movement adds no selections. A pause that crosses midnight counts once on the day it starts, with its duration split between the two dates.
+
+**Pause tracking** keeps your history. Choose **Resume tracking** to continue. Below the counts, check coverage across the entire document, return to your last position or choose **Clear history for this material**. Coverage counts each selected passage once across all dates. Matching passages appear only after you enter a search term. Select a result to jump to the original text.
 
 Older versions kept only the last time you selected each passage, so the heatmap cannot reconstruct every selection. Past hover time is excluded from the new totals.
 

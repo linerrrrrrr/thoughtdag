@@ -844,6 +844,15 @@
     "storyId": "parts-controls--canvas-model-menu"
   },
   {
+    "key": "CanvasPopup",
+    "file": "src/components/pdf-reading/canvas-popup.tsx",
+    "symbol": "CanvasPopup",
+    "group": "content",
+    "title": "CanvasPopup",
+    "preview": "product-page",
+    "storyId": "parts-content--canvas-popup"
+  },
+  {
     "key": "CanvasPromptQueue",
     "file": "src/components/prompt-queue/CanvasPromptQueues.tsx",
     "symbol": "CanvasPromptQueue",
@@ -1129,6 +1138,15 @@
     "category": "阅读与展示",
     "description": "在回答内展开示例路线，体验沙盒文档的独立交互。",
     "storyId": "parts-content--codex-visual"
+  },
+  {
+    "key": "ColorMenu",
+    "file": "src/components/pdf-reading/canvas-picker.tsx",
+    "symbol": "ColorMenu",
+    "group": "content",
+    "title": "ColorMenu",
+    "preview": "product-page",
+    "storyId": "parts-content--color-menu"
   },
   {
     "key": "CompactPropertyScene",
@@ -1421,6 +1439,15 @@
     "category": "文档与附件",
     "description": "跨两节划出新范围，观察原文边界联动。",
     "storyId": "parts-content--coverage"
+  },
+  {
+    "key": "DailyTrend",
+    "file": "src/components/pdf-reading/DailyTrend.tsx",
+    "symbol": "DailyTrend",
+    "group": "content",
+    "title": "DailyTrend",
+    "preview": "product-page",
+    "storyId": "parts-content--daily-trend"
   },
   {
     "key": "DecisionsDisclosure",
@@ -1983,6 +2010,15 @@
     "storyId": "parts-content--header-actions"
   },
   {
+    "key": "HeatMap",
+    "file": "src/components/pdf-reading/Heat.tsx",
+    "symbol": "HeatMap",
+    "group": "content",
+    "title": "HeatMap",
+    "preview": "product-page",
+    "storyId": "parts-content--heat-map"
+  },
+  {
     "key": "HighlightedMarkdown",
     "file": "src/components/Markdown.tsx",
     "symbol": "HighlightedMarkdown",
@@ -2021,6 +2057,24 @@
     "category": "回忆与资料",
     "description": "阅读画布中的高亮，并定位到来源节点。",
     "storyId": "parts-controls--highlights-overview-modal"
+  },
+  {
+    "key": "HistoryEntry",
+    "file": "src/components/pdf-reading/History.tsx",
+    "symbol": "HistoryEntry",
+    "group": "content",
+    "title": "HistoryEntry",
+    "preview": "product-page",
+    "storyId": "parts-content--history-entry"
+  },
+  {
+    "key": "HistoryView",
+    "file": "src/components/pdf-reading/History.tsx",
+    "symbol": "HistoryView",
+    "group": "content",
+    "title": "HistoryView",
+    "preview": "product-page",
+    "storyId": "parts-content--history-view"
   },
   {
     "key": "HitCards",
@@ -2233,6 +2287,15 @@
     "category": "画布连线",
     "description": "对照节点端口与输入坞图例，点击图例所在的单选项切换布局。",
     "storyId": "parts-canvas--layout-sample"
+  },
+  {
+    "key": "LensSettings",
+    "file": "src/components/pdf-reading/PdfActivityCard.tsx",
+    "symbol": "LensSettings",
+    "group": "content",
+    "title": "LensSettings",
+    "preview": "product-page",
+    "storyId": "parts-content--lens-settings"
   },
   {
     "key": "LocalImage",
@@ -2877,6 +2940,15 @@
     "storyId": "parts-content--passage-highlight"
   },
   {
+    "key": "PdfActivityCard",
+    "file": "src/components/pdf-reading/PdfActivityCard.tsx",
+    "symbol": "PdfActivityCard",
+    "group": "content",
+    "title": "PdfActivityCard",
+    "preview": "product-page",
+    "storyId": "parts-content--pdf-activity-card"
+  },
+  {
     "key": "PdfComment",
     "file": "src/components/PdfDocumentView.tsx",
     "symbol": "PdfComment",
@@ -3276,6 +3348,24 @@
     "storyId": "parts-content--reader-thread-rail"
   },
   {
+    "key": "ReadingCounts",
+    "file": "src/components/pdf-reading/PdfActivityCard.tsx",
+    "symbol": "ReadingCounts",
+    "group": "content",
+    "title": "ReadingCounts",
+    "preview": "product-page",
+    "storyId": "parts-content--reading-counts"
+  },
+  {
+    "key": "ReadingDock",
+    "file": "src/components/pdf-reading/ReadingDock.tsx",
+    "symbol": "ReadingDock",
+    "group": "content",
+    "title": "ReadingDock",
+    "preview": "product-page",
+    "storyId": "parts-content--reading-dock"
+  },
+  {
     "key": "ReadingEntry",
     "file": "src/components/ReadingTools.tsx",
     "symbol": "ReadingEntry",
@@ -3306,6 +3396,15 @@
     "storyId": "parts-content--reading-meter"
   },
   {
+    "key": "ReadingOverview",
+    "file": "src/components/pdf-reading/ReadingOverview.tsx",
+    "symbol": "ReadingOverview",
+    "group": "content",
+    "title": "ReadingOverview",
+    "preview": "product-page",
+    "storyId": "parts-content--reading-overview"
+  },
+  {
     "key": "ReadingPane",
     "file": "src/components/structure/ReadingPane.tsx",
     "symbol": "ReadingPane",
@@ -3324,6 +3423,15 @@
     "description": "拖动左边缘调整阅读宽度。",
     "category": "节点阅读侧栏",
     "storyId": "parts-content--reading-panel-shell"
+  },
+  {
+    "key": "ReadingPopover",
+    "file": "src/components/ReadingTools.tsx",
+    "symbol": "ReadingPopover",
+    "group": "content",
+    "title": "ReadingPopover",
+    "preview": "product-page",
+    "storyId": "parts-content--reading-popover"
   },
   {
     "key": "ReadingRuler",
@@ -3546,6 +3654,15 @@
     "category": "画布节点",
     "description": "把独立的对话节点放回原节点左侧，检查问题和引用。",
     "storyId": "parts-canvas--return-to-side"
+  },
+  {
+    "key": "ReviewPanel",
+    "file": "src/components/pdf-reading/ReviewPanel.tsx",
+    "symbol": "ReviewPanel",
+    "group": "content",
+    "title": "ReviewPanel",
+    "preview": "product-page",
+    "storyId": "parts-content--review-panel"
   },
   {
     "key": "RoutingValue",
@@ -3923,6 +4040,15 @@
     "storyId": "parts-canvas--side-chat-composer"
   },
   {
+    "key": "SideChatFrame",
+    "file": "src/components/side-chat/SideChatFrame.tsx",
+    "symbol": "SideChatFrame",
+    "group": "content",
+    "title": "SideChatFrame",
+    "preview": "product-page",
+    "storyId": "parts-content--side-chat-frame"
+  },
+  {
     "key": "SideChatMenu",
     "file": "src/components/side-chat/SideChatActions.tsx",
     "symbol": "SideChatMenu",
@@ -4007,7 +4133,7 @@
     "selector": ".side-chat-rail",
     "title": "侧聊工具栏",
     "category": "画布节点",
-    "description": "点减号收起对话，使用双箭头收起工具栏。",
+    "description": "点左侧双箭头收起侧聊，再点一次收起工具栏。",
     "storyId": "parts-canvas--side-rail"
   },
   {

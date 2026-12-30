@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { ChartNoAxesColumn, Check } from 'lucide-react';
 import { useI18n } from '../../i18n';
-import { closePdfReview, getReview, openPdfReview, setReviewPanel, subscribeReview } from './review';
+import { closePdfReview, collapsePdfReview, getReview, openPdfReview, subscribeReview } from './review';
 
 interface EntryProps {
   nodeId: string;
@@ -12,8 +12,7 @@ interface EntryProps {
 export function HistoryEntry({ nodeId, detail = false, file }: EntryProps) {
   const en = useI18n((s) => s.lang === 'en');
   const state = useSyncExternalStore(subscribeReview, getReview);
-  const selected =
-    !!state?.panel && state.v.book.id === nodeId && state.v.detail === detail && (!file || state.v.book.file === file);
+  const selected = state?.v.book.id === nodeId && state.v.detail === detail && (!file || state.v.book.file === file);
   return (
     <button
       type="button"
@@ -21,7 +20,7 @@ export function HistoryEntry({ nodeId, detail = false, file }: EntryProps) {
       aria-checked={selected}
       data-reading-entry={nodeId}
       data-review-entry=""
-      onClick={() => (selected ? setReviewPanel(false) : void openPdfReview(nodeId, detail, file))}
+      onClick={() => (selected ? collapsePdfReview() : void openPdfReview(nodeId, detail, file))}
     >
       <ChartNoAxesColumn size={16} strokeWidth={1.75} />
       {en ? 'Reading activity' : '阅读记录'}

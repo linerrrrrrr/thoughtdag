@@ -19,10 +19,12 @@ export interface Paper {
   factor: number;
   detail: boolean;
   reviewing?: boolean;
+  tools?: HTMLElement;
+  waveSlot?: HTMLElement;
+  waveGroup?: HTMLElement;
 }
 export interface Registration {
   el: HTMLElement;
-  toolbar: HTMLElement;
   source: ReadingSource;
   project: string | null;
   detail: boolean;

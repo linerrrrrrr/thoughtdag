@@ -71,10 +71,50 @@ function pageRects(adapter: ReviewBridge, layer: HTMLElement, paper: HTMLElement
   prepared.set(idx, { runs, width: box.width, height: box.height, items });
   return items;
 }
-export function useHeat(v: ReviewView, adapter: ReviewBridge, model: HeatModel, config: Palette, en: boolean) {
+export function useHeat(v: ReviewView, adapter: ReviewBridge, model: HeatModel | null, config: Palette, en: boolean) {
   useLayoutEffect(() => {
+    if (!model) return;
     const view = v.view,
-      cache = new Map<HTMLElement, { items: Mark[]; el: HTMLDivElement }>();
+      cache = new Map<HTMLElement, { items: Mark[]; hits: Mark[]; el: HTMLDivElement }>();
+    // Keep text as the native pointer target. Hit-test the already measured
+    // rectangles on just the hovered page, then use the shared tooltip layer.
+    let hover: Element | null = null;
+    let probe = 0;
+    const clearHover = () => {
+      cancelAnimationFrame(probe);
+      probe = 0;
+      hover?.dispatchEvent(new MouseEvent('mouseout'));
+      hover = null;
+    };
+    const track = (event: PointerEvent) => {
+      cancelAnimationFrame(probe);
+      const { target, buttons, pointerType, clientX, clientY } = event;
+      if (buttons || pointerType !== 'mouse' || !(target instanceof Element) ||
+          target.closest('button,a,input,[data-tooltip]')) return clearHover();
+      probe = requestAnimationFrame(() => {
+        probe = 0;
+        const layer = target.closest('[data-pdf-page]')?.querySelector<HTMLElement>('.tdag-textlayer');
+        const page = layer && cache.get(layer);
+        if (!page?.el.isConnected) return clearHover();
+        const box = bounds(page.el);
+        const x = (clientX - box.left) / box.width;
+        const y = (clientY - box.top) / box.height;
+        let next: Element | null = null;
+        for (let i = page.hits.length - 1; i >= 0; i--) {
+          const r = page.hits[i];
+          if (y < r.y || y > r.y + r.h || x < r.x || x > r.x + r.w) continue;
+          next = page.el.children.item(i);
+          break;
+        }
+        if (next !== hover) clearHover();
+        hover = next;
+        hover?.dispatchEvent(new MouseEvent('mouseover', { clientX, clientY }));
+      });
+    };
+    const remove = (el: HTMLElement) => {
+      if (hover && el.contains(hover)) clearHover();
+      el.remove();
+    };
     let refresh = 0;
     const paint = () => {
       refresh = 0;
@@ -90,11 +130,14 @@ export function useHeat(v: ReviewView, adapter: ReviewBridge, model: HeatModel, 
         const prev = cache.get(layer);
         present.add(layer);
         if (prev && prev.items === items && prev.el.isConnected) continue;
-        prev?.el.remove();
+        if (prev) remove(prev.el);
         const el = document.createElement('div');
+        const hits: Mark[] = [];
         el.setAttribute('data-heat-layer', String(page));
         el.setAttribute('aria-hidden', 'true');
-        const mark = ({ x, y, w, h, value }: Mark) => {
+        const mark = (rect: Mark) => {
+          const { x, y, w, h, value } = rect;
+          hits.push(rect);
           const i = document.createElement('i');
           Object.assign(i.style, {
             left: pct(x),
@@ -121,12 +164,12 @@ export function useHeat(v: ReviewView, adapter: ReviewBridge, model: HeatModel, 
         }
         if (el.childElementCount) {
           paper.append(el);
-          cache.set(layer, { items, el });
+          cache.set(layer, { items, hits, el });
         }
       }
       for (const [layer, entry] of cache)
         if (!present.has(layer)) {
-          entry.el.remove();
+          remove(entry.el);
           cache.delete(layer);
         }
     };
@@ -146,8 +189,17 @@ export function useHeat(v: ReviewView, adapter: ReviewBridge, model: HeatModel, 
     ro.observe(view);
     const pages = view.querySelector('.pdf-document-pages');
     if (pages) ro.observe(pages);
+    view.addEventListener('pointermove', track);
+    view.addEventListener('pointerleave', clearHover);
+    view.addEventListener('pointerdown', clearHover, true);
+    v.sc.addEventListener('scroll', clearHover);
     paint();
     return () => {
+      view.removeEventListener('pointermove', track);
+      view.removeEventListener('pointerleave', clearHover);
+      view.removeEventListener('pointerdown', clearHover, true);
+      v.sc.removeEventListener('scroll', clearHover);
+      clearHover();
       cancelAnimationFrame(refresh);
       mo.disconnect();
       ro.disconnect();

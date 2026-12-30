@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { combine } from '../src/components/pdf-reading/combine.mjs';
 import { daily, totals, project } from '../src/components/pdf-reading/summary.mjs';
+import { dayOffset, pinDay, visibleDays, weekStart } from '../src/components/pdf-reading/canvas-days.ts';
 import { createPath } from '../src/lib/reading/selection-path.mjs';
 import {
   makeBook,
@@ -12,6 +13,33 @@ import {
   baseline,
   isVisible,
 } from '../src/lib/reading/silent-reading.ts';
+test('A rolling 30-day trend follows the local calendar across months and years', () => {
+  assert.equal(weekStart('2024-01-02', -1), '2023-12-25');
+  assert.equal(weekStart('2024-03-10'), '2024-03-04');
+  assert.equal(dayOffset('2024-03-01', -1), '2024-02-29');
+  const today = '2027-01-02';
+  const range = visibleDays(today, 5, null);
+  assert.equal(range.viewFrom, '2026-12-04');
+  assert.equal(range.viewTo, today);
+  assert.equal(range.start, '2026-11-30');
+  assert.equal(range.end, today);
+  const earlier = pinDay('2026-11-30', today, 5, range);
+  const shifted = visibleDays(today, 5, earlier);
+  assert.equal(shifted.viewTo, '2026-12-29');
+  assert.equal(shifted.start, range.start);
+  assert.equal(visibleDays(today, 2, earlier).start, earlier.day);
+  assert.deepEqual(visibleDays(today, 5, earlier), shifted);
+  assert.deepEqual(visibleDays(today, 5, pinDay(today, today, 5, shifted)), range);
+  const narrow = visibleDays(today, 2, null);
+  const old = pinDay(narrow.viewFrom, today, 2, narrow);
+  for (const rows of [0, 1, 2, 3, 8, 13]) {
+    const { start, end, viewFrom, viewTo } = visibleDays(today, rows, old);
+    assert.ok(start <= old.day && old.day <= end && end <= today);
+    assert.equal(viewFrom, narrow.viewFrom);
+    assert.equal(viewTo, narrow.viewTo);
+  }
+});
+
 function scenario(mode, seconds, rate = 5) {
   const book = makeBook(
     [1, 40, 80, 1].map((n, i) => ({
@@ -364,7 +392,13 @@ test('Observed time takes precedence over inferred time', () => {
   assert.deepEqual(shuffled, untouched);
   const plain = totals(days, {}),
     expanded = totals(days, {}, true);
+  const withoutHeat = daily(shuffled, false);
+  assert.ok(withoutHeat.every(d => d.items.length === 0));
+  assert.deepEqual(totals(withoutHeat, {}), { ...plain, items: [] });
+  assert.deepEqual(totals(withoutHeat, {}, true), { ...expanded, items: [] });
   assert.deepEqual(plain.parts, { tip: 200, frame: 150, advance: 280, 'wave-rest': 280, inferred: 1390 });
+  assert.deepEqual(plain.counts, { drag: 1, select: 0, pen: 0, tip: 1, 'wave-rest': 1, frame: 1 });
+  assert.deepEqual(expanded.counts, plain.counts);
   assert.equal(plain.seconds, 0.91);
   assert.equal(expanded.seconds, 2.3);
   assert.deepEqual(expanded.rows, [
@@ -383,6 +417,8 @@ test('Observed time takes precedence over inferred time', () => {
   const second = totals(days, { from: '2026-12-02', to: '2026-12-02' }, true);
   assert.equal(second.revisits, 1);
   assert.equal(second.count, 0);
+  assert.deepEqual(second.counts, { drag: 0, select: 0, pen: 0, tip: 0, 'wave-rest': 1, frame: 0 });
+  assert.equal(second.parts.frame, 50);
   assert.equal(second.parts.inferred, 790);
   assert.equal(second.seconds, 1.4);
   const other = event(100, 'frame', 800, [[1, 8, 11]], {}, 'math');
@@ -421,6 +457,7 @@ test('Range selection and midnight boundaries preserve heat weights', () => {
   assert.equal(all.seconds, 1.76);
   assert.equal(including.seconds, 1.76);
   assert.equal(all.count, 2);
+  assert.deepEqual(all.counts, { drag: 1, select: 1, pen: 0, tip: 0, 'wave-rest': 1, frame: 1 });
   assert.deepEqual(
     including.rows.map((r) => [r.date, r.seconds, r.count]),
     [

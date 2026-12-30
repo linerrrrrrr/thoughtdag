@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useLayoutEffect, useState, type RefObject } from 'react';
 import { useI18n } from '../../i18n';
 import { useStore } from '../../store';
 import { useProjects, beforeSwitchHooks } from '../../store/projects';
@@ -45,7 +45,6 @@ export const recordPdfInk: GestureEngine['annotate'] = (el, pages, range) => eng
 // and the detail reader share one active gesture and one keyboard scope.
 export function usePdfReading(root: RefObject<HTMLDivElement | null>, nodeId: string, file: string, detail: boolean,
   enabled: boolean, text?: string, numPages?: number) {
-  const toolbar = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState(false);
   const language = useI18n(s => s.lang);
   const project = useProjects(s => s.activeId);
@@ -53,7 +52,7 @@ export function usePdfReading(root: RefObject<HTMLDivElement | null>, nodeId: st
     onDismiss: () => { if (root.current) engine?.dismiss(root.current); } });
   useLayoutEffect(() => {
     const el = root.current;
-    if (!enabled || !el || !toolbar.current || isViewerMode) return;
+    if (!enabled || !el || isViewerMode) return;
     const node = useStore.getState().nodes.find(n => n.id === nodeId);
     const attachment = node?.data.attachments?.find(a => a.id === file && a.type === 'application/pdf');
     if (!node || node.data.archived || !attachment || attachment.documentFrozen) return;
@@ -64,7 +63,7 @@ export function usePdfReading(root: RefObject<HTMLDivElement | null>, nodeId: st
     }
     users++;
     const zoom = Number(el.querySelector<HTMLElement>('[data-pdf-zoom]')?.dataset.pdfZoom ?? 100) / 100;
-    const unmount = engine.mount({el, toolbar: toolbar.current, source, project, detail, onSelection: setSelection, zoom});
+    const unmount = engine.mount({el, source, project, detail, onSelection: setSelection, zoom});
     return () => {
       unmount();
       if (--users === 0) {
@@ -75,5 +74,4 @@ export function usePdfReading(root: RefObject<HTMLDivElement | null>, nodeId: st
       }
     };
   }, [root, enabled, nodeId, file, detail, language, project, text, numPages]);
-  return toolbar;
 }

@@ -1,14 +1,14 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useReactFlow } from '@xyflow/react';
-import { ChartNoAxesColumn, ChevronsRight, LocateFixed, MessagesSquare, Minus, Plus } from 'lucide-react';
+import { ChevronsRight, LocateFixed, MessagesSquare, Plus, X } from 'lucide-react';
 import { useT } from '../../i18n';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { useUiStore } from '../../lib/ui-store';
 import { detachSide, sideDraftKey, sideThreads, type SideThread } from '../../lib/side-chat';
 import { motionDuration } from '../../lib/motion';
 import { useStore } from '../../store';
-import { askSide, closeSide, minimizeSide, showSide, useSideView, type SideView } from './side-chat-view';
+import { askSide, closeSide, minimizeSide, showSide, sideFold, useSideView, type SideView } from './side-chat-view';
 import { canvasRect, protect, passageRange, showPassage, sideSource, useSidePassages } from './side-chat-dom';
 import { SideChatFrame } from './SideChatFrame';
 import { passageLimits, useRevealSide, useSideViewport } from './use-side-viewport';
@@ -70,7 +70,8 @@ function SideRail({ view, threads, reading }: Mounted & { reading: boolean }) {
     const { openPdfReview } = await import('../pdf-reading/review');
     if (useSideView.getState().view === view) await openPdfReview(view.owner);
   };
-  const label = t(reading ? 'sideChat.foldPanels' : view.current ? 'sideChat.fold' : 'sideChat.hideRail');
+  const fold = sideFold(view);
+  const label = t(fold.label);
   return <div className="side-chat-rail nodrag nopan" data-menu-node={view.owner} data-cursor="native" data-type-surface="canvas-geometry"
     role="toolbar" aria-label={t(reading ? 'sideChat.panels' : 'sideChat.rail')} aria-orientation="vertical" data-selection-menu="" data-export-omit=""
     ref={root} {...protect} onKeyDown={e => {
@@ -87,7 +88,11 @@ function SideRail({ view, threads, reading }: Mounted & { reading: boolean }) {
     <div className="side-chat-switches" ref={list} onFocus={e => revealSwitch(e.target)}>
       {reading && <button type="button" data-type-surface="node-badge" data-rail-reading=""
         aria-label={t('sideChat.reading')} data-tooltip={t('sideChat.reading')} aria-pressed={readingOpen} onClick={showReading}>
-        <ChartNoAxesColumn size={16} />
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path strokeWidth="1.95" d="M13.25 2.4H6.3Q4 2.4 4 4.7V19.3Q4 21.6 6.3 21.6H17.7Q20 21.6 20 19.3V9L13.25 2.4V7.7Q13.25 9 14.55 9H19.5" />
+          <path strokeWidth="2.1" d="M8 17.1V14.3M12 17.1V10.9M16 17.1V13.5" />
+        </svg>
       </button>}
       {threads.map((thread, i) => <SideSwitch key={thread.id} thread={thread} index={i} active={thread.id === view.current} />)}
       {reading && <button type="button" data-type-surface="node-badge" data-rail-new=""
@@ -95,7 +100,7 @@ function SideRail({ view, threads, reading }: Mounted & { reading: boolean }) {
         <Plus size={15} />
       </button>}
     </div>
-    <button type="button" data-flow-fold="" data-type-surface="node-badge" aria-label={label} data-tooltip={label} onClick={closeSide}><ChevronsRight size={15} /></button>
+    <button type="button" data-flow-fold="" data-type-surface="node-badge" aria-label={label} data-tooltip={label} onClick={fold.run}><ChevronsRight size={15} /></button>
   </div>;
 }
 
@@ -212,7 +217,7 @@ function SideWindow({ host, view, threads, thread, saved, nested = false }: Moun
     useStore.getState().setSelectedNodeId(id);
     requestAnimationFrame(() => void flow.fitView({ nodes: [{ id }], maxZoom: 1, padding: .25, duration: motionDuration(160) }));
   };
-  const hideLabel = t(near ? 'sideChat.closePopup' : 'sideChat.hide');
+  const closeLabel = t('sideChat.closePopup');
   return <SideChatFrame {...{ host, panel, owner, saved, near, nested, answered }} branch={thread.id}>
     <div className="side-chat-head" data-type-surface="conversation">
       <div className="side-chat-destinations" role="group" aria-label={t('sideChat.mode')}>
@@ -221,7 +226,7 @@ function SideWindow({ host, view, threads, thread, saved, nested = false }: Moun
       </div>
       {thread.mark && <button type="button" data-chat-locate="" aria-label={t('sideChat.locate')} data-tooltip={t('sideChat.locate')}
         onClick={locate}><LocateFixed size={16} /></button>}
-      <button type="button" data-chat-hide="" aria-label={hideLabel} data-tooltip={hideLabel} onClick={dismiss}><Minus size={16} /></button>
+      {near && <button type="button" data-chat-hide="" aria-label={closeLabel} data-tooltip={closeLabel} onClick={dismiss}><X size={16} /></button>}
     </div>
     <SideChatBody thread={thread} near={near} autoFocus={view.focus === thread.id} />
   </SideChatFrame>;

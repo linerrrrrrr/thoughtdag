@@ -245,14 +245,14 @@ export const journeys = [
     layers: partial('检查分组和待办菜单、拖动取消及清单说明的显隐，另需复核资料选择器。', 'test:todo-ui'),
     run: covered('聊天与生成分别触发，核对实际发送范围及草稿采用前后的清单。', 'test:todo-ui'),
   }, ['src/lib/use-todo-reorder.ts', 'src/lib/magnetic-sort/use-magnetic-sort.ts']),
-  row(reader, 'PDF 阅读辅助与侧边统计', 'CanvasPopup ColorMenu HeatMap HistoryEntry HistoryView PdfActivityCard ReadingDock ReviewPanel TimeFilter Timeline', {
+  row(reader, 'PDF 阅读辅助与侧边统计', 'CanvasPopup ColorMenu DailyTrend HeatMap HistoryEntry HistoryView LensSettings PdfActivityCard ReadingCounts ReadingDock ReadingOverview ReviewPanel', {
     ...ui, graph, data,
-    layers: covered('统计卡片与会话互切，日期弹窗、卡片与目录按层退出。', 'test-pdf-reading-dock-ui.mjs'),
-    keys: partial('核对目录键盘导航、逐字推进与阅读框等距滚动，更多输入法组合待复核。', 'test-pdf-reading-layout-ui.mjs', 'test-pdf-reading-dock-ui.mjs'),
-    layout: partial('核对纸面边界、主题、窄 PDF 工具和侧栏宽度，触屏目标另验。', 'test-pdf-reading-layout-ui.mjs', 'test-pdf-reading-dock-ui.mjs'),
-    read: covered('划读计次、阅读框与逐字推进、推算区间去重、日期聚合和热力图。', 'test:reading', 'test-reading-ui.mjs', 'test-pdf-reading-dock-ui.mjs'),
+    layers: covered('统计卡片与会话互切，配色菜单、日期固定、卡片与目录按层退出。', 'test-pdf-reading-dock-ui.mjs'),
+    keys: partial('核对目录与页签键盘导航、柱状图和日历联动、逐字推进与聚焦框等距滚动，更多输入法组合待复核。', 'test-pdf-reading-layout-ui.mjs', 'test-pdf-reading-dock-ui.mjs'),
+    layout: partial('核对纸面边界、主题、窄 PDF 工具、逐字镜设置随侧栏调宽和画布缩放对齐、随高度逐项隐藏，触屏目标另验。', 'test-pdf-reading-layout-ui.mjs', 'test-pdf-reading-dock-ui.mjs'),
+    read: covered('划读与停留分组计次、聚焦框与逐字推进、推算区间去重、日期聚合和热力图。', 'test:reading', 'test-reading-ui.mjs', 'test-pdf-reading-dock-ui.mjs'),
   }, ['src/lib/reading/pdf-gestures.js', 'src/lib/reading/pdf-lens.js', 'src/components/pdf-reading/useHeat.ts']),
-  row(reader, '划读与停留统计', 'ReadingEntry ReadingMeter ReadingHistory', {
+  row(reader, '划读与停留统计', 'ReadingEntry ReadingMeter ReadingHistory ReadingPopover', {
     ...ui, graph,
     layers: partial('划读菜单与模式逐层退出，保留阅读器。边角定位另验。', 'test-reading-ui.mjs'),
     edit: partial('核对暂停和恢复。清除记录前需确认。', 'test-reading-ui.mjs'),

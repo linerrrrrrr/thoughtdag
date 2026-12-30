@@ -1,5 +1,5 @@
 import type { pdfReview } from '../../lib/reading/pdf-tracker';
-import { closeSide, useSideView } from '../side-chat/side-chat-view';
+import { closeSide, minimizeSide, useSideView } from '../side-chat/side-chat-view';
 
 export type ReviewView = NonNullable<ReturnType<typeof pdfReview.view>>;
 export type ReviewBridge = typeof pdfReview;
@@ -7,7 +7,6 @@ export interface ReviewState {
   Panel: typeof import('./ReviewPanel').default;
   v: ReviewView;
   bridge: ReviewBridge;
-  panel: boolean;
   restore: () => void;
 }
 
@@ -52,6 +51,7 @@ function leave(restoreFocus: boolean) {
   const { v, bridge } = current;
   const restore = pin(v, bridge);
   publish(null);
+  v.el.removeAttribute('data-reading-overview');
   v.el.style.removeProperty('--heat-rail');
   bridge.close(v, restoreFocus);
   requestAnimationFrame(() => {
@@ -71,12 +71,7 @@ export function closePdfReview() {
 const detach = useSideView.subscribe(({ view }) => {
   const state = current;
   if (!state || state.v.detail) return;
-  if (!view?.reading || view.owner !== state.v.book.id) {
-    leave(false);
-    return;
-  }
-  const panel = view.mode === 'dock';
-  if (state.panel !== panel) publish({ ...state, panel });
+  if (!view?.reading || view.mode !== 'dock' || view.owner !== state.v.book.id) leave(false);
 });
 if (import.meta.hot)
   import.meta.hot.dispose(() => {
@@ -84,16 +79,12 @@ if (import.meta.hot)
     closePdfReview();
   });
 
-export function setReviewPanel(visible: boolean) {
-  if (!current) return;
+export function collapsePdfReview() {
+  if (!current || current.v.detail) return closePdfReview();
+  opening++;
   const { v } = current;
-  if (v.detail) {
-    publish({ ...current, panel: visible });
-    return;
-  }
-  useSideView.setState({ view: { owner: v.book.id, reading: true, mode: visible ? 'dock' : 'rail' } });
-  if (!visible)
-    v.el.closest('.react-flow__node')?.querySelector<HTMLElement>('[data-rail-reading]')?.focus({ preventScroll: true });
+  minimizeSide(v.book.id);
+  v.el.closest('.react-flow__node')?.querySelector<HTMLElement>('[data-rail-reading]')?.focus({ preventScroll: true });
 }
 
 export async function openPdfReview(nodeId: string, detail = false, file?: string) {
@@ -106,15 +97,11 @@ export async function openPdfReview(nodeId: string, detail = false, file?: strin
   ]);
   if (request !== opening || (!detail && useSideView.getState().view !== side)) return;
   const v = bridge.view(nodeId, detail, file);
-  if (!v || !v.el.isConnected) return;
-  if (current?.v === v) {
-    setReviewPanel(true);
-    return;
-  }
+  if (!v || !v.el.isConnected || current?.v === v) return;
   leave(false);
   const restore = pin(v, bridge);
   bridge.open(v);
   if (!v.detail) useSideView.setState({ view: { owner: v.book.id, mode: 'dock', reading: true } });
   else if (useSideView.getState().view?.reading) closeSide();
-  publish({ v, bridge, panel: true, restore, Panel });
+  publish({ v, bridge, restore, Panel });
 }

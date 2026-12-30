@@ -70,7 +70,7 @@ import VideoMaterial from './VideoMaterial';
 import { canTrackReading, readingSource } from '../lib/reading/sources';
 import { lastPassage, recordKey } from '../lib/reading/model';
 import { readingRange } from '../lib/reading/range';
-import { readingKey, useReadingMode, useReadingGestures } from '../lib/reading/use-reading';
+import { readingKey, useReadingMode, useReadingGestures, useNativeReading } from '../lib/reading/use-reading';
 import { videoType } from '../lib/video';
 import type { OfficeReading } from './OfficeDocumentPreview';
 import './ReaderContent.css';
@@ -667,6 +667,10 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   useReadingGestures(bodyRef, node.id, readingFileId, '[data-reader-highlight-content]',
     !collapsed && !video && !conversationTurn && !editingMarkdown && !previewParts && !exportBody && view === 'text',
     materialHighlighter.active);
+  useNativeReading(bodyRef, node.id, undefined, '[data-reader-markdown-editor] textarea',
+    !collapsed && editingMarkdown && !conversationTurn && !exportBody, markdownDraft.reads);
+  useNativeReading(bodyRef, node.id, readingFileId, '[data-document-rich-body]',
+    !collapsed && !conversationTurn && !exportBody && !materialHighlighter.active && kind === 'file');
 
   // ── questions grown from this material ──
   const edges = useStore((s) => s.edges);

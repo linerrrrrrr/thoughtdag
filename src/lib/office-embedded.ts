@@ -271,6 +271,16 @@ function createFrame(origin: string, mount: HTMLElement, bytes: Uint8Array<Array
         events.onDocumentReady?.({});
         break;
       case 'changed': events.onDocumentStateChange?.({ data: true }); break;
+      case 'readingSelection':
+        if (!topic && typeof data.text === 'string' && data.text.length <= 65536 &&
+          Number.isSafeInteger(data.ms) && data.ms >= 0 && data.ms <= 30000) {
+          events.onReadingSelection?.({ data: { text: data.text, ms: data.ms } });
+        }
+        break;
+      case 'readingCancelled':
+      case 'readingFinished':
+        if (!topic) events.onReadingEnd?.({ data: data.type === 'readingCancelled' });
+        break;
       case 'topicCaret':
         if (Number.isFinite(data.top) && Number.isFinite(data.left)) events.onTopicCaret?.({ data: { top: data.top, left: data.left } });
         break;

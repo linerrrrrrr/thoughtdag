@@ -5,7 +5,13 @@ import { motionDuration } from '../../lib/motion';
 import { useT } from '../../i18n';
 import { useStore } from '../../store';
 import { attachSide } from '../../lib/side-chat';
-import { askSide, showSide, toggleSide, useSideInfo, useSideView } from './side-chat-view';
+import { askSide, resumeSide, showSide, sideFold, useSideInfo, useSideView } from './side-chat-view';
+
+function useSideToggle(id: string, reading = false) {
+  const view = useSideView(s => s.view?.owner === id ? s.view : null);
+  const fold = view && view.mode !== 'passage' && (reading || !view.reading) ? sideFold(view) : null;
+  return { fold, popup: view?.mode === 'passage', toggle: fold?.run ?? (() => resumeSide(id, reading)) };
+}
 
 function ReturnToSide({ id, item, onClose }: { id: string; item?: string; onClose?: () => void }) {
   const t = useT();
@@ -31,12 +37,12 @@ export function SideChatMenu({ id, item, onClose, canCreate }: {
 }) {
   const t = useT();
   const { count, detached } = useSideInfo(id);
-  const open = useSideView(s => s.view?.owner === id && s.view.mode === 'dock' && !s.view.reading);
+  const { fold, toggle } = useSideToggle(id);
   const role = item ? undefined : 'menuitem';
   return <>
     {detached && item && <ReturnToSide id={id} item={item} onClose={onClose} />}
-    {count > 0 && <button type="button" role={role} data-show-side className={item} onClick={() => { onClose?.(); toggleSide(id); }}>
-      <PanelLeftOpen size={14} />{t(open ? 'sideChat.fold' : 'sideChat.title')} ({count})
+    {count > 0 && <button type="button" role={role} data-show-side className={item} onClick={() => { onClose?.(); toggle(); }}>
+      <PanelLeftOpen size={14} />{t(fold?.label ?? 'sideChat.title')} ({count})
     </button>}
     {canCreate && <button type="button" role={role} data-new-chat className={item} onClick={() => { onClose?.(); askSide(id); }}>
       <Plus size={14} />{t('sideChat.new')}
@@ -47,15 +53,12 @@ export function SideChatMenu({ id, item, onClose, canCreate }: {
 export function SideChatActions({ id, reading = false }: { id: string; reading?: boolean }) {
   const t = useT();
   const { count, detached } = useSideInfo(id);
-  const mode = useSideView(s => s.view?.owner === id ? s.view.mode : null);
-  const expanded = mode === 'dock' || (reading && !count && mode === 'rail');
-  const sideLabel = reading && mode !== 'passage' ? t(expanded ? 'sideChat.foldPanels' : 'sideChat.panels')
-    : t(mode === 'dock' ? 'sideChat.fold' : mode === 'passage' ? 'sideChat.dock' : count ? 'sideChat.resume' : 'sideChat.new');
+  const { fold, popup, toggle } = useSideToggle(id, reading);
+  const sideLabel = t(fold?.label ?? (popup ? 'sideChat.dock' : reading ? 'sideChat.panels' : count ? 'sideChat.resume' : 'sideChat.new'));
   return <span className="side-chat-actions nodrag nopan" data-cursor="native" data-export-omit="" data-flow-actions={id}
     data-reading-panels={reading || undefined} {...protect}>
     {detached && <ReturnToSide id={id} />}
-    <button type="button" data-flow-resume aria-label={sideLabel} aria-expanded={expanded} data-tooltip={sideLabel}
-      onClick={() => toggleSide(id, reading)}>
+    <button type="button" data-flow-resume aria-label={sideLabel} aria-expanded={!!fold} data-tooltip={sideLabel} onClick={toggle}>
       <MessagesSquare /><span>{t(reading ? 'sideChat.panels' : count ? 'sideChat.title' : 'sideChat.new')}</span>{count > 0 && <b>{count}</b>}
     </button>
   </span>;

@@ -1,9 +1,9 @@
 import { useStore } from '../../store';
 import { useProjects } from '../../store/projects';
 import { isViewerMode } from '../viewer-mode';
-import { findPassage, markRead, sourceRef, recordKey, type Quote, type ReadKind, type ReadMark, type SourceRef, type ReadingRecord, type ReadingSource } from './model';
+import { compact, findPassage, markRead, sourceRef, recordKey, type Quote, type ReadKind, type ReadMark, type SourceRef, type ReadingRecord, type ReadingSource } from './model';
 import { findSource, readingSource } from './sources';
-import { activityEntries, appendActivity, validateProgress, type PdfActivityEntry, type PdfProgress } from './pdf-journal';
+import { activityEntries, appendActivity, pageSpans, validateProgress, type PdfActivityEntry, type PdfProgress } from './pdf-journal';
 
 export const emptyRecord: ReadingRecord = {};
 
@@ -67,6 +67,44 @@ export function readQuotes(quotes: Quote[], kind: ReadKind, ms = 0, surface?: Re
   updateRecord(first, r => markRead(r, marks, at));
 }
 
+/** Selections in the extracted PDF text must reach the same journal as
+ * selections on paper. An ambiguous location never paints an arbitrary page. */
+export function readTextSelection(source: ReadingSource, range: Range, text: string, surface: NonNullable<ReadMark['surface']>,
+  kind: 'pen' | 'drag', ms: number, body?: HTMLElement) {
+  const page = source.parts[0]?.page ? Number(body?.closest<HTMLElement>('[data-page]')?.dataset.page) || undefined : undefined;
+  const quote = rangeQuote(source, range, text, page, body);
+  if (source.parts[0]?.page && quote.start !== undefined) {
+    const spans = pageSpans(source, quote.start, quote.start + compact(text).length);
+    if (spans.length) {
+      const pass = crypto.randomUUID();
+      appendPdfActivity(source, [[[recordKey(source), Date.now(), pass, 1], { kind, pass, surface, spans, gestureMs: Math.round(ms) }]]);
+      return;
+    }
+  }
+  readQuotes([quote], kind, ms, surface);
+}
+
+/** Revoke only this selection if its next use is a clipboard or edit command.
+ * A newer read or a project switch must never be undone by an old selection. */
+export function selectionCheckpoint(ref: SourceRef) {
+  const owner = useProjects.getState().activeId;
+  const key = recordKey(ref);
+  const before = useStore.getState().readingRecords[key];
+  return () => {
+    const written = useStore.getState().readingRecords[key];
+    if (!written || written === before) return;
+    return () => {
+      if (owner !== useProjects.getState().activeId || useProjects.getState().switching) return;
+      const records = useStore.getState().readingRecords;
+      if (records[key] !== written) return;
+      const next = { ...records };
+      if (before) next[key] = before;
+      else delete next[key];
+      useStore.setState({ readingRecords: next });
+    };
+  };
+}
+
 export function rangeQuote(source: ReadingSource, range: Range, text: string, page?: number, root?: Element): Quote {
   const parent = range.startContainer.nodeType === 1 ? range.startContainer as Element : range.startContainer.parentElement;
   const scope = root ?? parent?.closest('.tdag-textlayer,[data-reader-highlight-content],[data-reading-text]') ?? parent;
@@ -85,11 +123,22 @@ export function rangeQuote(source: ReadingSource, range: Range, text: string, pa
   return { ...sourceRef(source), text, page, start, time };
 }
 
+// A highlight applied to an existing native selection belongs to that pass.
+// A subsequent drag creates a new DOM Range, even over the same wording.
+const recordedRanges = new WeakMap<Range, ReadingRecord>();
+export function rememberSelection(range: Range, source: SourceRef) {
+  const written = useStore.getState().readingRecords[recordKey(source)];
+  if (written && !written.paused) recordedRanges.set(range, written);
+}
+
 export function recordPen(nodeId: string, fileId: string | undefined, text: string, range: Range, ms = 0) {
   const node = useStore.getState().nodes.find(n => n.id === nodeId);
   if (!node || !['file', 'markdown'].includes(node.data.stepKind ?? '')) return;
   const file = node.data.attachments?.find(f => f.id === fileId);
   const element = range.startContainer.parentElement;
-  readQuotes([rangeQuote(readingSource(nodeId, node.data, file), range, text)], 'pen', ms,
-    element?.closest('.react-flow__node') ? 'node' : 'detail');
+  const source = readingSource(nodeId, node.data, file);
+  const pass = recordedRanges.get(range);
+  if (pass && pass === useStore.getState().readingRecords[recordKey(source)]) return;
+  readTextSelection(source, range, text, element?.closest('.react-flow__node') ? 'node' : 'detail',
+    'pen', ms, element?.closest<HTMLElement>('[data-reader-highlight-content]') ?? undefined);
 }

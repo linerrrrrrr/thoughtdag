@@ -1,4 +1,4 @@
-import { useLayoutEffect, useEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { Run } from '../../lib/structure/allocation';
 import { ReadingSurface, type SourceLine, type PageBox } from '../../lib/structure/surface';
@@ -20,51 +20,45 @@ interface Layout {
 const bounds = (el: Element) => el.getBoundingClientRect();
 
 // Fetch just the nearby pages. Hover previews use the reader's current PDF proxy and bitmap cache.
-const pdfRows = new WeakMap<PDFDocumentProxy, Map<number, Promise<SourceRow[]>>>();
-async function sourceRows(pdf: PDFDocumentProxy, p: number): Promise<SourceRow[]> {
+const pdfRows = new WeakMap<PDFDocumentProxy, Map<number, SourceRow[]>>();
+async function sourceRows(pdf: PDFDocumentProxy, p: number, signal: AbortSignal): Promise<SourceRow[]> {
   let cache = pdfRows.get(pdf);
   if (!cache) {
     cache = new Map();
     pdfRows.set(pdf, cache);
   }
-  if (!cache.has(p))
-    cache.set(
-      p,
-      (async () => {
-        const page = await pdf.getPage(p);
-        const viewport = page.getViewport({ scale: 1 }),
-          w = viewport.width,
-          h = viewport.height;
-        const { items } = await page.getTextContent();
-        let n = 0;
-        const rows: SourceRow[] = [];
-        for (const item of items) {
-          if (!('str' in item)) continue;
-          const text = item.str.replace(/\s+/gu, '');
-          if (!text) continue;
-          const [x, y] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
-          const left = x / w,
-            right = (x + item.width) / w;
-          const top = (y - item.height * 0.87) / h,
-            bottom = (y + item.height * 0.13) / h;
-          const last = rows.at(-1);
-          if (last && Math.abs(last.top - top) < 0.002 && left >= last.right - 0.006 && left - last.right < 0.04) {
-            last.text += text;
-            last.right = right;
-            last.end += text.length;
-          } else if (right > left && bottom > top)
-            rows.push({ text, start: n, end: n + text.length, left, right, top, bottom, page: p });
-          n += text.length;
-        }
-        return rows.sort((a, b) => a.top - b.top);
-      })(),
-    );
-  try {
-    return await cache.get(p)!;
-  } catch (error) {
-    cache.delete(p);
-    throw error;
+  const saved = cache.get(p);
+  if (saved) return saved;
+  const page = await pdf.getPage(p);
+  signal.throwIfAborted();
+  const viewport = page.getViewport({ scale: 1 }),
+    w = viewport.width,
+    h = viewport.height;
+  const { items } = await page.getTextContent();
+  signal.throwIfAborted();
+  let n = 0;
+  const rows: SourceRow[] = [];
+  for (const item of items) {
+    if (!('str' in item)) continue;
+    const text = item.str.replace(/\s+/gu, '');
+    if (!text) continue;
+    const [x, y] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
+    const left = x / w,
+      right = (x + item.width) / w;
+    const top = (y - item.height * 0.87) / h,
+      bottom = (y + item.height * 0.13) / h;
+    const last = rows.at(-1);
+    if (last && Math.abs(last.top - top) < 0.002 && left >= last.right - 0.006 && left - last.right < 0.04) {
+      last.text += text;
+      last.right = right;
+      last.end += text.length;
+    } else if (right > left && bottom > top)
+      rows.push({ text, start: n, end: n + text.length, left, right, top, bottom, page: p });
+    n += text.length;
   }
+  rows.sort((a, b) => a.top - b.top);
+  cache.set(p, rows);
+  return rows;
 }
 const basePage = (v: ReviewView, i: number) =>
   v.view.querySelector('.pdf-document-pages')?.children[i]?.querySelector('[data-pdf-page]');
@@ -88,12 +82,13 @@ function measure(v: ReviewView, rail: number): Layout | undefined {
   if (!(width > 0 && height > 0 && room > 0)) return;
   return { pages, width, height, room, shell, font: getComputedStyle(shell).font };
 }
-function build(layout: Layout, rows: Map<number, SourceRow[]>, model: HeatModel, config: Palette, name: string) {
+type Overlay = { model: HeatModel; config: Palette };
+function build(layout: Layout, rows: Map<number, SourceRow[]>, overlay: Overlay | null, name: string) {
   const { pages, width } = layout;
   const lines: SourceLine[] = [],
     colors = new Map<string, string>(),
     bands: Run[] = [],
-    nodes = new Map<string, { title: string }>();
+    nodes = new Map<string, { title: string }>([['source', { title: name }]]);
   let offset = 0;
   for (const page of pages) {
     const p = page.number;
@@ -101,7 +96,7 @@ function build(layout: Layout, rows: Map<number, SourceRow[]>, model: HeatModel,
     const list = source?.length
       ? source
       : [{ start: 0, end: 1, text: '', left: 0.1, right: 0.1, top: 0.49, bottom: 0.51, page: p }];
-    const spans = model.pages.get(p) || [];
+    const spans = overlay?.model.pages.get(p);
     for (const row of list) {
       const start = offset,
         end = start + Math.max(row.text.length, 1);
@@ -117,24 +112,27 @@ function build(layout: Layout, rows: Map<number, SourceRow[]>, model: HeatModel,
         right: row.right * width,
         paragraph: lines.length,
       });
+      offset = end + 1;
+      if (!overlay || !spans?.length || !row.text) {
+        bands.push({ start, end, id: 'source' });
+        continue;
+      }
       let a = start;
       const append = (b: number, value: number) => {
         if (b <= a) return;
         const id = String(bands.length);
         bands.push({ start: a, end: b, id });
-        if (value) colors.set(id, color(value, model, config, true));
+        if (value) colors.set(id, color(value, overlay.model, overlay.config, true));
         nodes.set(id, { title: name });
         a = b;
       };
-      if (row.text)
-        for (const span of spans) {
-          if (span.end <= row.start) continue;
-          if (span.start >= row.end) break;
-          append(start + Math.max(0, span.start - row.start), 0);
-          append(start + Math.min(row.end, span.end) - row.start, span.value);
-        }
+      for (const span of spans) {
+        if (span.end <= row.start) continue;
+        if (span.start >= row.end) break;
+        append(start + Math.max(0, span.start - row.start), 0);
+        append(start + Math.min(row.end, span.end) - row.start, span.value);
+      }
       append(end, 0);
-      offset = end + 1;
     }
   }
   const view = new ReadingSurface(lines, pages, width, pages.at(-1)!.bottom, layout.font);
@@ -150,7 +148,7 @@ export function HeatMap({
   v: ReviewView;
   pdf: PDFDocumentProxy;
   rail: number;
-  model: HeatModel;
+  model: HeatModel | null;
   config: Palette;
 }) {
   const [layout, size] = useState<Layout>();
@@ -199,9 +197,10 @@ export function HeatMap({
   const visible = !!layout;
   const middle = layout ? Math.min(n, Math.round((scroll / layout.pages.at(-1)!.bottom) * n) + 1) : 1;
   const center = n <= 12 ? 1 : Math.floor((middle - 1) / 4) * 4 + 1;
-  useEffect(() => {
-    let live = true;
+  useLayoutEffect(() => {
     if (!visible) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     const a = n <= 12 ? 1 : Math.max(1, center - 12);
     const b = n <= 12 ? n : Math.min(n, center + 12);
     const desired = Array.from({ length: b - a + 1 }, (_, i) => i + a).sort(
@@ -210,24 +209,23 @@ export function HeatMap({
     const next = new Map<number, SourceRow[]>();
     async function pump() {
       for (const p of desired) {
-        if (!live) return;
+        if (signal.aborted) return;
         try {
-          next.set(p, await sourceRows(pdf, p));
+          next.set(p, await sourceRows(pdf, p, signal));
         } catch {
           continue;
         }
-        if (live && (next.size === 1 || next.size % 6 === 0)) update(new Map(next));
+        if (!signal.aborted && (next.size === 1 || next.size % 6 === 0)) update(new Map(next));
       }
-      if (live) update(next);
+      if (!signal.aborted) update(next);
     }
     pump();
-    return () => {
-      live = false;
-    };
+    return () => controller.abort();
   }, [pdf, n, center, visible]);
+  const overlay = useMemo(() => model ? { model, config } : null, [model, config]);
   const data = useMemo(
-    () => layout && build(layout, rows, model, config, v.book.source.name),
-    [layout, rows, model, config, v],
+    () => layout && build(layout, rows, overlay, v.book.source.name),
+    [layout, rows, overlay, v],
   );
   if (!data || !layout) return null;
   const { height, room } = layout;

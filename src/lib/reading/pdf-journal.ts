@@ -98,6 +98,16 @@ function pageIndex(source: ReadingSource) {
   return pages;
 }
 
+export function pageSpans(source: ReadingSource, start: number, end: number) {
+  const spans: [number, number, number][] = [];
+  for (const [page, bounds] of pageIndex(source)) {
+    if (bounds.start >= end) break;
+    if (bounds.end <= start) continue;
+    spans.push([page, Math.max(0, start - bounds.start), Math.min(end, bounds.end) - bounds.start]);
+  }
+  return spans;
+}
+
 /** Legacy marks only retain the last timestamp. Do not synthesize earlier
  * visits or convert passive pointer dwell into an endpoint observation. */
 function legacy(source: ReadingSource, record: ReadingRecord) {

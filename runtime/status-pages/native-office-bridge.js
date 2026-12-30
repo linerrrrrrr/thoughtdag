@@ -10,6 +10,7 @@
   let topicBody, topicImage, topicInsertion, topicViewport, updateTopic, measureTopic;
   const send = type => port.postMessage({ type });
   const invalidate = () => { anchor = undefined; };
+  let cancelReading;
   const changed = () => {
     invalidate();
     if (editable && ready && !acceptingCell) send('changed');
@@ -168,6 +169,7 @@
       GetInstallPlugins: () => '[{"url":"","pluginsData":[]},{"url":"","pluginsData":[]}]',
       SpellCheck: noop,
     };
+    if (!topicBody) observeReading(win);
     win.addEventListener('pointerdown', invalidate, true);
     win.addEventListener('compositionstart', () => { composing = true; invalidate(); }, true);
     win.addEventListener('compositionend', () => { composing = false; }, true);
@@ -221,6 +223,66 @@
     });
     if (first.x > last.x || first.y > last.y || last.x > 16384 || last.y > 1048576) return 0;
     return (last.x - first.x + 1) * (last.y - first.y + 1);
+  }
+
+  // The SDK draws text on a canvas. Sample its text API only after a real
+  // selection gesture. Never request cell ranges, formulas or clipboard data.
+  function observeReading(win) {
+    const movement = /^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Home|End|PageUp|PageDown)$/;
+    let pointer, keyboard, timer, recorded = false;
+    const finish = (cancel = false) => {
+      pointer = keyboard = undefined;
+      clearTimeout(timer);
+      if (recorded) send(cancel ? 'readingCancelled' : 'readingFinished');
+      recorded = false;
+    };
+    cancelReading = () => finish(true);
+    const eligible = e => ready && !composing && !e.isComposing && e.keyCode !== 229 && e.isTrusted &&
+      (format !== 'xlsx' || editingCell) && e.target?.closest?.('#editor_sdk,#area_id,#id_main,#ws-canvas') &&
+      !e.target.closest('button,[role="menu"],.asc-window,input[type="search"]');
+    const sample = at => {
+      const ms = Math.min(30000, Math.round(performance.now() - at));
+      timer = setTimeout(() => {
+        if (!ready || composing || win.document.hidden || !win.document.hasFocus()) return;
+        try {
+          const text = api().asc_GetSelectedText(false)?.trim();
+          if (!text || text.length > 65536) return;
+          port.postMessage({ type: 'readingSelection', text, ms });
+          recorded = true;
+        } catch { /* Not every SDK object offers a text selection. */ }
+      }, 450);
+    };
+    win.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      finish();
+      if (eligible(e) && e.isPrimary && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        pointer = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now() };
+      }
+    }, true);
+    win.addEventListener('pointerup', e => {
+      const start = pointer;
+      pointer = undefined;
+      if (start && start.id === e.pointerId && eligible(e) &&
+        Math.hypot(e.clientX - start.x, e.clientY - start.y) >= 3) sample(start.at);
+    }, true);
+    win.addEventListener('keydown', e => {
+      if (/^(Shift|Control|Meta|Alt)$/.test(e.key)) return;
+      const extending = e.shiftKey && !e.altKey && movement.test(e.key) && eligible(e);
+      if (extending && keyboard !== undefined) return;
+      const navigating = movement.test(e.key) || e.key === 'Escape' || e.key === 'Tab' ||
+        ((e.ctrlKey || e.metaKey) && e.code === 'KeyS');
+      finish(extending || !navigating);
+      if (extending) keyboard = performance.now();
+    }, true);
+    win.addEventListener('keyup', e => {
+      if (keyboard === undefined || !movement.test(e.key)) return;
+      if (eligible(e)) sample(keyboard);
+      keyboard = undefined;
+    }, true);
+    for (const type of ['beforeinput', 'input', 'compositionstart', 'cut', 'copy', 'paste', 'dragstart', 'drop', 'pointercancel']) {
+      win.addEventListener(type, cancelReading, true);
+    }
+    win.addEventListener('blur', () => finish());
   }
 
   function readSelection() {
@@ -280,6 +342,7 @@
       || typeof text !== 'string' || !text.trim() || text.length > 100_000
       || (format === 'xlsx' && (!/^[A-Z]+\d+$/.test(current.range) || /[\t\r\n]/.test(text)
         || editingCell || !api().asc_getCellInfo().asc_getText()))) return respond();
+    cancelReading?.();
     invalidate();
     const safe = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replace(/\r?\n/g, '<br>');
     api().asc_PasteHtmlAsText('<span>' + safe + '</span>', () => {
