@@ -31,6 +31,7 @@ import AnswerProgress from '../ui/AnswerProgress';
 import { ApprovalCard } from '../ui/ApprovalCard';
 import { MessageCopyButton, ResponseVersions } from '../ui/ResponseActions';
 import { captureCardTurn } from './card-actions';
+import type { SideView } from './side-chat-view';
 import './SideChatBody.css';
 
 const SideChatTurn = memo(function SideChatTurn({ node, busy, onUse, threadId, card }: {
@@ -87,8 +88,12 @@ const SideChatTurn = memo(function SideChatTurn({ node, busy, onUse, threadId, c
   </div>;
 });
 
-function SideChatComposer({ threadId, node, autoFocus, cardTitle }: {
-  threadId: string; node: ThoughtNode; autoFocus: boolean; cardTitle?: string;
+// A new chat can request focus once. Restoring the same view after a change
+// of detail must not blur a response editor that is still active.
+const focusedViews = new WeakSet<SideView>();
+
+function SideChatComposer({ threadId, node, focusRequest, cardTitle }: {
+  threadId: string; node: ThoughtNode; focusRequest?: SideView; cardTitle?: string;
 }) {
   const t = useT();
   const [draft, setDraft] = useSessionDraft(sideDraftKey(node), node.data.initialDraftText);
@@ -97,8 +102,10 @@ function SideChatComposer({ threadId, node, autoFocus, cardTitle }: {
   const filesPending = useNodeFilesPending(node.id);
   const modelUnavailable = useDraftModelUnavailable(node.data);
   useLayoutEffect(() => {
-    if (autoFocus) field.current?.focus({ preventScroll: true });
-  }, [autoFocus]);
+    if (!focusRequest || !field.current || focusedViews.has(focusRequest)) return;
+    focusedViews.add(focusRequest);
+    field.current.focus({ preventScroll: true });
+  }, [focusRequest]);
   useLayoutEffect(() => {
     if (field.current) fitQuestionTextarea(field.current);
   }, [draft]);
@@ -179,8 +186,8 @@ function SideChatComposer({ threadId, node, autoFocus, cardTitle }: {
 // Survive unmounts when a passage window docks or a different thread is shown.
 const readingPositions = new Map<string, number | 'end'>();
 
-export default function SideChatBody({ thread, near, autoFocus, onUse, cardTitle }: {
-  thread: SideThread; near: boolean; autoFocus: boolean; onUse: (id: string) => void; cardTitle?: string;
+export default function SideChatBody({ thread, near, focusRequest, onUse, cardTitle }: {
+  thread: SideThread; near: boolean; focusRequest?: SideView; onUse: (id: string) => void; cardTitle?: string;
 }) {
   const { id, turns } = thread;
   const t = useT();
@@ -245,6 +252,6 @@ export default function SideChatBody({ thread, near, autoFocus, onUse, cardTitle
     {!isViewerMode && (running ? <button type="button" data-button="quiet" className="side-chat-stop"
       onClick={() => useStore.getState().stopGeneration(running)}>
       <Square size={14} strokeWidth={1.75} aria-hidden />{t('actions.stop')}
-    </button> : draft && <SideChatComposer key={last.id} node={last} threadId={id} autoFocus={autoFocus} cardTitle={cardTitle} />)}
+    </button> : draft && <SideChatComposer key={last.id} node={last} threadId={id} focusRequest={focusRequest} cardTitle={cardTitle} />)}
   </section>;
 }

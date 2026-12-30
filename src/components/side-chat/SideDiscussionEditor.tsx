@@ -400,6 +400,6 @@ export function SideDiscussionEditor({ thread, children }: {
       <MessagesSquare size={16} aria-hidden />{t('cards.sideChat')}
       <span className="card-turn-count">{count}</span>
     </header>
-    <SideChatBody thread={thread} near={false} autoFocus={false} onUse={id => begin('turn', id)} />
+    <SideChatBody thread={thread} near={false} onUse={id => begin('turn', id)} />
   </>}>{editor}</SideStudio>;
 }

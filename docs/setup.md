@@ -6,7 +6,7 @@ The desktop app puts the common connection routes inside **Connect a model**. No
 
 ## Connect inside the app
 
-1. Open **Settings → Answer model → API connection** in the upper-right toolbar.
+1. Open **Settings → Model sources → API connections** in the upper-right toolbar.
 2. Choose a provider, coding plan, Ollama, or a custom connection.
 3. Follow the in-app authorization flow, or paste the key issued for that route.
 4. Select **Fetch models**, enable the models you want to see, and save.
@@ -37,7 +37,7 @@ Both modes use the model service configured in your local CLI. You can skip the 
 
 ## Subscriptions and coding plans
 
-In the local browser or desktop app, open **Settings → Answer model → Subscription accounts**. Select **Continue with ChatGPT** and authorize the account and workspace in your browser. Choose **Set default** to share the account across API chat and the local Codex agent. **Settings → Agent execution** manages the same accounts. The agent needs a local Codex installation and uses [the same authorization](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server) without a separate CLI sign-in. The original local Codex connection remains available as an explicit choice.
+In the local browser or desktop app, open **Settings → Model sources → Subscriptions**. Select **Continue with ChatGPT** and authorize the account and workspace in your browser. Choose **Set default** to share the account across API chat and the local Codex agent. **Settings → Agent execution** manages the same accounts. The agent needs a local Codex installation and uses [the same authorization](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server) without a separate CLI sign-in. The original local Codex connection remains available as an explicit choice.
 
 **Add account or workspace** keeps existing sign-ins and the current default. Give each numbered connection a local nickname. Switching accounts preserves the current mode and keeps the same model when available. The button shows the target model. To switch modes for one question, open **API chat** or **Agent execution** and pick the connection marked **Same account**. Pinned nodes and running tasks keep their original connection. When changing accounts, the agent starts a new thread with the selected canvas context. Native history and session approvals stay with their original account.
 

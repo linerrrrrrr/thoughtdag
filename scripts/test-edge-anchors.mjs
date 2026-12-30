@@ -131,6 +131,15 @@ try {
         layout === 'top' ? { x: 55, y: 186 } : { x: 208, y: 127 });
     }
   });
+  test('dropping directly above a card at fractional zoom keeps a golden draft on the vertical axis', () => {
+    const source = node('a', 0, 0, 420, 320);
+    const end = { x: 210, y: -106.92306753305289 };
+    for (const height of [420 / ((1 + Math.sqrt(5)) / 2), 260]) {
+      const child = node('b', 0, 0, 420, height);
+      const position = positionNodeAtConnectionEnd(source, child, end);
+      assert.deepEqual(position, { x: 0, y: end.y - height });
+    }
+  });
   test('new automatic cards settle on the released port using the active route settings', () => {
     const source = node('a', 0, 0, 520, 240), child = node('b', 0, 0, 300, 150);
     for (const settings of [{ leadLength: 120, defaultRoute: 'orthogonal', avoidObstacles: false },

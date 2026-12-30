@@ -19,7 +19,8 @@ function selectedPassage(canvas: HTMLElement, target?: Element) {
   const common = range.commonAncestorContainer;
   const element = common.nodeType === Node.ELEMENT_NODE ? common as Element : common.parentElement;
   const area = (frame || element)?.closest<HTMLElement>(passageAreas);
-  const owner = area?.closest<HTMLElement>('.react-flow__node')?.dataset.id;
+  const host = area?.closest<HTMLElement>('.react-flow__node');
+  const owner = host?.querySelector(':scope > [data-side-chat-available]') && host.dataset.id;
   if (!area || !owner || !canvas.contains(area) || element?.closest(passageControls) || area.hasAttribute('data-highlighter-active')) return;
   if (area.matches('.pdf-document-pages') && !range.startContainer.parentElement?.closest('.tdag-textlayer')) return;
   const source = area.dataset.sideAnswer;
@@ -35,7 +36,7 @@ type Passage = NonNullable<ReturnType<typeof selectedPassage>>;
 
 // Resolve the occurrence only when asking, never during ordinary selection or copying.
 function askPassage({ area, range, owner, data, nested }: Passage) {
-  if (!area.isConnected) return;
+  if (!area.isConnected || !area.closest('.react-flow__node')?.querySelector(':scope > [data-side-chat-available]')) return;
   const chosen = readSideSelection(area, range, data);
   if (!chosen) return;
   askSide(owner, chosen, nested);
@@ -139,6 +140,8 @@ export function SideChatPick({ showButton, showSelection, canvasRef }: {
     const viewport = canvas.querySelector('.react-flow__viewport');
     const observer = new MutationObserver(clear);
     if (viewport) observer.observe(viewport, { attributeFilter: ['style'] });
+    const card = near.area.closest('.react-flow__node')?.querySelector(':scope > [data-side-chat-available]');
+    if (card) observer.observe(card, { attributeFilter: ['data-side-chat-available'] });
     canvas.addEventListener('scroll', clear, true);
     window.addEventListener('resize', clear);
     doc.addEventListener('selectionchange', changed);

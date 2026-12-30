@@ -1,0 +1,117 @@
+.st-head-actions .st-chat-toggle[aria-expanded=true] {
+  color: var(--color-accent-strong);
+  background: var(--st-selected);
+}
+.st-chat [data-chat-clear] { margin-inline-start: auto; }
+.st-chat .card-turn-count { font-size: var(--text-metadata-value); }
+.st-chapter-card.card-sheet .st-head { min-height: max(54px, calc(var(--spacing-control-size) + 2 * var(--spacing-related))); }
+.st-chat .side-chat-body .branch-log { padding-block-start: var(--spacing-section-gap); }
+.st-chat-log {
+  overflow-wrap: anywhere;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+}
+.st-chat p, .st-label-review p { margin: 0; white-space: pre-wrap; }
+.st-chat-start { padding-block-start: var(--spacing-section-gap); }
+.st-chat-start h4 { margin: 0 0 var(--st-gap); font-weight: 600; }
+.st-chat-start p { color: var(--color-ink-muted); margin-block-end: var(--st-pad); }
+.st-chat-start button, .st-chat-turn button.st-plan {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  text-align: start;
+  gap: var(--st-gap);
+  padding: var(--spacing-related) var(--spacing-section-gap);
+  margin-top: var(--st-gap);
+  border: 1px solid var(--color-line);
+  background: var(--color-card);
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+}
+.st-chat-log button svg { flex: none; color: var(--color-ink-muted); }
+.st-chat-log button:enabled:hover { background: var(--color-wash); color: var(--color-accent-strong); }
+.st-chat p.st-chat-question {
+  background: var(--color-wash);
+  padding: var(--spacing-related) var(--spacing-section-gap);
+  border-radius: var(--radius-content);
+  margin-inline-start: auto;
+  width: fit-content;
+  max-width: 90%;
+}
+.st-chat-turn small {
+  display: block;
+  font-size: var(--text-metadata-value);
+  color: var(--color-ink-muted);
+  margin-block: var(--spacing-section-gap) var(--spacing-control-gap);
+}
+.st-chat-turn button.st-btn { color: var(--color-accent-strong); margin-top: var(--st-gap); }
+.st-plan > span { min-width: 0; }
+.st-plan b { font-weight: 500; }
+.st-plan-sample { display: flex; flex-wrap: wrap; min-width: 0; gap: var(--spacing-control-gap); margin-top: var(--st-gap); }
+.st-plan-sample span {
+  background: var(--st-selected);
+  color: var(--color-accent-strong);
+  border-radius: var(--radius-tag);
+  flex: none;
+  max-width: 100%;
+  white-space: nowrap;
+  padding: 2px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.st-chat .st-compose { margin: var(--st-gap) var(--spacing-section-gap) 0; }
+.st-chat .st-compose .question-composer-input { min-height: 2lh; max-height: max(2lh, min(6lh, 23cqh)); }
+.st-chat .st-compose .question-composer-bar { flex-wrap: nowrap; gap: var(--spacing-control-gap); }
+.st-chat .st-compose .st-scope { max-width: 40%; }
+.st-chat .st-compose .st-model { margin-inline-start: auto; }
+.st-chat .st-compose .st-picker svg:first-child { display: none; }
+.st-chat .st-compose .st-picker select { padding-inline-start: var(--spacing-control-gap); }
+.st-chat .st-compose button.question-composer-primary { border-radius: var(--radius-circle); }
+.st-chat .editor-hint {
+  padding: var(--st-gap) var(--st-pad) var(--spacing-section-gap);
+  font-size: var(--text-metadata-value);
+  line-height: var(--text-control--line-height);
+}
+.st-label-review { display: flex; flex-direction: column; gap: var(--st-gap); }
+.st-labels { overflow: auto; max-height: 46cqh; }
+.st-labels label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-section-gap);
+  padding-block: var(--spacing-related);
+  border-top: 1px solid var(--color-line);
+  overflow-wrap: anywhere;
+}
+.st-labels input { flex: none; width: 6.5em; font-variant-numeric: tabular-nums; }
+@container (width < 730px) {
+  .st-head .st-chat-toggle span { display: none; }
+  .st-head .st-chat-toggle { padding: 0; width: var(--spacing-control-size); }
+}
+@container (width < 610px) {
+  .st-dialog.card-studio > .st-chapter-card { display: none; }
+  .st-dialog.card-studio > .st-chat { grid-column: 1 / -1; }
+}
+@container side-chat (width < 300px) {
+  .st-chat-turn button.st-plan { padding-inline: var(--spacing-related); gap: var(--spacing-control-gap); }
+  .st-plan-sample span { padding-inline: var(--spacing-control-gap); }
+}
+@container card-sheet (height < 500px) {
+  .st-chapter-card.card-sheet .st-head {
+    min-height: calc(var(--spacing-control-size) + 2 * var(--spacing-control-gap) + 1px);
+    padding-block: var(--spacing-control-gap);
+  }
+  .st-chapter-card .st-main-tools { top: var(--st-gap); }
+  .st-chapter-card .st-main-tools button.st-tool { height: var(--spacing-control-size); }
+}
+@container side-chat (height < 500px) {
+  .st-chat .card-heading { min-height: calc(var(--spacing-control-size) + 2 * var(--spacing-control-gap) + 1px); }
+  .st-chat .side-chat-body .st-chat-log { padding-block: var(--st-gap); }
+  .st-chat-turn button.st-plan { padding-block: var(--spacing-control-gap); }
+  .st-plan > span { display: flex; flex-wrap: wrap; align-items: center; gap: var(--st-gap); }
+  .st-plan-sample { margin-top: 0; }
+  .st-chat .st-compose .question-composer-input { min-height: 1lh; max-height: 2lh; }
+  .st-chat .editor-hint { padding-block: var(--spacing-control-gap); }
+}

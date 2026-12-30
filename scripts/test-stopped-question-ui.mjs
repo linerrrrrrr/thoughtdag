@@ -20,7 +20,9 @@ const executablePath = process.env.CHROME_PATH ?? [
 assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser.');
 const output = 'local-tests/stopped-execution';
 await mkdir(output, { recursive: true });
-const question = '请用三句话解释什么是知识图谱。';
+const intro = '请用三句话解释什么是知识图谱。';
+const example = '第一轮\n  列出实体。\n\n第二轮\n  说明它们的关系。';
+const question = [intro, '```', example, '```'].join('\n');
 const partial = '知识图谱用节点表示实体，用连线描述实体之间的关系。';
 const final = '实体是图上的节点。关系是节点之间的连线。沿着连线可以查找相关知识。';
 const api = 'standard', alternate = 'concise', agent = 'codex/codex/analysis';
@@ -94,6 +96,12 @@ try {
   const reader = page.locator('[data-focus-panel]');
   const readerInput = reader.locator('[data-conversation-question] textarea');
   const bubble = surface => surface.locator('[data-conversation-user-message]');
+  const checkBubble = async surface => {
+    assert.equal(await bubble(surface).locator('p').innerText(), intro);
+    assert.equal(await bubble(surface).locator('pre code').textContent(), example + '\n');
+    assert.ok(!(await bubble(surface).innerText()).includes('```'));
+  };
+  const blocks = surface => surface.locator('[data-question-code-blocks] pre');
   const menu = page.locator('[data-model-picker-panel]');
   const picker = surface => surface.locator('[data-node-execution-picker]');
   const data = () => page.evaluate(id => window.__store.getState().nodes.find(n => n.id === id).data, id);
@@ -103,6 +111,10 @@ try {
     window.__rf.setViewport({ x: 100, y: 130, zoom: 1 }, { duration: 0 });
     window.__ui.getState().setPanelOpen(true, id);
   }, id);
+  await input.fill('Inline ```example```\n```js\nconst a = 1;');
+  assert.equal(await blocks(card).count(), 0, 'Inline and unfinished fences stay literal');
+  await input.fill(question + '\n```js\nconst a = 1;\n```\n```\n```');
+  assert.deepEqual(await blocks(reader).locator('code').allTextContents(), [example + '\n', 'const a = 1;\n', '']);
   await input.fill(question);
   await card.locator('[data-ask-submit]').click();
   await page.waitForFunction(({ id, partial }) => window.__store.getState().nodes.find(n => n.id === id).data.response === partial, { id, partial });
@@ -116,11 +128,39 @@ try {
   assert.equal(await reader.getByText('已停止生成', { exact: true }).isVisible(), true);
   console.log('PASS stopping the API stream preserves partial text and restores both composers');
 
+  for (const surface of [card, reader]) {
+    assert.equal(await blocks(surface).locator('code').textContent(), example + '\n');
+    const geometry = await blocks(surface).evaluate(block => {
+      const field = block.closest('.question-composer-content').querySelector('textarea');
+      const scale = field.getBoundingClientRect().height / field.offsetHeight;
+      const row = parseFloat(getComputedStyle(field).lineHeight) * scale;
+      const box = block.getBoundingClientRect();
+      return { top: (box.top - field.getBoundingClientRect().top) / row, rows: box.height / row,
+        fill: getComputedStyle(block).backgroundColor, frame: getComputedStyle(field.closest('.question-composer')).backgroundColor };
+    });
+    assert.ok(Math.abs(geometry.top - 1) < .1 && Math.abs(geometry.rows - 7) < .1, JSON.stringify(geometry));
+    assert.notEqual(geometry.fill, geometry.frame);
+  }
+  await input.focus();
+  await input.evaluate(field => {
+    const start = field.value.indexOf('```');
+    field.setSelectionRange(start, start + 3);
+  });
+  await blocks(card).locator('[data-fence-line][data-editing]').waitFor();
+  assert.equal(await blocks(reader).locator('[data-editing]').count(), 0);
+  await input.press('ArrowDown');
+  await blocks(card).locator('[data-editing]').waitFor({ state: 'detached' });
+  await input.press('Escape');
+  assert.equal(await readerInput.inputValue(), question);
+  assert.equal(requests.length, 1);
+  await card.screenshot({ path: output + '/stopped-code-block.png', animations: 'disabled' });
+  console.log('PASS both composers display the block and only reveal fence lines being edited');
+
   const closeProperties = page.locator('[data-selection-properties-close]');
   if (await closeProperties.isVisible()) await closeProperties.click();
   await card.getByRole('button', { name: '显示为聊天气泡' }).click();
   for (const surface of [card, reader]) {
-    assert.equal(await bubble(surface).innerText(), question);
+    await checkBubble(surface);
     assert.equal(await picker(surface).count(), 0);
   }
   assert.deepEqual((await data()).responses, [partial]);
@@ -221,14 +261,14 @@ try {
   await reader.getByRole('button', { name: 'Show as chat bubble' }).press('Space');
   assert.equal(await bubble(reader).locator('p').innerText(), versionDraft);
   await navigate('next');
-  assert.equal(await bubble(reader).innerText(), question);
+  await checkBubble(reader);
   await navigate('prev');
   assert.equal(await bubble(reader).locator('p').innerText(), versionDraft);
   await page.evaluate(async () => (await window.__importLive('/src/lib/persistence.ts')).flushPendingWrites());
   await page.reload({ waitUntil: 'domcontentloaded' });
   await bubble(card).waitFor();
   assert.equal(await input.count(), 0);
-  assert.equal(await bubble(card).innerText(), question);
+  await checkBubble(card);
   console.log('PASS the explicit bubble view survives a reload of a stopped turn');
   const viewer = await page.evaluate(async () => {
     const { nodes, edges } = window.__store.getState();

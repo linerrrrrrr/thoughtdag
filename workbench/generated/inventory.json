@@ -972,6 +972,15 @@
     "storyId": "parts-canvas--card-workspace"
   },
   {
+    "key": "ChapterChat",
+    "file": "src/components/structure/ChapterChat.tsx",
+    "symbol": "ChapterChat",
+    "group": "content",
+    "title": "ChapterChat",
+    "preview": "product-page",
+    "storyId": "parts-content--chapter-chat"
+  },
+  {
     "key": "ChapterDivider",
     "file": "src/components/StructureManager.tsx",
     "symbol": "Divider",
@@ -1030,6 +1039,16 @@
     "category": "文档与附件",
     "description": "拖动标题栏，切换最大化，检查搜索和标尺入口。",
     "storyId": "parts-content--chapter-header"
+  },
+  {
+    "key": "ChapterLabelPreview",
+    "file": "src/components/structure/ChapterChat.tsx",
+    "symbol": "LabelPreview",
+    "group": "content",
+    "title": "章节标尺标签预览",
+    "category": "文档与附件",
+    "description": "在章节对话中预览标签建议，核对对应章节后再决定是否采用。",
+    "storyId": "parts-content--chapter-label-preview"
   },
   {
     "key": "ChapterMiniature",
@@ -3439,6 +3458,15 @@
     "storyId": "parts-content--question-bubble-button"
   },
   {
+    "key": "QuestionCodeBlocks",
+    "file": "src/components/QuestionCodeBlocks.tsx",
+    "symbol": "QuestionCodeBlocks",
+    "group": "content",
+    "title": "QuestionCodeBlocks",
+    "preview": "product-page",
+    "storyId": "parts-content--question-code-blocks"
+  },
+  {
     "key": "QuestionComposerBar",
     "file": "src/components/QuestionComposerBar.tsx",
     "symbol": "QuestionComposerBar",
@@ -3683,6 +3711,15 @@
     "storyId": "parts-content--recognition-panel"
   },
   {
+    "key": "RecognitionPickers",
+    "file": "src/components/structure/RecognitionPickers.tsx",
+    "symbol": "RecognitionPickers",
+    "group": "content",
+    "title": "RecognitionPickers",
+    "preview": "product-page",
+    "storyId": "parts-content--recognition-pickers"
+  },
+  {
     "key": "ReferencePicker",
     "file": "src/components/TodoFiles.tsx",
     "symbol": "ReferencePicker",
@@ -3891,6 +3928,17 @@
     "category": "文档与附件",
     "description": "打开标尺显示，检查图标与菜单的状态。",
     "storyId": "parts-content--ruler-icon"
+  },
+  {
+    "key": "RulerLayer",
+    "file": "src/components/OverviewRuler.tsx",
+    "symbol": "RulerLayer",
+    "group": "canvas",
+    "selector": "[data-overview-ruler]",
+    "title": "章节与高亮刻度",
+    "category": "画布节点",
+    "description": "切换节点的详细程度，检查右侧刻度能否定位和拖线。",
+    "storyId": "parts-canvas--ruler-layer"
   },
   {
     "key": "RulerOptions",

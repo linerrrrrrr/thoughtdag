@@ -75,6 +75,8 @@ async function start() {
     return;
   }
   const { scene, files, canvasName, savedScene } = await window.demoInput;
+  const guide = import.meta.env.DEV && scene?.chapterDemo
+    ? (await import('./chapters/guide.jsx')).chapterGuide(scene.chapterDemo) : null;
   initAppearance();
   initAppZoom();
   bindDocumentLanguage();
@@ -106,14 +108,16 @@ async function start() {
   const web = graph.nodes.filter(n => n.data.stepKind === 'link' && n.data.linkSnapshotHtml);
   if (html.length) views.HTML ??= html.map(n => n.id);
   if (web.length) views['网页快照'] ??= web.map(n => n.id);
-  const ready = focus => window.demoReady({
+  const ready = (focus, flow) => window.demoReady({
     focus, light: value => useAppearance.getState().setLighting(value, { persist: false }),
     ruler: previewRulerAppearance,
+    ...guide?.controls(focus, flow),
   }, views);
   createRoot(document.getElementById('root'), { onUncaughtError: window.demoError }).render(
     <ReactFlowProvider fitView={!restored?.viewport}>
       <App initialViewport={restored?.viewport} />
       <VisualCamera ready={ready} />
+      {guide && <guide.View />}
     </ReactFlowProvider>,
   );
 }

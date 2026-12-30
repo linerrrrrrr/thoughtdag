@@ -8,15 +8,15 @@ import { fmt, useT } from '../i18n';
 import { isOverviewRulerHandle, rulerDisplay, rulerGeometry, type OverviewRulerMark } from '../lib/overview-ruler';
 import { pdfHighlightIndex } from '../lib/pdf-highlight-index';
 import { canvasZoom } from '../lib/ui-scale';
-import { COMPACT_MIN_ZOOM, SUMMARY_MIN_ZOOM } from '../lib/canvas-typography';
+import { projectRuler, projectRulerRows, rulerRoom, rulerDrawingStyle, rulerMarkStyle, rulerStackRoom } from '../lib/ruler-zoom';
 import { useCanvasTypographyPreferences } from '../lib/canvas-typography-preferences';
 import { rulerDimensionStyles } from '../lib/canvas-dimensions';
 import { useRulerAppearance } from '../lib/overview-ruler-style';
-import { rulerDesign, rulerLane, rulerPlan, rulerNumberScale } from '../lib/ruler-design';
+import { rulerDesign, rulerPlan } from '../lib/ruler-design';
 import { documentLines, measuredLines, miniatureLines, useRulerReading } from '../lib/ruler-reading';
 import { readingEdge } from '../lib/ruler-gradient';
-import { chapterNumbers, rulerMapSize, rulerRail, rulerStack } from '../lib/ruler-glyph';
-import { rulerPositions, condensedChapters, rulerStackRoom } from '../lib/ruler-ports';
+import { chapterLabels, rulerMapSize, rulerStack } from '../lib/ruler-glyph';
+import { rulerPositions } from '../lib/ruler-ports';
 import { findHighlightedPassage, findSectionRange, revealHighlight, revealMountedPdfHighlight } from '../lib/highlight-navigation';
 import { revealHtmlHighlight } from '../lib/html-highlights';
 import { indexRulerHeadings, rulerHeadingRange } from '../lib/ruler-heading-navigation';
@@ -165,35 +165,21 @@ function useStackWire(nodeId: string, close: () => void) {
   return { wiring, start, dismiss };
 }
 
-/** Every tick is a measured canvas port, including ticks outside the current reading viewport. */
-export default function OverviewRuler({ id, data, textSurface, reduced }: { id: string; reduced?: 'summary' | 'compact'; data: ThoughtData; textSurface?: RulerTextSurface }) {
-  const t = useT();
+interface RulerProps {
+  id: string;
+  reduced?: 'summary' | 'compact';
+  data: ThoughtData;
+  textSurface?: RulerTextSurface;
+}
+
+/** Plain cards have no viewport, neighbor, wire or reading subscriptions. */
+export default function OverviewRuler(props: RulerProps) {
+  const { id, data } = props;
   const rulerData = useSyncExternalStore(subscribeDocxHighlights, () => liveDocxRulerData(data), () => data);
   const marks = useMemo(() => rulerDisplay(rulerData).visible, [rulerData]);
   const pref = useRulerAppearance();
-  const { style: appearance, trackWidth } = pref;
-  const design = useMemo(() => rulerDesign(pref), [pref]);
-  const plan = useMemo(() => rulerPlan(design), [design]);
-  const passive = !!(plan.progress || plan.lines);
-  const mounted = marks.length > 0 || passive;
-  // Keep the user's 100% drawing at reduced-card scale. Leave the document
-  // axis in canvas units so scrolling and density changes never move ports.
-  const exponent = useCanvasTypographyPreferences(s => s.settings.summaryExponent);
-  const scale = useFlowStore(state => {
-    if (!reduced || !mounted) return 1;
-    const zoom = canvasZoom(state.transform[2]);
-    return Math.max(1, reduced === 'summary' ? Math.max(zoom, SUMMARY_MIN_ZOOM) ** (exponent - 1)
-      : 1 / Math.max(zoom, COMPACT_MIN_ZOOM));
-  });
-  const numbers = chapterNumbers(marks);
-  const digits = String(numbers.size).length;
-  const rulerRef = useRef<HTMLDivElement>(null);
-  const [layout, setLayout] = useState<RulerLayout>();
-  useLayoutEffect(() => {
-    const ruler = rulerRef.current;
-    if (ruler) return observeRulerLayout(ruler, marks, textSurface, design.fillRange, setLayout);
-  }, [marks, textSurface, mounted, design.fillRange]);
-  const connectable = useFlowStore(state => state.nodesConnectable && state.nodeLookup.get(id)?.connectable !== false);
+  const original = useMemo(() => rulerDesign(pref), [pref]);
+  const hadMarks = useRef(false);
   const updateNodeInternals = useBatchedNodeInternals();
   useEffect(() => {
     let active = true;
@@ -208,12 +194,49 @@ export default function OverviewRuler({ id, data, textSurface, reduced }: { id: 
     }
     return () => { active = false; };
   }, [id, data.attachments]);
+  useLayoutEffect(() => {
+    if (!marks.length && hadMarks.current) updateNodeInternals(id);
+    hadMarks.current = marks.length > 0;
+  }, [id, marks.length, updateNodeInternals]);
+  if (!marks.length && !original.reading && !original.lines) return null;
+  return <RulerLayer {...props} marks={marks} pref={pref} original={original} />;
+}
+
+/** Every tick is a measured canvas port, including ticks outside the reading viewport. */
+function RulerLayer({ id, data, textSurface, reduced, marks: visible, pref, original }: RulerProps & {
+  marks: OverviewRulerMark[];
+  pref: ReturnType<typeof useRulerAppearance>;
+  original: ReturnType<typeof rulerDesign>;
+}) {
+  const t = useT();
+  const { style: appearance, trackWidth } = pref;
+  const exponent = useCanvasTypographyPreferences(s => s.settings.summaryExponent);
+  const zoom = useFlowStore(s => reduced ? canvasZoom(s.transform[2]) : 1);
+  const room = useFlowStore(s => {
+    const owner = s.nodeLookup.get(id);
+    return owner ? rulerRoom(s.nodes, owner) : Infinity;
+  });
+  const { numbers, digits, marks: numbered } = chapterLabels(visible);
+  const marks = original.mark === 'ticks' ? visible : numbered;
+  const projection = useMemo(() => projectRuler(original, digits, reduced, zoom, room, exponent),
+    [original, digits, reduced, zoom, room, exponent]);
+  const { drawing: design, scale, columns, outer, inset } = projection;
+  const plan = useMemo(() => rulerPlan(design), [design]);
+  const passive = !!(plan.progress || plan.lines);
+  const mounted = marks.length > 0 || passive;
+  const rulerRef = useRef<HTMLDivElement>(null);
+  const [layout, setLayout] = useState<RulerLayout>();
+  useLayoutEffect(() => {
+    const ruler = rulerRef.current;
+    if (ruler) return observeRulerLayout(ruler, marks, textSurface, design.fillRange, setLayout);
+  }, [marks, textSurface, mounted, design.fillRange]);
+  const connectable = useFlowStore(state => state.nodesConnectable && state.nodeLookup.get(id)?.connectable !== false);
+  const updateNodeInternals = useBatchedNodeInternals();
   // Static HTML for an offscreen node has no layout effects. Its snapshot
   // supplies the same outer height that the edge resolver uses.
   const initialHeight = useFlowStore(state => state.nodeLookup.get(id)?.measured.height
     ?? state.nodeLookup.get(id)?.height ?? 240);
   const trackHeight = layout?.height ?? Math.max(0, initialHeight - 2 * rulerGeometry.inset);
-  const { columns, outer, glyphs } = useMemo(() => rulerRail(design, digits), [design, digits]);
   const doc = data.attachments?.find(item => item.id === marks[0]?.attachmentId)
     ?? (!marks.length && data.stepKind === 'file' ? data.attachments?.[0] : undefined);
   const [rows, setRows] = useState<ReturnType<typeof measuredLines>>();
@@ -224,8 +247,9 @@ export default function OverviewRuler({ id, data, textSurface, reduced }: { id: 
   }, [design.lines, layout, textSurface]);
   const samples = useMemo(() => !design.lines ? undefined : textSurface && rows?.length ? rows :
     doc ? documentLines(doc, trackHeight) : undefined, [design.lines, doc, rows, textSurface, trackHeight]);
-  const extent = useMemo(() => rulerPositions(marks, trackHeight, appearance, layout?.tops, design, samples, layout?.source),
-    [marks, trackHeight, appearance, layout?.tops, design, samples, layout?.source]);
+  // Horizontal detail changes never regroup references or re-index the document.
+  const extent = useMemo(() => rulerPositions(marks, trackHeight, appearance, layout?.tops, original, samples, layout?.source),
+    [marks, trackHeight, appearance, layout?.tops, original, samples, layout?.source]);
   const spans = useMemo(() => new Map(extent.chapterSpans.map(span => [span.id, span])), [extent]);
   const { ticks } = extent;
   const bridge = useContext(RulerWiring);
@@ -260,37 +284,15 @@ export default function OverviewRuler({ id, data, textSurface, reduced }: { id: 
   const ports = useMemo(() => {
     const wired = new Set(connections.map(edge => edge.sourceHandle));
     if (wire.wiring) wired.add(wire.wiring);
-    const compact = design.mark !== 'ticks' ? condensedChapters(ticks, design.numberSize, scale) : undefined;
-    // On short cards a shared highlight can cross the adjacent chapter number.
-    // Reserve the digits only where the two drawings actually meet. Keep the
-    // outgoing tip and the full click area fixed, including while dragging.
-    const labels = scale > 1 && design.mark === 'dash'
-      ? ticks.filter(t => t.mark.chapter?.kind === 'chapter' && !compact?.has(t.mark.id)) : [];
-    let label = 0;
+    const rows = projectRulerRows(ticks, projection, !!reduced);
     return ticks.flatMap((tick, i) => {
-      const kind = tick.mark.chapter?.kind ?? 'highlight';
-      let glyph = glyphs[kind];
-      while (label + 1 < labels.length && Math.abs(tick.top - labels[label + 1].top) < Math.abs(tick.top - labels[label].top)) label++;
-      const lane = rulerLane(design, kind);
-      if (!lane && labels.length && kind !== 'chapter' && glyph.left < glyphs.chapter.left &&
-          Math.abs(labels[label].top - tick.top) < (design.numberSize + glyph.height + 2) * scale / 2) {
-        const left = Math.min(glyphs.chapter.left, glyph.end - 2);
-        glyph = { ...glyph, left, width: glyph.end - left };
-      }
+      const { lane, glyph, kind, paired, condensed, gap, nearest } = rows[i];
       const number = glyph.labelX === undefined ? undefined : numbers.get(tick.mark.id);
       const stack = tick.members && rulerStack(design, glyph, kind, tick.members.length, rulerStackRoom(ticks, i, design), scale);
       const linked = wired.has(tick.mark.id) || tick.members?.some(member => wired.has(member.id));
-      // Split overlapping targets at the gap between tracks, otherwise let
-      // the whole row respond. The visible handle retains its exact bounds.
-      const paired = design.lanes !== 'shared' && [ticks[i - 1], ticks[i + 1]].some(other =>
-        other && lane !== rulerLane(design, other.mark.chapter?.kind ?? 'highlight') && Math.abs(tick.top - other.top) < rulerGeometry.hitHeight * 2 * scale);
-      const condensed = compact?.has(tick.mark.id);
       // A stack can represent several passages. Keep its original tick, as
       // well as any tick without room for the 18-unit badge and a small gap.
       const numbered = pdfNumbers && linked && !tick.members && tick.mark.pdfRect;
-      const nearest = compact?.size || numbered ? Math.min(tick.top - (ticks[i - 1]?.top ?? -Infinity),
-        (ticks[i + 1]?.top ?? Infinity) - tick.top) : Infinity;
-      const gap = compact?.size ? nearest : Infinity;
       const pdfNumber = numbered && nearest >= 20 && tick.mark.attachmentId && tick.mark.documentMarkId
         ? pdfNumbers.get(tick.mark.attachmentId)?.get(tick.mark.documentMarkId) : undefined;
       const port = { ...tick, lane, glyph, kind, number, pdfNumber, linked, paired, condensed, gap, stack, tickId: tick.mark.id, alias: false };
@@ -299,32 +301,26 @@ export default function OverviewRuler({ id, data, textSurface, reduced }: { id: 
       return [{ ...port, mark }, ...tick.members.filter(item => item !== mark && wired.has(item.id))
         .map(item => ({ ...port, mark: item, alias: true }))];
     });
-  }, [ticks, connections, picked, glyphs, numbers, pdfNumbers, design, scale, wire.wiring]);
+  }, [ticks, connections, picked, projection, numbers, pdfNumbers, design, scale, reduced, wire.wiring]);
   const lines = useMemo(() => !extent.lines.length ? [] : miniatureLines(extent.lines,
     ports.filter(port => !port.lane && !port.alias), design.step, trackHeight, design.mark !== 'ticks', design.numberSize, scale),
     [extent.lines, ports, design, trackHeight, scale]);
   const fallbackBorder = 'var(--ruler-parent-border, var(--node-shell-stroke, 1px))';
   const borderRight = layout ? `${layout.borderRight}px` : fallbackBorder;
-  const hadMarks = useRef(false);
   useLayoutEffect(() => {
-    if (!wire.wiring && (ticks.length || hadMarks.current)) updateNodeInternals(id, hasRulerWire ? rulerRef.current : null);
-    hadMarks.current = ticks.length > 0;
+    if (!wire.wiring && ticks.length) updateNodeInternals(id, hasRulerWire ? rulerRef.current : null);
   }, [id, ticks, ports, borderRight, layout?.top, layout?.bottom, hasRulerWire, updateNodeInternals, wire.wiring]);
   if (!mounted) return null;
-  const inset = Math.min(plan.layout.gap * scale, rulerGeometry.axisOffset - rulerGeometry.tickWidth / 2);
   return <div ref={rulerRef} className="overview-ruler nodrag nopan" data-overview-ruler data-type-surface="canvas-geometry"
     data-ruler-style={appearance} data-ruler-label={design.mark} data-ruler-dot={design.point || undefined}
     data-ruler-reading={plan.progress?.method} data-ruler-fill={plan.distribution.fill || undefined}
     data-ruler-composed={!!pref.design || undefined} role="group" aria-label={t('overviewRuler.title')}
-    style={{ ...rulerDimensionStyles,
-      '--ruler-drawing-scale': scale,
-      '--ruler-track-width': trackWidth * scale + 'px',
-      '--ruler-number-scale': rulerNumberScale(design) * scale,
-      '--ruler-highlight-scale': design.highlightWeight / 100 * scale,
-      '--ruler-dot-radius': 2.05 * design.highlightWeight / 100 * scale + 'px',
+    style={{ ...rulerDimensionStyles, ...rulerDrawingStyle(projection, trackWidth),
+      visibility: scale ? undefined : 'hidden',
       top: layout?.top ?? `calc(${rulerGeometry.inset}px - ${fallbackBorder})`,
       bottom: layout?.bottom ?? `calc(${rulerGeometry.inset}px - ${fallbackBorder})`,
-      width: outer * scale - inset, left: `calc(100% + ${inset}px + ${borderRight})` } as CSSProperties}
+      '--ruler-inset': inset + 'px',
+      width: outer * scale - inset, left: `calc(100% + var(--ruler-inset) + ${borderRight})` } as CSSProperties}
     onDoubleClick={event => event.stopPropagation()}>
     {columns.map((col, i) => <span key={i} data-overview-ruler-track={i === 0 || undefined}
       data-ruler-highlight-track={i !== 0 && i === columns.length - 1 || undefined}
@@ -353,27 +349,16 @@ export default function OverviewRuler({ id, data, textSurface, reduced }: { id: 
         jumpToRulerMark(id, data, item, choice.anchor);
       }} />}
     {ports.map(({ mark, top, lane, glyph, kind: inkKind, number, pdfNumber, linked, paired, condensed, gap, members, stack, tickId, alias }) => {
-      const splitLeft = paired && lane < columns.length - 1;
-      const hitStart = paired && lane ? columns[lane].left - 2 : Math.max(1, plan.layout.gap - 4);
-      const hitEnd = splitLeft ? columns[lane].right + 2 : outer + 4;
-      const style = {
-        top: (trackHeight ? top / trackHeight * 100 : 0) + '%', left: glyph.left * scale - inset, width: glyph.width * scale,
-        '--ruler-tick-height': glyph.height * scale + 'px',
-        '--ruler-tick-width': glyph.width * scale + 'px',
-        '--ruler-hit-start': (hitStart - glyph.left) * scale + 'px',
-        '--ruler-row-width': (hitEnd - hitStart) * scale + 'px',
-        '--ruler-hit-width': splitLeft ? '0px' : undefined,
-        '--ruler-neighbor-gap': gap > 0 && gap < rulerGeometry.hitHeight * scale ? gap + 'px' : undefined,
-        '--ruler-number-x': glyph.labelX === undefined ? undefined : (glyph.labelX - glyph.left) * scale + 'px',
-      } as CSSProperties;
+      const style = { ...rulerMarkStyle(projection, glyph, lane, paired, gap),
+        top: (trackHeight ? top / trackHeight * 100 : 0) + '%' } as CSSProperties;
       if (alias) return <Handle key={mark.id} id={mark.id} type="source" position={Position.Right}
-        isConnectable={false} className="overview-ruler-mark" data-ruler-alias aria-hidden="true"
+        isConnectable={false} className="overview-ruler-mark" data-ruler-alias={inkKind} aria-hidden="true"
         style={{ ...style, opacity: 0, pointerEvents: 'none' }} />;
       // A press on a different card clears the old selection during pointerdown.
       // Arm the same mouse/touch event React Flow uses to start the wire.
       const arm = (event: React.SyntheticEvent<HTMLElement>) => {
         delete event.currentTarget.dataset.rulerDragged;
-        if (connectable && members) bridge?.arm({ source: id, anchor: event.currentTarget, entries: members, marks });
+        if (connectable) bridge?.arm({ source: id, anchor: event.currentTarget, entries: members ?? [mark], marks });
       };
       const open = (anchor: HTMLElement) => {
         if (members) setChoice({ anchor, id: mark.id });
@@ -419,10 +404,11 @@ export default function OverviewRuler({ id, data, textSurface, reduced }: { id: 
         {number && <span aria-hidden="true" className="ruler-number" data-type-surface="ruler-number">{number}</span>}
         {stack && members && <span aria-hidden="true" data-ruler-stack={stack.rows} style={{
           width: stack.width, height: stack.height, marginTop: -stack.inkHeight / 2,
+          '--ruler-stack-pitch': stack.pitch + 'px',
           background: (members[0].chapter?.kind ?? 'highlight') !== inkKind ? stackColor(members[0], inkKind) : undefined,
           boxShadow: Array.from({ length: stack.rows - 1 }, (_, i) =>
-            '0 ' + (i + 1) * stack.pitch + 'px 0 ' + stackColor(members[i + 1], inkKind)).join(','),
-        }} />}
+            '0 calc(var(--ruler-stack-pitch) * ' + (i + 1) + ') 0 ' + stackColor(members[i + 1], inkKind)).join(','),
+        } as CSSProperties} />}
         {pdfNumber != null && <span aria-hidden="true" data-pdf-highlight-number={pdfNumber}
           data-attachment-id={mark.attachmentId}>{String(pdfNumber).padStart(2, '0')}</span>}
       </Handle>;

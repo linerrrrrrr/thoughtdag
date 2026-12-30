@@ -330,6 +330,71 @@ try {
   assert.ok(Math.abs(cardLine.y - back.y) * back.height < 20, 'Closing the resized reader restores the edited passage: ' + JSON.stringify({cardLine, readBack, back}));
   check('a named source passage and its reading inset survive editing and moving between the canvas and dock');
 
+  const original = '原文第一段\n\n原文第二段\n\n原文第三段';
+  const multiline = '第一轮\n先看正文。\n\n第二轮\n\n\n**第三轮**  \n补充示例。';
+  const longDraft = multiline + '\n\n第四轮\n' + '这段文字会在当前行宽下自动换行。'.repeat(12) + '\n第五轮';
+  const bottom = card.locator('[data-resize-edge="bottom"]');
+  const toggleFit = async () => {
+    // Stay away from the connection port at the midpoint of the edge.
+    const box = await bottom.boundingBox();
+    await page.mouse.dblclick(box.x + box.width * .3, box.y + box.height / 2);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  };
+  const size = () => canvasInput.evaluate(input => {
+    const shell = input.closest('.content-card');
+    const { x, y, width } = shell.getBoundingClientRect();
+    return { anchor: [x, y, width], height: shell.offsetHeight, overflow: input.scrollHeight - input.clientHeight,
+      focused: document.activeElement === input, caret: input.selectionStart };
+  });
+  for (const fixed of [true, false]) {
+    const note = fixed ? sizedMarkdown(original, 420, 180) : { ...fixture('note-test', 'markdown', original), width: 800 };
+    await install([note]);
+    await page.evaluate(() => window.__rf.setViewport({ x: 120, y: 80, zoom: .75 }, { duration: 0 }));
+    await waitForInitialCamera(page);
+    await canvasSurface.dblclick();
+    await canvasInput.fill(longDraft);
+    await canvasInput.press('Control+End');
+    const before = await size();
+    assert.ok(before.overflow > 0);
+    await toggleFit();
+    const fit = await size();
+    assert.ok(fit.height > before.height && fit.overflow <= 1, JSON.stringify({ before, fit }));
+    assert.deepEqual(fit.anchor, before.anchor);
+    assert.ok(fit.focused && fit.caret === longDraft.length);
+    await page.keyboard.press('Enter');
+    assert.ok((await size()).height > fit.height, 'The final empty line fits without scrolling');
+    await canvasInput.fill('简短草稿');
+    assert.ok((await size()).height < fit.height, 'Fit also shrinks the editor');
+    await canvasInput.fill(longDraft);
+    await toggleFit();
+    const restored = await size();
+    assert.ok(Math.abs(restored.height - before.height) <= 1 && restored.overflow > 0);
+    assert.equal(await canvasInput.inputValue(), longDraft);
+    assert.equal((await current('note-test')).question, original, 'Resizing does not save a draft');
+    if (fixed) await canvasInput.press('Escape');
+  }
+  check('double-clicking the bottom edge fits the current Markdown draft and restores fixed and automatic heights');
+
+  await toggleFit();
+  await canvasInput.fill(multiline);
+  await canvasFooter.locator('[data-editor-action="save"]').click();
+  assert.equal((await current('note-test')).question, multiline);
+  const checkLines = async surface => {
+    const lines = await surface.locator('p').evaluateAll(paragraphs => {
+      const [first, middle, last] = paragraphs.map(p => p.getBoundingClientRect());
+      return [first.height, middle.top - first.bottom, last.top - middle.bottom, last.height]
+        .map(height => Math.round(height / middle.height * 100) / 100);
+    });
+    assert.deepEqual(lines, [2, 1, 2, 2], 'Single returns, blank lines and explicit Markdown breaks retain their line counts');
+  };
+  await checkLines(card.locator('.material-preview .markdown-body'));
+  await clickNodeAction(card, '[data-open-export-reader]');
+  await markdownSurface.waitFor();
+  await checkLines(markdownSurface.locator('[data-reader-highlight-content]'));
+  await markdownSurface.press('Enter');
+  assert.equal(await markdownInput.inputValue(), multiline);
+  check('saved Markdown lines agree on the canvas, in the reader and when reopened for editing');
+
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
 } catch (error) {

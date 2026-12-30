@@ -171,6 +171,35 @@ await withInteractionApp(async (page, settle) => {
       assert.equal(await control.getAttribute('data-tooltip'), '收起侧边卡片');
     }
     await activity.locator('.rc-quiet').waitFor();
+    // Dock geometry must not cascade through the PDF's pages on each pan.
+    const traversal = await sheet.evaluate(async paper => {
+      const rf = window.__rf, start = rf.getViewport();
+      const owner = paper.closest('.react-flow__node');
+      const panel = owner.querySelector('[data-reading-slot]'), rail = owner.querySelector('.side-chat-rail');
+      const viewport = paper.closest('.pdf-page-viewport');
+      const originalScroll = viewport.scrollTop;
+      const samples = [];
+      for (const y of [-150, -245, -800, -190, start.y]) {
+        await rf.setViewport({ ...start, y });
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const box = panel.getBoundingClientRect(), style = getComputedStyle(paper);
+        samples.push({
+          y, top: box.top, height: box.height, rail: rail.getBoundingClientRect().top,
+          visible: panel.checkVisibility({ visibilityProperty: true }),
+          inherited: ['--side-top', '--side-height'].filter(key => style.getPropertyValue(key)),
+          samePage: paper.isConnected && viewport.scrollTop === originalScroll,
+        });
+      }
+      return samples;
+    });
+    for (const sample of traversal) {
+      assert.deepEqual(sample.inherited, [], 'Panning must not restyle every page with the dock coordinates');
+      assert.ok(sample.samePage, 'Panning keeps the original PDF and scroll position');
+      assert.equal(sample.visible, sample.y > -730);
+      if (!sample.visible) continue;
+      assert.ok(Math.abs(sample.top - Math.max(sample.y, 0)) < 1 && Math.abs(sample.rail - sample.top) < 1);
+      assert.ok(Math.abs(sample.height - (730 + Math.min(sample.y, 0))) < 1);
+    }
     assert.equal(await activity.locator('[data-reading-log][open],button[data-breakdown]').count(), 0);
     assert.equal(await activity.locator('[data-breakdown] [data-time-source]').count(), 5);
     assert.ok(await activity.locator('[data-inferred-switch]').isVisible());

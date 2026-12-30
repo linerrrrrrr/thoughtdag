@@ -14,12 +14,15 @@ const product = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><
     <script type="module" src="/${entry}"></script>
   </body></html>`;
 
-export async function serve(render, files, { localHistory, scenes } = {}) {
+export async function serve(render, files, { localHistory, scenes, chapters } = {}) {
   const resume = (localHistory || scenes) && process.env.THOUGHTDAG_DEMO_RESUME;
   const address = localHistory || scenes ? '/preview/' + (validId(resume) ? resume : randomUUID()) : '/';
   const port = Number(process.env.THOUGHTDAG_DEMO_PORT || 6173);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid demo port');
   const config = demoConfig();
+  if (chapters) config.resolve.alias.unshift({
+    find: /^\.\.\/lib\/ruler-reference-labels$/, replacement: resolve('scripts/canvas-demo/chapters/references.js'),
+  });
   config.plugins.push({
     name: 'canvas-demo-pages',
     configureServer(server) {

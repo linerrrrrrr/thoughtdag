@@ -53,6 +53,31 @@ try {
     assert.deepEqual(order(nodes), ['low', 'middle', 'high']);
     assert.deepEqual(order(reorderNodeLayers(nodes, ['low'], 'forward')), ['middle', 'low', 'high']);
   });
+  test('selected cards stay interactive above sparse layers without changing the saved order', () => {
+    const nodes = [node('cover', { zIndex: 5000 }), node('upper', { selected: true, zIndex: 42 }),
+      node('lower', { selected: true, zIndex: -2000 }), node('new')];
+    const display = nodeLayerIndices(nodes, { prioritizeSelection: true });
+    assert.ok(display.get('upper') > display.get('lower'));
+    assert.ok(display.get('lower') > display.get('new'));
+    assert.ok(display.get('new') > display.get('cover'));
+    assert.deepEqual(order(nodes), ['lower', 'upper', 'cover', 'new']);
+    assert.equal(canReorderNodeLayer(nodes, ['lower'], 'back'), false);
+    assert.equal(canReorderNodeLayer(nodes, ['lower'], 'front'), true);
+  });
+  test('a programmatic selection receives priority only in an interactive canvas', () => {
+    const nodes = fixture();
+    const display = nodeLayerIndices(nodes, { prioritizeSelection: true, selectedNodeId: 'a' });
+    assert.ok(display.get('a') > display.get('d'));
+    assert.deepEqual(nodeLayerIndices(nodes, { prioritizeSelection: false, selectedNodeId: 'a' }), nodeLayerIndices(nodes));
+  });
+  test('selecting a frame keeps its background and equal-layer ties intact', () => {
+    const nodes = [node('frame', { selected: true, zIndex: -1, data: { stepKind: 'frame' } }),
+      node('a', { selected: true }), node('b', { selected: true }), node('c')];
+    const display = nodeLayerIndices(nodes, { prioritizeSelection: true });
+    assert.ok(display.get('frame') < display.get('c'));
+    assert.equal(display.get('a'), display.get('b'));
+    assert.ok(display.get('b') > display.get('c'));
+  });
   test('geometry, data and creation order survive every command', () => {
     for (const action of ['forward', 'backward', 'front', 'back']) {
       const nodes = fixture();

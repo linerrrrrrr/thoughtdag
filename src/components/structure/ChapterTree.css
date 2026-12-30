@@ -72,6 +72,7 @@
   font-variant-numeric: tabular-nums;
 }
 .st-node[data-node-id=""] small { color: var(--color-ink-muted); }
+.st-node-main [data-structure-label] { margin-inline-end: var(--spacing-related); font-weight: 600; }
 .st-node button.st-fold {
   position: absolute;
   bottom: 5px;

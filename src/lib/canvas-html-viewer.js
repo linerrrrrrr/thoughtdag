@@ -3,6 +3,7 @@ import { MINIMAP_NODE_CLASS_PREFIX, minimapNodeClass } from './canvas-minimap';
 import { FRAME_HEADER_INSET, frameHeaderScale } from './frame-sizing';
 import { observeTopicTitle } from './mind-map-geometry';
 import { bindOfflineEdges, updateOfflineSidePorts } from './canvas-html-edge-geometry';
+import { bindOfflineRulers } from './canvas-html-ruler';
 import { readerDockGeometry } from './reader-dock';
 import { observeCanvasSidebarCamera } from './canvas-sidebar-camera';
 import { browserZoom, canvasZoom, screenZoom, uiRect, uiScale, uiViewport } from './ui-scale';
@@ -60,6 +61,7 @@ import { bindTooltips } from './tooltip';
   });
   const byElement = new Map(boxes.map(box => [box.el, box]));
   const redrawEdges = bindOfflineEdges(flow, world);
+  const redrawRulers = bindOfflineRulers(flow, boxes, typography.settings.summaryExponent);
   // Folded topics have no measured ports until the standalone file opens.
   if (world.querySelector('[data-export-static-topic]')) redrawEdges(boxes);
   const left = Math.min(...boxes.map(b => b.x)), top = Math.min(...boxes.map(b => b.y));
@@ -106,7 +108,8 @@ import { bindTooltips } from './tooltip';
     }
     viewChanged = false;
     dirtyShells.clear();
-    if (resized) {
+    const rulersChanged = redrawRulers(canvasZoom(zoom), resized);
+    if (resized || rulersChanged) {
       right = Math.max(...boxes.map(b => b.x + b.width));
       bottom = Math.max(...boxes.map(b => b.y + b.height));
       redrawEdges(boxes);

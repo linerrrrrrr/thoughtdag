@@ -1,5 +1,5 @@
 import type { ThoughtNode, ThoughtEdge, AgentActivityEntry } from '../../types';
-import { makeNode, type ImportableConversation } from '../import-chat';
+import { makeBaseNode, makeNode, type ImportableConversation } from '../import-chat';
 import { autoLayout } from '../layout';
 import { generateId } from '../../utils';
 import { isInternalCodexSession } from './codex-session-kind';
@@ -385,7 +385,7 @@ export function buildGraphFromTurns(turns: CodexTurn[], sessionId: string, cwd?:
     // annotation, not chain link — see the Claude Code adapter's compaction handling
     let annotation: ThoughtNode | null = null;
     if (turn.compactionBefore) {
-      annotation = makeNode(turn.compactionBefore, '');
+      annotation = makeBaseNode(turn.compactionBefore, '');
       annotation.data.stepKind = 'markdown';
       annotation.data.importSource = { runner: 'codex', sessionId, itemIds: [], ...origin };
       nodes.push(annotation);

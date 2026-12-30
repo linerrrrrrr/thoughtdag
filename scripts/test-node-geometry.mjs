@@ -34,7 +34,7 @@ try {
     stdin: { contents: `
       export * from './lib/node-geometry';
       export { resizeEdges } from './lib/resize-controls';
-      export { contentHeightKey, registerNodeContentHeightMeasure, measureConversationContentHeight } from './lib/node-content-height';
+      export { contentHeightKey, registerNodeContentHeightMeasure, measureConversationContentHeight, withInitialQuestionHeight } from './lib/node-content-height';
       import { create } from 'zustand';
       import { persist } from 'zustand/middleware';
       import { createNodeSlice } from './store/slices/nodes';
@@ -56,7 +56,7 @@ try {
     } }],
   });
   const { applySelectionGeometry: apply, createResizeGesture, effectiveNodeGeometry, nextRatioOrientation, nodeMaximumHeight, resizeSelectionBy,
-    resizeFromEdge, restoreResizeGeometry, resizeEdges, newQuestionWidth, registerNodeContentHeightMeasure,
+    resizeFromEdge, restoreResizeGeometry, resizeEdges, newQuestionWidth, withInitialQuestionHeight, registerNodeContentHeightMeasure,
     measureConversationContentHeight, contentHeightKey, repeatsNodeMeasurements, onlyObservedDimensions, editedNodesChanged, makeStore } = await import(pathToFileURL(bundle).href);
   const node = (id, width = 600, height = 300, data = {}, x = 0, y = 0) => ({ id, type: 'thought', position: { x, y }, width, height, data: {
     question: id, response: 'answer', responses: ['answer'], responseIndex: 0,
@@ -285,6 +285,35 @@ try {
     assert.equal(newQuestionWidth(), 800);
     assert.equal(newQuestionWidth(node('wide', 1300)), 1300);
     assert.equal(newQuestionWidth(node('narrow', 250.5, 300, { stepKind: 'file' })), 250.5);
+  });
+  test('Chat and Agent use the unlocked landscape golden preset through the first answer and fit/restore', () => {
+    for (const executionKind of ['api', 'codex']) {
+      const fresh = withInitialQuestionHeight(node('ask', newQuestionWidth(), undefined,
+        { executionKind, question: '', response: '', responses: [], responseIndex: -1 }));
+      assert.deepEqual([fresh.width, fresh.height.toFixed(2)], [800, '494.43']);
+      assert.ok(!fresh.data.lockAspectRatio);
+      assert.equal(nextRatioOrientation([fresh], 'goldenRatio'), 'portrait');
+      const answered = { ...fresh, data: { ...fresh.data, question: 'Q', response: 'A', responses: ['A'], responseIndex: 0 } };
+      const store = makeStore();
+      store.setState({ nodes: [answered], edges: [] });
+      store.getState().normalizeNodeContentHeight('ask', 240);
+      assert.equal(store.getState().nodes[0].height, fresh.height);
+      const fit = { heightPreset: 'toggleFit' };
+      const fitted = apply([answered], ['ask'], fit);
+      assert.equal(fitted[0].height, undefined);
+      assert.equal(apply(fitted, ['ask'], fit)[0].height, fresh.height);
+      const [edited] = apply([answered], ['ask'], { height: 320 });
+      assert.equal(edited.height, 320);
+      assert.equal(edited.data.contentHeightIntent.content, contentHeightKey(answered.data));
+      store.getState().duplicateNode('ask');
+      assert.equal(store.getState().nodes.at(-1).height, fresh.height);
+    }
+  });
+  test('a follow-up applies the golden ratio at the inherited width, respecting the conversation minimum', () => {
+    const wide = withInitialQuestionHeight(node('a', newQuestionWidth(node('parent', 700))));
+    assert.deepEqual([wide.width, wide.height.toFixed(2)], [700, '432.62']);
+    const narrow = withInitialQuestionHeight(node('b', newQuestionWidth(node('file', 250.5, 300, { stepKind: 'file' }))));
+    assert.deepEqual(sizes([narrow]), [[250.5, 240]]);
   });
   test('follow-ups resolve legacy saved, style, or measured widths in working canvas units', () => {
     const saved = { ...node('saved', 810), style: { width: '710px' }, measured: { width: 470 } };

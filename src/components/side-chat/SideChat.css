@@ -6,7 +6,7 @@
   --side-width: var(--side-custom-width, clamp(320px, 38.2%, 448px));
 }
 .react-flow__node[data-side-chat-open] { z-index: 801 !important; }
-.react-flow__node[data-side-outside] > :is(.side-chat-window, .side-chat-rail) { visibility: hidden; }
+:is(.side-chat-window, .side-chat-rail)[data-side-outside] { visibility: hidden; }
 .react-flow__node[data-side-port-space] { --side-port-clearance: 14px; }
 .side-chat-window {
   container: side-chat / size;
@@ -25,8 +25,8 @@
 }
 .side-chat-window[data-side-placement="left"] {
   right: calc(100% + var(--side-clearance));
-  top: var(--side-top, 0px);
-  height: var(--side-height, 100%);
+  top: 0;
+  height: 100%;
   overflow: visible clip;
   width: var(--side-width);
 }

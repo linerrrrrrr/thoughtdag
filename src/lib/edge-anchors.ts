@@ -5,7 +5,7 @@ export { sideAnchorOffset } from './canvas-dimensions';
 import type { ConnectionLayout } from './connection-layout-preferences';
 import { referenceRangeHandle } from './graph';
 import { isOverviewRulerHandle, rulerDisplay, resolveRulerHandle, rulerGeometry, type OverviewRulerTick } from './overview-ruler';
-import { chapterNumbers, rulerGlyph } from './ruler-glyph';
+import { chapterLabels, rulerGlyph } from './ruler-glyph';
 import { canvasRulerTicks } from './ruler-ports';
 import { rulerDesign } from './ruler-design';
 import { getRulerAppearance, type RulerAppearance } from './overview-ruler-style';
@@ -99,15 +99,17 @@ function resultFor(source: NodeRect, target: NodeRect, sourceSide: AnchorSide, t
 function sourceRulerTick(edge: ThoughtEdge, source: ThoughtNode, box: NodeRect, appearance?: RulerAppearance): RulerPort | undefined {
   const handle = resolveRulerHandle(source.data, referenceRangeHandle(edge) ?? edge.sourceHandle);
   if (!handle) return;
-  const marks = rulerDisplay(source.data).visible;
+  const { visible } = rulerDisplay(source.data);
+  const { digits, marks: numbered } = chapterLabels(visible);
   const pref = appearance ?? getRulerAppearance(), style = pref.style, design = rulerDesign(pref);
+  const marks = design.mark === 'ticks' ? visible : numbered;
   const ticks = canvasRulerTicks(marks, Math.max(0, box.height - 2 * rulerGeometry.inset), style, undefined, design);
   for (const tick of ticks) {
     const mark = tick.mark.id === handle ? tick.mark : tick.members?.find(item => item.id === handle);
     if (!mark) continue;
     // The same painted port represents every member of a stack.
     const { end } = rulerGlyph(style, tick.mark.chapter?.kind ?? 'highlight',
-      pref.trackWidth, String(chapterNumbers(marks).size).length, design);
+      pref.trackWidth, digits, design);
     return { mark, top: tick.top, end };
   }
 }
@@ -168,6 +170,7 @@ export function positionNodeAtConnectionEnd(
   routingSettings?: Partial<EdgeRoutingSettings>,
 ): { x: number; y: number } {
   const box = { ...rect(target), x: 0, y: 0 };
+  const origin = rect(source);
   const edge: ThoughtEdge = { id: '', source: source.id, target: target.id, sourceHandle };
   const preferred = nodeLayoutDirection(source);
   const offsetFor = (side: AnchorSide) => {
@@ -190,14 +193,19 @@ export function positionNodeAtConnectionEnd(
     const resolvedOffset = offsetFor(anchors.targetSide);
     return {
       position,
-      error: Math.hypot(position.x + resolvedOffset.x - end.x, position.y + resolvedOffset.y - end.y),
+      // Compare in card coordinates so subtracting and re-adding a fractional
+      // height cannot break a tie between two ports that both hit the tip.
+      error: Math.hypot(resolvedOffset.x - offset.x, resolvedOffset.y - offset.y),
+      // A taller draft can reach the same tip from a side while covering its parent.
+      overlaps: position.x < origin.x + origin.width && position.x + box.width > origin.x
+        && position.y < origin.y + origin.height && position.y + box.height > origin.y,
       cost: Math.abs(anchors.sourceAnchor.x - end.x) + Math.abs(anchors.sourceAnchor.y - end.y)
         + (anchors.axis === preferred ? 0 : AXIS_BIAS),
     };
   });
   // Resolve each candidate through the normal facing rules; placement never
   // pins an edge to a port or changes its continuation/reference meaning.
-  candidates.sort((a, b) => a.error - b.error || a.cost - b.cost);
+  candidates.sort((a, b) => a.error - b.error || a.cost - b.cost || Number(a.overlaps) - Number(b.overlaps));
   return candidates[0].position;
 }
 

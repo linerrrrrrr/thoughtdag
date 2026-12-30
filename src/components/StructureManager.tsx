@@ -12,6 +12,7 @@ import { structureProblem, type Passage, type Structure } from '../lib/structure
 import { boundary, clamp, lineNear, searchStructure } from '../lib/structure/surface';
 import { railWidth, visibleOwner } from '../lib/structure/tree-layout';
 import ChapterHeader, { type Frame } from './structure/ChapterHeader';
+import ChapterChat from './structure/ChapterChat';
 import ChapterTree from './structure/ChapterTree';
 import ChapterFooter from './structure/ChapterFooter';
 import ReadingPane from './structure/ReadingPane';
@@ -23,7 +24,7 @@ import './StructureManager.css';
 
 interface ManagerProps { target: StructureTarget; file: Attachment }
 interface SurfaceProps extends ManagerProps { session: StructureSession; frame: Frame }
-type Panel = { kind: 'ai' } | { kind: 'edit'; id: string } | { kind: 'gap'; range: Passage };
+type Panel = { kind: 'ai'; preset?: { instructions: string; chapter: boolean } } | { kind: 'edit'; id: string } | { kind: 'gap'; range: Passage };
 
 function Status({ session: s, file, preview }: Pick<SurfaceProps, 'session' | 'file'> & { preview?: Reading['preview'] }) {
   const t = useT(), { message, pending } = s;
@@ -79,7 +80,9 @@ function Divider({ width, at, set }: { width: number; at: number; set: (n: numbe
     }} />;
 }
 
-function Workspace({ file, target, session: s, frame, index }: SurfaceProps & { index: Structure }) {
+function Workspace({ file, target, session: s, frame, index, chat, openChat }: SurfaceProps & {
+  index: Structure; chat: boolean; openChat: (open: boolean) => void;
+}) {
   const t = useT(), area = useRef<HTMLDivElement>(null);
   const [size, measure] = useState({ width: 1100, height: 650 }), [split, resize] = useState(.515);
   const [showPaper, show] = useState(!!s.draft.cut);
@@ -224,35 +227,43 @@ function Workspace({ file, target, session: s, frame, index }: SurfaceProps & { 
   }, [tree, owner, armed, scroll]);
 
   return <>
-    <ChapterHeader {...{ target, file, session: s, frame, showPaper }} switchView={small ? () => show(!showPaper) : undefined}
-      search={{ ...search, count: results.length, onQuery: term => locate(term, 0), step: n => locate(search.query, search.slot + n) }} />
-    <div className="st-deck" ref={area} data-display={small ? showPaper ? 'source' : 'tree' : 'both'}>
-      <ChapterTree tree={tree} scene={scene} view={view} width={left} height={height} scroll={scroll}
-        name={file.id ? file.name.replace(/\.[^.]+$/, '') : file.name}
-        hot={hot ? visibleOwner(tree, open, hot) : undefined} selected={selected?.id} active={!armed} busy={locked} reveal={reveal}
-        onSelect={select} onToggle={toggle} onHighlight={highlight} onRange={adjust} onAccept={review}
-        onClear={clear} onEdit={id => display({ kind: 'edit', id })} />
-      {!small && <Divider width={width} at={split} set={resize} />}
-      <ReadingPane {...{ reading, mapWidth, scene, hot, armed }} match={results[search.slot]} busy={locked} onPick={pick}
-        onRange={setCut} onRestore={prev => s.update({ cut: prev })} onHighlight={highlight} />
-      <div className="st-main-tools" data-armed={armed}>
-        <button type="button" data-structure-add className="st-tool st-add" aria-pressed={armed}
-          aria-label={t('structure.add')} data-tooltip={t('structure.add')} disabled={locked}
-          onClick={() => { if (armed) cancel(); else { arm(true); show(true); } }}><Plus size={20} /></button>
-        {armed ? <div className="st-tool st-hint">{t(cut ? 'structure.instructionsAdjust' : 'structure.instructionsSelect')}<ArrowRight size={15} /></div> : <>
-          <button type="button" className="st-tool" data-structure-read disabled={busy} data-tooltip={t('structure.readHint')}
-            onClick={() => void s.load('read')}><FileText size={16} />{t('structure.read')}</button>
-          <button type="button" className="st-tool st-ai" data-structure-ai disabled={locked}
-            onClick={() => display({ kind: 'ai' })}><Sparkles size={16} />{t('structure.ai')}</button>
-        </>}
+    {chat && <ChapterChat {...{ target, tree, selected }} session={s} disabled={locked || armed} close={() => openChat(false)}
+      recognize={(instructions, scope) => {
+        if (scope) select(scope.id, false);
+        display({ kind: 'ai', preset: { instructions, chapter: !!scope } });
+      }} />}
+    <section className={chat ? 'st-chapter-card card-sheet' : 'st-chapter-card'} aria-labelledby={target.id + '-title'}>
+      <ChapterHeader {...{ target, file, session: s, frame, showPaper }} switchView={small ? () => show(!showPaper) : undefined}
+        chat={{ open: chat, toggle: () => openChat(!chat) }}
+        search={{ ...search, count: results.length, onQuery: term => locate(term, 0), step: n => locate(search.query, search.slot + n) }} />
+      <div className="st-deck" ref={area} data-display={small ? showPaper ? 'source' : 'tree' : 'both'}>
+        <ChapterTree tree={tree} scene={scene} view={view} width={left} height={height} scroll={scroll}
+          name={file.id ? file.name.replace(/\.[^.]+$/, '') : file.name}
+          hot={hot ? visibleOwner(tree, open, hot) : undefined} selected={selected?.id} active={!armed} busy={locked} reveal={reveal}
+          onSelect={select} onToggle={toggle} onHighlight={highlight} onRange={adjust} onAccept={review}
+          onClear={clear} onEdit={id => display({ kind: 'edit', id })} />
+        {!small && <Divider width={width} at={split} set={resize} />}
+        <ReadingPane {...{ reading, mapWidth, scene, hot, armed }} match={results[search.slot]} busy={locked} onPick={pick}
+          onRange={setCut} onRestore={prev => s.update({ cut: prev })} onHighlight={highlight} />
+        <div className="st-main-tools" data-armed={armed}>
+          <button type="button" data-structure-add className="st-tool st-add" aria-pressed={armed}
+            aria-label={t('structure.add')} data-tooltip={t('structure.add')} disabled={locked}
+            onClick={() => { if (armed) cancel(); else { arm(true); show(true); } }}><Plus size={20} /></button>
+          {armed ? <div className="st-tool st-hint">{t(cut ? 'structure.instructionsAdjust' : 'structure.instructionsSelect')}<ArrowRight size={15} /></div> : <>
+            <button type="button" className="st-tool" data-structure-read disabled={busy} data-tooltip={t('structure.readHint')}
+              onClick={() => void s.load('read')}><FileText size={16} />{t('structure.read')}</button>
+            <button type="button" className="st-tool st-ai" data-structure-ai disabled={locked}
+              onClick={() => display({ kind: 'ai' })}><Sparkles size={16} />{t('structure.ai')}</button>
+          </>}
+        </div>
+        <Status file={file} session={s} preview={reading.preview} />
       </div>
-      <Status file={file} session={s} preview={reading.preview} />
-    </div>
-    <ChapterFooter {...{ tree, session: s, reading, armed, preview, cancel }} busy={locked}
-      onReview={() => { const row = index.sections.find(n => n.disabled); if (row) select(row.id); }}
-      onGap={() => openGap(tree.gaps[0])} accept={() => { if (cut && preview !== tree) accept(preview.index, cut.id); }}
-      apply={() => { if (s.apply()) { toast('success', t('structure.applied')); s.close(); } }} />
-    {panel?.kind === 'ai' && <RecognitionPanel session={s} scope={selected} close={() => display(undefined)} />}
+      <ChapterFooter {...{ tree, session: s, reading, armed, preview, cancel }} busy={locked}
+        onReview={() => { const row = index.sections.find(n => n.disabled); if (row) select(row.id); }}
+        onGap={() => openGap(tree.gaps[0])} accept={() => { if (cut && preview !== tree) accept(preview.index, cut.id); }}
+        apply={() => { if (s.apply()) { toast('success', t('structure.applied')); s.close(); } }} />
+    </section>
+    {panel?.kind === 'ai' && <RecognitionPanel session={s} scope={selected} preset={panel.preset} close={() => display(undefined)} />}
     {s.offer && <ProposalPanel session={s} view={view} accept={() => {
       const initial = s.offer!.changes[0];
       expand(current => expandPath(chapterTree(s.offer!.source), current, initial.id, true));
@@ -270,6 +281,12 @@ export default function StructureManager({ target, file }: ManagerProps) {
   const session = useStructure(target, file);
   const dialog = useRef<HTMLDivElement>(null);
   const [full, enlarge] = useState(false), [position, setPosition] = useState({ x: 0, y: 0 });
+  const [chat, setChat] = useState(false);
+  const studio = !!session.index && chat;
+  function openChat(open: boolean) {
+    setPosition({ x: 0, y: 0 });
+    setChat(open);
+  }
   useDismissableLayer({ open: true, modal: true, refs: [dialog], restoreFocusRef: target.trigger, onDismiss: session.close });
   useLayoutEffect(() => {
     const element = dialog.current!;
@@ -301,11 +318,12 @@ export default function StructureManager({ target, file }: ManagerProps) {
       session.travel(key === 'z' && !e.shiftKey);
     }
   }
-  return createPortal(<div data-scrim="viewport" data-scrim-light="muted" className="st-layer" data-structure-manager data-type-surface="portal" data-full={full}>
-    <div role="dialog" className="st-dialog text-control text-ink" id={target.id} ref={dialog}
+  return createPortal(<div data-scrim="viewport" data-scrim-light="muted" className={studio ? 'st-layer card-layer' : 'st-layer'}
+    data-structure-manager data-type-surface="portal" data-full={full}>
+    <div role="dialog" className={'st-dialog text-control text-ink' + (studio ? ' card-studio' : '')} id={target.id} ref={dialog}
       aria-modal="true" aria-labelledby={target.id + '-title'} tabIndex={-1} onKeyDown={keys}
       style={{ transform: full ? undefined : 'translate(' + position.x + 'px,' + position.y + 'px)' }}>
-      {session.index ? <Workspace {...{ file, target, session, frame, index: session.index }} /> : <>
+      {session.index ? <Workspace {...{ file, target, session, frame, index: session.index, chat, openChat }} /> : <>
         <ChapterHeader {...{ file, target, frame, session }} />
         <div className="st-loading"><Status session={session} file={file} /></div>
       </>}

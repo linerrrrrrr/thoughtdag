@@ -49,9 +49,12 @@ export function useRulerWiring(edges: ThoughtEdge[], cancel: () => void) {
   const start = useCallback((id?: string | null, handle?: string | null) => {
     const origin = armed.current;
     armed.current = null;
-    active.current = origin?.source === id && origin?.anchor.isConnected &&
+    const match = origin?.source === id && origin?.anchor.isConnected &&
       origin.entries.some(row => row.id === handle) ? origin : null;
-    setDragging(active.current && !active.current.chosen ? active.current.anchor : null);
+    // A single tick keeps the normal connection/drop path. Both kinds of
+    // tick own Escape while dragging, ahead of the open reading card.
+    active.current = match && (match.chosen || match.entries.length > 1) ? match : null;
+    setDragging(match && !match.chosen ? match.anchor : null);
   }, []);
   const finish = useCallback(() => {
     const origin = active.current;
@@ -61,15 +64,15 @@ export function useRulerWiring(edges: ThoughtEdge[], cancel: () => void) {
   }, []);
   const dismiss = useCallback(() => setDrop(null), []);
   const abort = useCallback(() => {
-    if (active.current && active.current !== 'cancelled') {
+    if ((dragging || active.current) && active.current !== 'cancelled') {
       active.current = 'cancelled';
       setDragging(null);
       cancel();
       document.body.classList.remove('tdag-connecting');
     }
     dismiss();
-  }, [cancel, dismiss]);
-  useDismissableLayer({ open: !!dragging, refs: [{ current: dragging }], onDismiss: abort, restoreFocus: false });
+  }, [cancel, dismiss, dragging]);
+  useDismissableLayer({ open: !!dragging, refs: [{ current: dragging }], priority: 30, onDismiss: abort, restoreFocus: false });
   useEffect(() => {
     if (!dragging && !drop) return;
     const end = () => abort();

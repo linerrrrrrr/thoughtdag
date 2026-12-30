@@ -1,0 +1,116 @@
+/* Keep the registered strokes and their true wire origins. The label only
+   enlarges the row's pointer target to the right of a real product handle. */
+.cd-tick {
+  position: absolute; top: 50%; left: calc(100% + 6px); transform: translateY(-50%);
+  pointer-events: none; white-space: pre; font-variant-numeric: tabular-nums;
+}
+.cd-tick:empty { display: none }
+.cd-tag {
+  display: inline-block; vertical-align: middle; overflow: hidden; text-overflow: ellipsis;
+  color: var(--color-ink-muted); border-radius: var(--radius-control);
+  line-height: 1.4; font-size: var(--text-control); font-weight: 500;
+  padding: 2px 6px; max-width: 220px;
+}
+.overview-ruler .overview-ruler-mark:has(.cd-tick) .ruler-number { display: none }
+.overview-ruler .overview-ruler-mark:has(.cd-tick:not(:empty))::after {
+  width: max(var(--ruler-row-width), calc(var(--cd-hit-end, 0px) - var(--ruler-hit-start) + 4px));
+  height: min(27px, var(--ruler-neighbor-gap, 27px));
+}
+.overview-ruler .overview-ruler-mark:has(.cd-tick[data-chapter]) { --ruler-base-ink: var(--color-accent) }
+.cd-tag[data-role=chapter] { font-size: var(--text-title); font-weight: 650; color: var(--color-ink) }
+.cd-tag:is([data-role=front],[data-role=part]) { color: var(--color-ink-faint) }
+.cd-tag[data-in] { color: var(--color-accent-strong) }
+.cd-tick:not(.cd-grid) .cd-tag[data-here], .overview-ruler-mark:is(:hover,:focus-visible) .cd-tick:not(.cd-grid) .cd-tag {
+  color: var(--color-accent-strong); background: var(--panel-selection);
+}
+.cd-tag[data-column=B][data-role=section] { padding-left: 23px }
+.cd-tag[data-column=C][data-role=section] { padding-left: 15px }
+.cd-grid { display: grid; grid-template-columns: 68px 100px 147px 217px; width: 532px; align-items: center }
+.cd-grid .cd-tag { border-radius: 0; padding-block: 5px; padding-inline: 12px; margin: 0; min-width: 0 }
+.cd-grid .cd-tag[data-role=section][data-column=B] { padding-left: 24px }
+.cd-grid .cd-tag[data-column="0"] { color: var(--color-ink-faint); font-size: var(--text-control) }
+.cd-grid .cd-tag i { display: inline-block; width: 9px; height: 1.4px; background: currentColor; vertical-align: middle; opacity: .55 }
+.cd-grid .cd-tag[data-role=chapter] i { width: 14px }
+.cd-grid.cd-head {
+  position: absolute; top: -44px; left: calc(100% + 6px); height: 40px;
+  font-size: var(--text-control); color: var(--color-ink-muted); white-space: nowrap;
+  border-bottom: 1px solid var(--color-line); pointer-events: none;
+}
+.cd-head > div { padding-inline: 12px }
+.cd-head b { font-weight: 650; color: var(--color-accent-strong); margin-right: 7px }
+.cd-grid.cd-tick { border-radius: var(--radius-control) }
+.cd-grid.cd-tick[data-now] { background: var(--panel-selection) }
+.cd-grid.cd-tick[data-now] .cd-tag:not([data-column="0"]) { color: var(--color-accent-strong) }
+.overview-ruler-mark:is(:hover,:focus-visible) .cd-grid.cd-tick {
+  background: color-mix(in srgb, var(--color-accent) 9%, var(--color-card));
+}
+.cd-inspector {
+  position: fixed; z-index: 25; left: max(62px, calc(50% - 687px)); top: 60px;
+  zoom: calc(1 / var(--ui-zoom)); width: clamp(245px, calc(27.8vw - 84px), 316px);
+  max-height: calc(100vh - 92px); padding: 15px 16px; overflow: auto;
+  border: 1px solid var(--color-line); border-radius: var(--radius-panel);
+  color: var(--color-ink); background: var(--color-card); box-shadow: 0 3px 12px #15263d0b;
+  font-size: var(--text-control); line-height: var(--text-control--line-height);
+  scrollbar-width: thin; overscroll-behavior: contain;
+}
+.cd-inspector[data-floating] { left: 62px; width: min(320px, calc(100vw - 78px)); box-shadow: 0 4px 18px #14213d20 }
+.cd-inspector header, .cd-tabs, .cd-links { display: flex; align-items: center; gap: 4px }
+.cd-tabs { padding: 3px; min-width: 0; flex: 1; background: var(--color-wash); border-radius: var(--radius-control) }
+.cd-inspector button { display: inline-flex; align-items: center; justify-content: center; gap: 3px; color: var(--color-ink-muted);
+  font: inherit; border: 0; padding: 4px 9px; min-height: 31px; border-radius: var(--radius-control) }
+.cd-inspector button:hover { color: var(--color-accent-strong); background: var(--color-wash) }
+.cd-inspector button:focus-visible, .cd-excerpt:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px }
+.cd-tabs button { flex: 1; padding-inline: 5px }
+.cd-inspector .cd-close { padding: 0; min-width: 28px; margin-right: -4px }
+.cd-inspector .cd-tabs button[aria-pressed=true] { background: var(--color-card); color: var(--color-ink); box-shadow: 0 1px 4px #15263d1f }
+.cd-inspector small, .cd-stats, .cd-until { font-size: var(--text-meta); color: var(--color-ink-faint); display: block }
+.cd-inspector small { margin: 15px 0 6px }
+.cd-counts { color: var(--color-accent-strong); font-weight: 550 }
+.cd-check { margin: 4px 0 8px; font-size: var(--text-meta); color: var(--color-ink-muted) }
+.cd-links { flex-wrap: wrap }
+.cd-links button { background: var(--color-wash) }
+.cd-links button[aria-pressed=true] { color: var(--color-accent-strong); background: var(--panel-selection); font-weight: 600 }
+.cd-children { margin-top: 6px }
+.cd-children button, .cd-rule button { font-size: var(--text-meta); min-height: 28px; padding: 2px 7px }
+.cd-title { font-weight: 600; margin-top: 15px; font-size: var(--text-title); line-height: var(--text-title--line-height) }
+.cd-stats { margin: 4px 0 10px }
+.cd-inspector p { color: var(--color-ink-muted); margin: 6px 0 10px; line-height: 1.65 }
+.cd-excerpt {
+  color: var(--color-ink-muted); line-height: 1.7; margin: 8px 0; max-height: clamp(120px, calc(100vh - 485px), 270px);
+  overflow: auto; scrollbar-width: thin; white-space: pre-line; padding-block: 10px;
+  overscroll-behavior: contain; border-block: 1px solid var(--color-divider);
+}
+.cd-inspector .cd-return { color: var(--color-accent-strong); padding-inline: 4px; margin-top: 8px; gap: 6px }
+.cd-table {
+  position: fixed; z-index: 21; zoom: calc(1 / var(--ui-zoom)); top: 58px; bottom: 14px;
+  left: max(60px, calc(50% - 330px)); width: min(660px, calc(100vw - 74px)); overflow: auto;
+  scrollbar-width: thin; overscroll-behavior: contain; padding: 0 12px 10px;
+  font-size: var(--text-control); border: 1px solid var(--color-line); border-radius: var(--radius-panel);
+  color: var(--color-ink); background: var(--color-card);
+}
+.cd-table-top { position: sticky; top: 0; background: var(--color-card); padding-top: 10px }
+.cd-table-top > span { color: var(--color-ink-muted); font-size: var(--text-meta); padding-inline: 8px }
+.cd-table .cd-grid { grid-template-columns: 13fr 19fr 27fr 41fr; width: 100% }
+.cd-table .cd-head { position: static; text-align: left }
+.cd-table .cd-grid > div, .cd-table .cd-grid .cd-tag { padding-inline: 8px }
+.cd-table .cd-grid button { min-width: 0; min-height: 33px; text-align: left; border-radius: var(--radius-control) }
+.cd-table .cd-grid button:hover, .cd-table .cd-grid button:focus-visible { background: var(--color-wash) }
+.cd-table .cd-grid .cd-tag { display: block; white-space: normal; font-size: inherit }
+.cd-table .cd-grid[data-now] { background: var(--panel-selection); border-radius: var(--radius-control) }
+.cd-table .cd-grid[data-now] .cd-tag { color: var(--color-accent-strong) }
+:root:has(.cd-table) .react-flow__viewport { visibility: hidden }
+/* The last rows of the comparison also need to be clickable. */
+@media (max-width: 1590px) {
+  :root[data-chapter-mode="≡"] .react-flow__minimap { display: none }
+}
+@media (max-width: 1220px) {
+  :root[data-chapter-mode] .react-flow__minimap { display: none }
+}
+@media (max-width: 600px) {
+  .cd-inspector[data-floating], .cd-table { left: 8px; width: calc(100vw - 16px) }
+  .cd-table { padding-inline: 6px; font-size: var(--text-meta) }
+  .cd-table .cd-head { font-size: inherit }
+  .cd-table .cd-head b { margin-right: 2px }
+  .cd-table .cd-grid > div, .cd-table .cd-grid .cd-tag { padding-inline: 3px }
+  .cd-table .cd-grid { grid-template-columns: 12fr 21fr 26fr 41fr }
+}

@@ -90,13 +90,22 @@ try {
     throw error;
   }
 
-  const defaultWidth = await page.evaluate(async () => {
+  const initial = await page.evaluate(async () => {
     const { buildQuestionDraft } = await import('/src/lib/question-draft.ts');
-    return buildQuestionDraft({ nodes: [] }, {}, 'fresh').node.width;
+    const { width, height, data } = buildQuestionDraft({ nodes: [] }, {}, 'fresh').node;
+    return { width, height, extra: { contentHeightIntent: data.contentHeightIntent } };
   });
-  assert.equal(defaultWidth, 800);
-  await seed({ width: defaultWidth, response: '汉'.repeat(45) });
-  assert.equal((await node().boundingBox()).width, 800);
+  await seed({ ...initial, response: '汉'.repeat(45) });
+  const first = await snapshot();
+  assert.equal(first.card[0], 800);
+  assert.ok(Math.abs(first.card[1] - 494.43) < 0.02, 'Short answers keep the landscape golden height');
+  await page.evaluate(id => window.__store.getState().setSelectedNodeIds([id]), id);
+  assert.equal(await page.locator('[data-node-format-field="height"]').inputValue(), '494.43');
+  assert.equal(await page.locator('[data-node-format-lock]').isChecked(), false);
+  if (process.env.SIZE_STABILITY_SCREENSHOTS === '1') {
+    await mkdir('local-tests/node-size-stability', { recursive: true });
+    await page.screenshot({ path: 'local-tests/node-size-stability/default-question.png' });
+  }
   const lineCount = await node().locator('[data-conversation-answer] p').evaluate(async paragraph => {
     await document.fonts.ready;
     const range = document.createRange();
@@ -104,7 +113,7 @@ try {
     return new Set([...range.getClientRects()].map(r => r.top)).size;
   });
   assert.equal(lineCount, 1, '45 Han characters fit on one answer line at the fixed default width');
-  console.log('PASS 800-wide question at 100% zoom');
+  console.log('PASS 800 × 494.43 question at 100% zoom');
 
   for (const height of [700, undefined, 240]) {
     await seed({ height, question: '问题。'.repeat(40), response: '回答的长正文。'.repeat(240) });

@@ -87,6 +87,7 @@ export const PickedSelectionControl = { ...componentStory('PickedSelectionContro
 export const PromptQueueSourceHandle = { ...componentStory('PromptQueueSourceHandle'), name: "PromptQueueSourceHandle" };
 export const ReturnToSide = { ...componentStory('ReturnToSide'), name: "放回侧聊" };
 export const RoutingValue = { ...componentStory('RoutingValue'), name: "连线数值控件" };
+export const RulerLayer = { ...componentStory('RulerLayer'), name: "章节与高亮刻度" };
 export const RulerPresetChoices = { ...componentStory('RulerPresetChoices'), name: "RulerPresetChoices" };
 export const RulerSample = { ...componentStory('RulerSample'), name: "概览标尺样式预览" };
 export const RunnableNode = { ...componentStory('RunnableNode'), name: "可运行节点" };

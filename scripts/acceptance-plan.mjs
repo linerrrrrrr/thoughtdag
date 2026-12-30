@@ -295,7 +295,7 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
     /^src\/lib\/anchored-menu\.ts$/, /^scripts\/test-node-menu-zoom\.mjs$/), 'test-node-menu-zoom.mjs');
   add(controlZoom || hit(/^src\/components\/(?:ContentNode|FileAttachmentHeader|FileTextPreview|AgentRulesFile|OfficeDocument|DocumentAttachmentCard|DocumentEditPreview|PdfDocumentView|Runnable|MaterialEditor|VideoMaterial|ReadingTools)/,
     /^scripts\/(?:test-material-control-zoom|fixtures\/canvas-(?:camera|wheel))\.mjs$/), 'test-material-control-zoom.mjs');
-  const rulerAppearance = hit(/^src\/lib\/(?:ruler-(?:glyph|ports|design|reading|gradient)|overview-ruler-style)\.ts$/, /^src\/components\/(?:OverviewRuler|RulerSample|CanvasPreferences)\./);
+  const rulerAppearance = hit(/^src\/lib\/(?:ruler-(?:glyph|ports|design|reading|gradient|zoom)|overview-ruler-style)\.ts$/, /^src\/components\/(?:OverviewRuler|RulerSample|CanvasPreferences)\./);
   add(rulerAppearance || hit(/^src\/lib\/overview-ruler-layout\.ts$/, /^scripts\/test-ruler-projection\.mjs$/),
     'test-ruler-projection.mjs', 'test-overview-ruler.mjs');
   add(hit(/^src\/lib\/(?:overview-ruler|ruler-chapters|structure\/(?:model|ruler)|docx-(?:ruler-data|highlight-drafts))\.ts$/,
@@ -304,7 +304,8 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
     /^scripts\/test-ruler-preview-ui\.mjs$/), 'test-ruler-preview-ui.mjs');
   add(rulerAppearance, 'test-overview-ruler-ui.mjs', 'test-overview-ruler-navigation-ui.mjs',
     'test:node-display:ui', 'test-canvas-html-ui.mjs', 'test:canvas-html-dark', 'test:structure', 'test-edge-anchors.mjs');
-  add(liveZoom || hit(/^src\/lib\/(?:overview-ruler(?:-layout)?|use-batched-node-internals)\.ts$/, /^scripts\/test-overview-ruler-ui\.mjs$/),
+  add(liveZoom || spacingChecks || hit(/^src\/lib\/(?:overview-ruler(?:-layout)?|use-batched-node-internals)\.ts$/,
+    /^scripts\/(?:test-overview-ruler-ui|fixtures\/overview-ruler-spacing)\.mjs$/),
     'test-overview-ruler-ui.mjs');
   add(liveZoom || hit(/^src\/lib\/(?:function-|design-rule-catalog)/, /^scripts\/function-.*\.test\.ts$/), 'test:node-display');
   add(magnetic || hit(/^src\/lib\/(?:reading\/(?:sources|model)|video)\.ts$/, /^src\/components\/Todo/, /^src\/lib\/(?:use-)?todo[.-]/,
@@ -584,7 +585,7 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
   add(cursor || hit(/^src\/components\/(?:ConversationLink|Markdown|ui\/ActivityMedia|EdgeInspector|PdfDocument|QuestionBubble)/), 'test-cursor-states-ui.mjs');
   add(cursorRules || hit(/^src\/components\/OverviewRuler/, /^scripts\/test-overview-ruler-navigation/), 'test-overview-ruler-navigation-ui.mjs');
   add(cursorRules || hit(/^src\/components\/CanvasFilesPanel/, /^scripts\/test-canvas-file-menu/), 'test:canvas-file-menu');
-  add(cursorRules || hit(/^src\/components\/ui\/ModelPicker/, /^scripts\/test-stopped-question/), 'test-stopped-question-ui.mjs');
+  add(cursorRules || hit(/^src\/components\/(?:ui\/ModelPicker|QuestionCodeBlocks\.)/, /^scripts\/test-stopped-question/), 'test-stopped-question-ui.mjs');
   add(cursorRules || hit(/^src\/components\/Conversation(?:Split|NodeSplit|Surface)/, /^scripts\/test-conversation-split/), 'test:conversation-split-ui');
   add(cursorRules || canvas || hit(/^(?:src\/(?:lib\/canvas-html|components\/(?:Html|Markdown))|scripts\/test-canvas-html)/), 'test-canvas-html-ui.mjs');
   add(hit(/^(?:src\/(?:components\/.*Attachment|lib\/attachment-actions)|scripts\/test-attachment-menu)/), 'test-attachment-menu-ui.mjs');

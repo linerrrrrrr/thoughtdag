@@ -42,9 +42,10 @@ function revealSwitch(button: HTMLElement) {
   else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
 }
 
-function SideRail({ view, threads, reading }: Mounted & { reading: boolean }) {
+function SideRail({ host, view, threads, reading }: Mounted & { reading: boolean }) {
   const t = useT();
   const root = useRef<HTMLDivElement>(null);
+  useSideViewport(host, root, view.owner, 'rail');
   const list = useRef<HTMLDivElement>(null);
   const readingOpen = !!view.reading && view.mode === 'dock';
   const activeId = view.current ?? view.card;
@@ -132,6 +133,9 @@ function SideDestination({ action, onClick }: { action: 'float' | 'dock' | 'deta
   </button>;
 }
 
+// Restoring an existing chat must not navigate the document back to its quote.
+const locatedViews = new WeakSet<SideView>();
+
 function SideWindow({ host, view, threads, thread, saved, nested = false }: Mounted & {
   thread: SideThread; saved?: number; nested?: boolean;
 }) {
@@ -160,8 +164,10 @@ function SideWindow({ host, view, threads, thread, saved, nested = false }: Moun
   });
 
   useLayoutEffect(() => {
-    if (thread.mark && (near || !thread.parent)) showPassage(host, thread);
-  }, [host, near, thread.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!thread.mark || (thread.parent && !near) || !!view.child !== nested || locatedViews.has(view)) return;
+    locatedViews.add(view);
+    showPassage(host, thread);
+  }, [host, near, nested, thread, view]);
 
   useLayoutEffect(() => {
     const el = panel.current;
@@ -277,13 +283,12 @@ function SideWindow({ host, view, threads, thread, saved, nested = false }: Moun
       {thread.mark && <button type="button" data-discussion-locate="" onClick={() => { setOptions(false); locate(); }}>
         {t('sideChat.locate')}</button>}
     </div>}
-    <SideChatBody thread={thread} near={near} autoFocus={view.focus === thread.id} onUse={id => begin('turn', id)} />
+    <SideChatBody thread={thread} near={near} focusRequest={view.focus === thread.id ? view : undefined} onUse={id => begin('turn', id)} />
     </>}</SideDiscussionEditor>
   </SideChatFrame>;
 }
 
 function MountedSideChats({ host, view, reading }: { host: HTMLElement; view: SideView; reading: boolean }) {
-  useSideViewport(host, view);
   const nodes = useStore(s => s.nodes), edges = useStore(s => s.edges);
   const threads = useMemo(() => sideThreads(nodes, edges).filter(thread => thread.surface === view.owner), [nodes, edges, view.owner]);
   const current = threads.find(thread => thread.id === view.current);

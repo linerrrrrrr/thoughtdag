@@ -18,7 +18,6 @@ import { NodeDetailControls } from './CanvasDetailControl';
 import NodeDetailsButton from './NodeDetailsButton';
 import { StructureEntry } from './StructureEntry';
 import { SideChatMenu } from './side-chat/SideChatActions';
-import { isViewerMode } from '../lib/viewer-mode';
 import NodeTokenUsage from './NodeTokenUsage';
 import { followAnchoredMenu, useContextMenuPosition } from '../lib/anchored-menu';
 import { navigateActionMenu } from '../lib/menu-keyboard';
@@ -55,19 +54,20 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const node = useStore((s) => s.nodes.find((n) => n.id === nodeId));
-  const [fullMaterial, setFullMaterial] = useState(false);
-  // The point menu lives outside React Flow. Follow the actual representation,
-  // including a detail change made while this menu is open.
+  const [sideAvailable, setSideAvailable] = useState(false);
+  const sideHostId = (header || node?.data.stepKind) && node?.data.stepKind !== 'frame' ? nodeId : undefined;
+  // The point menu lives outside React Flow. Follow the owner's effective
+  // detail even if editing keeps its full body visible under the open menu.
   useLayoutEffect(() => {
-    if (header || !node?.data.stepKind || node.data.stepKind === 'frame') return;
-    const host = document.querySelector(`.react-flow__node[data-id="${CSS.escape(nodeId)}"]`);
-    if (!host) return;
-    const sync = () => setFullMaterial(!!host.querySelector('[data-node-detail-level="full"]'));
+    const host = sideHostId ? document.querySelector(`.react-flow__node[data-id="${CSS.escape(sideHostId)}"]`) : null;
+    // A reused menu must also clear the previous owner's actions when there is no host.
+    const sync = () => setSideAvailable(!!host?.querySelector(':scope > [data-side-chat-available]'));
     sync();
+    if (!host) return;
     const observer = new MutationObserver(sync);
-    observer.observe(host, { childList: true, subtree: true, attributeFilter: ['data-node-detail-level'] });
+    observer.observe(host, { childList: true, subtree: true, attributeFilter: ['data-side-chat-available'] });
     return () => observer.disconnect();
-  }, [header, nodeId, node?.data.stepKind]);
+  }, [sideHostId]);
   const hasBranch = useStore(s => !header && node?.data.stepKind !== 'frame'
     && s.edges.some(edge => edge.source === nodeId && isStructuralEdge(edge)));
   const [renaming, setRenaming] = useState(false);
@@ -136,8 +136,7 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
 
   const item = 'w-full text-left px-3 py-2 text-control text-ink hover:bg-wash transition-colors flex items-center gap-2.5';
   const icon = 'text-ink-faint shrink-0';
-  const fullCard = header ? !header.collapsed : !!kind && fullMaterial;
-  const sideMenu = fullCard && !isViewerMode && !node.data.archived && !node.data.mindMap && kind !== 'frame' &&
+  const sideMenu = sideAvailable && !node.data.mindMap &&
     <SideChatMenu id={nodeId} item={item} canCreate={!node.data.isLoading && (!!kind || hasResponse)} cards={node.data.sideCards?.length} onClose={onClose} />;
 
   const run = (fn: () => void) => () => { onClose(); fn(); };

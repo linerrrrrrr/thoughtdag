@@ -11,15 +11,26 @@ import './DocumentOverview.css';
 interface OverviewProps {
   markdown?: MarkdownSource;
   thumbnails?: boolean;
+  // A visible native scrollbar already provides document-wide navigation.
+  scrollPort?: HTMLElement;
   scene: Pick<Scene, 'bands' | 'colors'> & { tree: { nodes: ReadonlyMap<string, { title: string }> } };
   view: ReadingSurface; pdf: PdfSource; scroll: number; width: number;
   room: number; height: number; onScroll: (y: number) => void; disabled: boolean;
 }
 interface Point { y: number; at: number; global: boolean }
-interface Gesture extends Point { start: number; pointer: number; thumb: boolean; moved: boolean }
+interface Gesture extends Point { start: number; from: number; pointer: number; thumb: boolean; moved: boolean }
 
-function Miniature({ view, scene, width, height, from, span }: Pick<OverviewProps, 'view' | 'scene' | 'width' | 'height'> & {
-  from: number; span: number;
+function overviewPage(props: OverviewProps, y: number, linePage?: number) {
+  if (!props.thumbnails && !props.scrollPort) return linePage;
+  const { pages } = props.view;
+  const index = rowAt(pages, y);
+  // The numbered gap belongs to the following sheet, just as in PdfPageTools.
+  if (props.scrollPort && pages[index + 1] && y > pages[index].bottom) return pages[index + 1].number;
+  return pages[index]?.number;
+}
+
+function Miniature({ view, scene, width, height, from, span, offset }: Pick<OverviewProps, 'view' | 'scene' | 'width' | 'height'> & {
+  from: number; span: number; offset: number;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
@@ -55,10 +66,11 @@ function Miniature({ view, scene, width, height, from, span }: Pick<OverviewProp
       }
     }
   }, [width, height, from, span, scene, view]);
-  return <canvas ref={canvas} className="st-map-ink" aria-hidden="true" />;
+  return <canvas ref={canvas} className="st-map-ink" aria-hidden="true" style={{ top: offset, height }} />;
 }
 
-function OverviewPeek({ scene, view, pdf, height, room, width, point, markdown, thumbnails }: OverviewProps & { point: Point }) {
+function OverviewPeek(props: OverviewProps & { point: Point }) {
+  const { scene, view, pdf, height, room, width, point, markdown, thumbnails, scrollPort } = props;
   const t = useT();
   const [settled, settle] = useState<Point>();
   useEffect(() => {
@@ -67,7 +79,7 @@ function OverviewPeek({ scene, view, pdf, height, room, width, point, markdown, 
     return () => clearTimeout(timer);
   }, [point, thumbnails]);
   const line = lineNear(view, point.at);
-  const page = thumbnails ? view.pages[rowAt(view.pages, point.at)]?.number : line?.page;
+  const page = overviewPage(props, point.at, line?.page);
   if (!line && !page) return null;
   const band = line && scene.bands[lineAt(scene.bands, line.start)], node = scene.tree.nodes.get(band?.id);
   const h = clamp(height * .29, Math.min(120, height), Math.min(height, 278));
@@ -76,7 +88,8 @@ function OverviewPeek({ scene, view, pdf, height, room, width, point, markdown, 
   const scale = Math.min(1, (room - inset * 2 - 2) / view.width);
   const span = Math.max(1, (h - header - 2) / scale);
   // Hovering over a figure or an image-only page should reveal the actual artwork.
-  const onText = line && (!thumbnails || (line.page === page && point.at >= line.top && point.at <= line.bottom));
+  const onText = line && ((!thumbnails && !scrollPort) ||
+    (line.text && line.page === page && point.at >= line.top && point.at <= line.bottom));
   const focus = onText ? (line.top + line.bottom) / 2 : point.at;
   // Keep the target line, pointer and overview crosshair on the same axis.
   // Preserve some context when the panel has hit the top or bottom of the reader.
@@ -102,12 +115,12 @@ function OverviewPeek({ scene, view, pdf, height, room, width, point, markdown, 
 }
 
 export default function DocumentOverview(props: OverviewProps) {
-  const { scene, view, width, height, scroll, disabled, onScroll } = props;
+  const { scene, view, width, height, scroll, disabled, onScroll, scrollPort } = props;
   const t = useT(), panel = useRef<HTMLElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [point, setPoint] = useState<Point>(), queued = useRef<Point | undefined>(undefined);
   const [drag, setDrag] = useState<Gesture>();
-  const [hold, pin] = useState<number>();
+  const [anchor, pin] = useState<{ scroll: number; offset: number }>();
   const full = props.thumbnails ? view.height : Math.max(height, view.height), maxScroll = Math.max(0, full - height);
   const unit = view.pages.length ? full / view.pages.length : Math.max(120, height);
   const strip = clamp(Math.round(width * .155), 10, 15);
@@ -115,11 +128,19 @@ export default function DocumentOverview(props: OverviewProps) {
   const span = props.thumbnails ? Math.min(full, height * view.width / Math.max(1, width - strip - 6))
     : view.pages.length && view.pages.length <= 12 ? full :
     Math.min(full, Math.max(height * 1.5, height * unit / clamp((width - 12) * 1.58, 84, 132)));
-  const local = span < full - 1, track = local ? strip : 0;
+  const local = span < full - 1, track = local && !scrollPort ? strip : 0;
   const face = props.thumbnails ? Math.min(width - track, 6 + height * view.width / span) : width - track;
   const mapHeight = props.thumbnails ? span * (face - 6) / view.width : height;
-  const middle = (Math.floor((scroll + height * .5) / unit) + .5) * unit - span / 2;
-  const from = local ? clamp(hold ?? middle, 0, full - span) : 0;
+  // Keep the same passage under the pointer after a seek. Subsequent scrolling
+  // gradually brings the window back to the center over one overview length.
+  const middle = scroll + (height - span) / 2;
+  const offset = anchor ? anchor.offset * Math.max(0, 1 - Math.abs(scroll - anchor.scroll) / span) : 0;
+  const origin = scrollPort ? middle + offset : (Math.floor((scroll + height * .5) / unit) + .5) * unit - span / 2;
+  const from = local ? clamp(drag && !drag.global ? drag.from : origin, 0, full - span) : 0;
+  // Slide a buffered canvas between paints instead of rasterizing every wheel step.
+  const buffer = local && scrollPort ? span / 2 : 0;
+  const paintFrom = buffer ? Math.floor(from / buffer) * buffer : from;
+  const scale = mapHeight / span;
   const indicator = clamp(height / span * mapHeight, Math.min(14, mapHeight), mapHeight);
   const top = clamp((scroll - from) / span * mapHeight, 0, mapHeight - indicator);
   const globalHeight = clamp(mapHeight * height / full, Math.min(20, mapHeight), mapHeight);
@@ -127,7 +148,7 @@ export default function DocumentOverview(props: OverviewProps) {
   const active = point && !disabled && !drag ? point : undefined;
   const at = active?.at ?? Math.min(full, scroll + height * .5);
   const line = lineNear(view, at);
-  const page = props.thumbnails ? view.pages[rowAt(view.pages, at)]?.number : line?.page;
+  const page = overviewPage(props, at, line?.page);
   const band = line && scene.bands[lineAt(scene.bands, line.start)];
   const color = scene.colors.get(band?.id) ?? 'var(--color-accent)';
   function hide() {
@@ -149,7 +170,6 @@ export default function DocumentOverview(props: OverviewProps) {
   function stop(revert = false) {
     if (revert && drag) onScroll(drag.start);
     setDrag(undefined);
-    pin(undefined);
     hide();
   }
   useDismissableLayer({ open: !!(point || drag), refs: [panel], restoreFocus: false,
@@ -157,27 +177,29 @@ export default function DocumentOverview(props: OverviewProps) {
   function locate(e: PointerEvent<HTMLElement>) {
     const box = e.currentTarget.getBoundingClientRect();
     const y = clamp((e.clientY - box.top) / box.height * mapHeight, 0, mapHeight);
-    const global = drag?.global ?? (local && (e.clientX - box.left) * width / box.width >= face);
+    const global = drag?.global ?? (track > 0 && (e.clientX - box.left) * width / box.width >= face);
     return { y, global, at: clamp((global ? 0 : from) + y / mapHeight * (global ? full : span), 0, full) };
   }
   function down(e: PointerEvent<HTMLElement>) {
-    if (e.button !== 0 || disabled) return;
+    if (!e.isPrimary || e.button !== 0 || disabled || drag) return;
     const p = locate(e);
     const thumb = p.global ? p.y >= globalTop && p.y <= globalTop + globalHeight : p.y >= top && p.y <= top + indicator;
     e.currentTarget.setPointerCapture(e.pointerId);
     hide();
-    pin(p.global ? undefined : from);
-    setDrag({ ...p, pointer: e.pointerId, thumb, start: scroll, moved: false });
+    setDrag({ ...p, pointer: e.pointerId, thumb, start: scroll, from, moved: false });
   }
-  function follow(e: PointerEvent<HTMLElement>) {
+  function follow(e: PointerEvent<HTMLElement>, finish = false) {
     const p = locate(e);
-    if (!drag) { if (e.pointerType !== 'touch') cue(p); return; }
+    if (!drag) { if (!e.buttons && e.pointerType !== 'touch') cue(p); return; }
     if (drag.pointer !== e.pointerId) return;
     const delta = p.y - drag.y;
-    if (!drag.moved && Math.abs(delta) < 2) return;
-    if (!drag.moved) setDrag({ ...drag, moved: true });
+    const moved = drag.moved || Math.abs(delta) >= 2;
+    if (!moved && (!finish || (scrollPort && drag.thumb))) return;
+    if (!finish && !drag.moved) setDrag({ ...drag, moved: true });
     const ratio = p.global ? maxScroll / Math.max(1, mapHeight - globalHeight) : span / mapHeight;
-    onScroll(drag.thumb ? drag.start + delta * ratio : p.at - height / 2);
+    const target = clamp(moved && drag.thumb ? drag.start + delta * ratio : p.at - height / 2, 0, maxScroll);
+    if (finish && scrollPort && local) pin({ scroll: target, offset: from - (target + (height - span) / 2) });
+    onScroll(target);
   }
   function keys(e: KeyboardEvent<HTMLElement>) {
     if (disabled) return;
@@ -191,8 +213,8 @@ export default function DocumentOverview(props: OverviewProps) {
       PageDown: at + unit, Home: 0, End: full };
     if (!(e.key in values)) return;
     e.preventDefault();
-    const next = clamp(values[e.key], 0, full), global = next < from || next > from + span;
-    cue({ at: next, global, y: mapHeight * (global ? next / full : (next - from) / span) }, true);
+    const next = clamp(values[e.key], 0, full), global = track > 0 && (next < from || next > from + span);
+    cue({ at: next, global, y: mapHeight * (global ? next / full : clamp((next - from) / span, 0, 1)) }, true);
   }
   return <>
     <aside className="st-map" ref={panel} tabIndex={disabled ? -1 : 0} role="slider" data-overview
@@ -207,17 +229,25 @@ export default function DocumentOverview(props: OverviewProps) {
       onPointerLeave={() => { if (!drag) stop(); }}
       onPointerUp={e => {
         if (drag?.pointer !== e.pointerId) return;
-        if (!drag.moved) onScroll(locate(e).at - height / 2);
+        follow(e, true);
         stop();
       }}
       onPointerCancel={() => stop(true)} onLostPointerCapture={() => { if (drag) stop(); }}
-      onWheel={e => { stop(); onScroll(scroll + e.deltaY); }} onKeyDown={keys} onBlur={() => { if (!drag) stop(); }}>
+      onWheel={e => {
+        e.stopPropagation();
+        stop();
+        // The detail reader scrolls its ancestor natively. The canvas map is
+        // a sibling of the viewport and forwards each wheel delta exactly once.
+        if (!scrollPort) onScroll(scroll + e.deltaY);
+        else if (!scrollPort.contains(e.currentTarget)) scrollPort.scrollBy(e.deltaX, e.deltaY);
+      }} onKeyDown={keys} onBlur={() => { if (!drag) stop(); }}>
       <div className="st-map-near" aria-hidden="true" style={{ width: face, marginInline: 'auto' }}>
         {props.thumbnails && <SourceContent pdf={props.pdf} view={view} top={from} height={span} thumbnailScale={mapHeight / span} projected />}
-        <Miniature {...{ view, scene, width: face, height: mapHeight, span, from }} />
+        <Miniature view={view} scene={scene} width={face} height={(span + buffer) * scale}
+          span={span + buffer} from={paintFrom} offset={(paintFrom - from) * scale} />
         <span className="st-map-window" data-cursor={drag ? 'dragging' : 'draggable'} style={{ top, height: indicator }} />
       </div>
-      {local && <div className="st-map-global" aria-hidden="true"><span data-cursor={drag ? 'dragging' : 'draggable'}
+      {track > 0 && <div className="st-map-global" aria-hidden="true"><span data-cursor={drag ? 'dragging' : 'draggable'}
         style={{ top: globalTop, height: globalHeight }} /></div>}
       {active && <i className="st-map-cross" data-global={active.global} style={{ top: active.y, background: color }} />}
     </aside>

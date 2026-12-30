@@ -205,7 +205,6 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
       box = rect = null;
       v.interacted = false;
       v.selectionPass = null;
-      cursor.arrive(v);
       guide.toggleAttribute('data-detail', v.detail);
     }
     layout();
@@ -1334,7 +1333,8 @@ export function createGestureEngine({ pref, save, canRecord, language }) {
       if (!v.tools) createTools(v);
       v.reviewing = true;
       sync(v);
-      cursor.arrive(v);
+      // Only reopening the reading tools requests a return to the saved word.
+      cursor.restoreBookmark(v);
       layout();
     },
     close(v, restoreFocus = true) {

@@ -129,6 +129,8 @@ async function checkFirstQuestion({ kind, width, lang, toolsLayout }) {
     await checkMenuSide(recall, page.locator('[data-recall-menu]'), 8);
     const recallSwitch = page.locator('[data-recall-menu-switch]');
     assert.equal(await recallSwitch.isDisabled(), true);
+    assert.equal(await page.locator('[data-recall-menu] p').count(), 0, 'Global recall off shows no extra hint.');
+    assert.deepEqual(await page.locator('[data-recall-menu-scale] button').allTextContents(), ['4k', '12k', '40k']);
     await page.evaluate(() => window.__ui.getState().setRecallEnabled(true));
     await page.waitForFunction(() => document.querySelector('[data-recall-menu-switch]')?.getAttribute('aria-checked') === 'true');
     const deep = page.locator('[data-recall-menu-option="deep"]');
@@ -391,6 +393,9 @@ async function checkFirstQuestion({ kind, width, lang, toolsLayout }) {
     const nodeOptions = page.locator('.react-flow__node [data-node-execution-option]');
     await nodeOptions.first().waitFor({ state: 'attached' });
     assert.deepEqual(landingLabels, await nodeOptions.allTextContents(), 'Landing and new-node buttons use the same labels.');
+    const sizes = await page.evaluate(() => window.__store.getState().nodes.map(node =>
+      [node.width, node.height?.toFixed(2), !!node.data.lockAspectRatio]));
+    assert.deepEqual(sizes, [[800, '494.43', false], [800, '494.43', false]], 'Both the short answer and the blank draft retain the default size.');
     assert.deepEqual(errors, []);
     console.log('PASS', kind, width, lang, 'first-question selection, draft, layout and dispatch');
   } catch (error) {

@@ -124,11 +124,16 @@ try {
   await card.locator('[data-ruler-alias]').waitFor({ state: 'detached' });
   assert.equal(await page.evaluate(() => window.__store.getState().edges.length), 0);
   const tick = stacks.first();
-  const stackCount = () => tick.evaluate(el => getComputedStyle(el, '::before').content);
+  // A hover fill can use an empty pseudo-element. Check for labels in both
+  // generated content and the tick itself, regardless of how the fill is drawn.
+  const stackLabel = () => tick.evaluate(el => {
+    const content = ['::before', '::after'].map(part => getComputedStyle(el, part).content);
+    return [el.innerText, ...content].filter(text => text && text !== 'none' && text !== '""').join('');
+  });
   await page.mouse.move(28, 32);
-  assert.equal(await stackCount(), 'none');
+  assert.equal(await stackLabel(), '');
   await tick.hover();
-  assert.equal(await stackCount(), 'none', 'Hovering a shared highlight does not add a number');
+  assert.equal(await stackLabel(), '', 'Hovering a shared highlight does not add a number');
   await tick.click();
   await layers.nth(1).click();
   assert.ok((await tick.getAttribute('data-overview-ruler-mark')).endsWith('/' + b.id));

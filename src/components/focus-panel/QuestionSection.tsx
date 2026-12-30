@@ -12,6 +12,7 @@ import { isViewerMode } from '../../lib/viewer';
 import { toast, useUiStore } from '../../lib/ui-store';
 import { useDraftModelUnavailable } from '../../lib/use-models';
 import QuestionComposerBar from '../QuestionComposerBar';
+import { QuestionCodeBlocks } from '../QuestionCodeBlocks';
 import { focusComposerBackground } from '../../lib/editor-focus';
 import { renderQuestionBubble } from '../QuestionBubble';
 import { NodeHighlightMessages } from '../NodeHighlightMessages';
@@ -160,6 +161,7 @@ export default function QuestionSection({
                 rows={1}
                 autoFocus={isEditing}
               />
+              <QuestionCodeBlocks value={editValue} />
             </div>
           </div>
           <QuestionComposerBar nodeId={nodeId} surface="panel" canResend={canResend} bubble={bubbleButton}

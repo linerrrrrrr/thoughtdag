@@ -182,6 +182,7 @@ export const documentExamples = {
   RulerPreview: entry('标尺预览', group, '悬停标题层级，观察小书上的对应刻度。', () => <StructureExample mode="visibility" />),
   RulerOptions: entry('标尺层级', group, '分别勾选一级和二级标题，确认刻度数量变化。', () => <StructureExample mode="visibility" />),
   RulerCard: entry('概览标尺', group, '切换开关和各级标题，检查小书预览。', () => <StructureExample mode="visibility" />),
+  ChapterLabelPreview: entry('章节标尺标签预览', group, '在章节对话中预览标签建议，核对对应章节后再决定是否采用。', () => <StructureExample mode="chat-toggle" />),
   ChapterFlowLayer: entry('章节流带', group, '查看章节与子项怎样同时覆盖右侧原文。', StructureExample),
   ChapterSelectionTools: entry('章节操作', group, '选中节点，从底部工具栏转到相邻章节或调整范围。', () => <StructureExample mode="select" />),
   ChapterTree: entry('章节树', group, '展开或收起一章，检查其余节点的位置。', StructureExample),

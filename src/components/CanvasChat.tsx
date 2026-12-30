@@ -14,9 +14,10 @@ import { canReferenceCanvasNode } from '../lib/node-numbers';
 import { isMindMapAnchor } from '../lib/mind-map-context';
 import { makeNode } from '../lib/import-chat';
 import { nodeRect } from '../lib/frames';
+import { nodeHeight } from '../lib/layout';
 import { getNodeNameSource } from '../lib/node-display-name';
 import { Markdown } from './Markdown';
-import { COLORS } from '../lib/constants';
+import { COLORS, LAYOUT_V_GAP } from '../lib/constants';
 import type { ThoughtEdge } from '../types';
 
 // The "ask the canvas" panel below the project toolbar: the model reads the canvas's
@@ -105,7 +106,8 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
     const anchor = focus ?? available.find(n => n.id === cited.at(-1));
     const below = anchor ? st.nodes.filter((n) => Math.abs(n.position.x - anchor.position.x) < 400 && n.position.y > anchor.position.y) : [];
     const position = anchor
-      ? { x: anchor.position.x + (focus ? 0 : nodeRect(anchor).width + 40), y: focus ? Math.max(anchor.position.y + 420, ...below.map((n) => n.position.y + 420)) : anchor.position.y }
+      ? { x: anchor.position.x + (focus ? 0 : nodeRect(anchor).width + 40),
+          y: focus ? Math.max(...[anchor, ...below].map(n => n.position.y + Math.max(420, nodeHeight(n) + LAYOUT_V_GAP))) : anchor.position.y }
       : { x: Math.max(0, ...st.nodes.map((n) => n.position.x + nodeRect(n).width + 40)), y: 0 };
     const node = makeNode(question, answerForCanvas(turn.text, mapOf(turn), st.nodes, lang));
     node.position = position;

@@ -1,8 +1,9 @@
-import type { ThoughtEdge, ThoughtNode } from '../types';
+import type { ThoughtEdge } from '../types';
 import { useStore } from '../store';
 import { generateId } from '../utils';
 import { COLORS, EDGE_ARROW_GEOMETRY } from './constants';
 import { newQuestionWidth } from './node-geometry';
+import { withInitialQuestionHeight } from './node-content-height';
 import { condenseGuard } from './condense-guard';
 import { placeNewNodes } from './layout';
 import type { InsertionTarget } from './canvas-insertion';
@@ -72,7 +73,7 @@ export function buildQuestionDraft(state: Pick<StoreState, 'nodes'>, options: Qu
   const rulerParent = parent && liveDocxRulerNode(parent);
   const mark = rulerSourceHandle(options.sourceHandle);
   if (mark && (!rulerParent || resolveRulerHandle(rulerParent.data, mark) !== mark)) return null;
-  const node: ThoughtNode = {
+  const node = withInitialQuestionHeight({
     id, type: 'thought', position: { x: 0, y: 0 }, dragHandle: '.drag-handle', selected: true,
     width: newQuestionWidth(parent),
     data: {
@@ -85,7 +86,7 @@ export function buildQuestionDraft(state: Pick<StoreState, 'nodes'>, options: Qu
       layoutDirection: parent?.data.layoutDirection, edgeRouteDefault: parent?.data.edgeRouteDefault,
       // Search and recall choices are snapshotted only by an explicit send.
     },
-  };
+  });
   const edge = parent ? draftEdge(parent.id, id, mark) : undefined;
   if (options.position) node.position = typeof options.position === 'function' ? options.position(node, state.nodes) : options.position;
   if (rulerParent && options.connectionEnd) node.position = positionNodeAtConnectionEnd(rulerParent, node, options.connectionEnd, undefined, options.connectionLayout, options.sourceHandle);

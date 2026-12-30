@@ -1,11 +1,12 @@
-import type { ThoughtEdge, ThoughtNode } from '../types';
+import { isRunnableKind, type ThoughtEdge, type ThoughtNode } from '../types';
 import { isDockedSideTurn, nodeHeight, spatialGraph } from './layout';
 import { NODE_CSS_WIDTH } from './constants';
 import { frameMembers, isFrameNode, nodeRect, type Rect } from './frames';
 import { FRAME_CONTENT_PADDING, FRAME_MIN_WIDTH, FRAME_MIN_HEIGHT } from './frame-sizing';
 import type { LayoutProblem, LayoutShape, LayoutSolution } from './layout-model';
 import { edgeRelation, isDirectedContextEdge, isStructuralEdge, orderConversationEdges } from './graph';
-import { layoutSpacing } from './layout-spacing';
+import { layoutAxisGap, layoutSpacing, rulerLayoutOutset } from './layout-spacing';
+import { rulerDisplay } from './overview-ruler';
 import { mindMapTrees } from './mind-map-layout';
 
 export interface CanvasLayoutOptions {
@@ -22,6 +23,10 @@ const widthOf = (node: ThoughtNode) => node.width ?? node.measured?.width ?? (is
 const heightOf = (node: ThoughtNode) => isFrameNode(node) ? node.height ?? node.measured?.height ?? 420 : nodeHeight(node);
 const compare = (a: ThoughtNode, b: ThoughtNode) => (a.data.createdAt ?? '').localeCompare(b.data.createdAt ?? '') || a.id.localeCompare(b.id);
 const round = (value: number) => Math.round(value * 1000) / 1000;
+// Only conversation and material shells render a ruler. A Markdown heading
+// inside a task or code output must not create a phantom gutter.
+const hasRuler = (node: ThoughtNode) => !isFrameNode(node) && !node.data.mindMap && node.data.stepKind !== 'todo'
+  && !isRunnableKind(node.data.stepKind) && !node.data.rulerOptions?.hidden && rulerDisplay(node.data).visible.length > 0;
 
 /** Map footprints, previews and fitting use full working sizes, even for
  * folded descendants and cards currently displayed as thumbnails. */
@@ -44,7 +49,7 @@ export function canvasLayoutInputKey(originals: ThoughtNode[], links: ThoughtEdg
   return JSON.stringify([
     nodes.map((node) => [node.id, node.position.x, node.position.y, widthOf(node), heightOf(node),
       nodeRect(node).width, nodeRect(node).height, node.data.stepKind, !!node.data.mindMap,
-      node.data.createdAt, node.data.lockAspectRatio, node.data.layoutDirection, node.data.edgeRouteDefault]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+      node.data.createdAt, node.data.lockAspectRatio, node.data.layoutDirection, node.data.edgeRouteDefault, hasRuler(node)]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
     edges.map((edge) => [edge.id, edge.source, edge.target,
       edgeRelation(edge), edge.data?.mindMap === true, edge.data?.createdAt]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
   ]);
@@ -156,9 +161,11 @@ export async function planCanvasLayout(
     firstChildren.add(edge.source); return true;
   }).map((edge) => edge.id));
   const structuralIds = new Set(structural.map((edge) => edge.id));
+  const rulerOutset = rulerLayoutOutset(layoutAxisGap('x', options));
   const shapes: LayoutShape[] = [...units].sort(compare).map((node) => ({
     ...(maps.get(node.id) ?? { id: node.id, ...node.position, width: widthOf(node), height: heightOf(node) }),
     frame: isFrameNode(node),
+    rightOutset: rulerOutset && hasRuler(node) ? rulerOutset : undefined,
     parent: parent.get(node.id), fixed: !ids.has(node.id),
     fixedContainers: ids.has(node.id) && fixedFrames.length
       ? fixedFrames.filter(frame => contents.get(frame.id)!.has(node.id)).map(frame => frame.id) : undefined,

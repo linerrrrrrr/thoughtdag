@@ -160,7 +160,7 @@ function materialize(tree: ChapterTree, nodes: Map<string, Chapter>, runs: Run[]
     const depth = parent ? Math.max(node.depth, parent.depth + 1) : node.depth;
     const start = ranges?.[0].start ?? node.start, end = ranges?.at(-1)?.end ?? node.end;
     if (!disabled && !tree.index.body.slice(start, end).trim()) continue;
-    sections.push({ id, title, depth, start, end, swatch, source, disabled, hidden, confidence,
+    sections.push({ id, title, depth, start, end, swatch, source, disabled, hidden, confidence, rulerLabel: node.rulerLabel,
       parentId: parent && parts.has(parent.id) ? parent.id : '', ranges: ranges && ranges.length > 1 ? ranges : undefined });
   }
   return { ...tree.index, sections: ordered(sections) };
@@ -201,7 +201,7 @@ export function makeCut(tree: ChapterTree, cut: ChapterCut): Structure {
     }
   }
   const used = new Set((parent?.children ?? tree.roots).map(key => nodes.get(key)!.swatch));
-  nodes.set(id, { id, title, parentId, depth, start, end, ranges: [cut], children: old?.children ?? [],
+  nodes.set(id, { id, title, parentId, depth, start, end, ranges: [cut], children: old?.children ?? [], rulerLabel: old?.rulerLabel,
     swatch: old?.swatch ?? chooseSwatch(title, parent?.swatch, used, parent && nodes.get(parent.parentId)?.swatch), source: 'manual' });
   runs = replaceRange(runs, cut, id, children);
   return materialize(tree, nodes, runs);
@@ -231,8 +231,10 @@ export function mergeHeadings(index: Structure, headings: Section[], ai = false)
   for (const candidate of ordered(headings)) {
     const same = at.get(candidate.start);
     if (same) {
-      if (ai && same.source !== 'manual' && !candidate.disabled && candidate.title !== same.title) {
-        rows[rows.indexOf(same)] = { ...same, title: candidate.title, source: 'ai', confidence: candidate.confidence, disabled: false };
+      if (ai && same.source !== 'manual' && !candidate.disabled &&
+        (candidate.title !== same.title || (candidate.rulerLabel && candidate.rulerLabel !== same.rulerLabel))) {
+        rows[rows.indexOf(same)] = { ...same, title: candidate.title, rulerLabel: candidate.rulerLabel ?? same.rulerLabel,
+          source: 'ai', confidence: candidate.confidence, disabled: false };
       }
       continue;
     }
@@ -260,7 +262,7 @@ export function mergeHeadings(index: Structure, headings: Section[], ai = false)
       continue;
     }
     const next = makeCut(tree, { id: row.id, start: row.start, end, title: row.title, parentId });
-    next.sections = next.sections.map(s => s.id === row.id ? { ...s, source: row.source, confidence: row.confidence } : s);
+    next.sections = next.sections.map(s => s.id === row.id ? { ...s, source: row.source, confidence: row.confidence, rulerLabel: row.rulerLabel } : s);
     if (!structureProblem(next)) current = next;
   }
   return current.sections;

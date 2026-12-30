@@ -26,6 +26,8 @@ Select one or more nodes and **Detail** applies only to those nodes. The panel t
 
 Changing detail levels preserves node positions, connections, and model context and uses existing node summaries. Editors and pending human-input controls stay expanded until the interaction ends. Use a locked node’s reading action to read its content while keeping its lock.
 
+Side chat is available only in **Full** view. **Summary** and **Compact** hide the chat panel and its controls. You can still click the heading and highlight ticks on the right to navigate or drag from them to connect nodes. Return to **Full** to continue your conversation or draft. If the chat quotes another PDF page, you keep your reading position. Click **Show passage** to return to the quote.
+
 ## Continue the last thread
 
 If the canvas has at least two nodes and a record of conversation activity, zoom out to see **Continue last thread** at the bottom. Hover to highlight the most recently active conversation node. Click to return to that node at a readable zoom. If the window is wide enough, its details panel also opens.
@@ -71,6 +73,8 @@ Use the upper-right toolbar to **search for nodes**, **navigate frames**, or ope
 
 Open **Layout** in the upper-right toolbar and choose the scope, method, direction, and spacing. Preview the result if needed, then select **Apply layout**. The selection is the default scope when objects are selected; otherwise, the whole canvas is used. Closing the panel preserves unapplied settings drafts. Vertical layouts keep each conversation chain in a column, while horizontal layouts keep it in a row, following wire direction in both cases.
 
+Automatic layout leaves room to the right of cards with chapter or highlight marks. On summary and compact cards, the ruler stays close to its card as you zoom out. When space gets tight, the default ruler drops the dashes beside the chapter numbers, then shows ticks alone. Zooming back in restores the detail and keeps the cards in place.
+
 Turn on **Fixed input area** under **Settings → Node display**. Choose **Source sidebar**, **Top source bar**, or **Input dock** to place the sources beside, above, or outside the conversation. Upstream turns and linked canvas files share one input port, and continuations use a separate output. **Show attachment sources** controls which source details appear on the card.
 
 Choose the **Default path** in **Settings → Connection routing**. Changes apply immediately to all canvases on this device. To change one connection, select it and choose its **Path** in **Selection properties**. A connection with no individual path uses its source node’s **Layout path**, then the device default.
@@ -89,6 +93,8 @@ Empty or out-of-range fields keep the last valid value active. Reopen Settings i
 When a node marquee encloses a frame and all its contents, arranging the selection includes that frame. The frame moves and fits its contents, working from the innermost frame outward. When the marquee covers only part of a frame, selected cards stay within its existing bounds. Outside cards clear the frames, including empty ones. You can also select a frame directly to arrange its contents, or choose the whole canvas. Each applied layout is one undo step.
 
 **Align** and **Create frame** appear side by side in Selection properties. Align offers six edge or center alignments and horizontal or vertical distribution, relative to the selection or the visible canvas. Each selected node participates independently. Manual alignment and distribution allow offset chains, reversed spatial order, and overlapping nodes; distribution uses equal gaps even when the gaps are negative. Actions execute immediately, support undo, and preserve context wiring. Linked frames carry their contents using the existing membership rules.
+
+When nodes overlap, click the exposed part of a lower node to select it. It temporarily comes to the front so you can use its buttons or drag its header. Click blank canvas to clear the selection and see the saved layer order.
 
 **Layers** appears beside **Align**. Bring selected nodes or frames forward or backward by one object, or send them to the front or back. Multiple objects retain their relative stacking order. Each command is one undoable step; stacking persists after deselection and reload, without changing positions or context wiring. Changing a frame's layer applies only to the selected frame, not its contents.
 
@@ -134,7 +140,11 @@ Left-drag on empty canvas space to fully enclose nodes. Ctrl / Cmd / Shift-click
 
 Select one or more nodes to adjust their size and position in the **Selection properties** panel on the right. It can collapse without clearing the selection and reopens when the selection changes. It remains available alongside the reading panel. Choose **View details** from the node header menu or the context menu to open its reader. Each panel names its own target. Narrow windows stack them with independent scrolling.
 
-Under **Size**, edit width and height in canvas pixels, independently of zoom. Enable **Lock aspect ratio** to keep each selected node's proportions when typing a dimension or dragging a border. In a multi-selection you can resize all nodes at once. Each locked node keeps its own proportions. Dimensions and locks are saved with the canvas. Choose **1.618** for a golden rectangle or **1.236** for a shape closer to a square, formed by two portrait golden rectangles side by side. Each button starts with landscape. Click the same button again to switch between portrait and landscape. The icon shows the next orientation. All selected cards take the same orientation while keeping their individual widths, positions and minimum heights.
+New Chat and Agent nodes start at **800 × 494.43** canvas pixels with the aspect ratio unlocked. Follow-ups keep the source node's width. Their **Full height** is about **0.618** times that width, with a minimum of **240**. For shorter answers, click **Fit** to remove extra space.
+
+Under **Size**, edit width and height in canvas pixels, independently of zoom. Enable **Lock aspect ratio** to keep each selected node's proportions when typing a dimension or dragging a border. In a multi-selection you can resize all nodes at once. Each locked node keeps its own proportions. Dimensions and locks are saved with the canvas.
+
+Choose **1.618** for a golden rectangle or **1.236** for a shape closer to a square, formed by two portrait golden rectangles side by side. If all selected nodes already use the chosen landscape preset, clicking it switches to portrait. Otherwise it sets landscape. A new Chat or Agent node already uses the landscape golden preset, so clicking **1.618** switches it to portrait. The icon shows the next orientation. All selected cards keep their individual widths, positions and minimum heights.
 
 Use the header arrow or press Space with one card selected on the canvas to switch between the summary and the conversation. Click the summary text to edit just the name and summary. Folding leaves other nodes in place.
 

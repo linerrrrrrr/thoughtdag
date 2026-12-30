@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { useStore } from '../../store';
 import { ReadingDock } from './ReadingDock';
-import { pin, closePdfReview, collapsePdfReview, type ReviewState } from './review';
+import { closePdfReview, collapsePdfReview, type ReviewState } from './review';
 import { PdfActivityCard, type ReviewOptions } from './PdfActivityCard';
 import type { DayBucket } from './summary.mjs';
 import { useI18n } from '../../i18n';
@@ -58,16 +58,10 @@ export default function ReviewPanel({ s, pdf }: { s: ReviewState; pdf: PDFDocume
     v.el.toggleAttribute('data-heat', enabled);
   }, [v, enabled]);
   useLayoutEffect(() => {
-    const restore = pin(v, bridge);
     v.el.toggleAttribute('data-reading-overview', rail > 0);
     if (rail) v.el.style.setProperty('--heat-rail', rail + 'px');
     else v.el.style.removeProperty('--heat-rail');
-    restore();
-  }, [v, rail, bridge]);
-  const restorePosition = s.restore;
-  useLayoutEffect(() => {
-    restorePosition();
-  }, [v, restorePosition]);
+  }, [v, rail]);
   useLayoutEffect(() => {
     if (!overview) return;
     const ro = new ResizeObserver(() => setWidth(v.el.clientWidth));

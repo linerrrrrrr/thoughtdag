@@ -1,40 +1,9 @@
 import { overviewRulerTicks, rulerGeometry, type OverviewRulerMark, type OverviewRulerTick } from './overview-ruler';
 import { comparePassages } from './ruler-branches';
-import { rulerLane, rulerPreset, rulerSizeDefaults, type OverviewRulerStyle, type RulerDesign } from './ruler-design.ts';
+import { rulerLane, rulerPreset, type OverviewRulerStyle, type RulerDesign } from './ruler-design.ts';
+export { condensedChapters, rulerStackRoom } from './ruler-zoom';
 
 const dualTracks = new WeakMap<OverviewRulerMark[], { height: number; ticks: OverviewRulerTick[] }>();
-
-/** Only marks on the same track compete for the vertical space of a stack. */
-export function rulerStackRoom(ticks: OverviewRulerTick[], index: number, design: RulerDesign) {
-  const here = ticks[index];
-  const lane = rulerLane(design, here.mark.chapter?.kind ?? 'highlight');
-  const distance = (step: number) => {
-    for (let i = index + step; ticks[i]; i += step) {
-      const other = ticks[i];
-      if (rulerLane(design, other.mark.chapter?.kind ?? 'highlight') === lane) return Math.abs(other.top - here.top);
-    }
-    return Infinity;
-  };
-  return Math.min(distance(-1), distance(1));
-}
-
-/** Thin only the labels, never the ports. Reserve room for the last chapter
- * when the first and last numbers both fit in the available height. */
-export function condensedChapters(ticks: OverviewRulerTick[], numberSize = rulerSizeDefaults.numberSize, scale = 1) {
-  const spacing = Math.max(rulerGeometry.hitHeight, (numberSize + 3) * scale);
-  const compact = new Set<string>();
-  const chapters = ticks.filter(tick => tick.mark.chapter?.kind === 'chapter');
-  const last = chapters.at(-1);
-  if (!last) return compact;
-  let previous = -Infinity;
-  for (const tick of chapters) {
-    if (tick.top - previous < spacing ||
-      (tick !== chapters[0] && tick !== last && last.top - tick.top < spacing)) {
-      compact.add(tick.mark.id);
-    } else previous = tick.top;
-  }
-  return compact;
-}
 
 export interface RulerLine { top: number; length: number }
 export interface RulerSource { from: number; to: number }

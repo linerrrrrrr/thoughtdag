@@ -564,6 +564,18 @@ try {
   await settle();
   await assertCluster();
   check('mixed ruler choices, cancellation, a single path and arrow, independent references, undo and reload');
+  const report = page.locator('.react-flow__node[data-id="report"]');
+  for (const level of ['summary', 'compact', 'full']) {
+    await page.evaluate(async level => {
+      const { setNodeDetail } = await import('/src/lib/node-detail.ts');
+      setNodeDetail('report', level);
+    }, level);
+    await report.locator(`[data-node-detail-level="${level}"]`).waitFor();
+    await settle();
+    assert.equal(await report.locator('[data-overview-ruler]').count(), 1);
+    await assertCluster();
+  }
+  check('changing source detail preserves one line and arrow for the same mixed reference group');
   const chapterBox = page.locator('[data-highlight-branch-for]').filter({ hasText: '第 01 章' });
   await chapterBox.click();
   const branchEditor = page.locator('[data-branch-prompt-editor] textarea');

@@ -169,7 +169,7 @@ try {
       const compact = flow.querySelector('[data-id="compact-display"] .node-overview-name');
       const weight = Number(style.getPropertyValue('--reading-divider-width'));
       return { stroke: screen(path), hit: screen(group.querySelector('.react-flow__edge-interaction')),
-        ruler: flow.querySelector('[data-ruler-kind=highlight]').getBoundingClientRect().height,
+        ruler: flow.querySelector('[data-id="docs"] [data-ruler-kind=highlight]').getBoundingClientRect().height,
         reading: Number(style.getPropertyValue('--canvas-conversation-scale')) * scale * 16,
         divider: weight * Number(style.getPropertyValue('--canvas-conversation-divider')),
         summaryRule: weight * Number(style.getPropertyValue('--canvas-summary-divider')),
@@ -178,11 +178,11 @@ try {
     const stroke = customFunctions ? 3 * Math.max(.5, zoom) : 2.5 * zoom;
     const reading = Math.min(1, zoom) ** (customFunctions ? .6 : 1);
     const summaryRule = (dark ? .5 : .7) * Math.min(8 / 7, Math.max(6 / 7, zoom ** .2));
-    // The live fixture zooms in from compact to summary to full. The offline
-    // file retains the full-size ports that were captured at export.
-    const rulerScale = surface === app ? 1 / Math.min(1, Math.max(.22, zoom)) : 1;
+    // Independent measurements for the default two-digit drawing in this fixture.
+    const rulerScale = 1 / Math.min(1, Math.max(.22, zoom));
+    const rulerHeight = zoom <= .22 ? 3.45 * zoom : stroke * (zoom <= .32 ? 1 : 1.04);
     const expected = { stroke: stroke * (selected ? 1 : 3 / 2.5), hit: customFunctions ? 42 : Math.max(20 * zoom, 14),
-      ruler: stroke * 1.04 * .6 * rulerScale, reading: 16 * reading, summaryRule, divider: summaryRule / Math.max(.32, reading),
+      ruler: rulerHeight * .6 * rulerScale, reading: 16 * reading, summaryRule, divider: summaryRule / Math.max(.32, reading),
       compact: customFunctions ? 8 + 3 * zoom : 10.5 * Math.min(1, zoom / .22) };
     for (const key of Object.keys(actual)) assert.ok(Math.abs(actual[key] - expected[key]) < .09,
       `${key} at ${zoom}×: ${actual[key]} vs ${expected[key]}`);
@@ -511,16 +511,17 @@ try {
   const level = id => card(id).locator('[data-node-detail-level]').getAttribute('data-node-detail-level');
   const fittedZoom = await exportZoom();
   const fittedTick = await pdfTick.boundingBox();
-  for (const targetZoom of [.16, .4, 1, 2, fittedZoom]) {
+  for (const targetZoom of [.16, .25, .32, .4, 1, 2, fittedZoom]) {
     await exportCamera.dispatchEvent('wheel', { ctrlKey: true, deltaMode: 0,
       clientX: fittedTick.x + fittedTick.width / 2, clientY: fittedTick.y + fittedTick.height / 2,
       deltaY: -Math.log2(targetZoom / await exportZoom()) / .002 });
     assert.ok(Math.abs(await exportZoom() - targetZoom) < .001);
-    const expected = targetZoom === .16 ? 'compact' : targetZoom === .4 ? 'summary' : 'full';
+    const expected = targetZoom <= .32 ? 'compact' : targetZoom === .4 ? 'summary' : 'full';
     assert.equal(await level('qa'), expected);
     assert.equal(await level('docs'), expected);
     assert.equal(await level('compact-display'), 'compact');
     assert.equal(await page.locator(authoring).count(), 0);
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
     await checkFunctions(page, targetZoom);
     const ruler = await pdfTick.evaluate(el => {
       const tick = el.getBoundingClientRect(), host = el.closest('[data-overview-ruler]');
@@ -535,16 +536,25 @@ try {
       const host = el.closest('[data-overview-ruler]');
       return [host.dataset.rulerStyle, host.hasAttribute('data-ruler-reading'), host.querySelectorAll('[data-ruler-lane]').length];
     }), ['number-line', false, 1]);
-    for (const [dimension, expected] of Object.entries({ width: 15 * targetZoom,
-      height: customFunctions ? 1.872 * Math.max(.5, targetZoom) : 1.56 * targetZoom,
-      offset: (10 + 17 * 8 / 12 + 1 + 12 * .45 - 15 / 2) * targetZoom })) {
+    const ticks = targetZoom <= .22, number = !ticks && targetZoom <= .32;
+    const inkZoom = expected === 'full' ? targetZoom : Math.min(1, targetZoom / .22);
+    const label = ticks ? 'ticks' : number ? 'number' : 'dash';
+    assert.equal(await discussion.locator('[data-overview-ruler]').getAttribute('data-ruler-label'), label);
+    const width = ticks ? 4.8 : number ? 5 : 15;
+    const tip = ticks ? 6 : number ? 17 * 8 / 24 + 2.05 : 17 * 8 / 12 + 1 + 12 * .45;
+    for (const [dimension, expected] of Object.entries({ width: width * inkZoom,
+      offset: 10 * targetZoom + (tip - width / 2) * inkZoom })) {
       assert.ok(Math.abs(ruler[dimension] - expected) < .1,
         `Exported ruler ${dimension} at ${targetZoom}: ${JSON.stringify(ruler)}`);
     }
     for (const kind of ['chapter', 'section']) {
       const tick = discussion.locator(`[data-ruler-kind="${kind}"]`);
-      const height = await tick.evaluate(el => el.getBoundingClientRect().height);
-      const thickness = (kind === 'chapter' ? .56 : .72) * targetZoom;
+      // A close section can shorten the transparent chapter port. Measure
+      // the visible digit itself when the chapter dash has been removed.
+      const ink = number && kind === 'chapter' ? tick.locator('.ruler-number') : tick;
+      const height = await ink.evaluate(el => el.getBoundingClientRect().height);
+      const thickness = (kind === 'chapter' ? (ticks ? 2.85 * .42 : number ? 8 : .56)
+        : (ticks ? 1.9 * .42 : .72)) * inkZoom;
       assert.ok(Math.abs(height - thickness) < .04, `Exported ${kind} at ${targetZoom}×: expected ${thickness}px, received ${height}px`);
     }
     assert.ok(ruler.edgeGap < 1, 'The exported reference edge starts at the right tip of its PDF tick: ' + ruler.edgeGap);

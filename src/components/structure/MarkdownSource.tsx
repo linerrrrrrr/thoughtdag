@@ -41,7 +41,7 @@ export const MarkdownSource = memo(function MarkdownSource({ source, measure }: 
   }, [measure, source, marks]);
   return <div ref={root} inert className="st-markdown text-body">
     {questionEnd > 0 && <div className="markdown-body" data-md-base={0} data-md-limit={questionEnd}>
-      <Markdown image={imageText} diagrams="placeholder" preserveQuestionLayout={conversation}
+      <Markdown image={imageText} diagrams="placeholder" preserveQuestionLayout={conversation} preserveLineBreaks={data?.stepKind === 'markdown'}
         highlights={marks.question}>{body.slice(0, questionEnd)}</Markdown>
     </div>}
     {answerStart < body.length && <div className="markdown-body" data-md-base={answerStart} data-md-limit={body.length}>

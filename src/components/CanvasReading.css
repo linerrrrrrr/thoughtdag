@@ -99,6 +99,12 @@
 }
 .material-editor textarea[data-editor='prose'] { min-block-size: 1lh; }
 .material-editor textarea { flex: 1 1 auto; overscroll-behavior: contain; }
+/* In fit mode the source, including soft wraps and the final empty line,
+   supplies the intrinsic height. The footer stays in normal flow. */
+[data-fit-content-height] [data-markdown-editor] textarea {
+  field-sizing: content;
+  resize: none;
+}
 .material-editor button { flex-shrink: 0; }
 /* A scrolling editor would clip a row that grows past the old reading inset.
    Expand its viewport only as needed. Keep the text at its original width. */

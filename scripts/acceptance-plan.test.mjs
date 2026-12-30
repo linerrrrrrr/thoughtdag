@@ -80,7 +80,8 @@ test('ruler styles keep settings, chapter navigation, anchors and offline output
       }
     }
   }
-  for (const file of ['src/lib/ruler-design.ts', 'src/lib/ruler-gradient.ts', 'src/lib/ruler-reading.ts', 'src/lib/ruler-glyph.ts', 'src/lib/ruler-ports.ts', 'src/lib/overview-ruler-style.ts', 'src/components/OverviewRuler.tsx',
+  for (const file of ['src/lib/ruler-design.ts', 'src/lib/ruler-gradient.ts', 'src/lib/ruler-reading.ts', 'src/lib/ruler-glyph.ts', 'src/lib/ruler-ports.ts',
+    'src/lib/ruler-zoom.ts', 'src/lib/overview-ruler-style.ts', 'src/components/OverviewRuler.tsx',
     'src/components/OverviewRuler.css', 'src/components/RulerSample.tsx', 'src/components/CanvasPreferences.tsx']) {
     for (const ci of [true, false]) {
       const { checks } = planChecks([file], { ci });
@@ -96,7 +97,8 @@ test('ruler styles keep settings, chapter navigation, anchors and offline output
 test('live zoom changes exercise projected ink, control labels and hit targets locally and on CI', () => {
   assert.ok(sharedServer.has('test-overview-ruler-ui.mjs'));
   for (const ci of [true, false]) {
-    for (const file of ['src/lib/overview-ruler-layout.ts', 'src/lib/use-batched-node-internals.ts']) {
+    for (const file of ['src/lib/overview-ruler-layout.ts', 'src/lib/use-batched-node-internals.ts',
+      'scripts/fixtures/overview-ruler-spacing.mjs', 'scripts/fixtures/visual-spacing.mjs', 'scripts/fixtures/png-pixels.mjs']) {
       assert.ok(planChecks([file], { ci }).checks.includes('test-overview-ruler-ui.mjs'), file);
     }
     for (const file of ['src/components/CanvasWheelZoom.tsx', 'src/components/OverviewRuler.css',

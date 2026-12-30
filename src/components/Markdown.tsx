@@ -254,8 +254,9 @@ const VISUAL_COMPONENTS = { ...COMPONENTS, p: Paragraph };
 // memo: the unified parse + KaTeX layout is the most expensive render on a
 // card, and cards re-render far more often than their text changes (every
 // streamed chunk anywhere re-renders every card). Same string → skip.
-export const Markdown = memo(function Markdown({ children, base, diagrams = 'render', highlights, preserveQuestionLayout, visuals, references, image }: {
+export const Markdown = memo(function Markdown({ children, base, diagrams = 'render', highlights, preserveQuestionLayout, preserveLineBreaks, visuals, references, image }: {
   image?: typeof Img;
+  preserveLineBreaks?: boolean;
   children: string; base?: string; diagrams?: DiagramMode; highlights?: Highlight[]; preserveQuestionLayout?: boolean; visuals?: Visuals; references?: Reference[];
 }) {
   const t = useT();
@@ -268,15 +269,16 @@ export const Markdown = memo(function Markdown({ children, base, diagrams = 'ren
     if (visualsChanged.length) record(visualsChanged);
     return { ...prepared, passes };
   }, [children, t, visuals]);
-  const multilineQuestion = preserveQuestionLayout && /[\r\n]/.test(prepared.text);
+  // Notes share authored line spacing, but only questions override Markdown list numbering.
+  const keepLines = (preserveQuestionLayout || preserveLineBreaks) && /[\r\n]/.test(prepared.text);
   const plugins = useMemo<PluggableList>(() => {
     const list: PluggableList = [rehypeRaw, rehypeLocalFiles, [rehypeSanitize, SANITIZE_SCHEMA], [rehypeSourcePositions, prepared.passes]];
-    if (multilineQuestion) list.push(rehypeQuestionLines);
+    if (keepLines) list.push(rehypeQuestionLines);
     if (references?.length) list.push([rehypeWebCitations, references]);
     list.push(rehypeHighlight, rehypeKatex);
     if (highlights?.length) list.push([rehypeUserHighlights, highlights]);
     return list;
-  }, [highlights, references, prepared.passes, multilineQuestion]);
+  }, [highlights, references, prepared.passes, keepLines]);
   return (
     <BaseContext.Provider value={base}>
       <DiagramContext.Provider value={diagrams}>
@@ -292,13 +294,14 @@ export const Markdown = memo(function Markdown({ children, base, diagrams = 'ren
 });
 
 // Preserve passage identity for cross-view highlighting when callers rebuild the list.
-export const HighlightedMarkdown = memo(function HighlightedMarkdown({ content, highlights, diagrams, base, visuals, references }: HMProps) {
-  return <Markdown diagrams={diagrams} base={base} highlights={highlights} visuals={visuals} references={references}>{content}</Markdown>;
+export const HighlightedMarkdown = memo(function HighlightedMarkdown({ content, ...props }: HMProps) {
+  return <Markdown {...props}>{content}</Markdown>;
 }, areMarkPropsEqual);
 
-type HMProps = { content: string; highlights: Highlight[]; diagrams?: DiagramMode; base?: string; visuals?: Visuals; references?: Reference[] };
+type HMProps = { content: string; highlights: Highlight[]; diagrams?: DiagramMode; base?: string; visuals?: Visuals; references?: Reference[]; preserveLineBreaks?: boolean };
 function areMarkPropsEqual(prev: HMProps, next: HMProps): boolean {
-  if (prev.content !== next.content || prev.diagrams !== next.diagrams || prev.base !== next.base || prev.visuals !== next.visuals || prev.references !== next.references) return false;
+  if (prev.content !== next.content || prev.diagrams !== next.diagrams || prev.base !== next.base || prev.visuals !== next.visuals
+    || prev.references !== next.references || prev.preserveLineBreaks !== next.preserveLineBreaks) return false;
   return prev.highlights.length === next.highlights.length && prev.highlights.every((mark, i) =>
     mark.id === next.highlights[i].id && mark.text === next.highlights[i].text && mark.codeBlock === next.highlights[i].codeBlock);
 }

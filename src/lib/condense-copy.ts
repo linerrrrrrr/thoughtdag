@@ -65,8 +65,7 @@ export async function planCondensedCopy(
   const rest = copyNodeGroup(nodes.filter(n => !replacements.has(n.id)), copyWires(edges, byId, replacements), { replacements });
   const copies = [...turns, ...rest.nodes];
 
-  // The new cards have no DOM measurement yet. Leave a row for multiline
-  // Markdown and quotes during placement only. The card remains auto-sized.
+  // Leave room for multiline text on auto-sized copies without DOM measurements.
   const footprints = copies.map(n => n.data.stepKind || n.height || n.measured?.height ? n
     : { ...n, measured: { height: nodeHeight(n) + COLLAPSED_LAYOUT_HEIGHT } });
   const layout = await planCanvasLayout(footprints, rest.edges, options);

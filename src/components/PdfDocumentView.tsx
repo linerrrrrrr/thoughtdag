@@ -7,6 +7,7 @@ import type { Attachment, PdfAnnotation } from '../types';
 import { documentCopyText } from '../lib/document-copy';
 import { wordHighlightColor } from '../lib/document-highlights';
 import { pdfPageWidth } from '../lib/material-content-height';
+import { currentStructure } from '../lib/structure/model';
 import { acquirePdfDocument, beginPdfDocumentSave, cachePdfPage, getCachedPdfPage, isPdfDocumentSaving, pdfDocumentKey, peekPdfDocument, readOriginalPdfBytes, releasePdfDocument, setPdfCacheFrozen, subscribePdfSaves, type PdfDocumentResource } from '../lib/pdf-document-cache';
 import { alignLegacyPdfMarks, readPdfTextSelection, type PageSelection } from '../lib/pdf-text-selection';
 import { fitPdfTextRuns, pdfInkAlignment } from '../lib/pdf-text-layout';
@@ -31,7 +32,7 @@ import { useProjects } from '../store/projects';
 import { useStore } from '../store';
 import { useReadingGestures, useReadingPageScale } from '../lib/reading/use-reading';
 import { recordPdfInk, usePdfReading } from '../lib/reading/pdf-tracker';
-import { HistoryView } from './pdf-reading/History';
+import { HistoryView, ReadingAnchor } from './pdf-reading/History';
 import { generateId, isImeComposing } from '../utils';
 import { fmt, useT } from '../i18n';
 import { Markdown } from './Markdown';
@@ -532,16 +533,19 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
 
   const activeMark = active?.commentGroupId ?? active?.id;
   const pageLabel = t('pdfDocument.page'), savedLabel = t('pdfDocument.savedMark');
+  const indexedPages = attachment.type === 'application/pdf' ? currentStructure(attachment)?.pageRatios : undefined;
+  const pageRatios = indexedPages?.length === loaded?.doc.numPages ? indexedPages : undefined;
   const placeholders = useMemo(() => {
     if (!loaded || savedPages !== undefined || error) return [];
     return Array.from({ length: loaded.doc.numPages }, (_, index) => {
       const page = index + 1;
       return <PdfOriginalPage key={attachment.id + ':' + page} doc={loaded.doc} pdfjs={loaded.pdfjs} resource={loaded.resource} pageNo={page} width={width} mode={effectiveMode}
+        indexedRatio={pageRatios?.[index]}
         annotations={marksByPage.get(page) ?? NO_ANNOTATIONS} numbers={numbers} readOnly={!canMark}
         activeId={activeMark} onAnnotationClick={setTarget} anchors={anchorsByPage?.get(page)} activeThreadId={activeThreadId} onAnchorClick={onAnchorClick}
         label={fmt(pageLabel, { page })} savedLabel={savedLabel} />;
     });
-  }, [loaded, savedPages, error, attachment.id, width, effectiveMode, marksByPage, numbers, canMark, activeMark, anchorsByPage, activeThreadId, onAnchorClick, pageLabel, savedLabel]);
+  }, [loaded, savedPages, error, attachment.id, pageRatios, width, effectiveMode, marksByPage, numbers, canMark, activeMark, anchorsByPage, activeThreadId, onAnchorClick, pageLabel, savedLabel]);
   // Changing the visible window only changes the pages that gain or lose a surface.
   const pages = placeholders.slice();
   if (loaded && placeholders.length && pageWindow?.resource === loaded.resource) {
@@ -618,7 +622,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
     data-pdf-enlarged={enlarged || undefined} style={!compact && enlarged ? { minWidth: width + 32 } : undefined}
     data-pdf-document={attachment.id} data-reading-paper={reading || undefined} onDoubleClick={event => event.stopPropagation()} onPointerDownCapture={() => pageQueue.prefer(view)} onMouseUp={selectText}>
     <div data-type-surface="material-control" data-node-control className="pdf-document-controls">
-      {reading && loaded && <HistoryView nodeId={nodeId} detail={!compact} pdf={loaded.doc} file={attachment.id} />}
+      {reading && loaded && <HistoryView nodeId={nodeId} detail={!compact} pdf={loaded.doc} file={attachment.id} fitWidth={fitWidth} />}
       {toolbar && (actionsHost ? createPortal(saveButton, actionsHost) : <div className="flex items-center gap-2">{!statusHost && status}{saveButton}</div>)}
       {(toolbar || (compact && frozen)) && statusHost && createPortal(status, statusHost)}
       {compact && fallbackNotice}
@@ -729,8 +733,9 @@ function PdfComment({ annotation, anchor, nodeId, attachmentId, saving, compact,
   </div>, document.body);
 }
 
-const PdfOriginalPage = memo(function PdfOriginalPage({ doc, pdfjs, resource, pageNo, width, mode, annotations, numbers, readOnly, activeId, onAnnotationClick, anchors, activeThreadId, onAnchorClick, interaction, label, savedLabel }: {
+const PdfOriginalPage = memo(function PdfOriginalPage({ doc, pdfjs, resource, pageNo, width, indexedRatio, mode, annotations, numbers, readOnly, activeId, onAnnotationClick, anchors, activeThreadId, onAnchorClick, interaction, label, savedLabel }: {
   doc: PDFDocumentProxy; pdfjs: Pdfjs; resource: PdfDocumentResource; pageNo: number; width: number; mode: Mode;
+  indexedRatio?: number;
   label: string; savedLabel: string;
   annotations: PdfAnnotation[]; numbers: ReadonlyMap<string, number>; readOnly: boolean; activeId?: string;
   onAnnotationClick: (target: CommentTarget) => void; interaction?: PageInteraction;
@@ -738,7 +743,11 @@ const PdfOriginalPage = memo(function PdfOriginalPage({ doc, pdfjs, resource, pa
 }) {
   const holder = useRef<HTMLDivElement>(null);
   const [ratio, setRatio] = useState(() => resource.pageRatios.get(pageNo));
-  const height = width * (ratio ?? resource.pageRatios.get(1) ?? 1.4142);
+  // The chapter index already knows the dimensions of mixed-size sheets.
+  // Reserve their space without loading them or marking them as rendered.
+  const estimate = indexedRatio !== undefined && indexedRatio > 0 && Number.isFinite(indexedRatio)
+    ? indexedRatio : resource.pageRatios.get(1);
+  const height = width * (ratio ?? estimate ?? 1.4142);
   const press = useRef<{ x: number; y: number } | null>(null);
   const footprints = useMemo(() => pdfInkGroups(annotations), [annotations]);
   // Keep lightweight anchors on sparse pages. Dense pages mount with the page surface.
@@ -768,6 +777,7 @@ const PdfOriginalPage = memo(function PdfOriginalPage({ doc, pdfjs, resource, pa
   };
   return <div className="pdf-document-page-wrap" role="group" aria-label={label}>
     <div ref={holder} data-pdf-page data-page={pageNo} data-cursor="neutral" data-pdf-sized={ratio !== undefined || undefined} className="pdf-document-page" style={{ width, height }}>
+      {interaction && !interaction.frozen && <ReadingAnchor view={interaction.view} width={width} height={height} />}
       {interaction ? <PdfPageSurface holder={holder} doc={doc} pdfjs={pdfjs} resource={resource} pageNo={pageNo}
         width={width} mode={mode} onRatio={setRatio} {...interaction} />
         : <img className="pdf-document-canvas" data-export-missing-pdf-page alt="" />}

@@ -2,12 +2,17 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Sparkles, Trash2, X } from 'lucide-react';
 import { fmt, t as translate, useT } from '../i18n';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
+import { focusComposerBackground } from '../lib/editor-focus';
 import { assignPassage, editChapter, lineage, removeChapter, type Chapter, type ChapterTree } from '../lib/structure/allocation';
 import { structureProblem, type Passage, type Structure } from '../lib/structure/model';
 import type { StructureSession } from '../lib/structure/use-structure';
 import { rangeLabel } from './structure/scene';
 import type { ReadingSurface } from '../lib/structure/surface';
 import { toast } from '../lib/ui-store';
+import { describeModel, useModels } from '../lib/use-models';
+import { recognitionLabel, rememberRecognitionModel } from '../lib/structure/recognition-model';
+import { RecognitionPickers } from './structure/RecognitionPickers';
+import { useRecognitionChoice } from '../lib/structure/use-recognition-choice';
 
 interface PanelProps { session: StructureSession; close: () => void }
 interface EditorProps extends PanelProps { view: ReadingSurface; tree: ChapterTree; row: Chapter; accept: (id: string) => void }
@@ -28,36 +33,38 @@ export function Panel({ title, close, children, alert = false }: { title: string
   </div>;
 }
 
-export function RecognitionPanel({ session: s, scope, close }: PanelProps & { scope?: Chapter }) {
+export function RecognitionPanel({ session: s, scope, close, preset }: PanelProps & { scope?: Chapter; preset?: { instructions: string; chapter: boolean } }) {
   const t = useT();
-  const [partial, choose] = useState(false);
+  const choice = useRecognitionChoice(scope, preset?.chapter);
+  const { ready, range, model, hint } = choice;
+  const [suggestion, setSuggestion] = useState(preset?.instructions);
   function recognize() {
+    if (!ready) return;
+    rememberRecognitionModel(range, model);
     close();
-    void s.load('ai', false, partial ? scope : undefined);
+    void s.load({ model, instructions: suggestion, scope: range === 'chapter' ? scope : undefined });
   }
+  const question = t(range === 'chapter' ? 'structure.aiPart' : 'structure.instructions');
+  const example = t(range === 'chapter' ? 'structure.chapterHint' : 'structure.instructionHint');
   return <Panel title={t('structure.aiTitle')} close={close}>
-    {scope && !scope.disabled && scope.depth < 9 && <label className="st-field">
-      <span>{t('structure.scope')}</span>
-      <select data-editor="field" value={partial ? scope.id : ''} onChange={e => choose(!!e.target.value)}>
-        <option value="">{t('structure.file')}</option>
-        <option value={scope.id}>{scope.title}</option>
-      </select>
-    </label>}
-    <label className="st-field">
-      <span>{t(partial ? 'structure.aiPart' : 'structure.instructions')}<small>{t('structure.optional')}</small></span>
-      <textarea data-editor="body" data-initial-focus data-structure-instructions rows={4} placeholder={t('structure.instructionHint')}
-        value={s.draft.instructions} onChange={e => s.update({ instructions: e.target.value })} />
-    </label>
-    <footer data-action-group="form">
-      <button type="button" data-button="quiet" onClick={close}>{t('common.cancel')}</button>
-      <button type="button" data-structure-recognize data-button="primary" onClick={recognize}>
-        <Sparkles size={16} />{t('structure.aiPreview')}</button>
-    </footer>
+    <div className="question-composer st-compose" data-editor-frame="composer" data-cursor="text" onMouseDown={focusComposerBackground}>
+      <textarea className="question-composer-input" data-editor="embedded" data-initial-focus data-structure-instructions
+        rows={3} aria-label={question} placeholder={question + '\n' + example}
+        value={suggestion ?? s.draft.instructions} onChange={e => suggestion === undefined
+          ? s.update({ instructions: e.target.value }) : setSuggestion(e.target.value)} />
+      <div className="question-composer-bar" data-cursor="native">
+        <RecognitionPickers choice={choice} />
+        <button type="button" data-structure-recognize data-button="primary" disabled={!ready} onClick={recognize}>
+          <Sparkles size={16} aria-hidden />{t('structure.aiPreview')}</button>
+      </div>
+    </div>
+    <small id="st-model-hint" className="editor-hint" role="status">{t(hint)}</small>
   </Panel>;
 }
 
 export function ProposalPanel({ session: s, view, accept }: { session: StructureSession; view: ReadingSurface; accept: () => void }) {
   const t = useT(), offer = s.offer;
+  const catalog = useModels(offer?.job === 'ai');
   if (!offer) return null;
   const { job, changes, additions } = offer;
   const added = fmt(t('structure.suggested'), { n: additions });
@@ -67,8 +74,14 @@ export function ProposalPanel({ session: s, view, accept }: { session: Structure
     <div className="st-suggestions">
       <p>{job === 'read' ? fmt(t('structure.restoreSummary'), { n: additions }) :
         [additions > 0 && added, changes.length > additions && revised].filter(Boolean).join(' · ')}</p>
+      {offer.models.length > 0 && <div data-structure-answered>{fmt(t('structure.answeredBy'), {
+        models: offer.models.map(id => {
+          const item = catalog?.models.find(entry => entry.id === id);
+          return item ? recognitionLabel(item) : describeModel(id);
+        }).join(' / '),
+      })}</div>}
       <ol>{changes.map(row => <li key={row.id}>
-        <span>{row.title}</span>
+        <span>{row.rulerLabel && <b>{row.rulerLabel} </b>}{row.title}</span>
         <small>{row.disabled ? t('structure.check') : rangeLabel(view, { start: row.start, end: row.start + 1 }, t)}</small>
       </li>)}</ol>
     </div>

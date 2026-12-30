@@ -378,7 +378,7 @@ async function checkSourceWheelZoom() {
   // Center this ordinary two-input card so both actions remain on screen at 156%.
   await page.evaluate(() => window.__rf.setViewport({ x: 510, y: -80, zoom: 1 }, { duration: 0 }));
   await settle();
-  const sample = () => targetCard.evaluate(card => {
+  const measure = await targetCard.evaluateHandle(card => () => {
     const box = card.getBoundingClientRect();
     const label = card.querySelector('.node-reference-label').getBoundingClientRect();
     const code = card.querySelector('[data-node-number]');
@@ -394,15 +394,20 @@ async function checkSourceWheelZoom() {
       inside: number.left >= box.left && number.right <= trigger.left + 0.5 && trigger.right <= label.right,
       clearance: hitLeft - label.right };
   });
+  // Read the first changed frame in the page. A second trip through the
+  // driver can outlast the pending zoom interval on a busy machine.
+  const sample = async (previous = 0) => {
+    const frame = await page.waitForFunction(([read, zoom]) => window.__rf.getZoom() > zoom && read(), [measure, previous]);
+    try { return await frame.jsonValue(); } finally { await frame.dispose(); }
+  };
   const first = await sample();
   const frames = [];
   await page.mouse.move(420, 400);
   await page.keyboard.down('Control');
   try {
     for (let step = 0; step < 4; step++) {
-      await page.mouse.wheel(0, -80);
-      await page.waitForFunction(previous => window.__rf.getZoom() > previous, frames.at(-1)?.zoom ?? first.zoom);
-      frames.push(await sample());
+      const [frame] = await Promise.all([sample(frames.at(-1)?.zoom ?? first.zoom), page.mouse.wheel(0, -80)]);
+      frames.push(frame);
     }
   } finally { await page.keyboard.up('Control'); }
   const moving = frames.at(-1);
@@ -411,6 +416,7 @@ async function checkSourceWheelZoom() {
   await page.waitForFunction(() => !document.querySelector('.react-flow[data-reading-zoom-pending]'));
   await settle();
   const stopped = await sample();
+  await measure.dispose();
   assert.equal(stopped.zoom, moving.zoom);
   assert.match(first.code, /^#\d+$/);
   for (const frame of [first, ...frames, stopped]) {

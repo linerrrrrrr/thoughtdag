@@ -92,10 +92,13 @@
 }
 .overview-ruler .overview-ruler-mark[data-ruler-condensed] .ruler-number {
   z-index: 2;
-  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
+  background: var(--color-surface);
   border-radius: var(--radius-tag);
 }
-.overview-ruler .overview-ruler-mark[data-ruler-condensed]:is(:hover, :focus-visible) .ruler-number { z-index: 3; }
+.overview-ruler .overview-ruler-mark[data-ruler-condensed]:is(:hover, :focus-visible) .ruler-number {
+  z-index: 3;
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
+}
 /* A revealed number has its own opaque background above the reading band. */
 .overview-ruler[data-ruler-reading] .overview-ruler-mark[data-ruler-condensed] .ruler-number {
   color: var(--ruler-base-ink);
@@ -191,27 +194,46 @@
   outline: 1px solid var(--color-accent);
 }
 .overview-ruler .overview-ruler-mark[data-ruler-alias]::after { display: none; }
-/* Grow the hit area away from the card. Centering a screen-sized target on
-   a zoomed-out tick would cover the entire right border and its side port. */
+/* The last jump sets the tick ink. Only a live gesture paints a backdrop. */
+.overview-ruler .overview-ruler-mark::before,
 .overview-ruler .overview-ruler-mark::after {
-  content: '';
   position: absolute;
   z-index: -1;
   top: 50%;
-  left: var(--ruler-hit-start);
-  width: max(var(--ruler-row-width), calc(var(--ruler-hit-width) / var(--tdag-zoom, 1)));
-  height: var(--ruler-neighbor-gap, max(100%, calc(var(--ruler-hit-height) / var(--tdag-zoom, 1))));
   transform: translateY(-50%);
   border-radius: var(--radius-tag);
 }
-.overview-ruler-mark:hover::after {
-  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+/* Expand the transparent target away from the card's side port. */
+.overview-ruler .overview-ruler-mark::after {
+  content: '';
+  left: var(--ruler-hit-start);
+  width: max(var(--ruler-row-width), calc(var(--ruler-hit-width) / var(--tdag-zoom, 1)));
+  /* Never let an invisible click target claim a neighbor's resize band. */
+  max-width: max(0px, calc(var(--ruler-hit-room) - var(--ruler-resize-band) / var(--tdag-zoom, 1)));
+  /* The screen-sized target can outgrow the drawing at very low zoom. */
+  --ruler-target-height: max(100%, calc(var(--ruler-hit-height) / var(--tdag-zoom, 1)));
+  height: min(var(--ruler-neighbor-gap, var(--ruler-target-height)), var(--ruler-target-height));
 }
-.overview-ruler-mark:is(:active, .connectingfrom, [aria-current='true'])::after {
+.overview-ruler-mark::before {
+  /* Keep the fill inside the row without clipping a wide tick. */
+  --ruler-fill-inset: calc(2px * var(--ruler-drawing-scale));
+  --ruler-fill-height: max(100%, calc(12px * var(--ruler-drawing-scale)));
+  left: min(0px, calc(var(--ruler-hit-start) + var(--ruler-fill-inset)));
+  right: min(0px, calc(100% - var(--ruler-hit-start) - var(--ruler-row-width) + var(--ruler-fill-inset)));
+  height: min(var(--ruler-fill-height), var(--ruler-neighbor-gap, var(--ruler-fill-height)));
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .overview-ruler-mark:hover::before {
+    content: '';
+    background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  }
+}
+.overview-ruler-mark:is(:active, .connectingfrom)::before {
+  content: '';
   background: color-mix(in srgb, var(--color-accent) 16%, transparent);
 }
 .overview-ruler-mark:focus-visible::after {
-  background: color-mix(in srgb, var(--color-accent) 24%, transparent);
   box-shadow: inset 0 0 0 calc(1px / var(--tdag-zoom, 1)) var(--color-accent);
 }
 @media (forced-colors: active) {

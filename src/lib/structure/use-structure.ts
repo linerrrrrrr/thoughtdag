@@ -11,6 +11,7 @@ import { currentStructure, relocate, structureProblem, structureRevision,
 import { readStructure } from './read';
 import { readConversation, structureSource, withConversationStructure } from './conversation';
 import { identifySections } from './recognize';
+import { RecognitionConnectionError, requestRecognition } from './recognition-model';
 import type { MessageKey } from '../../i18n';
 
 interface Draft {
@@ -47,7 +48,7 @@ export function useStructure(target: StructureTarget, file: Attachment) {
   const [past, setPast] = useState<Version[]>([]), [future, setFuture] = useState<Version[]>([]);
   const unsaved = useRef<Draft | null>(null);
   const [pending, setPending] = useState<{ job: 'read' | 'ai'; done: number; total: number }>();
-  const [offer, suggest] = useState<{ source: Structure; job: 'ai' | 'read'; changes: Section[]; additions: number }>();
+  const [offer, suggest] = useState<{ source: Structure; job: 'ai' | 'read'; changes: Section[]; additions: number; models: string[] }>();
   const [message, hint] = useState<MessageKey>();
   const request = useRef<AbortController | null>(null);
   const storedOptions = useStore(s => s.nodes.find(n => n.id === nodeId)?.data.rulerOptions);
@@ -113,7 +114,10 @@ export function useStructure(target: StructureTarget, file: Attachment) {
     else { setPast([...past, now]); setFuture(future.slice(0, -1)); }
     update({ ...next, editing: undefined });
   }
-  async function load(job: 'read' | 'ai', reset = false, scope?: Section, initial = false) {
+  async function load(action: 'read' | { model: string; scope?: Section; instructions?: string }, reset = false, initial = false) {
+    const job = action === 'read' ? 'read' : 'ai';
+    const scope = action === 'read' ? undefined : action.scope;
+    const models = new Set<string>();
     const original = live();
     if (!original || original.isExtracting || (!reset && conflict)) return;
     request.current?.abort();
@@ -132,8 +136,12 @@ export function useStructure(target: StructureTarget, file: Attachment) {
         ? await readStructure(original, project, nodeId, signal, report) : readConversation(original);
       if (!valid()) return;
       if (!source.body.trim()) { hint('structure.empty'); return; }
-      if (job === 'ai') {
-        const sections = await identifySections(source, draft.instructions, signal, report, scope);
+      if (action !== 'read') {
+        const sections = await identifySections(source, action.instructions ?? draft.instructions, signal, report, async messages => {
+          const reply = await requestRecognition(messages, action.model, signal);
+          models.add(reply.model);
+          return reply.text;
+        }, scope);
         if (!valid()) return;
         if (!sections) { hint('structure.noResult'); return; }
         source = { ...source, sections };
@@ -155,10 +163,10 @@ export function useStructure(target: StructureTarget, file: Attachment) {
         const previous = new Map(index.sections.map(s => [s.id, s]));
         const changes = source.sections.filter(s => {
           const prior = previous.get(s.id);
-          return !prior || s.title !== prior.title || s.depth !== prior.depth || s.disabled !== prior.disabled;
+          return !prior || s.title !== prior.title || s.depth !== prior.depth || s.disabled !== prior.disabled || s.rulerLabel !== prior.rulerLabel;
         });
         if (changes.length) {
-          suggest({ job, source, changes, additions: changes.filter(s => !previous.has(s.id)).length });
+          suggest({ job, source, changes, additions: changes.filter(s => !previous.has(s.id)).length, models: [...models] });
           return;
         }
         if (job === 'ai' || file.readingStructure || draft.dirty) {
@@ -173,8 +181,9 @@ export function useStructure(target: StructureTarget, file: Attachment) {
         commit(source, scope?.id ?? '');
       }
       if (!source.sections.length) hint('structure.noHeadings');
-    } catch {
-      if (!signal.aborted) hint(job === 'read' ? 'structure.readError' : 'structure.aiError');
+    } catch (error) {
+      if (!signal.aborted) hint(job === 'read' ? 'structure.readError'
+        : error instanceof RecognitionConnectionError ? 'structure.connectionError' : 'structure.aiError');
     } finally {
       if (request.current === controller) {
         request.current = null;
@@ -184,7 +193,7 @@ export function useStructure(target: StructureTarget, file: Attachment) {
   }
   // Opening the chapter workspace initiates a local read. AI always requires a separate action.
   const readOnOpen = useEffectEvent(() => {
-    if (!index && !conflict && !request.current) void load('read', false, undefined, true);
+    if (!index && !conflict && !request.current) void load('read', false, true);
   });
   useEffect(() => {
     if (file.isExtracting) return;

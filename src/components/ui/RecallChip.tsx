@@ -50,7 +50,6 @@ export default function RecallChip({ nodeId }: { nodeId?: string } = {}) {
   }, [open]);
   const reachLabel = (r: RecallReach) => t(r === 'light' ? 'recall.reachLight' : r === 'deep' ? 'recall.reachDeep' : 'recall.reachFullShort');
   const label = on ? fmt(t('recall.chipOn'), { r: reachLabel(reach) }) : t('recall.chip');
-  const scaleLabel = (s: RecallScale) => t(s === 'lean' ? 'recall.scaleLean' : s === 'standard' ? 'recall.scaleStandard' : 'recall.scaleGenerous');
   const pickReach = async (r: RecallReach) => {
     if (r === 'full') {
       const counted = await Promise.resolve().then(() => whyBridge()?.turns({ limit: 0 })).then((x) => ({ total: x?.total ?? 0, refreshing: !!x?.refreshing })).catch(() => ({ total: 0, refreshing: false }));
@@ -111,12 +110,11 @@ export default function RecallChip({ nodeId }: { nodeId?: string } = {}) {
               {(['light', 'deep', 'full'] as RecallReach[]).map((r) => seg(r, reach === r, !on || (!judged && r !== 'light'), reachLabel(r), () => void pickReach(r), on && !judged && r !== 'light' ? judgeHintId : undefined))}
             </div>
           </div>
-          {!enabled && <p className="text-control text-ink-muted">{t('recall.disabledHint')}</p>}
           {on && !judged && <p id={judgeHintId} className="text-control text-ink-muted">{t('recall.menuNeedsJudge')}</p>}
           <div className="flex items-center justify-between gap-2">
             <span className="text-ink-faint whitespace-nowrap">{t('recall.menuScale')}</span>
             <div className="flex gap-0.5" data-recall-menu-scale>
-              {(['lean', 'standard', 'generous'] as RecallScale[]).map((s) => seg(s, scale === s, !on, `${scaleLabel(s)} ${RECALL_SCALES[s].budget / 1000}k`, () => apply({ scale: s })))}
+              {(['lean', 'standard', 'generous'] as RecallScale[]).map((s) => seg(s, scale === s, !on, `${RECALL_SCALES[s].budget / 1000}k`, () => apply({ scale: s })))}
             </div>
           </div>
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-line/70">

@@ -3,8 +3,9 @@ import type { ThoughtNode, ThoughtEdge } from '../../types';
 import { generateId } from '../../utils';
 import { placeNewNodes } from '../../lib/layout';
 import { getContextPath, getDescendantIds, isStructuralEdge, selectionSinks } from '../../lib/graph';
-import { COLORS, DEFAULT_NODE_WIDTH } from '../../lib/constants';
+import { COLORS } from '../../lib/constants';
 import { newQuestionWidth } from '../../lib/node-geometry';
+import { withInitialQuestionHeight } from '../../lib/node-content-height';
 import type { ContextMessage } from '../../lib/api';
 import { buildContext, buildIncomingContext, buildQuestionContext } from '../context-builder';
 import { runNodeGeneration } from '../streaming';
@@ -79,7 +80,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     const id = generateId();
     get().logEvent('ask', id, { chars: question.length, ...(parentId ? {} : { root: true }) });
     const execution = inheritedNodeExecution(opts.execution ?? parent?.data, useUiStore.getState().selectedModel);
-    const newNode: ThoughtNode = {
+    const newNode = withInitialQuestionHeight({
       id,
       type: 'thought',
       width: newQuestionWidth(parent),
@@ -110,7 +111,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
         // the input, so reruns of this node keep behaving the same way
         ...askPermissions(),
       },
-    };
+    });
 
     const newEdge = parentId ? {
       id: `edge-${parentId}-${id}`,
@@ -222,10 +223,10 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     // Create a new sibling node with the same question
     const id = generateId();
     get().logEvent('regenerate', nodeId);
-    const newNode: ThoughtNode = {
+    const newNode = withInitialQuestionHeight({
       id,
       type: 'thought',
-      width: DEFAULT_NODE_WIDTH,
+      width: newQuestionWidth(),
       position: { x: 0, y: 0 },
       dragHandle: '.drag-handle',
       data: {
@@ -245,7 +246,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
         executionKind: node.data.executionKind,
         agentOptions: node.data.agentOptions,
       },
-    };
+    });
 
     const parentEdges = [...edges];
     if (parent && !selections.includes(parent)) {
@@ -307,10 +308,10 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     const id = generateId();
     get().logEvent('merge', id, { n: selected.length, intent: !!intent?.trim() });
     const summaryQuestion = intent?.trim() || `Merge summary of ${selected.length} nodes`;
-    const newNode: ThoughtNode = {
+    const newNode = withInitialQuestionHeight({
       id,
       type: 'thought',
-      width: DEFAULT_NODE_WIDTH,
+      width: newQuestionWidth(),
       position: { x: selected[0].position.x, y: selected[0].position.y },
       dragHandle: '.drag-handle',
       data: {
@@ -329,7 +330,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
         excludedAttachmentIds: [], includedAttachmentIds: [],
         ...askPermissions(),
       },
-    };
+    });
 
     const mergeEdge = (nid: string): ThoughtEdge => ({
       id: `edge-${nid}-${id}`,
@@ -429,10 +430,10 @@ ${intent.trim()}` : ''}` },
     const id = generateId();
     get().logEvent('weave', id, { marks: entries.length, n: selected.length, intent: !!intent?.trim() });
     const weaveQuestion = intent?.trim() || fmt(t('weave.defaultQuestion'), { n: entries.length });
-    const newNode: ThoughtNode = {
+    const newNode = withInitialQuestionHeight({
       id,
       type: 'thought',
-      width: DEFAULT_NODE_WIDTH,
+      width: newQuestionWidth(),
       position: { x: selected[0].position.x, y: selected[0].position.y },
       dragHandle: '.drag-handle',
       data: {
@@ -443,7 +444,7 @@ ${intent.trim()}` : ''}` },
         attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [],
         webSearch: false, scholarSearch: false, // editorial task: no search
       },
-    };
+    });
     const fanIn: ThoughtEdge[] = sinkIds.map((nid) => ({
       id: `edge-${nid}-${id}`,
       source: nid,

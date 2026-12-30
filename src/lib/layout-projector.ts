@@ -175,6 +175,7 @@ export function projectLayout(shapes: LayoutShape[], links: LayoutLink[], option
       }
       const constraints: Constraint[] = [], rules: Rule[] = [];
       const add = (a: string, aSide: Side, b: string, bSide: Side, gap: number, equality: boolean, kind: Rule['kind'], pair?: number) => {
+        if (axis === 'x' && (kind === 'flow' || kind === 'sibling')) gap += byId.get(a)?.rightOutset ?? 0;
         constraints.push(new Constraint(variable(a, aSide), variable(b, bSide), gap, equality));
         rules.push({ a, b, kind, pair });
       };

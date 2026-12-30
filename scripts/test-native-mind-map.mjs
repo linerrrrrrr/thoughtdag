@@ -78,12 +78,18 @@ try {
     assert.deepEqual(await selected(), []);
     assert.equal(await page.locator('[data-topic-input]').count(), 0);
   };
-  const drag = async (element, dx, dy) => {
+  const drag = async (element, dx, dy, target) => {
     const box = await element.boundingBox();
     const x = box.x + box.width / 2, y = box.y + box.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + dx, y + dy, { steps: 18 });
+    // Focusing the link control at drag start can pan a topic into view.
+    // Release on the visible target, even if the camera moved mid-gesture.
+    if (target) {
+      const live = await target.boundingBox();
+      await page.mouse.move(live.x + live.width / 2, live.y + live.height / 2);
+    }
     await page.mouse.up();
   };
   await page.locator('[data-create-mindmap]').click();
@@ -182,7 +188,7 @@ try {
     const origin = page.locator('[data-topic-action="' + kind + '"]');
     const box = await origin.boundingBox();
     const dest = await target.boundingBox();
-    await drag(origin, dest.x + dest.width / 2 - box.x - box.width / 2, dest.y + dest.height / 2 - box.y - box.height / 2);
+    await drag(origin, dest.x + dest.width / 2 - box.x - box.width / 2, dest.y + dest.height / 2 - box.y - box.height / 2, target);
   };
   await connect(root.id, page.locator('.react-flow__node[data-id="b"]'), 'associate');
   const mixed = await graph();

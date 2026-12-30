@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { Document, HeadingLevel, Packer, Paragraph, Table, TableCell, TableRow } from 'docx';
 import { PDFDocument } from 'pdf-lib';
+import { apiConnectionModelId } from '../runtime/api-model-sources.mjs';
 import { documentBrowser } from './fixtures/original-file-browser.mjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 import { clickNodeAction } from './fixtures/node-header-actions.mjs';
@@ -18,18 +19,38 @@ const { context, close } = await documentBrowser(app, { executablePath: chrome, 
 const page = await context.newPage();
 page.setDefaultTimeout(8500);
 const errors = [];
-let calls = 0;
+const calls = [];
+const discussions = [];
+const connections = ['甲站', '乙站'].map((connectionName, i) => {
+  const modelId = 'shared/reader', sourceId = 'fixture-' + i;
+  return { id: apiConnectionModelId(sourceId, modelId), modelId, sourceId, connectionName, name: 'Reader',
+    provider: 'Fixture', sourceLabel: 'Fixture (' + (i + 1) + ')', vision: false };
+});
+const [wholeId, chapterId] = connections.map(model => model.id);
 let pendingReply;
 page.on('pageerror', error => errors.push(error.message));
 await page.routeWebSocket('**', socket => socket.close());
 await page.route('**/*', async route => {
   const url = new URL(route.request().url());
   if (url.pathname.startsWith('/__thoughtdag_storage')) return route.fulfill({ status: 404 });
-  if (url.pathname === '/api/models') return route.fulfill({ json: { default: 'fixture', models: [{ id: 'fixture', name: 'Fixture' }] } });
+  if (url.pathname === '/api/models') return route.fulfill({ json: { default: 'fixture',
+    models: [{ id: 'fixture', name: 'Fixture', provider: 'Default', vision: false }, ...connections] } });
   if (url.pathname === '/api/claude') {
-    calls++;
     const body = route.request().postDataJSON();
     const payload = JSON.parse(body.messages.at(-1).content);
+    if (payload.question) {
+      discussions.push({ ...payload, model: body.model, messages: body.messages.length });
+      const response = payload.headings.length > 1
+        ? { reply: '可以重号。', plans: [{ name: '保留字母', labels: ['C', '01', '01', 'D2'] }], instructions: '按观察地点划分' }
+        : { reply: '只讨论当前小节。' };
+      return route.fulfill({ json: { model: body.model, text: JSON.stringify(response) } });
+    }
+    calls.push({ model: body.model, ...payload });
+    if (payload.instructions === '测试接口失败') return route.fulfill({ status: 503, json: { error: 'Fixture unavailable' } });
+    if (payload.instructions === '测试接口' || payload.instructions === '') {
+      const sections = payload.part === 1 ? [{ row: 1, title: '气温采样', level: 1, confidence: 0.98 }] : [];
+      return route.fulfill({ json: { model: body.model, text: JSON.stringify({ sections }) } });
+    }
     if (payload.instructions === '测试停止') await new Promise(resolve => { pendingReply = resolve; });
     else assert.equal(payload.instructions, '按观察地点划分');
     return route.fulfill({ json: { model: 'fixture', text: JSON.stringify({ sections: [
@@ -135,6 +156,22 @@ try {
       }).map(el => el.className));
     assert.deepEqual(overflow, []);
   };
+  const checkComposer = async () => {
+    const editor = dialog.locator('.st-panel .question-composer[data-editor-frame="composer"]');
+    assert.ok(await editor.locator('textarea[data-editor="embedded"][data-structure-instructions]').isVisible());
+    const bar = editor.locator('.question-composer-bar');
+    for (const action of ['scope', 'model', 'recognize']) {
+      if (action === 'scope' && !await button('scope').count()) continue;
+      assert.ok(await bar.locator('[data-structure-' + action + ']').isVisible(), action);
+    }
+    assert.ok(await bar.evaluate(el => {
+      const frame = el.closest('.question-composer').getBoundingClientRect();
+      return [el, ...el.querySelectorAll('select, button')].every(child => {
+        const r = child.getBoundingClientRect();
+        return r.left >= frame.left - 1 && r.top >= frame.top - 1 && r.right <= frame.right + 1 && r.bottom <= frame.bottom + 1;
+      });
+    }), 'Recognition controls stay inside the composer');
+  };
 
   const response = '## 清早从东岸出发\n\n清晨的树影落在另一侧。\n\n---\n\n\\[\n\\begin{aligned}x &= 1 + 2\\end{aligned}\n\\]\n\n### 阴影跟着时间移动\n\n五点半，树影移到了座位后面。';
   const prompt = '如果将观察时间提前到七点，有哪些判断可能改变？';
@@ -201,7 +238,7 @@ try {
   await tickCount(7);
   const original = await ticks.nth(1).getAttribute('data-overview-ruler-mark');
   await layout(1410, 900, 'both');
-  assert.equal(calls, 0);
+  assert.equal(calls.length, 0);
   assert.ok(await button('apply').isDisabled());
   await waitFor('[data-flow]', 7);
   await waitFor('[data-track]', 7);
@@ -410,6 +447,10 @@ try {
   await layout(1180, 770, 'both');
   await button('ai').click();
   await layout(1180, 770, 'both');
+  await checkComposer();
+  await layout(390, 750, 'source');
+  await checkComposer();
+  await layout(1180, 770, 'both');
   assert.deepEqual(await button('manager').evaluate(root => [root, root.querySelector('.st-shield')]
     .filter(el => getComputedStyle(el, '::before').content !== 'none').map(el => el.dataset.scrim)),
   ['viewport', 'surface'], 'A child dialog shades the opaque manager while the canvas stays dimmed');
@@ -467,7 +508,7 @@ try {
   await discard();
   await waitFor('[data-structure-item]', 0);
   await closePanel();
-  assert.equal(calls, 0);
+  assert.equal(calls.length, 0);
   await read({ id: 'html', name: '观察记录.html', type: 'text/html', content: '<h1>山地</h1><p>向阳面</p><h2>河谷</h2><p>背阴面</p>' }, 2);
   assert.match(await items.last().innerText(), /河谷/);
   await choose('河谷');
@@ -487,15 +528,25 @@ try {
 
   await read({ id: 'plain', name: '观察记录.txt', type: 'text/plain', content: '午后测量街道温度。傍晚测量河岸风速。' }, 0);
   await button('ai').click();
-  const instructions = button('instructions');
+  const instructions = button('instructions'), model = button('model'), scope = button('scope');
+  const globalModel = () => page.evaluate(() => window.__ui.getState().selectedModel);
+  const originalModel = await globalModel();
+  assert.ok(await instructions.evaluate(el => document.activeElement === el), 'Focus begins in the instructions');
+  await instructions.press('Enter');
+  assert.equal(await instructions.inputValue(), '\n', 'Enter adds a line without sending text');
+  assert.equal(calls.length, 0);
+  assert.equal(await model.inputValue(), '');
+  await model.selectOption(wholeId);
   await instructions.fill('按观察地点划分');
   await dismiss();
-  assert.equal(calls, 0);
+  assert.equal(calls.length, 0);
   await button('ai').click();
+  assert.equal(await model.inputValue(), '', 'Escape must not save the model preference');
   assert.equal(await instructions.inputValue(), '按观察地点划分');
   await button('recognize').click();
   await q('[data-add-proposal]').waitFor();
-  assert.equal(calls, 1);
+  assert.deepEqual(calls.map(call => call.model), ['fixture'], 'Automatic recognition keeps the default model');
+  assert.match(await button('answered').innerText(), /Fixture/);
   assert.equal(await items.count(), 0);
   assert.equal(await page.locator('.st-suggestions li').count(), 2);
   await q('[data-add-proposal]').click();
@@ -515,7 +566,7 @@ try {
   await button('stop').click();
   pendingReply();
   await waitFor('[data-structure-item]', 2);
-  assert.equal(calls, 2);
+  assert.equal(calls.length, 2);
   await apply();
   await tickCount(1);
   console.log('PASS explicit model request with fixture response, preview, cancellation, review and unconfirmed candidates excluded');
@@ -549,6 +600,178 @@ try {
   assert.equal(await page.evaluate(() => window.__store.getState().nodes[0].data.attachments[0].readingStructure.sections[0].start), 3);
   await tickCount(1);
   console.log('PASS stale document boundaries are withheld until re-reading and applying');
+
+  // Exceed one recognition batch and distinguish two connections serving the same model.
+  await read({ id: 'scope', name: '测点.md', type: 'text/markdown', content: md + '\n\n' + '复测记录。'.repeat(250) }, 7);
+  await choose('树荫与路面温度');
+  await button('ai').click();
+  await checkComposer();
+  const labels = await model.evaluate((el, ids) => ids.map(id => {
+    const option = [...el.options].find(item => item.value === id);
+    return [option.closest('optgroup')?.label, option.label].join(' ');
+  }), [wholeId, chapterId]);
+  assert.notEqual(labels[0], labels[1], 'Same-name models must be visibly distinguishable');
+  await scope.selectOption('');
+  await model.selectOption(wholeId);
+  await instructions.fill('测试接口');
+  const beforeFull = calls.length;
+  await button('recognize').click();
+  await q('[data-add-proposal]').waitFor();
+  const full = calls.slice(beforeFull);
+  assert.match(await button('answered').innerText(), /甲站/);
+  assert.ok(full.length > 1);
+  assert.ok(full.every((call, i) => call.model === wholeId && call.part === i + 1 && call.total === full.length));
+  const sourceText = call => call.rows.map(([, text]) => text).join('');
+  assert.match(full.map(sourceText).join(''), /树荫与路面温度.*仪器与测点.*复测记录/);
+  await dismiss();
+  await button('ai').click();
+  await scope.selectOption('');
+  assert.equal(await model.inputValue(), wholeId);
+  await scope.selectOption({ index: 1 });
+  assert.equal(await model.inputValue(), '', 'The chapter preference starts independently');
+  await model.selectOption(chapterId);
+  await instructions.fill('');
+  const beforeChapter = calls.length;
+  await button('recognize').click();
+  await q('[data-add-proposal]').waitFor();
+  assert.deepEqual(calls.slice(beforeChapter).map(call => call.model), [chapterId]);
+  assert.equal(calls.at(-1).instructions, '', 'An explicit preview permits empty instructions');
+  assert.match(await button('answered').innerText(), /乙站/);
+  const chapterText = sourceText(calls.at(-1));
+  assert.match(chapterText, /午后两点/);
+  assert.doesNotMatch(chapterText, /同一个街区|沿河路段|仪器与测点|复测记录/);
+  await dismiss();
+  await closePanel();
+  await open();
+  await choose('树荫与路面温度');
+  await button('ai').click();
+  await scope.selectOption({ index: 1 });
+  assert.equal(await model.inputValue(), chapterId);
+  await model.selectOption(wholeId);
+  await q('.st-panel > header button').click();
+  await q('.st-panel').waitFor({ state: 'hidden' });
+  assert.equal(calls.length, beforeChapter + 1, 'Cancel must not make a request');
+  await button('ai').click();
+  await scope.selectOption('');
+  assert.equal(await model.inputValue(), wholeId);
+  await scope.selectOption({ index: 1 });
+  assert.equal(await model.inputValue(), chapterId, 'Cancel must preserve the previously used connection');
+  await instructions.fill('测试接口失败');
+  const beforeFailure = calls.length;
+  await button('recognize').click();
+  await q('.st-status:not(:has([data-structure-stop]))').waitFor();
+  assert.deepEqual(calls.slice(beforeFailure).map(call => call.model), [chapterId], 'No fallback after an explicit choice fails');
+  assert.match(await q('.st-foot .st-count').innerText(), /7 个章节/, 'The draft still includes collapsed chapters');
+  assert.equal(await globalModel(), originalModel, 'Recognition must not change the default chat model');
+  await button('ai').click();
+  await scope.selectOption({ index: 1 });
+  assert.equal(await instructions.inputValue(), '测试接口失败');
+  await page.evaluate(async id => {
+    const { getCachedModels, setModelsCache } = await import('/src/lib/use-models.ts');
+    const catalog = getCachedModels();
+    setModelsCache({ ...catalog, models: catalog.models.filter(item => item.id !== id) });
+  }, chapterId);
+  await q('[data-structure-recognize]:disabled').waitFor();
+  assert.equal(await model.inputValue(), chapterId, 'A missing connection must not silently select the other Reader');
+  await model.selectOption('');
+  await q('[data-structure-recognize]:enabled').waitFor();
+  await dismiss();
+  assert.equal(calls.length, beforeFailure + 1, 'Changing models or dismissing never sends source text');
+  await closePanel();
+  console.log('PASS automatic and scoped recognition, same-name connections, batch routing, cancellation and no cross-provider retries');
+
+  {
+    const file = { id: 'discussion', type: 'text/markdown', name: '线性空间.md',
+      content: '# 第 C 大章\n\n引言。\n\n## 空间的定义\n\n定义加法。\n\n## 多项式空间\n\n次数不超过二。\n\n# D2 线性变换\n\n映射。' };
+    await read(file, 4);
+    await choose('空间的定义');
+    const pane = button('chat'), input = q('[data-chat-input]'), send = q('[data-chat-send]');
+    const chatModel = q('[data-chat-model]'), chatScope = q('[data-chat-scope]');
+    const clear = q('[data-chat-clear]'), plan = q('[data-chat-plan]');
+    const openChat = async () => { await button('chat-toggle').click(); await input.waitFor(); };
+    await openChat();
+    const geometry = await dialog.evaluate(root => {
+      const chat = root.querySelector('.card-chat[data-structure-chat]'), sheet = root.querySelector('.card-sheet');
+      const left = chat.getBoundingClientRect(), right = sheet.getBoundingClientRect();
+      return { gap: right.left - left.right, top: left.top - right.top, bottom: left.bottom - right.bottom,
+        radii: [chat, sheet].map(card => parseFloat(getComputedStyle(card).borderRadius)),
+        hasActions: !!sheet.querySelector('.st-head') && !!sheet.querySelector('.st-foot') };
+    });
+    assert.ok(Math.abs(geometry.gap - 4) < 0.6, 'Chapter chat is a separate card four visible pixels to the left');
+    assert.ok(Math.abs(geometry.top) < 1 && Math.abs(geometry.bottom) < 1);
+    assert.ok(geometry.radii[0] > 0 && geometry.radii[0] === geometry.radii[1] && geometry.hasActions);
+    await q('[data-chat-prompt]').click();
+    assert.ok((await input.inputValue()).length);
+    assert.equal(discussions.length, 0);
+    await chatScope.selectOption({ index: 1 });
+    await chatModel.selectOption(wholeId);
+    await input.fill('这节讲什么？');
+    await send.click();
+    await pane.getByText('只讨论当前小节。').waitFor();
+    assert.equal(discussions[0].headings.length, 1);
+    assert.match(discussions[0].excerpt, /定义加法/);
+    assert.doesNotMatch(discussions[0].excerpt, /多项式|引言|映射/);
+    await chatScope.selectOption('');
+    await chatModel.selectOption(wholeId);
+    await input.fill('小节连续用两个 01');
+    await send.click();
+    await plan.waitFor();
+    assert.equal(discussions[1].model, wholeId);
+    assert.equal(discussions[1].messages, 2, 'Full-document requests exclude the chapter conversation');
+    assert.deepEqual(await plan.locator('[data-chat-label]').allTextContents(), ['C', '01', '01', 'D2']);
+    const n = calls.length;
+    await q('[data-chat-recognize]').click();
+    assert.equal(await instructions.inputValue(), '按观察地点划分');
+    await dismiss();
+    assert.equal(calls.length, n, 'Opening a suggestion must not start recognition');
+    await plan.click();
+    const preview = page.locator('[data-proposed-label]'), adopt = q('[data-adopt-labels]');
+    await preview.first().fill('C-1');
+    assert.ok(await adopt.isDisabled());
+    await dismiss();
+    await pane.waitFor();
+    await esc();
+    await pane.waitFor({ state: 'hidden' });
+    await dialog.waitFor();
+    assert.equal(await saved(), undefined);
+    await closePanel();
+    await open();
+    await openChat();
+    await plan.click();
+    assert.deepEqual(await preview.evaluateAll(fields => fields.map(field => field.value)), ['C', '01', '01', 'D2']);
+    await adopt.click();
+    await waitFor('[data-structure-label]', 4);
+    assert.equal(await saved(), undefined);
+    await q('[data-chat-close]').click();
+    await apply();
+    await tickCount(4);
+    const savedChapters = (await saved()).sections;
+    assert.deepEqual(savedChapters.map(c => c.rulerLabel), ['C', '01', '01', 'D2']);
+    assert.deepEqual(savedChapters.map(c => c.title), ['第 C 大章', '空间的定义', '多项式空间', 'D2 线性变换']);
+    const repeated = card.locator('[data-ruler-number="01"]');
+    assert.equal(await repeated.count(), 2);
+    for (const [i, title] of ['空间的定义', '多项式空间'].entries()) {
+      await repeated.nth(i).click();
+      await page.waitForFunction(text => Array.from(CSS.highlights.get('ruler-destination') ?? []).join('').includes(text), title);
+    }
+    await open();
+    await openChat();
+    await clear.click();
+    await dismiss();
+    await plan.waitFor();
+    await clear.click();
+    await q('[data-confirm-action]').click();
+    await q('[data-chat-prompt]').waitFor();
+    await q('[data-chat-close]').click();
+    await openChat();
+    await q('[data-chat-prompt]').waitFor();
+    assert.equal(await plan.count(), 0);
+    assert.equal(discussions.length, 2);
+    assert.deepEqual((await saved()).sections, savedChapters);
+    await q('[data-chat-close]').click();
+    await closePanel();
+    console.log('PASS scoped chapter chat, persistence, review, two distinct 01 destinations and clearing only the conversation');
+  }
 
   const pdf = await PDFDocument.create();
   const first = pdf.addPage([460, 540]);
@@ -666,7 +889,7 @@ try {
   await canvasRedo();
   await waitForHeadingWire();
   await page.evaluate(async () => (await import('/src/lib/persistence.ts')).flushPendingWrites());
-  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__rf && window.__store?.persist.hasHydrated() && window.__projects?.getState().activeId,
     null, { timeout: 60000 });
   await tickCount(2);

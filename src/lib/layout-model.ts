@@ -5,6 +5,8 @@ export interface LayoutShape {
   width: number;
   height: number;
   frame: boolean;
+  /** Additional right-side clearance between siblings, outside the saved card. */
+  rightOutset?: number;
   /** Movable parent in the compound layout. */
   parent?: string;
   /** Unselected frames that enclosed this object before layout. */

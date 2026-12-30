@@ -8,27 +8,33 @@
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
+}
+.st-layer:not(.card-layer) {
   padding: clamp(8px, 2.5vw, 48px);
 }
 .st-dialog {
-  width: min(100%, max(80%, 98rem));
-  height: min(100%, max(92%, 61.5rem));
   position: relative;
-  display: flex;
-  flex-direction: column;
   container-type: size;
   outline: none;
-  overflow: hidden;
   min-width: 0;
   min-height: 0;
-  background: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-panel);
-  box-shadow: var(--shadow-lg);
   color: var(--color-ink);
   text-align: left;
   isolation: isolate;
 }
+.st-dialog:not(.card-studio) {
+  width: min(100%, max(80%, 98rem));
+  height: min(100%, max(92%, 61.5rem));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-lg);
+}
+.st-chapter-card { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.st-chapter-card.card-sheet { container: card-sheet / size; }
 .st-layer[data-full=true] { padding: 0; }
 .st-layer[data-full=true] .st-dialog { width: 100%; height: 100%; border: none; border-radius: 0; }
 .st-dialog :is(button, input, select, textarea, [role=separator]):not([data-editor], [data-button]):focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
@@ -171,6 +177,7 @@
   z-index: 18;
   inset: 0;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   padding: 16px;
 }
@@ -193,6 +200,12 @@
 .st-panel blockquote, .st-removal p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-ink-muted); }
 .st-panel blockquote { max-height: min(225px, 38cqh); overflow: auto; }
 .st-suggestions > p { margin: 0; }
+.st-suggestions [data-structure-answered] {
+  margin-top: var(--st-gap);
+  color: var(--color-ink-muted);
+  overflow-wrap: anywhere;
+  font-size: var(--text-metadata-value);
+}
 .st-suggestions ol { list-style: none; padding: 0; margin: 12px 0 0; max-height: min(320px,40cqh); overflow: auto; }
 .st-suggestions li { display: flex; justify-content: space-between; gap: 10px; padding-block: 8px; border-top: 1px solid var(--color-line); }
 .st-suggestions small, .st-chapter-info { font-size: var(--text-metadata-value); color: var(--color-ink-muted); flex: none; }
@@ -202,6 +215,55 @@
 .st-field { display: flex; flex-direction: column; gap: var(--st-gap); }
 .st-field > span { display: flex; gap: var(--st-gap); align-items: center; font-weight: 500; }
 .st-field textarea { resize: vertical; min-height: 96px; max-height: 45cqh; }
+.st-panel:has(.st-compose) {
+  width: min(100%, 560px);
+  gap: var(--spacing-section-gap);
+}
+.st-compose { flex: none; container: recognition / inline-size; }
+.st-compose .question-composer-input {
+  field-sizing: content;
+  min-height: 3lh;
+  max-height: max(3lh, min(10lh, 33cqh));
+  overflow-y: auto;
+}
+.st-compose .question-composer-bar { gap: var(--st-gap); }
+.st-scope, .st-model {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--color-ink-muted);
+  font-size: var(--text-control);
+  line-height: var(--text-control--line-height);
+}
+.st-scope { max-width: 36%; flex: none; gap: var(--spacing-control-gap); }
+.st-model { margin-inline-start: auto; }
+.st-picker svg { pointer-events: none; position: absolute; }
+.st-picker svg:first-child { inset-inline-start: var(--spacing-related); }
+.st-picker svg:last-child { inset-inline-end: var(--spacing-related); }
+.st-picker select {
+  appearance: none;
+  field-sizing: content;
+  text-overflow: ellipsis;
+  padding-inline: 30px 28px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+}
+.st-picker select:enabled:hover, .st-picker select:focus-visible {
+  background: var(--color-card);
+  color: var(--color-ink);
+}
+.st-picker select:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.st-picker option { background: var(--color-card); color: var(--color-ink); }
+.st-picker option:disabled { color: var(--color-ink-faint); }
+.st-compose + .editor-hint { color: var(--color-ink-muted); }
+@container recognition (width < 27rem) {
+  .st-compose .question-composer-bar { flex-wrap: wrap; }
+  .st-scope { max-width: 100%; }
+  .st-model { margin-inline-start: 0; }
+  .st-compose [data-structure-recognize] { margin-inline-start: auto; }
+}
 @container (max-width: 960px) {
   .st-cut-fields span { display: none; }
 }

@@ -1,5 +1,5 @@
 import type { OverviewRulerMark } from './overview-ruler';
-import { pdfPageWidth } from './material-content-height';
+import { pdfPageWidth, pdfStackScale } from './material-content-height';
 import { markdownLabel } from './ruler-chapters';
 import { normalizeOfficePreviewText, officePreviewTextRange } from './office-preview-navigation';
 import type { SectionTarget } from './structure/ruler';
@@ -128,16 +128,19 @@ export function revealHighlight(scroller: HTMLElement, target: Range | Element):
   showDestination(target);
 }
 
-function centerHighlight(scroller: HTMLElement, target: Range | Element) {
+function centerHighlight(scroller: HTMLElement, target: Range | Element, stack?: HTMLElement | null) {
   const viewport = scroller.getBoundingClientRect();
   const rect = target instanceof Range
     ? Array.from(target.getClientRects()).find(line => line.width > 0 && line.height > 0)
     : target.getBoundingClientRect();
   if (!rect || !viewport.height || !viewport.width || !scroller.offsetHeight || !scroller.offsetWidth) return;
-  const scaleY = viewport.height / scroller.offsetHeight;
+  const scaleY = (stack && pdfStackScale(stack)) || viewport.height / scroller.offsetHeight;
   const scaleX = viewport.width / scroller.offsetWidth;
   const top = (rect.top - viewport.top) / scaleY - scroller.clientTop;
-  scroller.scrollTop += top + rect.height / scaleY / 2 - scroller.clientHeight / 2;
+  const dy = top + rect.height / scaleY / 2 - scroller.clientHeight / 2;
+  // The PDF index stores the baseline. Once the printed line spans the
+  // center, resolving its text should only add feedback, not move the sheet.
+  if (!stack || !(target instanceof Range) || Math.abs(dy) * scaleY > rect.height / 2) scroller.scrollTop += dy;
   // A long code line scrolls inside its block, independently of the answer.
   const pre = target instanceof Range ? target.startContainer.parentElement?.closest('pre') : null;
   const horizontal = pre && pre.scrollWidth > pre.clientWidth ? pre : scroller;
@@ -220,46 +223,60 @@ export function revealMountedPdfHighlight(host: HTMLElement, mark: OverviewRuler
   const pages = pdf.querySelector<HTMLElement>('.pdf-page-viewport');
   const scroller = pdf.classList.contains('pdf-document-compact') ? pages : pdf.closest<HTMLElement>('[data-reader-body]');
   if (!scroller || !pages) return false;
+  const stack = pages.querySelector<HTMLElement>('.pdf-document-pages');
+  const centerPagePoint = (sheet: HTMLElement, y: number) => {
+    const bounds = sheet.getBoundingClientRect(), pane = scroller.getBoundingClientRect();
+    const scale = pdfStackScale(stack) || pane.height / scroller.offsetHeight;
+    if (!scale || !bounds.height) return false;
+    const dy = (bounds.top + bounds.height * y - pane.top) / scale - scroller.clientHeight / 2;
+    if (Math.abs(dy) >= 1) scroller.scrollTop += dy;
+    return true;
+  };
   if (mark.section || mark.previewAnchor) {
     const page = pdf.querySelector<HTMLElement>(`[data-pdf-page][data-page="${mark.page}"]`);
     if (!page) return false;
     const section = mark.section;
-    const count = page.closest('.pdf-document-pages')?.childElementCount ?? 1;
+    const count = stack?.childElementCount ?? 1;
     const y = mark.previewAnchor ? mark.previewAnchor.fraction * count - (mark.page - 1) : section?.y ?? 0;
-    const position = () => {
-      const box = page.getBoundingClientRect(), viewport = scroller.getBoundingClientRect();
-      const scale = viewport.height / scroller.offsetHeight;
-      if (scale && box.height) scroller.scrollTop += (box.top + y * box.height - viewport.top) / scale - scroller.clientHeight / 3;
-    };
-    const painted = () => {
+    const printedRange = () => {
       const layer = page.querySelector<HTMLElement>('.tdag-textlayer');
-      if (!layer) return false;
-      if (!section) {
-        const range = findHighlightedPassage([layer], mark.text.slice(0, mark.previewAnchor?.firstPageLength), mark.occurrence);
-        if (range) revealHighlight(scroller, range);
-        return !!range;
-      }
+      if (!layer) return null;
+      if (!section) return findHighlightedPassage([layer], mark.text.slice(0, mark.previewAnchor?.firstPageLength), mark.occurrence);
       const text = normalizeOfficePreviewText(section.line.slice(section.offset));
       const all = normalizeOfficePreviewText(layer.textContent ?? '');
-      if (!text || all.indexOf(text) !== all.lastIndexOf(text)) return false;
-      const range = officePreviewTextRange(layer, { text, occurrence: 0 });
-      if (range) revealHighlight(scroller, range);
-      return !!range;
+      if (!text || all.indexOf(text) !== all.lastIndexOf(text)) return null;
+      return officePreviewTextRange(layer, { text, occurrence: 0 });
+    };
+    const painted = () => {
+      const range = printedRange();
+      if (!range) return false;
+      centerHighlight(scroller, range, stack);
+      showDestination(range);
+      return true;
     };
     if (painted()) return true;
-    position();
-    const resize = new ResizeObserver(position);
-    const render = new MutationObserver(painted);
-    resize.observe(page);
-    render.observe(page, { subtree: true, childList: true });
-    const cancel = () => { resize.disconnect(); render.disconnect(); };
-    scroller.addEventListener('wheel', cancel, { once: true, passive: true });
-    scroller.addEventListener('pointerdown', cancel, { once: true });
-    showDestination(page, () => {
-      cancel();
-      scroller.removeEventListener('wheel', cancel);
-      scroller.removeEventListener('pointerdown', cancel);
+    if (!centerPagePoint(page, y)) return false;
+    let requested = scroller.scrollTop;
+    const render = new MutationObserver(changes => {
+      if (scroller.scrollTop !== requested) return cancel();
+      if (painted()) return;
+      if (changes.some(change => change.type === 'attributes' && change.target === page)) {
+        centerPagePoint(page, y);
+        requested = scroller.scrollTop;
+      }
     });
+    // On the canvas the overview is a sibling of the scrollport. Both can
+    // supersede this jump while the page is still rendering.
+    const surface = scroller.contains(pdf) ? scroller : pdf;
+    const cancel = () => {
+      render.disconnect();
+      surface.removeEventListener('wheel', cancel);
+      surface.removeEventListener('pointerdown', cancel);
+    };
+    render.observe(page, { subtree: true, childList: true, attributeFilter: ['data-pdf-sized'] });
+    surface.addEventListener('wheel', cancel, { passive: true });
+    surface.addEventListener('pointerdown', cancel);
+    showDestination(page, cancel);
     return true;
   }
   if (!mark.documentMarkId) return false;
@@ -271,17 +288,15 @@ export function revealMountedPdfHighlight(host: HTMLElement, mark: OverviewRuler
     const sheet = pdf.querySelector<HTMLElement>(`[data-pdf-page][data-page="${mark.page}"]`);
     if (!sheet || !mark.pdfRect) return false;
     const [, y, , h] = mark.pdfRect;
-    const bounds = sheet.getBoundingClientRect(), pane = scroller.getBoundingClientRect();
-    const scale = pane.height / scroller.offsetHeight;
-    if (!scale || !bounds.height) return false;
+    if (!centerPagePoint(sheet, y + h / 2)) return false;
+    const requested = scroller.scrollTop;
     const observer = new MutationObserver(() => {
       if (!sheet.querySelector(inkSelector)) return;
       observer.disconnect();
-      revealMountedPdfHighlight(host, mark);
+      if (scroller.scrollTop === requested) revealMountedPdfHighlight(host, mark);
     });
     observer.observe(sheet, { childList: true, subtree: true });
     showDestination(sheet, () => observer.disconnect());
-    scroller.scrollTop += (bounds.top + bounds.height * (y + h / 2) - pane.top) / scale - scroller.clientHeight / 2;
     return true;
   }
   const page = target.closest<HTMLElement>('[data-pdf-page]');
@@ -290,17 +305,20 @@ export function revealMountedPdfHighlight(host: HTMLElement, mark: OverviewRuler
     const expected = pdfPageWidth(pages.clientWidth + scroller.offsetWidth - scroller.clientWidth) * zoom / 100;
     if (Math.abs(page.offsetWidth - expected) > 1) return false;
     if (!page.hasAttribute('data-pdf-sized')) {
-      centerHighlight(scroller, target);
-      const observer = new ResizeObserver(() => {
-        if (!page.hasAttribute('data-pdf-sized')) return;
-        centerHighlight(scroller, target);
+      centerHighlight(scroller, target, stack);
+      const requested = scroller.scrollTop;
+      // A measured sheet may have the exact placeholder size. Finish on
+      // measurement itself, before an unrelated rail resize or a new gesture.
+      const observer = new MutationObserver(() => {
         observer.disconnect();
+        if (target.isConnected && scroller.scrollTop === requested) centerHighlight(scroller, target, stack);
       });
-      observer.observe(page);
+      observer.observe(page, { attributes: true, attributeFilter: ['data-pdf-sized'] });
       showDestination(target, () => observer.disconnect());
       return true;
     }
   }
-  revealHighlight(scroller, target);
+  centerHighlight(scroller, target, stack);
+  showDestination(target);
   return true;
 }

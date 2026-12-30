@@ -73,6 +73,6 @@ export function updateOfflineSidePorts(card, height) {
     const style = getComputedStyle(ruler.offsetParent ?? card);
     ruler.style.top = rulerGeometry.inset - parseFloat(style.borderTopWidth) + 'px';
     ruler.style.bottom = rulerGeometry.inset - parseFloat(style.borderBottomWidth) + 'px';
-    ruler.style.left = 'calc(100% + ' + (rulerGeometry.axisOffset - rulerGeometry.tickWidth / 2 + parseFloat(style.borderRightWidth)) + 'px)';
+    ruler.style.left = 'calc(100% + var(--ruler-inset) + ' + parseFloat(style.borderRightWidth) + 'px)';
   }
 }

@@ -21,6 +21,7 @@ import { canHighlightConversation, conversationHighlightScope, hasConversationHi
 import NodeHighlightsSection from './NodeHighlightsSection';
 import { useUiStore, toast } from '../lib/ui-store';
 import QuestionComposerBar from './QuestionComposerBar';
+import { QuestionCodeBlocks } from './QuestionCodeBlocks';
 import { focusComposerBackground } from '../lib/editor-focus';
 import AnswerProgress from './ui/AnswerProgress';
 import { NodeExecutionBadge } from './ui/NodeExecutionPicker';
@@ -199,11 +200,14 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   }, [pendingRequestId, boundedRequest]);
   const protectWorkingCard = questionEditActive || editingResponseHere || metadataEditing || modelMenuOpen
     || hasOpenQuestion;
+  const reduced = mapMode || (!fullDetail && data.isCollapsed);
   const isCollapsed = data.isCollapsed && !fullDetail && !protectWorkingCard;
   const zoomedOut = mapMode && !protectWorkingCard;
   const overview = zoomedOut || isCollapsed;
   const metadataOnly = metadataOrigin === 'overview' && !hasOpenQuestion && !questionEditActive && !editingResponseHere;
   const reading = !overview && !metadataOnly;
+  // A protected editor may keep the body mounted after the detail tier changes.
+  const sideChat = reading && !reduced && !isViewerMode && !data.archived;
   const workOpen = workVersion !== null && workVersion === data.responseIndex && !data.isLoading && reading;
   if (workVersion !== null && !workOpen) setWorkVersion(null);
   if (highlightsOpen && !reading) setHighlightsOpen(false);
@@ -550,11 +554,12 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
         rows={1}
         autoFocus={!!questionEditActive}
       />
+      <QuestionCodeBlocks value={editValue} />
     </div>
   );
   // Read the live fold state on every activation, including several clicks
   // before the next paint. A temporary editor can only return to its overview.
-  const temporaryDetail = protectWorkingCard && (mapMode || (!fullDetail && data.isCollapsed));
+  const temporaryDetail = protectWorkingCard && reduced;
   const toggleBody = hasOpenQuestion ? undefined : () => toggleCollapse(id, {
     tier: zoomTier, collapsed: temporaryDetail ? true : undefined,
   });
@@ -594,6 +599,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
       data-metadata-only={metadataOnly || undefined}
       data-connection-layout={connectionLayout}
       data-node-detail-level={overview ? (glyphTier ? 'compact' : 'summary') : 'full'}
+      data-side-chat-available={sideChat || undefined}
       data-node-overview-surface={overview ? (glyphTier ? 'compact' : 'summary') : undefined}
       data-overview-sized={overview && data.overviewResizeHeight !== undefined || undefined}
       data-node-overview-kind={overview ? (isStart ? 'start' : 'thought') : undefined}
@@ -635,8 +641,9 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
         </div>
       )}
       <NodeConnectionHandles id={id} large={overview} queueEntry={data.isLoading && !data.stepKind && !data.digestOf} />
-      {!isViewerMode && !overview && !metadataOnly && !data.archived && !highlighter.active && <SideChatSlot id={id} />}
-      {!metadataOnly && <OverviewRuler id={id} data={data} reduced={overview ? (glyphTier ? 'compact' : 'summary') : undefined} textSurface={overview ? undefined : 'conversation'} />}
+      {sideChat && !highlighter.active && <SideChatSlot id={id} />}
+      {!metadataOnly && <OverviewRuler id={id} data={data} reduced={overview ? (glyphTier ? 'compact' : 'summary') : undefined}
+        textSurface={overview ? undefined : 'conversation'} />}
       {connectionLayout && <NodeInputRegion nodeId={id} compact={overview} />}
 
       {glyphTier ? (
@@ -905,7 +912,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
                 </span>
               )}
               {hasMultipleVersions && <ResponseVersions nodeId={id} index={data.responseIndex} count={data.responses.length} allowDelete={false} />}
-              {!isViewerMode && !data.archived && !emptyStop && <SideChatActions id={id} cards={data.sideCards?.length} />}
+              {sideChat && !emptyStop && <SideChatActions id={id} cards={data.sideCards?.length} />}
             </div>
           )}
 

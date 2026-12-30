@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
-import { BookOpen, ChevronDown, ChevronUp, ListTree, Maximize2, Minimize2, Network, Search, X } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronUp, ListTree, Maximize2, MessagesSquare, Minimize2, Network, Search, X } from 'lucide-react';
 import { useT } from '../../i18n';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import type { Attachment } from '../../types';
@@ -47,9 +47,10 @@ function Finder({ query, slot, count, onQuery, step }: SearchProps) {
   </>;
 }
 
-export default function ChapterHeader({ target, file, session: s, frame, search, switchView, showPaper }: {
+export default function ChapterHeader({ target, file, session: s, frame, search, switchView, showPaper, chat }: {
   target: StructureTarget; file: Attachment; session: StructureSession; frame: Frame; search?: SearchProps;
   switchView?: () => void; showPaper?: boolean;
+  chat?: { open: boolean; toggle: () => void };
 }) {
   const t = useT();
   const label = t(frame.full ? 'structure.smaller' : 'structure.larger');
@@ -76,6 +77,9 @@ export default function ChapterHeader({ target, file, session: s, frame, search,
       {switchView && <button type="button" className="st-icon" data-switch-reading aria-label={t(showPaper ? 'structure.tree' : 'structure.source')}
         onClick={switchView}>{showPaper ? <Network size={16} /> : <BookOpen size={16} />}</button>}
       {search && <><Finder {...search} /><i className="st-divider" /></>}
+      {chat && <button type="button" className="st-btn st-chat-toggle" data-structure-chat-toggle
+        aria-expanded={chat.open} aria-label={t('chapterChat.title')} data-tooltip={t('chapterChat.title')}
+        onClick={chat.toggle}><MessagesSquare size={16} aria-hidden /><span>{t('chapterChat.title')}</span></button>}
       <RulerCard file={file} nodeId={target.nodeId} session={s} />
       <i className="st-divider" />
       <button type="button" className="st-icon" aria-label={label} data-tooltip={label} onClick={frame.toggle}>

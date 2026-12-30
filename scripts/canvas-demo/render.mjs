@@ -122,8 +122,9 @@ async function render() {
     live: { type: 'boolean' }, replay: { type: 'boolean' }, list: { type: 'boolean' }, help: { type: 'boolean' },
   } });
   if (values.list || values.help) {
-    console.log('npm run -s demo -- [saved|wetlands|gallery|shadows|改动.css|方案.json] [--live | --out 文件.html] [--scene gallery | --canvas 画布.thoughtdag.json] [--start 文档组]\n' +
+    console.log('npm run -s demo -- [saved|wetlands|gallery|shadows|chapters|改动.css|方案.json] [--live | --out 文件.html] [--scene gallery | --canvas 画布.thoughtdag.json] [--start 文档组]\n' +
       '默认使用概览画布清单首项。wetlands 内置文档   gallery 工作台选例   shadows 阴影对比   --live 跟随源码和清单首项，否则生成离线 HTML\n' +
+      'chapters --live 用两本样书比较非数字章节标尺，地址加 #compare 查看并排方案\n' +
       '--live --replay 仅在本机实时预览中回放本机项目历史回答');
     return;
   }
@@ -131,6 +132,14 @@ async function render() {
   const [input = 'saved'] = positionals;
   if (values.replay && (!values.live || !['saved', 'wetlands'].includes(input) || values.canvas || values.scene)) {
     throw new Error('本机回放仅用于独立实时演示，请运行 npm run -s demo -- --live --replay');
+  }
+  if (input === 'chapters') {
+    if (!values.live || values.canvas || values.scene) throw new Error('请用 npm run -s demo -- chapters --live 打开章节对比。');
+    const spec = await (await import('./chapters/prepare.mjs')).chapterSpec();
+    const { serve } = await import('./live.mjs');
+    if (values.start && !Object.hasOwn(spec.views, values.start)) throw new Error('请选择「字母混排」或「无编号标题」。');
+    spec.start = values.start ?? spec.start;
+    return serve(() => page(spec, true), [], { chapters: true });
   }
   const spec = specification(input, values);
   const scenes = spec.followScene ? createSceneStore(demoStorage() ?? {}) : undefined;

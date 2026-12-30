@@ -9,12 +9,14 @@ npm run -s demo -- --live
 npm run -s demo -- changes.css --live
 npm run -s demo -- options.json --live
 npm run -s demo -- scripts/canvas-demo/ruler.json --live
+npm run -s demo -- chapters --live
 npm run -s demo -- wetlands --live
 npm run -s demo -- shadows
 npm run -s demo -- options.json --start 文档组
 npm run -s demo -- shadows --canvas 观察.thoughtdag.json --out 预览.html
 ```
 
+- **非数字章节** 用 `chapters --live` 在内存中生成两本演示 PDF。需要本机 Chromium、Edge 或 Chrome，也可以用 `CHROME_PATH` 指定浏览器。默认打开 B「章内展开」。在地址末尾加 `#compare` 并排查看数字标尺和三种方案，加 `#compare/essays` 查看无编号随笔。单独查看时用 `#0`、`#A`、`#B`、`#C`，第二本书加 `/essays`。点同页刻度选引用范围，拖到画布空白处试连线。AI 建议和短标题是演示预设，标题位置与目录匹配结果来自样书，预览不读取已保存画布。
 - **默认画布** 在普通画布里编排节点和连线，打开「设置 → 概览画布」，从本机画布复制或上传画布文件，把要展示的画布拖到清单首位。无参数、CSS、阴影和未指定 `scene` 的 JSON 方案都使用首项副本。已有起始视角时沿用该视角，否则自动显示全图。指定 `--start` 可以改为从某一组节点开始。
 - **清单与旧编排** 首次创建清单前，演示仍读取旧版保存的编排。清单建立后按清单顺序读取，清空清单不会重新启用旧记录。项目可选配 `src/assets/overview.default.json`，文件使用应用导出的内置示例格式。首次加载时已有本机编排优先，移除内置项后不会自动补回。没有可用编排和内置文件时，命令行沿用观鸟演示，不向清单添加条目。
 - **阅读渐变** [标尺配色方案](./ruler.json) 跟随概览画布首项，默认在浅色主题下定位到「研究说明」。浅色为 A 晴蓝、B 青瓷、D 青灰，暗色为 A 冰蓝、C 雾紫、D 雾银。两组都直接使用应用的单轨渐变，分别记住当前窗口选中的方案。点「网页快照」可观察密集刻度。方案文件的 `lighting` 指定初始主题，`ruler` 选择标尺方案，`swatch` 给方案字母着色。设置只影响演示窗口。

@@ -8,8 +8,10 @@ function explicitLayer(node: ThoughtNode): number | undefined {
   return Number.isFinite(node.zIndex) && !(isFrameNode(node) && node.zIndex === -1) ? node.zIndex : undefined;
 }
 
-/** Keep the legacy frame order until an explicit layer operation overrides it. */
-export function nodeLayerIndices(nodes: ThoughtNode[]): Map<string, number> {
+/** Layer commands and exports always use the authored order. */
+export function nodeLayerIndices(nodes: ThoughtNode[], options?: {
+  prioritizeSelection: boolean; selectedNodeId?: string | null;
+}): Map<string, number> {
   const explicit = nodes.flatMap(node => {
     const layer = explicitLayer(node);
     return layer === undefined ? [] : [layer];
@@ -20,7 +22,16 @@ export function nodeLayerIndices(nodes: ThoughtNode[]): Map<string, number> {
     .map((node, order) => ({ node, order, rect: nodeRect(node) }))
     .sort((a, b) => b.rect.width * b.rect.height - a.rect.width * a.rect.height || a.order - b.order);
   const automatic = new Map(frames.map(({ node }, index) => [node.id, lowest - frames.length + index]));
-  return new Map(nodes.map(node => [node.id, explicitLayer(node) ?? automatic.get(node.id) ?? highest + 1]));
+  const newCardLayer = highest + 1;
+  // Shift selected cards together past even the newest card. A shared offset
+  // preserves their relative order and DOM tie breaks, including sparse layers.
+  const selectionOffset = newCardLayer - lowest + 1;
+  return new Map(nodes.map(node => {
+    const layer = explicitLayer(node) ?? automatic.get(node.id) ?? newCardLayer;
+    // Newly created cards can have the active ID before React Flow selects them.
+    const raise = options?.prioritizeSelection && (node.selected || node.id === options.selectedNodeId) && !isFrameNode(node);
+    return [node.id, raise ? layer + selectionOffset : layer];
+  }));
 }
 
 /** Back to front; sorting never changes the graph's creation order. */

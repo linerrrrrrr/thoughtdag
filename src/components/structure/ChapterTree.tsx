@@ -3,6 +3,7 @@ import { ArrowDownToLine, ArrowUpToLine, Check, ChevronDown, ChevronRight, FileT
   Plus, Scan, ScanText, X } from 'lucide-react';
 import { fmt, useT } from '../../i18n';
 import { ink, lineage, type ChapterTree as Tree } from '../../lib/structure/allocation';
+import { rulerLabel } from '../../lib/structure/model';
 import { branch, compactTitle, frameBranch, planTree, project, railWidth, type Box, type Ribbon, type RangeTracks } from '../../lib/structure/tree-layout';
 import { ribbons } from '../../lib/structure/ribbons';
 import { clamp, type ReadingSurface } from '../../lib/structure/surface';
@@ -197,6 +198,7 @@ export default function ChapterTree(props: TreeProps) {
         {[...plan.boxes.values()].map(b => {
           const row = tree.nodes.get(b.id), n = row?.children.length ?? 0;
           const isOpen = scene.open.has(b.id), label = row?.title ?? title;
+          const code = row && !row.disabled && rulerLabel(row.rulerLabel);
           const color = row ? scene.colors.get(row.id) ?? ink(row.swatch) : 'var(--color-line-strong)';
           const short = row ? compactTitle(label).replace(/（未完成）$/, '') : label;
           const location = row ? rangeLabel(view, row, t) : view.pages.length
@@ -216,7 +218,10 @@ export default function ChapterTree(props: TreeProps) {
                 }
               }}>
               <span className="st-node-title">{!row && <FileText size={15} />}{short}</span>
-              <small style={n ? { paddingRight: 35 } : undefined}>{row?.disabled ? t('structure.check') : location + (short !== label && label.endsWith('（未完成）') ? ' · ' + label.slice(-4, -1) : '')}</small>
+              <small style={n ? { paddingRight: 35 } : undefined}>
+                {code && <b data-structure-label>{code}</b>}
+                {row?.disabled ? t('structure.check') : location + (short !== label && label.endsWith('（未完成）') ? ' · ' + label.slice(-4, -1) : '')}
+              </small>
             </button>
             {!!n && <button type="button" data-branch={b.id} className="st-fold" aria-expanded={isOpen}
               aria-label={toggle + ' · ' + label} data-tooltip={fmt(t('structure.children'), { n })} onClick={() => onToggle(b.id)}>

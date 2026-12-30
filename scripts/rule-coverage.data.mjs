@@ -105,7 +105,7 @@ export const journeys = [
     layout: covered('按画布可用宽高收纳，保留阅读面板、打开状态和真实命中区。放大后工具组和创建菜单仍可分别滚动。',
       'test:layout-visibility', 'test-toolbar-responsive-ui.mjs', 'test-canvas-creation-ui.mjs', 'test-node-navigation-ui.mjs'),
   }),
-  row(canvas, '对象显示、概览与标尺', 'NodeDispatch CanvasDetailChoices CanvasDetailControl NodeDetailControls NodeOverview NodeOverviewBody OverviewRuler RulerReferencePicker RulerDropMenu LadderMorph ZoomText', {
+  row(canvas, '对象显示、概览与标尺', 'NodeDispatch CanvasDetailChoices CanvasDetailControl NodeDetailControls NodeOverview NodeOverviewBody OverviewRuler RulerLayer RulerReferencePicker RulerDropMenu LadderMorph ZoomText', {
     ...ui, type: cursorChecks('刻度的悬停、连线与松开。', 'test-overview-ruler-navigation-ui.mjs'),
     layers: layer, graph: partial('按原文标识检查标尺发线与位置映射。叠层列表覆盖混合多选、同一目标单线单箭头、逐项拖线、取消、撤销和切换六种预设后的引用。其他层级操作仍须核对。',
       'test-ruler-projection.mjs', 'test-overview-ruler-ui.mjs', 'test:structure', 'test-pdf-stacks-ui.mjs', 'test-edge-port-routing-ui.mjs'),
@@ -157,10 +157,10 @@ export const journeys = [
     edit: covered('名称和摘要共用草稿，外点保留、显式保存、Esc 取消。魔杖只填充草稿。', 'test-edit-dismiss-ui.mjs', 'test-node-metadata-ui.mjs', 'test-conversation-gui-ui.mjs'),
     graph: covered('单节点与分支删除区分共享后代。', 'test:node-deletion'), data,
   }, ['src/design-system/MetadataFields.tsx', 'src/design-system/NodeMenuIcon.tsx', 'src/design-system/disclosures.css', 'src/lib/anchored-menu.ts']),
-  row(chat, '节点首问和修订', 'ThoughtNode ThoughtNodeHeader NodeInputRegion SourceGroup QuestionComposerBar QuestionBubbleButton QuestionSection', {
+  row(chat, '节点首问和修订', 'ThoughtNode ThoughtNodeHeader NodeInputRegion SourceGroup QuestionComposerBar QuestionBubbleButton QuestionCodeBlocks QuestionSection', {
     ...ui, type: cursorChecks('画布与详情提问外框。', 'test-question-draft-surfaces-ui.mjs'),
     layers: layer, data, graph, run: covered('修订显式发送与本轮来源。', 'test-question-revision-execution-ui.mjs'),
-    edit: covered('跨节点与详情恢复空草稿。', 'test-question-draft-surfaces-ui.mjs', 'test-edit-dismiss-ui.mjs'),
+    edit: covered('画布与详情共享空草稿，问题中的代码块可原位编辑，重发保留原文。', 'test-question-draft-surfaces-ui.mjs', 'test-edit-dismiss-ui.mjs', 'test-stopped-question-ui.mjs'),
     layout: covered('首问和修订按钮同排可操作，短卡片上可选择末项。', 'test:layout-visibility', 'test-node-model-picker-ui.mjs'),
     scale: covered('缩放经过概览阈值时，正在输入的节点保留焦点和打开的模型菜单。', 'test-node-input-zoom-ui.mjs', 'test-node-model-picker-ui.mjs'),
     hosts: partial('四入口对照使用同一问答样本。', 'test:render-parity'),
@@ -239,15 +239,15 @@ export const journeys = [
     layout: covered('阅读栏与详情并用时独立调整，短窗口和窄讨论区的操作保持可达。', 'test-material-reader-layout-ui.mjs', 'test-toolbar-responsive-ui.mjs'),
     layers: layer, edit, graph, run, data, read: partial('讨论栏有独立的跟随状态，需核对切换后锚点。', 'test-reader-markdown-edit-ui.mjs', 'test-reader-boundaries-ui.mjs', 'test-structure-manager-ui.mjs'),
   }),
-  row(reader, '章节结构、原文映射与概览标尺', 'StructureEntry StructureHost StructureManager ChapterStatus ChapterDivider ChapterWorkspace Panel RecognitionPanel ProposalPanel ParentOptions ChapterEditor GapEditor ConfirmPanel ChapterFinder ChapterHeader RulerIcon RulerPreview RulerOptions RulerCard ChapterFlowLayer ChapterSelectionTools ChapterTree ChapterReadingTools ReadingPane ReadingRuler ChapterTextRows ChapterOriginalPage SourceContent MarkdownSource Coverage PassageHighlight ChapterMiniature ChapterOverviewPeek DocumentOverview ChapterSelectedText ChapterFooter', {
+  row(reader, '章节结构、原文映射与概览标尺', 'StructureEntry StructureHost StructureManager ChapterStatus ChapterDivider ChapterWorkspace Panel ChapterChat ChapterLabelPreview RecognitionPickers RecognitionPanel ProposalPanel ParentOptions ChapterEditor GapEditor ConfirmPanel ChapterFinder ChapterHeader RulerIcon RulerPreview RulerOptions RulerCard ChapterFlowLayer ChapterSelectionTools ChapterTree ChapterReadingTools ReadingPane ReadingRuler ChapterTextRows ChapterOriginalPage SourceContent MarkdownSource Coverage PassageHighlight ChapterMiniature ChapterOverviewPeek DocumentOverview ChapterSelectedText ChapterFooter', {
     ...ui,
     layout: covered('分栏、窄屏切换、标尺宽度与预览尺寸。', 'test:structure'),
     layers: covered('搜索、标尺、章节编辑与确认框分层退出。', 'test:structure'),
     edit: covered('拖选时两端联动，空标题与未提交范围可恢复。', 'test:structure'),
     read: covered('PDF 与 DOCX 原页、章节范围、重复正文定位、概览悬停与缩放时复用缩略图。', 'test:structure'),
     graph: covered('标题保留端口，隐藏层级只收起独占分支。', 'test:structure'),
-    data: covered('应用、撤销与重做，原文变动后核对地址。', 'test:structure'),
-    run: covered('明确请求、取消与待核对建议，使用固定模型响应。', 'test:structure'),
+    data: covered('应用、撤销与重做，原文变动后核对地址。同号标签分别定位，清空对话保留章节。', 'test:structure'),
+    run: covered('全文和章内分开选模型，明确发送、停止与预览。侧聊复用当前范围的历史，使用固定模型响应。', 'test:structure'),
   }, ['src/lib/structure/surface.ts', 'src/lib/structure/page-bitmap.ts']),
   row(reader, '从资料和对话生成待办清单', 'TodoNode TodoBody TodoOverview ReferencePicker TodoModel TurnEditor TodoEntry TodoBar TodoIcon TodoShortEdit TodoFiles TodoDialogue TodoList TodoSettings TodoRowMenu TodoDetailEditor', {
     ...ui, edit, graph, data, read: reading,
@@ -390,7 +390,7 @@ export const journeys = [
   row(services, '离线 HTML 与只读阅读', 'OfflineCanvas OfflineDetails OfflineFrames OfflineReader CanvasExportReader', {
     ...ui, type: cursorChecks('平移经过子控件以及松开复原。', 'test-canvas-html-ui.mjs'),
     layers: layer, graph, read: reading, data, hosts: partial('离线核对正文、代码与公式字体。各类文档与引用的保真度仍需分别验证。', 'test-canvas-html-ui.mjs', 'test:canvas-html-dark', 'test-canvas-html-fidelity.mjs'),
-  }, ['src/lib/canvas-html-assets.ts', 'src/lib/canvas-html-content.tsx', 'src/lib/canvas-html-document-pages.ts', 'src/lib/canvas-html-native-graph.tsx', 'src/lib/canvas-html-pdf.ts', 'src/lib/canvas-html-readonly.ts', 'src/lib/canvas-html-surface.ts', 'src/lib/canvas-html-viewer.js']),
+  }, ['src/lib/canvas-html-assets.ts', 'src/lib/canvas-html-content.tsx', 'src/lib/canvas-html-document-pages.ts', 'src/lib/canvas-html-native-graph.tsx', 'src/lib/canvas-html-pdf.ts', 'src/lib/canvas-html-readonly.ts', 'src/lib/canvas-html-ruler.js', 'src/lib/canvas-html-surface.ts', 'src/lib/canvas-html-viewer.js']),
   row(services, '桌面启动、授权和错误页', 'DesktopAuthorization DesktopSplash DesktopStartupError', {
     ...ui, run, hosts: partial('源码桌面版核对启动进度、构建复用和窗口行为。安装包需另行验收。',
       'test-status-typography-ui.mjs', 'test:startup-theme', 'test:source-build', 'test-desktop-startup.mjs'),

@@ -666,8 +666,8 @@ export interface ThoughtData extends Record<string, unknown> {
   };
   keepOverviewHeight?: boolean; // legacy full-card resize flag
   overviewResizeHeight?: number; // explicit canvas height for a reduced card; otherwise fit its content
-  /** A height explicitly chosen for this question/answer, including any open disclosures. */
-  contentHeightIntent?: { content: string; height: number };
+  /** The initial height is independent of the answer (null). Manual heights belong to a content key. */
+  contentHeightIntent?: { content: string | null; height: number };
   tokenCount: number;
   highlights: Highlight[];
   highlightMode: 'off' | 'tag' | 'filter'; // off=reading only, tag=mark important, filter=pass highlights only

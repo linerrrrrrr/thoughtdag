@@ -72,7 +72,7 @@ const assertDisjoint = (a, b) => {
 };
 try {
   const compile = (entry, outfile) => buildSync({ entryPoints: [entry], bundle: true, platform: 'node', format: 'esm', outfile,
-    define: { 'import.meta.env': '{}' }, logLevel: 'silent' });
+    define: { 'import.meta.env': '{}' }, loader: { '.css': 'text' }, logLevel: 'silent' });
   compile('src/lib/canvas-layout.ts', bundle); compile('src/lib/layout.ts', placementBundle); compile('src/lib/frames.ts', framesBundle);
   const { planCanvasLayout, canvasLayoutInputKey } = await import(pathToFileURL(bundle).href);
   const { placeNewNodes, nodeHeight } = await import(pathToFileURL(placementBundle).href);
@@ -286,6 +286,45 @@ try {
     assert.equal(actual.error, undefined);
     assert.deepEqual(normalized(actual.nodes), normalized(expected.nodes));
   });
+  for (const method of ['chains', 'layers']) await test(method + ' reserves room only to the right of a marked card', async () => {
+    const nodes = [node('a'), node('b', 0, 0, 700, 320, { response: '## First\n\nDetails\n\n## Second' }), node('c')];
+    const edges = [edge('a', 'b'), edge('b', 'c')];
+    const opts = { method, direction: 'horizontal' };
+    const gap = (list, left, right) => get(list, right).position.x - get(list, left).position.x - get(list, left).width;
+    const result = await plan(nodes, edges, opts);
+    assert.equal(gap(result.nodes, 'a', 'b'), 80);
+    assert.equal(gap(result.nodes, 'b', 'c'), 104);
+    assert.equal(get(result.nodes, 'b').width, 700);
+    assert.equal(get(result.nodes, 'b').position.y, get(result.nodes, 'c').position.y);
+    const again = await plan(result.nodes, edges, opts);
+    assert.deepEqual(again.nodes, result.nodes);
+    const plain = nodes.map(n => n.id === 'b' ? node('b', 0, 0, 700, 320) : n);
+    assert.notEqual(canvasLayoutInputKey(plain, edges), canvasLayoutInputKey(nodes, edges));
+    const edited = nodes.map(n => n.id === 'b' ? node('b', 0, 0, 700, 320, { response: '## Changed' }) : n);
+    assert.equal(canvasLayoutInputKey(edited, edges), canvasLayoutInputKey(nodes, edges));
+    for (const data of [{ rulerOptions: { hidden: true } }, { rulerOptions: { noHeadings: true } },
+      { stepKind: 'todo' }, { stepKind: 'python' }]) {
+      const unmarked = nodes.map(n => n.id === 'b' ? { ...n, data: { ...n.data, ...data } } : n);
+      const standard = await plan(unmarked, edges, opts);
+      assert.equal(gap(standard.nodes, 'b', 'c'), 80, 'No space for hidden or unavailable ticks');
+    }
+    const note = nodes.map(n => n.id === 'b'
+      ? node('b', 0, 0, 700, 320, { stepKind: 'markdown', question: '## Material' }) : n);
+    assert.equal(gap((await plan(note, edges, opts)).nodes, 'b', 'c'), 104);
+    const vertical = await plan(nodes, edges, { method });
+    assert.equal(get(vertical.nodes, 'c').position.y - get(vertical.nodes, 'b').position.y, 400);
+    const roomy = await plan(nodes, edges, { ...opts, density: 'relaxed' });
+    assert.equal(gap(roomy.nodes, 'b', 'c'), 128);
+    const tight = await plan(nodes, edges, { ...opts, density: 'compact' });
+    assert.equal(gap(tight.nodes, 'b', 'c'), 72);
+    const restricted = [node('frame', 0, 0, 544, 600, { stepKind: 'frame' }),
+      node('a', 120, 120, 200, 120, { response: '## Chapter' }), node('b', 120, 300)];
+    const bounded = await plan(restricted, [edge('a', 'b')], opts, ['a', 'b']);
+    assert.equal(bounded.error, undefined);
+    assert.equal(get(bounded.nodes, 'frame'), restricted[0]);
+    assert.equal(gap(bounded.nodes, 'a', 'b'), 80, 'Keep an otherwise feasible selection in its fixed frame');
+  });
+
   await test('density changes spacing without changing context or lane ownership', async () => {
     const nodes = [node('a'), node('b')], edges = [edge('a', 'b')];
     const positions = [];

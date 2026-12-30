@@ -10,6 +10,8 @@ Drag, paste, or use the attachment control to add a supported file, image, text,
 
 You can also paste text onto the canvas to create a Markdown node. Dropping a `.md` file creates a file node that keeps the original attachment. Notes from older canvases open automatically as Markdown nodes.
 
+While editing a Markdown node, double-click its bottom edge or choose **Fit** in Selection Properties to show the entire draft. The node grows and shrinks as you edit. Double-click the bottom edge again to restore its previous height. Resizing leaves the draft unsaved. After you click **Save**, the canvas and reader preserve line breaks and blank lines between paragraphs.
+
 A material node shows its source name, type, and connection state. Unwired material remains on the canvas only; it becomes model context when a wire or attachment relationship brings it into a question.
 
 ## Use the document header
@@ -82,6 +84,8 @@ Statistics and side chats share a resizable panel to the left of the node. Click
 
 The **Heatmap** controls stay below the reading tools. Drag the slider to change opacity or select the color scale to change the palette. At **0%**, the heatmap disappears from the PDF and the overview, and heatmap processing stops. Use the button beside the slider to show or hide the **document overview** independently. You can still preview and jump to passages at 0%.
 
+The overview on the right shows nearby pages. Shading marks the visible passage. Hover to preview a passage, click outside the shading to jump, or drag the shaded area to move through the text. Press Esc during a drag to return to your starting point. For longer jumps, use the PDF scrollbar or enter a page number. The text lens continues from the text in view.
+
 - **Select text** and pause while holding the mouse button down to record time at the selection endpoint. Releasing the button stops the timer. Hovering alone adds no time.
 - **Focus frame** records time on text inside the frame. Click inside to move it with the pointer, then click again to pin it.
 - **Text lens** magnifies the current character. Press ← or → to step, or hold a key to keep moving. Use the sliders icon next to Text lens to change the hold speed and magnification or step with the arrows in the popover. The popover stays as wide as the reading card when you resize the panel or zoom the canvas. Esc closes the popover and leaves the reading card open. The card shows movement and pauses separately.
@@ -96,7 +100,17 @@ Older versions kept only the last time you selected each passage, so the heatmap
 
 ## Manage the overview ruler
 
-Choose **Overview ruler** from the document node’s header menu. For a single file you can also use the reader header. The first visit reads saved headings locally. Use **Extract headings** to read them again. For help from a model, select **Identify with AI** and add any instructions. The app sends text to your configured model in batches when you select **Preview chapters**.
+Choose **Overview ruler** from the document node’s header menu. For a single file you can also use the reader header. The first visit and **Extract headings** read saved headings locally without an AI connection.
+
+In the window with the chapter tree and Sankey diagram, select **Identify with AI**. Enter instructions or leave the box empty. The scope at the bottom left defaults to **Full document**. To work on a single chapter, first select it in the tree, then open **Full document** and choose the chapter title.
+
+Choose a connection and model next to **Preview chapters**. Enter adds a new line. Clicking **Preview chapters** sends the selected text in batches and remembers the model on this device separately for full documents and individual chapters. Closing the window or pressing Esc leaves the preference unchanged and sends no text.
+
+**Automatic** shows the first choice and may retry a failed API request on another connection. Selecting a specific model keeps every batch on that connection and stops on failure. The preview lists the models that responded. Add a connection under **Settings → Model sources → API connections** or sign in under **Subscriptions**. These choices are independent of the default answer model and the vision model for scanned pages.
+
+Open **Chapter chat** at the top right to discuss the outline or ruler labels. The chat opens in a separate card on the left. The chapter tree and source stay on the right. Select Send or press Enter to share headings, a text sample and recent messages for the selected scope with the chosen model. Shift + Enter inserts a line break. Ask for alternatives that preserve letters from the book or fill in missing labels. Select a proposal, review or edit individual labels, then choose **Add to draft** and **Apply structure**.
+
+Numbered ruler styles show Latin letters and digits only. Labels keep their case and leading zeros. Two consecutive sections can both use `01` and still link to different passages. The tree and tooltips keep the titles. Chat is saved locally for each material. Confirm **Clear chat** to remove the current input and messages while keeping the chapter draft and applied labels.
 
 For DOCX files, the chapter view uses the reader’s read-only preview of the saved pages. You can turn pages and hover over thumbnails while the app matches the text to the pages. Select a chapter to jump there when matching finishes, or scroll to cancel the jump. Once chapter page numbers appear, you can adjust chapter ranges on the page. If the pages are unavailable or the text cannot be located reliably, you can read by paragraph. Select **Retry** to reload the preview without losing your chapter draft.
 

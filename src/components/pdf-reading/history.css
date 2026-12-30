@@ -1,6 +1,8 @@
 [data-reading-paper][data-reading-overview] > .pdf-page-viewport {
-  width: calc(100% - var(--heat-rail, 0px));
-  margin-right: var(--heat-rail, 0px);
+  /* Reserve the rail in native page units using the settled reading scale. */
+  --paper-rail: calc(var(--heat-rail, 0px) * var(--canvas-conversation-scale, 1));
+  width: calc(100% - var(--paper-rail));
+  margin-right: var(--paper-rail);
   margin-left: 0;
 }
 [data-reader-body] [data-reading-paper][data-reading-overview] :is(.pdf-page-viewport, .pdf-navigation) {
@@ -29,7 +31,8 @@
   background: transparent;
   z-index: 6;
 }
-.hist-map :is(.st-map, .st-map *) {
+/* Let the ink and crosshair stay pointer-transparent when a preview closes. */
+.hist-map .st-map {
   pointer-events: auto;
 }
 .hist-map .st-peek {

@@ -4,7 +4,7 @@ import { DEFAULT_NODE_WIDTH, NODE_CSS_WIDTH } from './constants';
 import { estimateNodeHeight } from './layout';
 import { isFrameNode, resolveCarriedNodeIds } from './frames';
 import { FRAME_MIN_WIDTH, FRAME_MIN_HEIGHT } from './frame-sizing';
-import { contentHeightKey, conversationMinHeight, getNodeContentHeightLimit, intendedContentHeight, pixelDimension, recordedNodeWidth } from './node-content-height';
+import { contentHeightKey, conversationMinHeight, getNodeContentHeightLimit, goldenRatio, intendedContentHeight, pixelDimension, recordedNodeWidth } from './node-content-height';
 import { resizeEdgeAxes, type ResizeEdge } from './resize-controls';
 import { topicHeight, topicInsets, topicMinWidth, topicPadding } from './mind-map-geometry';
 import { useTopicBodyEdit } from './mind-map-editing';
@@ -20,7 +20,6 @@ interface GeometryFields {
   fitContentHeight?: true;
 }
 
-const goldenRatio = (1 + Math.sqrt(5)) / 2;
 // Placing two portrait golden rectangles side by side doubles their width.
 export const nodeAspectRatios = { goldenRatio, pairedGoldenRatio: 2 / goldenRatio };
 type RatioPreset = keyof typeof nodeAspectRatios;

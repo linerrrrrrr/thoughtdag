@@ -1,5 +1,5 @@
 import type { ThoughtNode, ThoughtEdge } from '../../types';
-import { makeNode, type ImportableConversation } from '../import-chat';
+import { makeBaseNode, makeNode, type ImportableConversation } from '../import-chat';
 import { autoLayout } from '../layout';
 import { generateId, countTokens } from '../../utils';
 import { toolScope, toolPaths, renderCall,
@@ -310,7 +310,7 @@ export function indexClaudeSessionTurns(text: string, sessionId: string) {
 
 function markdownNode(text: string): ThoughtNode {
   // every canvas node is React Flow type 'thought'; stepKind dispatches
-  const n = makeNode(text, '');
+  const n = makeBaseNode(text, '');
   n.data.stepKind = 'markdown';
   return n;
 }

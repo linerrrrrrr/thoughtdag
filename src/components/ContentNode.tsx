@@ -141,6 +141,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   const readingInPanel = useUiStore(state => kind === 'markdown' && state.readerNodeId === id);
   const markdownSurfaceRef = useRef<HTMLDivElement>(null);
   const editRef = useRef<HTMLDivElement>(null);
+  const resizeControls = useRef<HTMLDivElement>(null);
   const [openExtract, setOpenExtract] = useState<string | null>(null); // attId whose extraction panel is open
   const [commentingDocumentId, setCommentingDocumentId] = useState<string | null>(null);
   const [activeNativeDocumentId, setActiveNativeDocumentId] = useState<string | null>(null);
@@ -160,8 +161,11 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
     markdownDraft.clear();
     setEditing(false);
   };
-  const edit = useInlineEditDismiss({ active: editing, ref: editRef, onOutside: () => setEditing(false), onCancel: cancel,
-    restoreFocusRef: markdownSurfaceRef, ignoreOutside: event => isGeometryControl(event.target), ignoreFocusOutside: isGeometryControl });
+  const isMarkdownGeometryControl = (target: EventTarget | null) => isGeometryControl(target)
+    || (isSelected && target instanceof Element && !!target.closest('[data-node-format-fit-content]'));
+  const edit = useInlineEditDismiss({ active: editing, ref: editRef, actionsRef: resizeControls,
+    onOutside: () => setEditing(false), onCancel: cancel, restoreFocusRef: markdownSurfaceRef,
+    ignoreOutside: event => isMarkdownGeometryControl(event.target), ignoreFocusOutside: isMarkdownGeometryControl });
   const attachments = data.attachments || [];
   const canRead = kind !== 'file' || attachments.length > 0;
   const onlyFile = kind === 'file' && attachments.length === 1 ? attachments[0] : undefined;
@@ -229,8 +233,11 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       width => measureMaterialContentHeight(nodeRef.current, shortHeight, width));
   }, [id, canMeasure, shortHeight]);
   const fitContentHeight = data.fitContentHeight === true && configuredHeight == null;
-  const viewHeight = useStableNodeViewHeight(nodeRef, !overview && configuredHeight == null,
-    [id, data.question, data.stepKind, data.attachments, overview, fitContentHeight, agentRules], customWidth,
+  // Preserve the reading height on entry, but never freeze a fitted draft
+  // on a keystroke. A new fit request also supersedes the old reading snapshot.
+  const fittingDraft = editing && fitContentHeight && hasMarkdownChanges;
+  const viewHeight = useStableNodeViewHeight(nodeRef, !overview && configuredHeight == null && !fittingDraft,
+    [id, data.question, data.stepKind, data.attachments, overview, fitContentHeight, data.heightBeforeFit, agentRules], customWidth,
     editingMaterial, fitContentHeight);
   const resized = configuredHeight != null || viewHeight.height != null;
   const availableHeight = configuredHeight ?? (editingMaterial ? viewHeight.height : undefined) ?? Infinity;
@@ -330,7 +337,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   >
     <PanelLeftOpen size={isViewerMode ? 13 : 16} strokeWidth={1.75} aria-hidden />{!isViewerMode && t('reader.open')}
   </button>;
-  const sideChat = !isViewerMode && !data.archived;
+  const sideChat = !zoomedOut && !isViewerMode && !data.archived;
   const reading = sideChat && !agentRules && singleDocument?.type === 'application/pdf' && !singleDocument.documentFrozen;
   const documentReader = !isViewerMode && (singleNativeDocument || singleDocument?.type === 'application/pdf');
   const deleteNode = () => void confirmNodeDeletion({ nodeIds: [id] });
@@ -416,7 +423,9 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       className={`content-card material-${kind} w-full h-full min-w-0 flex flex-col rounded-node border animate-fade-in transition-colors duration-200 ${isSelected ? 'node-selected' : ''}`}
       data-material-short={shortCard || undefined}
       data-material-tight={availableHeight <= 160 || undefined}
+      data-fit-content-height={fitContentHeight || undefined}
       data-cursor="inherit" data-type-surface="canvas-geometry" data-node-detail-level="full" data-node-detail-locked={data.detailLevel || undefined}
+      data-side-chat-available={sideChat || undefined}
       onPointerDownCapture={viewHeight.capture}
       onKeyDownCapture={event => { if (event.key === 'Enter' || event.key === ' ') viewHeight.capture(); }}
       onClickCapture={viewHeight.capture}
@@ -517,7 +526,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
               <div className="material-preview nowheel" data-content-body>
                 <div data-cursor="text" data-reading-text className="markdown-body text-body text-ink nopan">
                   {data.question
-                    ? <HighlightedMarkdown content={data.question} highlights={(data.highlights ?? []).filter(mark => !mark.attachmentId)} />
+                    ? <HighlightedMarkdown content={data.question} preserveLineBreaks highlights={(data.highlights ?? []).filter(mark => !mark.attachmentId)} />
                     : <span className="text-ink-faint italic text-body">{t(agentRules ? 'agent.rulesPlaceholder' : 'content.markdownPlaceholder')}</span>}
                 </div>
               </div>
@@ -657,7 +666,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       </div>
 
       </div>
-      {!isViewerMode && <NodeResizeControls id={id} selected={isSelected} />}
+      {!isViewerMode && <NodeResizeControls id={id} selected={isSelected} editorBoundary={editing ? resizeControls : undefined} />}
 
       <OverviewRuler id={id} data={data} textSurface={kind === 'markdown' ? 'markdown' : undefined} />
       <NodeConnectionHandles id={id} muted />

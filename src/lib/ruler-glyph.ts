@@ -43,16 +43,32 @@ export function rulerRail(design: RulerDesign, digits = 2) {
 
 /** Number visible chapters in document order, before packing shared PDF
  * ports. Picking a different member of a stack must not renumber its peers. */
-const indices = new WeakMap<OverviewRulerMark[], Map<string, string>>();
-export function chapterNumbers(marks: OverviewRulerMark[]) {
+const indices = new WeakMap<OverviewRulerMark[], { numbers: Map<string, string>; digits: number; marks: OverviewRulerMark[] }>();
+export function chapterLabels(marks: OverviewRulerMark[]) {
   const cached = indices.get(marks);
   if (cached) return cached;
-  const result = new Map<string, string>();
-  for (const mark of marks) if (mark.chapter?.kind === 'chapter') {
-    result.set(mark.id, String(result.size + 1).padStart(2, '0'));
+  const numbers = new Map<string, string>();
+  let digits = 2, ordinal = 0, painted = marks;
+  for (const [i, mark] of marks.entries()) {
+    const { chapter } = mark;
+    if (!chapter) continue;
+    if (chapter.kind === 'chapter') ordinal++;
+    else if (chapter.label) {
+      // Use a number slot without changing hierarchy or subsequent chapter numbers.
+      if (painted === marks) painted = marks.slice();
+      painted[i] = { ...mark, chapter: { ...chapter, kind: 'chapter' } };
+    } else continue;
+    const label = chapter.label ?? String(ordinal).padStart(2, '0');
+    numbers.set(mark.id, label);
+    digits = Math.max(digits, label.length);
   }
+  const result = { numbers, digits, marks: painted };
   indices.set(marks, result);
   return result;
+}
+
+export function chapterNumbers(marks: OverviewRulerMark[]) {
+  return chapterLabels(marks).numbers;
 }
 
 /** The painted tick and the source anchor share an endpoint, also when a

@@ -526,21 +526,60 @@ try {
   await setInitialCamera(page, camera);
   await clickNodeAction(owner, '[data-new-chat]');
   await page.waitForFunction(() => document.querySelectorAll('[data-open-side]').length === 3);
+  assert.ok(await dock.locator('textarea').evaluate(el => el === document.activeElement), 'A new chat takes focus');
   assert.equal(await dock.locator('[data-chat-locate]').count(), 0);
   await dock.locator('[data-side-options]').click();
   assert.equal(await dock.locator('[data-discussion-locate]').count(), 0, 'Plain chats have no passage to locate');
   await dock.locator('[data-side-options]').click();
   await dock.locator('textarea').fill('直接提问');
-  for (const level of ['summary', 'compact', 'full']) {
-    await page.evaluate(detailLevel => {
-      const s = window.__store.getState();
-      s.setNodes(s.nodes.map(n => n.id === 'walk' ? { ...n, data: { ...n.data, detailLevel } } : n));
-    }, level);
+  const lockOwner = level => page.evaluate(detailLevel => {
+    const s = window.__store.getState();
+    s.setNodes(s.nodes.map(n => n.id === 'walk' ? { ...n, data: { ...n.data, detailLevel } } : n));
+  }, level);
+  const chapter = owner.locator('[data-overview-ruler-mark][data-ruler-kind="chapter"]').first();
+  const chapterId = await chapter.getAttribute('data-overview-ruler-mark');
+  const checkSide = async level => {
     await owner.locator('[data-node-detail-level="' + level + '"]').waitFor();
     await dock.waitFor({ state: level === 'full' ? 'visible' : 'detached' });
+    await rail.waitFor({ state: level === 'full' ? 'visible' : 'detached' });
+    assert.equal(await owner.locator('[data-flow-actions]').count(), level === 'full' ? 1 : 0);
+    assert.equal(await owner.locator('[data-side-chat-available]').count(), level === 'full' ? 1 : 0);
+    await chapter.waitFor();
+    assert.equal(await chapter.getAttribute('data-overview-ruler-mark'), chapterId);
+    if (level === 'full') assert.equal(await dock.locator('textarea').inputValue(), '直接提问');
+    assert.equal(calls.length, 1, 'Changing detail must never send the draft');
+  };
+  for (const level of ['summary', 'compact', 'full']) {
+    await lockOwner(level);
+    await checkSide(level);
   }
-  assert.equal(await dock.locator('textarea').inputValue(), '直接提问');
-  assert.equal(calls.length, 1);
+  const globalDetail = level => page.evaluate(value => window.__ui.getState().setCanvasDetail(value), level);
+  await globalDetail('summary');
+  await checkSide('full');
+  await lockOwner(undefined);
+  await checkSide('summary');
+  await globalDetail('auto');
+  for (const [zoom, level] of [[.22, 'compact'], [.6, 'summary'], [1, 'full']]) {
+    await setInitialCamera(page, { ...camera, zoom });
+    await checkSide(level);
+  }
+  await lockOwner('full');
+  await owner.locator('[data-edit-response]').click();
+  const editor = owner.locator('[data-canvas-response-editor]');
+  await editor.fill('未提交的正文改动');
+  await lockOwner('compact');
+  await dock.waitFor({ state: 'detached' });
+  await rail.waitFor({ state: 'detached' });
+  assert.equal(await editor.inputValue(), '未提交的正文改动');
+  assert.equal(await owner.locator('[data-flow-actions], [data-side-chat-available]').count(), 0);
+  await lockOwner('full');
+  await dock.waitFor();
+  assert.ok(await editor.evaluate(el => el === document.activeElement), 'Restoring a dock keeps the response editor active');
+  assert.equal(await editor.inputValue(), '未提交的正文改动');
+  await editor.press('Escape');
+  await editor.waitFor({ state: 'detached' });
+  await checkSide('full');
+  console.log('PASS only full detail shows side chat, keeping the draft and chapter tick across locks, global settings and zoom');
   console.log('PASS detach, return, fresh page hydration, saved width and no duplicate sends');
   await rail.locator('[data-flow-fold]').click();
   await page.evaluate(agent => {
@@ -726,6 +765,21 @@ try {
   await docDock.locator('[data-side-answer]').getByText(reply).waitFor();
   await documentNode.locator('[data-flow-fold]').click();
   console.log('PASS document selection, sending, locating, file-specific reuse and plain side chat');
+
+  const editingNote = await installSource('markdown', { question: '' });
+  const noteEditor = editingNote.locator('[data-markdown-editor] textarea');
+  await noteEditor.fill('待补测的路面温度');
+  for (const level of ['summary', 'compact', 'full']) {
+    await page.evaluate(detailLevel => {
+      const s = window.__store.getState();
+      s.setNodes(s.nodes.map(n => ({ ...n, data: { ...n.data, detailLevel } })));
+    }, level);
+    await editingNote.locator('[data-side-chat-available]').waitFor({ state: level === 'full' ? 'attached' : 'detached' });
+    assert.equal(await noteEditor.inputValue(), '待补测的路面温度');
+    assert.equal(await editingNote.locator('[data-flow-resume]').count(), level === 'full' ? 1 : 0);
+  }
+  await noteEditor.press('Escape');
+  console.log('PASS protected conversation and note editors retain unsaved text without exposing side chat');
 
   for (const kind of ['markdown', 'link']) {
     const card = await installSource(kind, { question: kind === 'markdown' ? '**' + passage + '**' : passage });

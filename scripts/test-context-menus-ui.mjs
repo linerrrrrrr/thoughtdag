@@ -136,4 +136,26 @@ await withInteractionApp(async (page, settle) => {
     await nodeMenu.waitFor({ state: 'hidden' });
     console.log('PASS four corners, reflow, nested Escape and focus', scenario);
   }
+
+  // Keyboard context-menu events can change owners without an intervening pointer dismissal.
+  await page.setViewportSize({ width: 1650, height: 1020 });
+  await page.evaluate(() => {
+    const s = window.__store.getState();
+    s.setNodes(s.nodes.map(n => ({ ...n, data: n.id === 'b'
+      ? { ...n.data, stepKind: 'markdown', detailLevel: 'full' }
+      : { ...n.data, detailLevel: 'summary' } })));
+    return window.__rf.setViewport({ x: 40, y: 40, zoom: .85 }, { duration: 0 });
+  });
+  const note = page.locator('.react-flow__node[data-id="b"]');
+  await note.locator('[data-side-chat-available]').waitFor();
+  await node.locator('[data-node-detail-level="summary"]').waitFor();
+  const newChat = nodeMenu.locator('[data-new-chat]');
+  await context(note, { clientX: 960, clientY: 330 });
+  await newChat.waitFor();
+  await context(node, { clientX: 205, clientY: 330 });
+  await nodeMenu.locator('[data-node-detail-controls="a"]').waitFor();
+  assert.equal(await newChat.count(), 0, 'A summary must not inherit the previous node’s chat action');
+  await enter('Escape');
+  await nodeMenu.waitFor({ state: 'hidden' });
+  console.log('PASS switching from a full note to a summary clears the chat action in the open menu');
 });

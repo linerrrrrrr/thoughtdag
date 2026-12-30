@@ -1520,7 +1520,7 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
   const foldedTopics = useMemo(() => !isViewerMode && edges.some(e => e.data?.mindMap)
     ? foldedMindMapIds(nodes, edges) : new Set<string>(), [nodes, edges]);
   const decoratedNodes = useMemo((): typeof nodes => {
-    const layers = nodeLayerIndices(renderNodes);
+    const layers = nodeLayerIndices(renderNodes, { prioritizeSelection: !isViewerMode, selectedNodeId });
     let out = renderNodes.map(node => ({ ...node, zIndex: layers.get(node.id),
       ...(node.data.stepKind === 'frame' ? { style: { ...node.style, pointerEvents: 'none' as const } } : {}) }));
     if (foldedTopics.size || foldedRuler.nodes.size) out = out.map(n =>
@@ -1569,7 +1569,7 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
     // Per-node flags override React Flow's global setting. The rendered graph
     // must honor temporary locks even for an imported explicit draggable=true.
     return canvasNodesDraggable ? out : out.map(node => ({ ...node, draggable: false }));
-  }, [renderNodes, edges, foldedTopics, foldedRuler, annotationsHidden, searchHitIds, focusSets, editingEdge, canvasNodesDraggable, inspectedTarget, inspectedSource, marqueeFrameIds]);
+  }, [renderNodes, edges, foldedTopics, foldedRuler, annotationsHidden, searchHitIds, focusSets, editingEdge, canvasNodesDraggable, inspectedTarget, inspectedSource, marqueeFrameIds, selectedNodeId]);
 
   const displayNodes = useMemo(() => groupOffset || layoutPreview || resizeFrames
     ? decoratedNodes : renderResizeNodes(decoratedNodes, sizePreview),

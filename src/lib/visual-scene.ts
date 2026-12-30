@@ -1,5 +1,5 @@
 import type { ThoughtNode, ThoughtData, ThoughtEdge } from '../types';
-import { makeNode } from './import-chat';
+import { makeBaseNode } from './import-chat';
 import { blankOfficeBlob, officeFormat, officeMime } from './office-formats';
 import { decodeBytes, internAttachment, internNodes } from './attachment-vault';
 import { mapPromptResources } from './prompt-queue/canvas-data';
@@ -66,7 +66,7 @@ export async function retainedOfficePreviews(nodes: ThoughtNode[], previews?: Re
 export async function makeWetlands(files: {pdf:string}) {
   const nodes: ThoughtNode[] = [], edges: ThoughtEdge[] = [];
   function card(id:string, x:number, y:number, width:number, height:number | undefined, displayName:string, question:string, data:Partial<ThoughtData>, response = '') {
-    const node = makeNode(question, response);
+    const node = makeBaseNode(question, response);
     nodes.push({ ...node, id, position: { x, y }, width, height, data: {
       ...node.data, displayName, detailLevel: 'full', isCollapsed: false,
       responses: response ? [response] : [], summaries: [response || question], ...data,

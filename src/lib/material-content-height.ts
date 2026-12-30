@@ -3,6 +3,12 @@ export function pdfPageWidth(column: number) {
   return Math.max(160, Math.min(900, column - 32));
 }
 
+/** Use the full sheet stack for vertical distances. Rounding the viewport
+ * height to CSS pixels magnifies errors on distant pages at fractional zoom. */
+export function pdfStackScale(stack: HTMLElement | null) {
+  return stack?.offsetHeight ? stack.getBoundingClientRect().height / stack.offsetHeight : 0;
+}
+
 /** Fit the authored page, excluding the iframe's own previous height. A
  * speculative width must leave the live page's zoom and selection intact. */
 export function fitHtmlPage(frame: HTMLIFrameElement, preview = false) {

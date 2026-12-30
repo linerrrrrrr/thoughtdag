@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { pdfStackScale } from '../../lib/material-content-height';
 import type { Run } from '../../lib/structure/allocation';
-import { ReadingSurface, type SourceLine, type PageBox } from '../../lib/structure/surface';
+import { ReadingSurface, rowAt, type SourceLine, type PageBox } from '../../lib/structure/surface';
 import Overview from '../structure/DocumentOverview';
 import '../structure/ReadingPane.css';
 import type { ReviewView } from './review';
@@ -14,7 +15,8 @@ interface Layout {
   width: number;
   height: number;
   room: number;
-  shell: HTMLElement;
+  extent: number;
+  unitsPerScrollPixel: number;
   font: string;
 }
 const bounds = (el: Element) => el.getBoundingClientRect();
@@ -60,27 +62,33 @@ async function sourceRows(pdf: PDFDocumentProxy, p: number, signal: AbortSignal)
   cache.set(p, rows);
   return rows;
 }
-const basePage = (v: ReviewView, i: number) =>
-  v.view.querySelector('.pdf-document-pages')?.children[i]?.querySelector('[data-pdf-page]');
 function measure(v: ReviewView, rail: number): Layout | undefined {
   const shell = v.el.querySelector<HTMLElement>('.pdf-document-controls'),
-    container = v.view.querySelector('.pdf-document-pages');
-  if (!shell?.offsetWidth || !container?.children.length) return;
-  const factor = bounds(shell).width / shell.offsetWidth;
+    container = v.view.querySelector<HTMLElement>('.pdf-document-pages');
+  if (!shell || !container) return;
+  // Sheets use native document coordinates. The overview lives in the toolbar,
+  // whose CSS zoom can differ from the paper's, even on the initial canvas fit.
+  const unitsPerScrollPixel = (v.sc.currentCSSZoom || 1) / (shell.currentCSSZoom || 1);
+  const paperScale = pdfStackScale(container);
+  const factor = paperScale / unitsPerScrollPixel;
   const pages: PageBox[] = [];
-  const first = basePage(v, 0);
+  const first = container.firstElementChild?.querySelector('[data-pdf-page]');
   if (!first || factor <= 0) return;
-  const top = bounds(first).top;
+  // Include the paper padding but exclude the sticky controls.
+  const edge = bounds(shell).bottom;
+  const top = edge - v.sc.scrollTop * paperScale;
   for (const wrap of container.children) {
     const page = wrap.querySelector('[data-pdf-page]') || wrap;
     const box = bounds(page);
     pages.push({ number: pages.length + 1, top: (box.top - top) / factor, bottom: (box.bottom - top) / factor });
   }
   const width = bounds(first).width / factor;
-  const height = (bounds(v.sc).bottom - bounds(shell).bottom) / factor;
+  const inset = (edge - bounds(v.sc).top) / factor;
+  const height = v.sc.clientHeight * unitsPerScrollPixel - inset;
   const room = shell.clientWidth - rail;
   if (!(width > 0 && height > 0 && room > 0)) return;
-  return { pages, width, height, room, shell, font: getComputedStyle(shell).font };
+  const extent = v.sc.scrollHeight * unitsPerScrollPixel - inset;
+  return { pages, width, height, room, extent, unitsPerScrollPixel, font: getComputedStyle(shell).font };
 }
 type Overlay = { model: HeatModel; config: Palette };
 function build(layout: Layout, rows: Map<number, SourceRow[]>, overlay: Overlay | null, name: string) {
@@ -135,7 +143,7 @@ function build(layout: Layout, rows: Map<number, SourceRow[]>, overlay: Overlay 
       append(end, 0);
     }
   }
-  const view = new ReadingSurface(lines, pages, width, pages.at(-1)!.bottom, layout.font);
+  const view = new ReadingSurface(lines, pages, width, layout.extent, layout.font);
   return { view, scene: { bands, colors, tree: { nodes } } };
 }
 export function HeatMap({
@@ -152,21 +160,11 @@ export function HeatMap({
   config: Palette;
 }) {
   const [layout, size] = useState<Layout>();
-  const [scroll, move] = useState(0);
+  const [scrollTop, move] = useState(0);
   const [rows, update] = useState(new Map<number, SourceRow[]>());
   useLayoutEffect(() => {
-    let raf = 0,
-      resize = 0;
-    const read = () => {
-      raf = 0;
-      const head = basePage(v, 0),
-        shell = v.el.querySelector<HTMLElement>('.pdf-document-controls');
-      if (head && shell && bounds(shell).width > 0)
-        move(Math.max(0, ((bounds(shell).bottom - bounds(head).top) * shell.offsetWidth) / bounds(shell).width));
-    };
-    const listen = () => {
-      if (!raf) raf = requestAnimationFrame(read);
-    };
+    let resize = 0;
+    const read = () => move(v.sc.scrollTop);
     const update = () => {
       resize = 0;
       const data = measure(v, rail);
@@ -184,18 +182,18 @@ export function HeatMap({
       v.view.querySelector('.pdf-document-pages'),
     ])
       if (el) ro.observe(el);
-    v.sc.addEventListener('scroll', listen);
+    v.sc.addEventListener('scroll', read);
     update();
     return () => {
       ro.disconnect();
-      cancelAnimationFrame(raf);
       cancelAnimationFrame(resize);
-      v.sc.removeEventListener('scroll', listen);
+      v.sc.removeEventListener('scroll', read);
     };
   }, [v, rail]);
   const n = pdf.numPages;
   const visible = !!layout;
-  const middle = layout ? Math.min(n, Math.round((scroll / layout.pages.at(-1)!.bottom) * n) + 1) : 1;
+  const scroll = scrollTop * (layout?.unitsPerScrollPixel ?? 1);
+  const middle = layout ? rowAt(layout.pages, scroll + layout.height / 2) + 1 : 1;
   const center = n <= 12 ? 1 : Math.floor((middle - 1) / 4) * 4 + 1;
   useLayoutEffect(() => {
     if (!visible) return;
@@ -206,16 +204,25 @@ export function HeatMap({
     const desired = Array.from({ length: b - a + 1 }, (_, i) => i + a).sort(
       (a, b) => Math.abs(a - center) - Math.abs(b - center),
     );
+    // Keep overlapping pages visible while the next batch of text is loading.
     const next = new Map<number, SourceRow[]>();
+    const cache = pdfRows.get(pdf);
+    for (const p of desired) {
+      const saved = cache?.get(p);
+      if (saved) next.set(p, saved);
+    }
     async function pump() {
+      let loaded = 0;
       for (const p of desired) {
         if (signal.aborted) return;
+        if (next.has(p)) continue;
         try {
           next.set(p, await sourceRows(pdf, p, signal));
         } catch {
           continue;
         }
-        if (!signal.aborted && (next.size === 1 || next.size % 6 === 0)) update(new Map(next));
+        loaded++;
+        if (!signal.aborted && (next.size === 1 || loaded % 6 === 0)) update(new Map(next));
       }
       if (!signal.aborted) update(next);
     }
@@ -230,10 +237,8 @@ export function HeatMap({
   if (!data || !layout) return null;
   const { height, room } = layout;
   const go = (y: number) => {
-    const first = basePage(v, 0);
-    if (!first) return;
-    const shell = layout.shell;
-    v.sc.scrollBy(0, y + ((bounds(first).top - bounds(shell).bottom) * shell.offsetWidth) / bounds(shell).width);
+    v.sc.scrollTo({ top: y / layout.unitsPerScrollPixel, behavior: 'instant' });
+    move(v.sc.scrollTop);
   };
   return (
     <div
@@ -241,10 +246,6 @@ export function HeatMap({
       data-heat-map=""
       data-paper="true"
       style={{ height }}
-      onWheel={(e) => {
-        e.stopPropagation();
-        v.sc.scrollBy(0, e.deltaY);
-      }}
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
@@ -257,6 +258,7 @@ export function HeatMap({
         room={room}
         pdf={pdf}
         disabled={false}
+        scrollPort={v.sc}
         onScroll={go}
       />
     </div>

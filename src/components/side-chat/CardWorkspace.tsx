@@ -174,7 +174,7 @@ function CardStudio(props: EditorProps) {
   const status = saving ? t('cards.saving') : dirty ? t('cards.unsaved') : t('cards.saved');
   return <SideStudio kind="card" box={box} id={file.id} full={full} label={label} chat={<>
     <ChatHeading {...{ view, current, threads }} />
-    <SideChatBody key={current.id} thread={current} near={false} autoFocus={false} cardTitle={label}
+    <SideChatBody key={current.id} thread={current} near={false} cardTitle={label}
       onUse={id => void insertAnswer(current.id, id)} />
   </>}>
     <header className="card-heading card-file-heading">

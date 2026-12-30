@@ -49,6 +49,7 @@ function choose(index) {
   selected.set(variants, index);
   mark($('options'), $('options').children[index]);
   apply();
+  camera?.variant?.(variants[current].key);
   if (variants.some(variant => variant.ruler)) camera?.ruler(variants[current].ruler);
   const shadow = shadowValues();
   $('tune').hidden = !shadow;

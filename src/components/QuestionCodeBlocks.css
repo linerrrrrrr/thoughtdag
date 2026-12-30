@@ -1,0 +1,63 @@
+/* The zero-height sibling follows the field, including below attachments.
+   Keep the native caret, selection, wrapping and scrollbars above the fill. */
+.question-composer-viewport:has([data-question-code-blocks]),
+.node-question-composer > .question-composer-content:has(> [data-question-code-blocks]) {
+  margin-inline: calc(-1 * var(--spacing-related));
+  padding-inline: var(--spacing-related);
+}
+.question-composer-content:has(> [data-question-code-blocks]) { isolation: isolate; }
+.question-composer-input:has(+ [data-question-code-blocks]) {
+  position: relative;
+  z-index: 1;
+}
+[data-question-code-blocks] {
+  position: relative;
+  flex: none;
+  height: 0;
+  color: transparent;
+  pointer-events: none;
+  user-select: none;
+}
+[data-question-code-blocks] > div {
+  position: absolute;
+  height: 0;
+  bottom: 0;
+  left: calc(-1 * var(--spacing-related));
+  box-sizing: content-box;
+  padding-inline: var(--spacing-related);
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+[data-question-code-blocks] :is(pre, code) {
+  font: inherit;
+  white-space: inherit;
+}
+[data-question-code-blocks] pre {
+  position: relative;
+  margin: 0 calc(-1 * var(--spacing-related));
+  padding-inline: var(--spacing-related);
+  overflow: hidden;
+  background: var(--color-card);
+}
+/* The fence rows supply both the outer gap and the code inset, without
+   changing a single line box. Leave the whole row clear when editing it. */
+[data-question-code-blocks] pre::after {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  inset: .35lh 0;
+  border-radius: var(--radius-content);
+  border: 1px solid var(--color-line);
+  box-shadow: 0 0 0 1lh var(--conversation-composer-bg);
+}
+[data-question-code-blocks] pre:has([data-editing]:first-child)::after { top: 0; }
+[data-question-code-blocks] pre:has([data-editing]:last-child)::after { bottom: 0; }
+[data-question-code-blocks] [data-fence-line]:not([data-editing]) {
+  position: relative;
+  z-index: 2;
+  background: var(--color-card);
+}
+@media (forced-colors: active) {
+  [data-question-code-blocks] { display: none; }
+}

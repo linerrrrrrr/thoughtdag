@@ -13,6 +13,8 @@ const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
   export * from './src/lib/structure/ruler';
   export * from './src/lib/structure/conversation';
   export { recognitionChunks, parseProposal } from './src/lib/structure/recognize';
+  export { chapterLabels } from './src/lib/ruler-glyph';
+  export { chapterDiscussion, parseDiscussion, resolveTargets, targetOf } from './src/lib/structure/chapter-chat';
   export { rulerDisplay, overviewRulerMarks, rulerChapterExcerpt, overviewRulerTicks } from './src/lib/overview-ruler';
 ` }, bundle: true, platform: 'node', format: 'esm', loader: { '.css': 'text' }, write: false,
   plugins: [{ name: 'local-only', setup(b) {
@@ -21,6 +23,7 @@ const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
   } }] });
 const { structureRevision, structureProblem, paragraphs, boundaries, spans, mergeHeadings, relocate, previewCut, editChapter,
   cachedBitmap, pageBitmapKey, requestBitmap,
+  chapterLabels, chapterDiscussion, parseDiscussion, resolveTargets, targetOf, rulerLabel,
   conversationFile, readConversation, withConversationStructure, structureSource,
   project, textSurface, coveragePath, pointAt, positionAt, paperSurface, docxPaperLines, autoRange, boundary, planTree, frameBranch, ribbons, overviewRulerTicks,
   chapterTree, makeCut, removeChapter, assignPassage, suggestedParent, ownerAt,
@@ -309,6 +312,60 @@ for (const invalid of [response(found, found), response({ ...found, row: 9999 })
   assert.throws(() => parseProposal(invalid, rows));
 }
 console.log('PASS Unicode chunk boundaries, model address validation and review defaults');
+
+{
+  const codes = (input, targets = parts) => parseDiscussion(JSON.stringify(input), targets).plans[0].labels.map(r => r.label);
+  assert.deepEqual(codes(['a', 'C01', 'Ab4Z']), ['a', 'C01', 'Ab4Z']);
+  assert.deepEqual(codes({ 标签: ['A', '01', '01'] }), ['A', '01', '01']);
+  assert.deepEqual(codes({ sections: [{ title: parts[0].title, code: 'C', children: [{ id: '1', number: 12 }] }] }), ['C', '12']);
+  assert.deepEqual(codes({ labels: { 1: '01', 2: '01', 3: 'a' } }), ['01', '01', 'a']);
+  assert.deepEqual(codes({ labels: [['树荫', 'X'], [1, '02'], [3, '01']] }), ['X', '02', '01']);
+  assert.deepEqual(codes({ 'chapter-9': 'zz' }, [{ ...parts[0], id: 'chapter-9' }]), ['zz']);
+  const plans = parseDiscussion('两种方案\n```json\n' + JSON.stringify({ options: [
+    { name: '沿用字母', labels: ['C1', 'C2', 'C3'] }, { name: '同号', labels: ['01', '01', 'D'] },
+  ] }) + '\n```', parts);
+  assert.equal(plans.answer, '两种方案');
+  assert.deepEqual(plans.plans.map(p => p.labels.map(row => row.label)), [['C1', 'C2', 'C3'], ['01', '01', 'D']]);
+  const mixed = parseDiscussion('{"labels":[{"ref":2,"label":"01"},{"ref":2,"label":"02"},{"ref":4,"label":"Z"},{"ref":1,"label":"A-1"}]}', parts);
+  assert.deepEqual(mixed.plans[0].labels.map(row => [row.id, row.label]), [['1', '01']]);
+  assert.equal(mixed.plans[0].skipped, 3);
+  assert.equal(parseDiscussion('需要保留哪些字母？', parts).plans.length, 0);
+  assert.equal(parseDiscussion('{"reply":"OK","instructions":"按节"}', parts).instructions, '按节');
+  for (const value of ['第1节', 'A_1', 'C.2', '#01', 'A/B', '2 3', '', null, -1, 1.01, false, {}, ['A']]) {
+    assert.equal(rulerLabel(value), undefined);
+  }
+  const tree = chapterTree(index), child = tree.nodes.get('1');
+  const turn = { question: 'previous', answer: 'yes', revision, plans: [] };
+  const scoped = chapterDiscussion(tree, child, [turn, { ...turn, question: 'child only', scope: targetOf(child) }], 'label?');
+  assert.deepEqual(scoped.rows.map(row => row.id), ['1']);
+  const request = JSON.stringify(scoped.messages.slice(1));
+  assert.match(request, /树荫|温度差异/);
+  assert.match(request, /child only/);
+  assert.doesNotMatch(request, /河岸|测量。过桥|复测|previous/);
+  const resolve = resolveTargets(tree);
+  assert.equal(resolve({ ...parts[1], id: 'regenerated' }), child);
+  assert.equal(resolve({ ...parts[1], title: 'changed' }), undefined);
+  const [ai] = parseProposal(JSON.stringify([{ ...found, row: 2, title: '树荫', label: '01', confidence: 1 }]), rows);
+  assert.equal(mergeHeadings(index, [ai], true)[1].rulerLabel, '01');
+  assert.deepEqual(mergeHeadings(manual, [ai], true), manual.sections);
+  assert.equal(parseProposal(response({ ...found, label: '2.3' }), rows)[0].rulerLabel, undefined);
+  const labelled = { ...index, sections: parts.map((r, i) => ({ ...r, rulerLabel: ['cA1', '01', '01'][i] })) };
+  const saved = { ...data, attachments: [{ ...file, readingStructure: labelled }] };
+  const visible = rulerDisplay(saved).visible;
+  const { numbers, digits, marks: painted } = chapterLabels(visible);
+  assert.deepEqual([...numbers.values()], ['cA1', '01', '01']);
+  assert.equal(digits, 3);
+  assert.equal(painted[1].chapter.kind, 'chapter');
+  assert.equal(visible[1].chapter.kind, 'section');
+  assert.deepEqual(visible.map(m => m.id), marks.map(m => m.id));
+  assert.match(rulerChapterExcerpt(saved, visible[1].id), /树荫/);
+  assert.match(rulerChapterExcerpt(saved, visible[2].id), /复测/);
+  const renamed = editChapter(chapterTree(labelled), '1', '改标题', '0');
+  assert.equal(renamed.sections.find(row => row.id === '1').rulerLabel, '01');
+  const partial = { ...data, attachments: [{ ...file, readingStructure: withMiddle({ rulerLabel: 'a' }) }] };
+  assert.deepEqual([...chapterLabels(rulerDisplay(partial).visible).numbers.values()], ['01', 'a', '02']);
+  console.log('PASS flexible label replies, scoped history, repeated labels, unchanged addresses and independent numbering');
+}
 
 // Detached canvases share one pixel budget, even when the user opens several documents.
 {

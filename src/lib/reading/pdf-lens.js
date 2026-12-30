@@ -391,7 +391,7 @@ export function createCursor(
         }
       }
     }
-    if (saved && !v.reanchor) return saved;
+    if (saved && !v.reanchor && inView(v, find(v, saved))) return saved;
     const nearest = visibleUnit(v);
     return nearest ? point(nearest) : null;
   }
@@ -652,7 +652,7 @@ export function createCursor(
   function start(v, reference) {
     if (!legal(v)) return;
     suppressed = false;
-    restoring = { v, ref: reference || v.book.bookmark, until: performance.now() + 3800 };
+    restoring = { v, ref: reference, until: performance.now() + 3800 };
     layout(v);
   }
   function layout(v) {
@@ -680,7 +680,7 @@ export function createCursor(
       }
     }
     u ??= find(v, v.book.bookmark);
-    if (v.reanchor && !inView(v, u)) u = visibleUnit(v);
+    if (!inView(v, u)) u = visibleUnit(v);
     render(v, u);
   }
   function leave(v) {
@@ -688,13 +688,9 @@ export function createCursor(
     pause();
     v.onSelection(false);
     selection = null;
-    lastTap = null;
-    restoring = null;
-    suppressed = false;
-    clearTimeout(repairTimer);
     clearPatches();
   }
-  function arrive(v) {
+  function restoreBookmark(v) {
     if (v.wave) restoring = { v, ref: v.book.bookmark, until: performance.now() + 3600 };
   }
   function pointer(v, e, p) {
@@ -722,7 +718,6 @@ export function createCursor(
   function navigation(v) {
     pause();
     v.reanchor = true;
-    restoring = null;
     if (v.wave)
       repairTimer = setTimeout(() => {
         if (v === state.active && !run) layout(v);
@@ -733,7 +728,8 @@ export function createCursor(
     return { kind: 'wave-rest', meta: { spans: [[u.page, u.a, u.b]], pass: v.lastAdvance } };
   }
   function rest(v) {
-    return stay(v, find(v, v.book.bookmark));
+    const u = find(v, v.book.bookmark);
+    return inView(v, u) ? stay(v, u) : null;
   }
   function domPoint(u, right) {
     const entries = u.d.idx.spans,
@@ -876,6 +872,7 @@ export function createCursor(
   }
   function pause() {
     clearTimeout(repairTimer);
+    restoring = null;
     finish(false);
     lastTap = null;
     suppressed = false;
@@ -1041,8 +1038,10 @@ export function createCursor(
     const a = visible(v);
     if (!a) return;
     let u = find(v, v.book.bookmark);
-    const pendingOrigin = !u && !v.reanchor ? v.book.bookmark : null;
-    if (!pendingOrigin && (!u || (v.reanchor && !inView(v, u)))) u = visibleUnit(v, dir);
+    // The native scrollbar, page field and overview can all move the paper
+    // without a wheel event. Never fetch an offscreen bookmark on a normal step.
+    const pendingOrigin = !u && restoring?.v === v ? restoring.ref : null;
+    if (!pendingOrigin && !inView(v, u)) u = visibleUnit(v, dir);
     const entryPage = +(pageAt(v, a.top + a.height * 0.5)?.dataset.page || 1);
     restoring = null;
     v.selectionPass = null;
@@ -1146,7 +1145,7 @@ export function createCursor(
     mount,
     install,
     controls,
-    arrive,
+    restoreBookmark,
     leave,
     layout,
     pause,

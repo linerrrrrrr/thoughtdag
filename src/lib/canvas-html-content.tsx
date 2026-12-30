@@ -91,9 +91,11 @@ const readingSchema = {
 const readingRemarkPlugins = [remarkGfm, remarkMath, remarkRulerHeadings, remarkFileCitations];
 const questionRemarkPlugins = [...readingRemarkPlugins, remarkSourceListNumbers];
 
-function readingMarkdown(source: string, highlights: Highlight[] = [], base?: string, format: 'question' | 'default' = 'default', assets?: AnswerAssets | null) {
+type ReadingFormat = 'question' | 'markdown' | 'default';
+
+function readingMarkdown(source: string, highlights: Highlight[] = [], base?: string, format: ReadingFormat = 'default', assets?: AnswerAssets | null) {
   const plugins: PluggableList = [rehypeRaw, rehypeLocalFiles, [rehypeSanitize, readingSchema]];
-  if (format === 'question') plugins.push(rehypeQuestionLines);
+  if (format !== 'default') plugins.push(rehypeQuestionLines);
   plugins.push(rehypeHighlight, rehypeKatex);
   if (highlights.length) plugins.push([rehypeUserHighlights, highlights]);
   const text = foldToolCalls(normalizeMath(source), names =>
@@ -119,7 +121,7 @@ function readingMarkdown(source: string, highlights: Highlight[] = [], base?: st
     }}>{text}</ReactMarkdown>;
 }
 
-function markdown(source: string, highlights: Highlight[] = [], base?: string, format?: 'question' | 'default', assets?: AnswerAssets | null): string {
+function markdown(source: string, highlights: Highlight[] = [], base?: string, format?: ReadingFormat, assets?: AnswerAssets | null): string {
   return source.trim() ? renderToStaticMarkup(readingMarkdown(source, highlights, base, format, assets)) : '';
 }
 
@@ -332,7 +334,7 @@ export async function renderNodeReadingHtml({ id, data }: ThoughtNode, assets: R
       }
       break;
     case 'markdown':
-      if (data.question?.trim()) body = `<div data-reading-primary>${markdown(data.question, highlights)}</div>`;
+      if (data.question?.trim()) body = `<div data-reading-primary>${markdown(data.question, highlights, undefined, 'markdown')}</div>`;
       break;
     case 'link':
       if (data.linkUrl) body = `<p>${link(data.linkUrl, data.linkUrl)}</p>`;

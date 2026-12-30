@@ -1,6 +1,6 @@
 import type { Attachment, ThoughtData, ThoughtEdge, ThoughtNode } from '../../types';
 import type { OverviewRulerMark } from '../overview-ruler';
-import { currentStructure, lineAt, ordered, paragraphs, spans, structureProblem, type Structure } from './model';
+import { currentStructure, lineAt, ordered, paragraphs, rulerLabel, spans, structureProblem, type Structure } from './model';
 import { conversationFile, conversationOffsets } from './conversation';
 
 export interface SectionTarget {
@@ -57,7 +57,7 @@ export function structureMarks(file: Attachment) {
         ranges: row.ranges ?? (!file.id ? [{ start: row.start, end }] : undefined), before: lines[n - 1]?.text.slice(-48),
         after: lines[n + 1]?.text.slice(0, 48), y: page?.y },
       chapter: { kind: row.depth === (question ? questionDepth : answerDepth) ? 'chapter' : 'section', depth: row.depth,
-        ordinal: ordinals[row.depth]++, start: row.start - offset, end: end - offset },
+        label: rulerLabel(row.rulerLabel), ordinal: ordinals[row.depth]++, start: row.start - offset, end: end - offset },
     });
   }
   cache.set(index, { file: file.id, marks });

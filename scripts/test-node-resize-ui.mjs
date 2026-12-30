@@ -167,7 +167,7 @@ try {
   for (const zoom of [.04, .115, .16]) {
     await page.evaluate(zoom => window.__rf.setViewport({ x: 225, y: 650, zoom }, { duration: 0 }), zoom);
     await settle();
-    // The tick and contour can share a pixel. The inside of the band remains usable.
+    // The inside of the resize band remains usable even at minimum zoom.
     const box = await shell.boundingBox();
     const x = box.x + box.width - 3.5, y = box.y + box.height / 3;
     await page.mouse.move(x, y);

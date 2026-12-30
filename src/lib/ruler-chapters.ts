@@ -13,6 +13,7 @@ export function isMarkdownAttachment(att: Pick<Attachment, 'name' | 'type'>): bo
 
 export interface RulerChapter {
   kind: 'chapter' | 'section';
+  label?: string;
   depth: number;
   /** Index among named top-level headings of this depth in the same Markdown source. */
   ordinal: number;

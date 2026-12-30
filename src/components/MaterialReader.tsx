@@ -1471,7 +1471,8 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                       data-prompt-guidance-turn={s.guidanceId}>
                       {kind === 'response'
                         ? <AnswerMarkdown data={data} text={s.md} highlights={s.highlights} />
-                        : <Markdown highlights={s.highlights} preserveQuestionLayout={conversationTurn === 'question'}>{s.md}</Markdown>}
+                        : <Markdown highlights={s.highlights} preserveQuestionLayout={conversationTurn === 'question'}
+                            preserveLineBreaks={kind === 'markdown' && data.stepKind === 'markdown'}>{s.md}</Markdown>}
                     </div>
                   </div>
                 ))

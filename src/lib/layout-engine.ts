@@ -28,7 +28,8 @@ function translationPastFixedFrames(moving: LayoutShape[], fixed: LayoutShape[],
   const xIntervals: [number, number][] = [], yIntervals: [number, number][] = [];
   let blockedByCard = false, blockedByFrame = false;
   for (const item of moving) for (const obstacle of fixed) {
-    const left = obstacle.x - item.x - item.width - gap.x, right = obstacle.x + obstacle.width + gap.x - item.x;
+    const left = obstacle.x - item.x - item.width - gap.x - (item.rightOutset ?? 0);
+    const right = obstacle.x + obstacle.width + gap.x + (obstacle.rightOutset ?? 0) - item.x;
     const top = obstacle.y - item.y - item.height - gap.y, bottom = obstacle.y + obstacle.height + gap.y - item.y;
     const overlapsX = left < 0 && right > 0, overlapsY = top < 0 && bottom > 0;
     if (overlapsY) xIntervals.push([left, right]);
@@ -149,7 +150,12 @@ export async function solveLayout(problem: LayoutProblem): Promise<LayoutSolutio
     return { ...placement, x: placement.x + offset.x, y: placement.y + offset.y };
   });
   const projectAndFit = (input: LayoutShape[]) => {
-    const projected = projectLayout(input, links, options);
+    let projected = projectLayout(input, links, options);
+    // A fixed frame or context boundary can have room for the requested
+    // density but not its extra ruler clearance. Let the drawing adapt there.
+    if (!projected.shapes && input.some(s => s.fixed) && input.some(s => s.rightOutset)) {
+      projected = projectLayout(input.map(s => s.rightOutset ? { ...s, rightOutset: undefined } : s), links, options);
+    }
     return projected.shapes ? tightenLayoutFrames(projected.shapes, padding) : projected;
   };
   const gap = options.direction === 'horizontal' ? { x: options.gap, y: options.crossGap } : { x: options.crossGap, y: options.gap };
@@ -178,7 +184,8 @@ export async function solveLayout(problem: LayoutProblem): Promise<LayoutSolutio
     const translated = restoreOrigin(solution.shapes, origin);
     const blocked = translated.filter(shape => !shape.fixed).some(a => fixed.some(b => {
       const gapX = b.frame ? gap.x : 16, gapY = b.frame ? gap.y : 16;
-      return a.x < b.x + b.width + gapX && a.x + a.width + gapX > b.x && a.y < b.y + b.height + gapY && a.y + a.height + gapY > b.y;
+      return a.x < b.x + b.width + gapX + (b.rightOutset ?? 0) && a.x + a.width + gapX + (a.rightOutset ?? 0) > b.x
+        && a.y < b.y + b.height + gapY && a.y + a.height + gapY > b.y;
     }));
     if (!blocked) solution.shapes = translated;
   }

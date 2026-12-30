@@ -22,6 +22,8 @@ import { isContentKind } from './content';
 import { isFrameNode } from './frames';
 import { isStructuralEdge } from './graph';
 import { rulerDisplay } from './overview-ruler';
+import { getRulerAppearance } from './overview-ruler-style';
+import { rulerDesign } from './ruler-design';
 import { foldedBranches } from './structure/ruler';
 import readerStyles from './canvas-html-viewer.css?raw';
 import offlineTypography from '../design-system/typography-offline.css?raw';
@@ -52,6 +54,9 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
   const flow = surface.root.querySelector<HTMLElement>('.react-flow')!;
   flow.dataset.exportCamera = JSON.stringify(surface.camera);
   flow.dataset.exportTypography = JSON.stringify(typography);
+  // Only the active drawing travels with the file, never the local preset library.
+  const ruler = getRulerAppearance();
+  flow.dataset.exportRuler = JSON.stringify({ design: rulerDesign(ruler), trackWidth: ruler.trackWidth });
   if (context) flow.dataset.exportFunctionContext = JSON.stringify(context);
   const zoom = canvasZoom(surface.camera.zoom);
   flow.style.setProperty('--tdag-zoom', String(zoom));

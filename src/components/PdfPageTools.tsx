@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { SlidePosition } from '../lib/office-slides';
@@ -70,7 +70,9 @@ export default function PdfPageTools({ view, total, zoom, onZoom, slides }: {
     return position.subscribe(move);
   }, [position, move, total]);
 
-  useLayoutEffect(() => {
+  // On a cache hit the toolbar mounts before its sibling viewport ref is attached.
+  // Subscribe after both exist so restoring scroll also updates the page controls.
+  useEffect(() => {
     const port = view.viewport();
     const pages = port?.querySelector('.pdf-document-pages');
     if (!port || !pages || total < 2) return;

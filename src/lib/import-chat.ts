@@ -2,6 +2,7 @@ import type { ThoughtNode, ThoughtEdge } from '../types';
 import { generateId } from '../utils';
 import { autoLayout } from './layout';
 import { DEFAULT_NODE_WIDTH } from './constants';
+import { withInitialQuestionHeight } from './node-content-height';
 
 // Importers for ChatGPT / Claude conversation exports. Both platforms hand
 // out a conversations.json; we detect which one it is and convert each
@@ -48,6 +49,11 @@ export function detectFormat(parsed: unknown): DetectedFormat {
 // ─── shared node factory ────────────────────────────────────────
 
 export function makeNode(question: string, response: string): ThoughtNode {
+  return withInitialQuestionHeight(makeBaseNode(question, response));
+}
+
+/** Import annotations and custom scenes use their own sizing rules. */
+export function makeBaseNode(question: string, response: string): ThoughtNode & { width: number } {
   return {
     id: generateId(),
     type: 'thought',

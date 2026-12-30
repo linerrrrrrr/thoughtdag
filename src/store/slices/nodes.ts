@@ -22,7 +22,7 @@ import { arrangeNodes } from '../../lib/arrange-selection';
 import { reorderNodeLayers } from '../../lib/node-layer';
 import { fitFrameNodes, frameContentIds, isFrameNode, nodesRect, selectableFrameContents } from '../../lib/frames';
 import { applySelectionGeometry } from '../../lib/node-geometry';
-import { recordedNodeWidth } from '../../lib/node-content-height';
+import { pixelDimension, recordedNodeWidth } from '../../lib/node-content-height';
 import { applyEdgeSettings, applyBatchEdgeSettings, readEdgeSettings } from '../../lib/edge-edit';
 import { rulerSourceHandle } from '../../lib/edge-anchors';
 import { appendRulerLinks } from '../../lib/ruler-branches';
@@ -202,6 +202,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
       id,
       type: 'thought',
       width: recordedNodeWidth(node),
+      ...(!node.data.stepKind && { height: node.height ?? pixelDimension(node.style?.height) }),
       position: { x: 0, y: 0 },
       dragHandle: '.drag-handle',
       data: {

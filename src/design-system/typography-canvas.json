@@ -22,6 +22,10 @@
       "[data-card-heading]": "conversation",
       "[data-card-preview]": "native-document"
     },
+    "src/components/structure/ChapterChat.tsx": {
+      ".card-chat": "conversation",
+      ".branch-log": "node-prose"
+    },
     "src/components/side-chat/SideStudio.tsx": {
       "[data-card-layer]": "portal",
       ".card-chat": "conversation"

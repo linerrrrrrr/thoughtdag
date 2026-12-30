@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { PDFDocument } from 'pdf-lib';
 import { documentBrowser } from './fixtures/original-file-browser.mjs';
+import { checkRulerSpacing } from './fixtures/overview-ruler-spacing.mjs';
 
 const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:5173';
 const executablePath = process.env.CHROME_PATH ?? [
@@ -388,18 +389,42 @@ try {
   assert.deepEqual(connected.slice(0, 3), [true, 'none', '0px']);
   assert.ok(Math.abs(connected[3] - 1.41) < .02);
   await chooseRuler('number-line');
-  for (const zoom of [.16, .4, 2]) {
+  const feedback = () => earlyMark.evaluate(el => {
+    const fill = getComputedStyle(el, '::before');
+    const scale = new DOMMatrixReadOnly(getComputedStyle(el.closest('.react-flow__viewport')).transform).a;
+    return { width: parseFloat(fill.width) * scale, height: parseFloat(fill.height) * scale,
+      color: fill.content === 'none' ? null : fill.backgroundColor, targetColor: getComputedStyle(el, '::after').backgroundColor };
+  });
+  for (const zoom of [1, .16, .26, .4, 2]) {
     await camera(zoom);
     await assertWireAtMark(wires[0].id, 'note', early);
     const metrics = await earlyMark.evaluate(measureRuler);
     assertHitTarget(metrics);
+    const box = await earlyMark.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const hover = await feedback();
+    await page.mouse.down();
+    const pressed = await feedback();
+    await page.mouse.up();
+    assert.notEqual(pressed.color, hover.color, 'A press has stronger feedback than a hover');
+    for (const fill of [hover, pressed]) {
+      assert.equal(fill.targetColor, 'rgba(0, 0, 0, 0)', 'The extra pointer area must stay transparent');
+      assert.ok(fill.color && fill.color !== 'rgba(0, 0, 0, 0)');
+      // The default rail has two canvas units of visible padding on each side.
+      assert.ok(Math.abs(fill.width - (numberedTip - 10 + 4) * zoom) < .1 && Math.abs(fill.height - 12 * zoom) < .1,
+        `Ruler feedback at ${zoom}×: ${JSON.stringify(fill)}`);
+    }
+    assert.deepEqual(await feedback(), hover, 'Release restores only the hover feedback');
+    await page.mouse.move(750, 520);
+    assert.equal(await earlyMark.getAttribute('aria-current'), 'true');
+    assert.equal((await feedback()).color, null, 'Remembering a passage must not leave a filled rectangle');
     for (const [key, value] of Object.entries(baseline)) {
       assert.ok(Math.abs(metrics.geometry[key] - value * zoom) < .1,
         `Ruler ${key} at ${zoom * 100}%: expected ${value * zoom}, received ${metrics.geometry[key]}`);
     }
   }
   await camera(1);
-  console.log('PASS ruler lengths, proportional strokes and pointer targets at 16%, 40%, 100% and 200%');
+  console.log('PASS transient ruler feedback, strokes and pointer targets at 16%, 26%, 40%, 100% and 200%');
 
   await card('file').locator('[data-pdf-mode="highlight"]').click();
   const textBox = await span.boundingBox();
@@ -474,13 +499,22 @@ try {
     useI18n.getState().setLang(lang);
     window.__ui.getState().setPanelOpen(false);
   }, { detail, lighting, lang });
+  const linked = [[wires[0], 'note', early], [wires[1], 'note', late], [pdfWire, 'file', pdfHandle]];
+  const beforeFold = await graph();
+  const checkReduced = async level => {
+    for (const id of ['note', 'file', 'target']) {
+      await card(id).locator(`[data-node-overview-surface="${level}"]`).waitFor();
+      assert.equal(await card(id).locator('.side-chat-rail, [data-flow-actions]').count(), 0);
+    }
+    for (const [wire, id, handle] of linked) await assertWireAtMark(wire.id, id, handle);
+    assert.deepEqual((await graph()).edges, beforeFold.edges);
+  };
+  await detailAndLighting('summary', 'dark', 'en');
+  await checkReduced('summary');
   await detailAndLighting('compact', 'dark', 'en');
   await camera(0.4);
-  await card('note').locator('[data-node-overview-surface="compact"]').waitFor();
+  await checkReduced('compact');
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
-  for (const [wire, id, handle] of [[wires[0], 'note', early], [wires[1], 'note', late], [pdfWire, 'file', pdfHandle]]) {
-    await assertWireAtMark(wire.id, id, handle);
-  }
   const compactFile = card('file').locator('[data-node-overview-surface="compact"]');
   assert.equal(await compactFile.locator('.pdf-page-viewport').count(), 0);
   await checkTrackRange('file', '.pdf-page-viewport', { requireScroll: false, trackContent: true });
@@ -514,11 +548,33 @@ try {
   await page.evaluate(() => window.__store.getState().undo());
   assert.deepEqual((await graph()).ids, beforeCompactDrop.ids);
   await page.setViewportSize({ width: 1780, height: 1120 });
+  await page.evaluate(async () => {
+    const { setNodeDetail } = await import('/src/lib/node-detail.ts');
+    window.__ui.getState().setCanvasDetail('summary');
+    setNodeDetail(['note', 'file', 'target']);
+    setNodeDetail('note', 'full');
+  });
+  await card('file').locator('[data-node-overview-surface="summary"]').waitFor();
+  await assertWireAtMark(wires[1].id, 'note', late);
+  await assertWireAtMark(pdfWire.id, 'file', pdfHandle);
+  await chooseRuler('number-line');
+  assert.equal(await card('file').locator('[data-overview-ruler]').count(), 1);
+  await page.evaluate(async () => {
+    const { setNodeDetail } = await import('/src/lib/node-detail.ts');
+    setNodeDetail('note');
+    window.__ui.getState().setCanvasDetail('auto');
+  });
+  for (const [zoom, level] of [[1, 'full'], [.6, 'summary'], [.22, 'compact'], [.6, 'summary'], [1, 'full']]) {
+    await camera(zoom);
+    if (level === 'full') {
+      for (const [wire, id, handle] of linked) await assertWireAtMark(wire.id, id, handle);
+    } else await checkReduced(level);
+  }
   await detailAndLighting('full', 'light', 'zh');
   assert.match(await mark('note', late).getAttribute('aria-label'), /拖动可连线/);
   await camera(1);
   await assertWireAtMark(wires[1].id, 'note', late);
-  console.log('PASS narrow dark canvas keeps compact highlight ports attached and draggable at 40% zoom');
+  console.log('PASS locks, selection and automatic zoom preserve reference ticks and endpoints');
 
   await page.evaluate(async () => { await (await import('/src/lib/persistence.ts')).flushPendingWrites(); });
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -735,6 +791,7 @@ try {
     assert.deepEqual(await checkTrackRange(id, selector), range);
   }
   console.log('PASS split and continuous conversation rulers stay aligned with their scrollports');
+  await checkRulerSpacing(page, output);
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
 } catch (error) {

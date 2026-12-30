@@ -467,24 +467,31 @@ async function checkQueueLayers(browser, url) {
       window.__store.getState().setSelectedNodeId('owner');
       window.__canvasEditing.getState().requestProperties();
     });
-    await expectLayer(false);
+    await expectLayer(true);
     await action('front');
     await expectLayer(true);
     await field.fill('保留草稿');
     await queue.locator('.prompt-queue-add').click();
     await action('back');
+    await expectLayer(true);
+    const exported = await page.evaluate(async () => {
+      const { buildCanvasHtml } = await import('/src/lib/canvas-html.ts');
+      const { nodes, edges } = window.__store.getState();
+      const html = await buildCanvasHtml('Queue layers', nodes, edges);
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const layers = [...doc.querySelectorAll('.react-flow__node[data-export-node]')]
+        .sort((a, b) => Number(a.style.zIndex) - Number(b.style.zIndex)).map(node => node.dataset.exportNode);
+      return { layers, hasDraft: html.includes('保留草稿') || html.includes('data-queue-owner="owner"') };
+    });
+    assert.deepEqual(exported, { layers: ['owner', 'cover'], hasDraft: false },
+      'Read-only HTML keeps the authored stacking and excludes the queue and draft');
+    await page.evaluate(() => window.__store.getState().setSelectedNodeId(null));
     await expectLayer(false);
     await page.evaluate(() => window.__store.getState().undo());
     await expectLayer(true);
     await page.evaluate(() => window.__store.getState().redo());
     await expectLayer(false);
     assert.equal(await field.inputValue(), '保留草稿');
-    assert.equal(await page.evaluate(async () => {
-      const { buildCanvasHtml } = await import('/src/lib/canvas-html.ts');
-      const { nodes, edges } = window.__store.getState();
-      const html = await buildCanvasHtml('Queue layers', nodes, edges);
-      return html.includes('保留草稿') || html.includes('data-queue-owner="owner"');
-    }), false, 'Capturing the node for read-only HTML excludes its queue and draft');
     await page.evaluate(async () => (await import('/src/lib/persistence.ts')).flushPendingWrites());
     await page.goto(url + '?lang=en', { waitUntil: 'domcontentloaded' });
     await ready();

@@ -2,6 +2,13 @@ import type { ThoughtData, ThoughtNode } from '../types';
 
 // Restored cards can be shorter than the current manual minimum.
 export const conversationMinHeight = 240;
+export const goldenRatio = (1 + Math.sqrt(5)) / 2;
+
+/** Start Chat and Agent cards at the landscape golden preset without locking future resizes. */
+export function withInitialQuestionHeight(node: ThoughtNode & { width: number }): ThoughtNode {
+  const height = Math.max(conversationMinHeight, node.width / goldenRatio);
+  return { ...node, height, data: { ...node.data, contentHeightIntent: { content: null, height } } };
+}
 
 type ContentHeightMeasure = (width?: number) => number | undefined;
 
@@ -63,13 +70,15 @@ export function contentHeightKey(data: Pick<ThoughtData, 'question' | 'response'
 }
 
 export function intendedContentHeight(data: ThoughtData, resizing = false): number | undefined {
+  const intent = data.contentHeightIntent;
+  if (!intent || !Number.isFinite(intent.height) || intent.height <= 0) return;
+  // An initial card keeps its size through the first send, streaming and short answers.
+  if (intent.content === null && !data.stepKind) return intent.height;
   // Earlier versions let a question alone grow without a ceiling. Keep the
   // saved height on restore, but apply the live limit on the next resize.
   if (resizing && data.question && !data.response && !data.stepKind
     && !(data.agentActivity ?? data.agentActivities?.[data.responseIndex])?.length) return;
-  const intent = data.contentHeightIntent;
-  return intent && Number.isFinite(intent.height) && intent.height > 0 && intent.content === contentHeightKey(data)
-    ? intent.height : undefined;
+  return intent.content === contentHeightKey(data) ? intent.height : undefined;
 }
 
 // Rendered content is a measurement, not graph data. Re-read it at each edit

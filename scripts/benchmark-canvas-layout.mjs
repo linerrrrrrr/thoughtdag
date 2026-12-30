@@ -18,7 +18,7 @@ const files = [];
 const compile = async (name, entry) => {
   const outfile = join(temporary, `${name}.mjs`);
   buildSync({ entryPoints: [entry], bundle: true, platform: 'node', format: 'esm', outfile,
-    define: { 'import.meta.env': '{}' }, logLevel: 'silent',
+    define: { 'import.meta.env': '{}' }, loader: { '.css': 'text' }, logLevel: 'silent',
     banner: { js: "import { createRequire as createLayoutRequire } from 'node:module'; const require = createLayoutRequire(import.meta.url);" } });
   files.push(outfile);
   return import(pathToFileURL(outfile).href);

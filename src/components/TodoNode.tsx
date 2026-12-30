@@ -103,6 +103,7 @@ export default function TodoNode({ id, data, width, height, selected }: NodeProp
   const full = fixed === 'full';
   const reduced = tier !== 'work' || (!full && data.isCollapsed);
   const overview = !working && !renaming && reduced;
+  const sideChat = !isViewerMode && !reduced && !data.archived;
   const glyph = overview && tier === 'glyph';
   const toggle = () => useStore.getState().toggleCollapse(id, { tier, collapsed: reduced && !overview ? true : undefined });
   const fixedHeight = overview ? data.overviewResizeHeight : shell.height;
@@ -120,6 +121,7 @@ export default function TodoNode({ id, data, width, height, selected }: NodeProp
   };
   return <div ref={node} data-todo-node={id} data-type-surface="canvas-geometry" data-cursor="inherit"
     data-node-detail-level={overview ? glyph ? 'compact' : 'summary' : 'full'}
+    data-side-chat-available={sideChat || undefined}
     data-node-overview-surface={overview ? glyph ? 'compact' : 'summary' : undefined}
     data-node-overview-kind={overview ? start ? 'start' : 'thought' : undefined}
     data-node-detail-locked={data.detailLevel || undefined}
@@ -140,7 +142,7 @@ export default function TodoNode({ id, data, width, height, selected }: NodeProp
       <NodeContextSources nodeId={id} nodeNumber={glyph ? undefined : data.nodeNumber} />
     </div>}
     <NodeConnectionHandles id={id} large={overview} />
-    {!isViewerMode && !overview && !data.archived && <SideChatSlot id={id} />}
+    {sideChat && <SideChatSlot id={id} />}
     {layout && <NodeInputRegion nodeId={id} compact={overview} />}
     {glyph ? <div className="drag-handle w-full" data-glyph-node data-node-details-header>
       <NodeOverview compact name={compactName} source={compactName} variant={start ? 'start' : 'thought'}

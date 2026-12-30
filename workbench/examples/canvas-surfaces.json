@@ -1,4 +1,5 @@
 [
+  {"key":"RulerLayer","file":"src/components/OverviewRuler.tsx","symbol":"RulerLayer","group":"canvas","selector":"[data-overview-ruler]"},
   {"key":"CardStudioHost","file":"src/components/side-chat/SideChatSlot.tsx","symbol":"CardStudioHost","group":"canvas","selector":"[data-card-studio]"},
   {"key":"CardWorkspace","file":"src/components/side-chat/CardWorkspace.tsx","symbol":"CardWorkspace","group":"canvas","selector":"[data-card-studio]"},
   {"key":"CardPanel","file":"src/components/side-chat/CardWorkspace.tsx","symbol":"CardPanel","group":"canvas","selector":"[data-card-heading]"},

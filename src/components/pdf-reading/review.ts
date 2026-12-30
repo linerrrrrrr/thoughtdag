@@ -1,4 +1,5 @@
 import type { pdfReview } from '../../lib/reading/pdf-tracker';
+import { pdfStackScale } from '../../lib/material-content-height';
 import { closeSide, minimizeSide, useSideView } from '../side-chat/side-chat-view';
 
 export type ReviewView = NonNullable<ReturnType<typeof pdfReview.view>>;
@@ -7,7 +8,6 @@ export interface ReviewState {
   Panel: typeof import('./ReviewPanel').default;
   v: ReviewView;
   bridge: ReviewBridge;
-  restore: () => void;
 }
 
 const listeners = new Set<() => void>();
@@ -25,38 +25,39 @@ function publish(value: ReviewState | null) {
   for (const listener of listeners) listener();
 }
 
-// Reserve the same point on the visible page when adding/removing the overview rail.
-export function pin(v: ReviewView, bridge: ReviewBridge) {
+// Preserve the passage under a fixed point below the sticky toolbar during reflow.
+export function pin(v: ReviewView, bridge: ReviewBridge, position = 0.36) {
   const tools = v.el.querySelector('.pdf-document-controls');
-  if (!tools || !v.sc.isConnected) return () => {};
+  const stack = v.view.querySelector<HTMLElement>('.pdf-document-pages');
+  if (!tools || !stack || !v.sc.isConnected || v.sc.scrollTop <= 0) return null;
   const line = () => {
     const edge = tools.getBoundingClientRect().bottom;
-    return edge + (v.sc.getBoundingClientRect().bottom - edge) * 0.36;
+    return edge + (v.sc.getBoundingClientRect().bottom - edge) * position;
   };
-  const paper = bridge.pageAt(v, line());
-  if (!paper) return () => {};
+  const y = line();
+  const paper = bridge.pageAt(v, y);
+  if (!paper) return null;
   const rect = paper.getBoundingClientRect();
-  if (!rect.height) return () => {};
-  const ratio = (line() - rect.top) / rect.height;
+  if (!rect.height) return null;
+  const offset = y - rect.top;
   return () => {
-    if (!paper.isConnected || !v.view.isConnected) return;
-    bridge.sync(v);
+    const scale = pdfStackScale(stack);
+    if (!paper.isConnected || !scale) return;
     const next = paper.getBoundingClientRect();
-    v.sc.scrollTop += (next.top + ratio * next.height - line()) / (v.factor || 1);
+    // The page label above the paper keeps its own height.
+    const distance = offset < 0 ? offset : offset * next.height / rect.height;
+    v.sc.scrollBy({ top: (next.top + distance - line()) / scale, behavior: 'instant' });
+    bridge.sync(v);
   };
 }
 
 function leave(restoreFocus: boolean) {
   if (!current) return;
   const { v, bridge } = current;
-  const restore = pin(v, bridge);
   publish(null);
   v.el.removeAttribute('data-reading-overview');
   v.el.style.removeProperty('--heat-rail');
   bridge.close(v, restoreFocus);
-  requestAnimationFrame(() => {
-    if (!current) restore();
-  });
 }
 
 export function closePdfReview() {
@@ -99,9 +100,8 @@ export async function openPdfReview(nodeId: string, detail = false, file?: strin
   const v = bridge.view(nodeId, detail, file);
   if (!v || !v.el.isConnected || current?.v === v) return;
   leave(false);
-  const restore = pin(v, bridge);
   bridge.open(v);
   if (!v.detail) useSideView.setState({ view: { owner: v.book.id, mode: 'dock', reading: true } });
   else if (useSideView.getState().view?.reading) closeSide();
-  publish({ v, bridge, restore, Panel });
+  publish({ v, bridge, Panel });
 }

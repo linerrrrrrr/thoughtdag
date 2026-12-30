@@ -22,6 +22,7 @@ import { clonePassiveElement } from './canvas-html-surface';
 import { canvasHtmlAssets } from './canvas-html-assets';
 import { isContentKind } from './content';
 import { effectiveNodeGeometry } from './node-geometry';
+import { nodeLayerIndices } from './node-layer';
 import { handleSide, resolveEdgeAnchors } from './edge-anchors';
 import { createEdgeRoutingContext, resolveEdgeRoute } from './edge-path';
 import { edgeArrowSlots } from './edge-adornments';
@@ -29,6 +30,7 @@ import { useEdgeRoutingPreferences } from './edge-routing-preferences';
 import { useConnectionLayoutPreferences, type ConnectionLayout } from './connection-layout-preferences';
 import { CanvasEdgeRouting, CanvasConnectionLayout, StaticEdgeLabels } from './edge-routing-context';
 import { isOverviewRulerHandle, rulerDisplay, rulerGeometry } from './overview-ruler';
+import { chapterNumbers } from './ruler-glyph';
 import { getNodeNameSource } from './node-display-name';
 import { activeSummary } from '../utils';
 import { t } from '../i18n';
@@ -123,6 +125,7 @@ function markNativeNode(element: HTMLElement, node: ThoughtNode, mounted: boolea
   element.dataset.exportNode = node.id;
   if (node.data.stepKind === 'frame') element.dataset.exportFrame = '';
   const marks = rulerDisplay(node.data).visible;
+  const numbers = chapterNumbers(marks);
   const indices = new Map(marks.map((mark, index) => [mark.id, index]));
   // A card without a live renderer can still have a measured port.
   // Place the static tick at that same height, including when the text wraps.
@@ -140,6 +143,8 @@ function markNativeNode(element: HTMLElement, node: ThoughtNode, mounted: boolea
     if (index === undefined) tick.remove();
     else {
       tick.dataset.rulerIndex = String(index);
+      const number = tick.dataset.rulerNumber ?? numbers.get(id);
+      if (number) tick.dataset.exportChapter = number;
       const top = frozenTops.get(id);
       if (top !== undefined) tick.style.top = `${top}%`;
     }
@@ -316,6 +321,8 @@ export async function captureNativeGraph(rawNodes: ThoughtNode[], rawEdges: Thou
   const byId = new Map(nodes.filter(node => !node.hidden).map(node => [node.id, node]));
   const edgeIds = new Set(edges.map(edge => edge.id));
   const visibleNodes = new Set<string>(), visibleEdges = new Set<string>();
+  // The mounted wrappers may be temporarily raised for pointer interaction.
+  const layers = nodeLayerIndices(rawNodes);
   const copy = (el: Element) => clonePassiveElement(el, assets);
   const nodeJobs = [...(view?.querySelectorAll<HTMLElement>(nodeLayer + ' > .react-flow__node[data-id]') ?? [])].flatMap(el => {
     if (!byId.has(el.dataset.id!)) return [];
@@ -376,7 +383,11 @@ export async function captureNativeGraph(rawNodes: ThoughtNode[], rawEdges: Thou
         catch { flow.textContent = topic.body ?? ''; }
       }
       if (object.hasAttribute('data-export-view')) variants.append(object);
-      else copies.set(node.id, object as HTMLElement);
+      else {
+        const card = object as HTMLElement;
+        card.style.zIndex = String(layers.get(node.id));
+        copies.set(node.id, card);
+      }
     }
   }
   const routing = createEdgeRoutingContext(nodes, edges, useEdgeRoutingPreferences.getState().settings);

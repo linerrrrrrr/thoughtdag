@@ -13,10 +13,11 @@ assert.ok(executablePath, 'Set CHROME_PATH to an installed Chromium browser.');
 const output = 'local-tests/node-layer';
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ executablePath, headless: true });
-const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1600, height: 1000 }, reducedMotion: 'reduce' });
+const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1600, height: 1000 }, reducedMotion: 'reduce', hasTouch: true });
 await context.routeWebSocket(/.*/, socket => socket.close());
 const page = await context.newPage();
 page.setDefaultTimeout(12000);
+page.setDefaultNavigationTimeout(120000);
 const errors = [], writes = [], checks = [];
 page.on('pageerror', error => errors.push(error.message));
 await context.route('**/api/**', route => {
@@ -46,6 +47,7 @@ const select = async ids => {
     window.__canvasEditing.getState().requestProperties();
   }, ids);
   if (ids.length) await panel().waitFor();
+  else await panel().waitFor({ state: 'hidden' });
 };
 async function fixture(ids = ['b']) {
   if (await menu().count()) await page.keyboard.press('Escape');
@@ -95,13 +97,61 @@ const hit = () => page.evaluate(() => {
   const left = Math.max(...bounds.map(rect => rect.left)), right = Math.min(...bounds.map(rect => rect.right));
   const top = Math.max(...bounds.map(rect => rect.top)), bottom = Math.min(...bounds.map(rect => rect.bottom));
   if (right <= left || bottom <= top) throw new Error('Layer fixture requires an overlap shared by all four rendered cards.');
-  return document.elementsFromPoint((left + right) / 2, (top + bottom) / 2)
-    .find(element => element.matches('.react-flow__node'))?.getAttribute('data-id');
+  return document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
+    ?.closest('.react-flow__node')?.getAttribute('data-id');
 });
 
 try {
   await page.goto(process.env.APP_URL ?? 'http://127.0.0.1:5177', { waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__canvasEditing);
+  await fixture(['a']);
+  assert.equal(await hit(), 'a', 'The selected bottom card receives the pointer in the shared overlap');
+  assert.deepEqual(await order(), ['a', 'b', 'c', 'd']);
+  await select([]);
+  assert.equal(await hit(), 'd', 'Clearing the selection restores the previously visible card');
+  assert.equal(await page.evaluate(() => window.__store.getState().historyIndex), 0);
+  check('selection gives the bottom card temporary priority without a layer edit or history entry');
+
+  // Line up the headers so the exact same screen point can drag either card.
+  await page.evaluate(() => {
+    window.__ui.getState().setCanvasDetail('full');
+    window.__store.setState(state => ({
+      nodes: state.nodes.map(node => ({ ...node, position: { ...node.position, y: 240 } })),
+    }));
+    return window.__rf.setViewport({ x: 60, y: 50, zoom: 1 }, { duration: 0 });
+  });
+  const header = page.locator('.react-flow__node[data-id="a"] .material-header');
+  await header.waitFor();
+  const box = await header.boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  const headerHit = () => page.evaluate(({ x, y }) =>
+    document.elementFromPoint(x, y)?.closest('.react-flow__node')?.getAttribute('data-id'), { x, y });
+  assert.equal(await headerHit(), 'd');
+  await page.mouse.click(box.x + 20, y);
+  await panel().waitFor();
+  assert.equal(await headerHit(), 'a', 'Clicking the exposed strip makes the covered header reachable');
+  await page.screenshot({ path: `${output}/selected-overlap.png` });
+  const initial = await geometry();
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 24, y + 60, { steps: 8 });
+  await page.mouse.up();
+  const moved = await geometry();
+  assert.notDeepEqual(moved[0].position, initial[0].position);
+  assert.deepEqual(moved.slice(1), initial.slice(1));
+  await page.evaluate(() => window.__store.getState().undo());
+  assert.deepEqual(await geometry(), initial);
+  const trigger = header.locator('[data-node-header-menu]');
+  await trigger.tap();
+  await page.locator('[data-node-header-overflow]').waitFor();
+  assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+  await page.keyboard.press('Escape');
+  await page.mouse.click(800, 640);
+  await panel().waitFor({ state: 'hidden' });
+  assert.equal(await headerHit(), 'd');
+  await page.evaluate(() => window.__ui.getState().setCanvasDetail('auto'));
+  check('an exposed click enables touch on the covered menu and mouse dragging, undo and a blank click restore the original hit');
+
   const expected = { forward: ['a', 'c', 'b', 'd'], backward: ['b', 'a', 'c', 'd'], front: ['a', 'c', 'd', 'b'], back: ['b', 'a', 'c', 'd'] };
   for (const command of ['forward', 'backward', 'front', 'back']) {
     await fixture();
@@ -109,7 +159,7 @@ try {
     const edges = await page.evaluate(() => window.__store.getState().edges);
     await action(command);
     assert.deepEqual(await order(), expected[command]);
-    assert.deepEqual(await renderedOrder(), expected[command]);
+    assert.equal(await hit(), 'b', 'Layer commands leave the selected card operable');
     assert.deepEqual(await geometry(), before);
     assert.deepEqual(await page.evaluate(() => window.__store.getState().edges), edges);
     assert.deepEqual(await page.evaluate(() => window.__store.getState().selectedNodeIds), ['b']);
@@ -117,18 +167,14 @@ try {
     assert.deepEqual(await order(), ['a', 'b', 'c', 'd']);
     await page.evaluate(() => window.__store.getState().redo());
     assert.deepEqual(await order(), expected[command]);
+    await select([]);
+    assert.deepEqual(await renderedOrder(), expected[command]);
   }
   check('all four commands change rendered order, preserve geometry and wiring, and support one-step undo and redo');
 
-  await fixture(['a']);
-  assert.equal(await hit(), 'd', 'Selecting a lower object does not automatically raise it');
-  await action('front');
-  assert.equal(await hit(), 'a', 'The requested front object actually receives pointer hits');
-  await select([]);
-  assert.equal(await hit(), 'a', 'Deselecting preserves authored stacking');
-  check('selection and deselection preserve actual overlap and pointer hit order');
-
   await fixture(['b', 'c']);
+  assert.deepEqual(await renderedOrder(), ['a', 'd', 'b', 'c']);
+  assert.deepEqual(await order(), ['a', 'b', 'c', 'd']);
   await action('front');
   assert.deepEqual(await order(), ['a', 'd', 'b', 'c']);
   assert.deepEqual(await renderedOrder(), ['a', 'd', 'b', 'c']);
@@ -193,6 +239,7 @@ try {
   await page.locator('[data-appearance-lighting]').getByRole('button', { name: 'Dark', exact: true }).click();
   await page.keyboard.press('Escape');
   await select(['b']);
+  assert.equal(await hit(), 'b', 'The overlap still targets the selected card after reload and theme changes');
   await openLayers();
   await assertMenuPlacement();
   assert.equal(await page.getByRole('menuitem', { name: 'Bring forward', exact: true }).count(), 1);

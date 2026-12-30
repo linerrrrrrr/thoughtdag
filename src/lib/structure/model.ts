@@ -9,6 +9,8 @@ export interface Passage { start: number; end: number }
 export interface Section {
   id: string;
   title: string;
+  /** Optional display text only. Duplicate labels never identify a passage. */
+  rulerLabel?: string;
   depth: number;
   /** End is exclusive. Omit it to follow the next peer or ancestor. */
   start: number;
@@ -22,6 +24,12 @@ export interface Section {
   confidence?: number;
   disabled?: boolean;
   hidden?: boolean;
+}
+
+export function rulerLabel(value: unknown): string | undefined {
+  const text = typeof value === 'string' ? value.trim().normalize('NFKC')
+    : typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : '';
+  return /^[A-Za-z0-9]+$/.test(text) ? text : undefined;
 }
 
 export interface PaperLine {

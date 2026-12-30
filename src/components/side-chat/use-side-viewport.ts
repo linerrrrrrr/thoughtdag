@@ -47,34 +47,41 @@ function dockSpan(ownerHeight: number, canvasTop: number, canvasBottom: number) 
   return { top: start, height };
 }
 
-// Only the open conversation tracks the camera. Keep the limits in the
-// owner's coordinate space so the dock, switches and popup share one scale.
-export function useSideViewport(host: HTMLElement, view: SideView) {
+// Measure in owner coordinates, but write only to each mounted panel. Inherited
+// variables on the owner would restyle every PDF page and text run on each pan.
+export function useSideViewport(host: HTMLElement, panelRef: RefObject<HTMLElement | null>, owner: string,
+  placement: 'dock' | 'rail' | 'passage') {
   const flow = useStoreApi();
   useLayoutEffect(() => {
     const canvas = host.closest('.react-flow');
-    if (!canvas) return;
-    const popup = view.mode === 'passage' || !!view.child;
+    const el = panelRef.current;
+    if (!canvas || !el) return;
     let height = host.offsetHeight;
     let translation = host.style.translate;
     const update = () => {
       const state = flow.getState();
-      const node = state.nodeLookup.get(view.owner);
+      const node = state.nodeLookup.get(owner);
       const [, pan, zoom] = state.transform;
       if (!node || !height || !state.height || !zoom) return;
       // A group drag temporarily translates the DOM before committing positions.
       const y = translation ? host.getBoundingClientRect().top - canvas.getBoundingClientRect().top
         : pan + node.internals.positionAbsolute.y * zoom;
       const dock = dockSpan(height, -y / zoom, (state.height - y) / zoom);
-      host.toggleAttribute('data-side-outside', !dock);
+      el.toggleAttribute('data-side-outside', !dock);
       if (!dock) return;
 
-      host.style.setProperty('--side-top', dock.top + 'px');
-      host.style.setProperty('--side-height', dock.height + 'px');
-      if (popup) {
+      if (placement === 'dock') {
+        el.style.top = dock.top + 'px';
+        el.style.height = dock.height + 'px';
+        return;
+      }
+      el.style.setProperty('--side-top', dock.top + 'px');
+      if (placement === 'rail') {
+        el.style.setProperty('--side-height', dock.height + 'px');
+      } else {
         const limits = passageLimits(state.height);
-        host.style.setProperty('--side-start', (limits.top - y) / zoom + 'px');
-        host.style.setProperty('--side-end', (limits.bottom - y) / zoom + 'px');
+        el.style.setProperty('--side-start', (limits.top - y) / zoom + 'px');
+        el.style.setProperty('--side-end', (limits.bottom - y) / zoom + 'px');
       }
     };
     const unsubscribe = flow.subscribe((state, prev) => {
@@ -97,8 +104,13 @@ export function useSideViewport(host: HTMLElement, view: SideView) {
       unsubscribe();
       resize.disconnect();
       drag.disconnect();
-      host.removeAttribute('data-side-outside');
-      for (const key of ['--side-top', '--side-height', '--side-start', '--side-end']) host.style.removeProperty(key);
+      el.removeAttribute('data-side-outside');
+      if (placement === 'dock') {
+        el.style.removeProperty('top');
+        el.style.removeProperty('height');
+      } else {
+        for (const key of ['--side-top', '--side-height', '--side-start', '--side-end']) el.style.removeProperty(key);
+      }
     };
-  }, [flow, host, view]);
+  }, [flow, host, panelRef, owner, placement]);
 }

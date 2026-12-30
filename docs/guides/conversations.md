@@ -4,6 +4,8 @@
 
 Enter a question in an ask box. The question and streamed answer become one conversation node. Ask from that node to continue the same path.
 
+In a canvas node or the details panel, put three backticks (```` ``` ````) on separate lines before and after a passage to display a code block as you type. Press **Shift+Enter** for a new line. Move the caret to either fence line to edit the backticks. They are included when you send the question.
+
 When using Claude Code, ask directly from an earlier turn to start a separate session with the history through that turn. Imported turns also start a branch when the source transcript and turn can be matched. A follow-up to the current turn of a canvas-run session can continue in place. If the original turn cannot be identified, or you edit the context, combine inputs, or change working directories, the new session uses the context on the canvas.
 
 Use the paperclip or paste files into the question input on the start page, canvas node, or side panel. Attachments appear above the question. Click an image thumbnail to see the whole image or switch to its original size to inspect details. Open an attachment to edit its name, image description, or the text sent with the question. For PDF and .docx files, edits apply to the extracted text copy. Choose **Save** to apply your changes. Clicking outside keeps your draft for later, and Escape discards it. You can remove individual attachments before sending. Supported formats include images, PDF, .docx, .ipynb, and text files.
