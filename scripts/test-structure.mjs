@@ -283,10 +283,32 @@ for (const id of requested) {
   assert.ok(viewport.y + (box.y + box.height / 2) * viewport.scale <= 832.01);
 }
 assert.deepEqual(frameBranch(expanded, requested, viewport, 800, 900), viewport);
-const linksToSource = ribbons(visible.map(r => ({ ...expanded.boxes.get(r.id), rank: r.depth, start: r.start, end: r.end,
-  target: 800 + r.x, lo: r.top, hi: r.bottom, group: r.depth < 4, count: 1, order: 0 })), [...expanded.boxes.values()], 900);
+const steps = ['h1', 'h2', 'h3', 'h5', 'h7'].map(id => expanded.boxes.get(id));
+for (const [index, step] of steps.entries()) {
+  if (index === 0) continue;
+  const prev = steps[index - 1];
+  assert.ok(step.y - step.height / 2 > prev.y + prev.height / 2, 'Every step follows the previous row');
+}
+assert.ok(steps[0].x < steps[1].x && steps[1].x < steps[2].x);
+assert.ok(steps[4].y - steps[3].y > steps[3].y - steps[2].y, 'Separate sibling subtrees');
+assert.equal(expanded.boxes.get('').x, expanded.boxes.get('h0').x);
+assert.ok(expanded.boxes.get('').y + 74 < expanded.boxes.get('h0').y);
+const wide = planTree(hierarchy, all, 1250, 900);
+assert.ok(wide.boxes.get('').x + wide.boxes.get('').width < wide.boxes.get('h0').x);
+const fan = expanded.branches.filter(b => b.colorId === 'h2');
+assert.equal(fan.length, 2);
+assert.equal(new Set(fan.map(b => b.d.split(' H')[0])).size, 2, 'Separate branch ports');
+const screenBoxes = new Map([...expanded.boxes].map(([id, box]) => [id, { ...box,
+  x: viewport.x + box.x * viewport.scale, y: viewport.y + box.y * viewport.scale,
+  width: box.width * viewport.scale, height: box.height * viewport.scale }]));
+const linksToSource = ribbons(hierarchy, hierarchy.runs, visible, screenBoxes, paper, 600, 800, 200, expanded.titleId);
+assert.deepEqual(linksToSource.map(r => r.id), ['h3', 'h5'], 'Ancestor tracks do not duplicate their descendants’ ribbons');
+assert.ok(linksToSource[0].hi < linksToSource[1].lo);
 for (const link of linksToSource) {
   assert.doesNotMatch(link.d, /NaN|Infinity/);
+  const [, x, y, fork] = /^M([\d.-]+) ([\d.-]+)H([\d.-]+)C/.exec(link.d);
+  assert.ok(Number(fork) - Number(x) > 10 && Number(fork) < link.target, 'Leaves start with a straight line');
+  assert.ok(link.d.endsWith(' ' + fork + ' ' + y), 'Both contours return to the same point on the line');
   assert.ok(link.d.includes('L' + link.target + ' ' + Math.round(link.hi * 100) / 100 + 'C'));
 }
 const chapterMark = (attachmentId, id, depth) => ({ id, attachmentId, page: 1, section: {}, chapter: { depth }, fraction: .23 });
@@ -295,7 +317,7 @@ assert.equal(packed.length, 2);
 assert.equal(packed[0].mark.id, 'root');
 assert.deepEqual(packed[0].members.map(m => m.id), ['sec', 'root']);
 assert.equal(packed[1].mark.id, 'another');
-console.log('PASS continuous cross-page PDF fills, three simultaneous levels, fixed branch slots and same-page tick identity');
+console.log('PASS continuous cross-page PDF fills, three simultaneous levels, staggered cards, separate ports, exclusive ribbons and same-page tick identity');
 
 const long = 'a'.repeat(8999) + '🌳' + '桥。'.repeat(310);
 const groups = recognitionChunks(long);

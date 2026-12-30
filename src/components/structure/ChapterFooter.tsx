@@ -9,10 +9,11 @@ import { toast } from '../../lib/ui-store';
 import { ConfirmPanel, ParentOptions } from '../StructurePanels';
 import { rangeLabel } from './scene';
 import type { Reading } from './use-reading';
+import { ChapterReadingTools } from './ReadingPane';
 
 interface Props {
   session: StructureSession; tree: ChapterTree; preview: ChapterTree; reading: Reading;
-  armed: boolean; busy: boolean;
+  armed: boolean; busy: boolean; dockZoom: boolean;
   cancel: () => void; apply: () => void; accept: () => void; onGap: () => void; onReview: () => void;
 }
 
@@ -49,7 +50,7 @@ function SelectedText({ tree, cut, reading }: Pick<Props, 'tree' | 'reading'> & 
   </div>;
 }
 
-export default function ChapterFooter({ tree, preview, session: s, reading, armed, busy, cancel, accept, apply, onGap, onReview }: Props) {
+export default function ChapterFooter({ tree, preview, session: s, reading, armed, busy, dockZoom, cancel, accept, apply, onGap, onReview }: Props) {
   const t = useT();
   const [prompt, ask] = useState<'discard' | 'replace'>();
   const { cut } = s.draft;
@@ -96,6 +97,9 @@ export default function ChapterFooter({ tree, preview, session: s, reading, arme
           {tree.gaps.length ? <button type="button" data-structure-gap className="st-btn st-attention" onClick={onGap} disabled={busy}>
             {t('structure.gap')}</button> : <span className="st-all"><Check size={15} />{t('structure.covered')}</span>}
         </div>
+        {dockZoom && <div className="st-footer-zoom">
+          <span>{t('structure.source')}</span><ChapterReadingTools reading={reading} />
+        </div>}
         <div data-action-group="tool" className="st-end">
           {(s.canUndo || s.canRedo) && <>
             <button type="button" className="st-icon" data-structure-undo disabled={busy || !s.canUndo} onClick={() => s.travel(true)}

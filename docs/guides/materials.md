@@ -114,7 +114,9 @@ Numbered ruler styles show Latin letters and digits only. Labels keep their case
 
 For DOCX files, the chapter view uses the reader’s read-only preview of the saved pages. You can turn pages and hover over thumbnails while the app matches the text to the pages. Select a chapter to jump there when matching finishes, or scroll to cancel the jump. Once chapter page numbers appear, you can adjust chapter ranges on the page. If the pages are unavailable or the text cannot be located reliably, you can read by paragraph. Select **Retry** to reload the preview without losing your chapter draft.
 
-The chapter tree on the left connects to passages on the right with colored bands. Select a chapter to locate it, or drag the document overview to scroll. You can review and edit titles, levels and reference boundaries. Low-confidence suggestions start inactive. Closing keeps your draft for this session. **Apply structure** updates marks and references while leaving the file intact.
+The tree follows the document in reading order. Expand a chapter to see its sections below and to the right. Each band leads to the corresponding passage, and the vertical line in the margin marks the whole chapter. Collapse the chapter to combine its bands. Select a chapter to jump to its text, or select a band to keep your reading position. Drag the document overview to scroll.
+
+You can review and edit titles, levels and reference boundaries. Low-confidence suggestions start inactive. Closing keeps your draft for this session. **Apply structure** updates marks and references while leaving the file intact.
 
 Under **Ruler display**, changes to the visible heading levels and highlights take effect immediately. Hiding a mark folds branches reachable only through that mark. Show it again to restore them. Click a mark to jump to the source.
 

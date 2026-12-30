@@ -10,12 +10,13 @@
 }
 .st-tree-clip, .st-flows { pointer-events: none; position: absolute; inset: 0; overflow: hidden; }
 .st-flows { max-width: none; }
-.st-flow-fill { opacity: .118; }
-.st-flow-lines { stroke-width: .52; stroke-opacity: .7; }
-.st-flow-lines [data-active=true] { stroke-width: .95; stroke-opacity: 1; }
+.st-flow-fill { opacity: .14; }
+.st-flow-lines { stroke-width: .9; stroke-opacity: .63; }
+.st-flow-lines [data-active=true] { stroke-width: 1.7; stroke-opacity: 1; }
+.st-tree:has([data-hot=true]) .st-flow-lines path:not([data-active=true]) { opacity: .4; }
 .st-world { position: absolute; transform-origin: 0 0; inset: 0; }
-.st-branches { position: absolute; left: 0; top: 0; overflow: visible; stroke: var(--color-line-strong); stroke-width: 1.25; }
-.st-branches [data-path=true] { stroke: var(--color-ink-muted); stroke-width: 1.5; }
+.st-branches { position: absolute; left: 0; top: 0; overflow: visible; stroke: var(--color-line-strong); stroke-width: 1.45; stroke-opacity: .54; }
+.st-branches [data-path=true] { stroke-width: 2.25; stroke-opacity: 1; }
 .st-node {
   --edge: color-mix(in srgb, var(--st-node-color) 54%, var(--color-card));
   position: absolute;
@@ -29,6 +30,7 @@
 }
 .st-node[data-node-id=""] { --edge: var(--color-line); }
 .st-node[data-current=true] {
+  box-shadow: 0 0 0 .45px var(--edge);
   background: color-mix(in srgb, var(--st-node-color) 10%, var(--color-card));
   --edge: color-mix(in srgb, var(--st-node-color) 92%, var(--color-card));
   color: color-mix(in srgb, var(--st-node-color) 39%, var(--color-ink));
@@ -36,7 +38,7 @@
 .st-node[data-current=true] .st-node-title { font-weight: 600; }
 .st-node:is([data-hot=true], [data-selected=true]) {
   --edge: var(--st-node-color);
-  box-shadow: 0 0 0 .65px var(--edge);
+  box-shadow: 0 0 0 1px var(--edge);
   background: color-mix(in srgb, var(--st-node-color) 15%, var(--color-card));
 }
 .st-node[data-review=true] { border-style: dashed; }

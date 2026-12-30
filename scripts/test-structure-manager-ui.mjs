@@ -246,6 +246,36 @@ try {
   const [parent] = (await tracks()).filter(track => track.depth === 1);
   const children = (await tracks()).filter(track => track.depth === 2);
   assert.ok(parent.top <= children[0].top && parent.bottom === children[1].bottom);
+  const stairs = await q('.st-tree').evaluate(tree => {
+    const rows = [...tree.querySelectorAll('[data-structure-item]')].map(el => el.getBoundingClientRect());
+    const flows = [...tree.querySelectorAll('[data-flow-fill]')].map(el => new Path2D(el.getAttribute('d')));
+    const ctx = document.createElement('canvas').getContext('2d');
+    const svg = tree.querySelector('.st-flows');
+    const minX = Math.floor(Math.min(...[...svg.querySelectorAll('[data-flow-fill]')].map(el => el.getBBox().x)));
+    for (let x = minX; x < svg.clientWidth; x += 3) {
+      for (let y = 0; y < svg.clientHeight; y += 3) {
+        if (flows.filter(p => ctx.isPointInPath(p, x, y)).length > 1) return { overlap: [x, y] };
+      }
+    }
+    return {
+      singleStems: [...svg.querySelectorAll('[data-flow]')].every(path => {
+        const start = path.getPointAtLength(0), point = path.getPointAtLength(12);
+        return Math.abs(point.y - start.y) < .01 && path.isPointInStroke(point)
+          && !path.isPointInFill(new DOMPoint(point.x, point.y - 1))
+          && !path.isPointInFill(new DOMPoint(point.x, point.y + 1));
+      }),
+      gaps: rows.slice(1).map((r, i) => r.top - rows[i].bottom),
+      indent: rows[1].left - rows[0].right,
+      zoom: tree.closest('.st-chapter-card').querySelector('.st-source-zoom').getBoundingClientRect().top,
+      bottom: tree.getBoundingClientRect().bottom,
+    };
+  });
+  assert.equal(stairs.overlap, undefined, 'Visible chapter and section ribbons do not overlap');
+  assert.ok(stairs.singleStems, 'Each chapter and section begins with a single unfilled line');
+  assert.ok(stairs.indent > 0 && stairs.gaps.every(gap => gap > 0), 'Every section starts below the previous row');
+  assert.ok(stairs.gaps[2] > stairs.gaps[1] && stairs.gaps[5] > stairs.gaps[4], 'Chapters have extra separation');
+  assert.ok(stairs.zoom > stairs.bottom, 'Desktop source zoom stays below the reading surface');
+  console.log('PASS staircase rows, sibling chapter spacing, separate ribbon fills and docked source zoom');
   const assertFront = async id => {
     assert.equal(await q('[data-structure-item][data-selected=true]').getAttribute('data-structure-item'), id);
     const layers = await q('.st-flows').evaluate(svg => {
@@ -266,6 +296,14 @@ try {
     assert.deepEqual(layers.counts, [expected, expected]);
     assert.deepEqual(layers.front, [id, id], 'The selected ribbon and its rail continuation paint last');
   };
+  const stem = await q('[data-flow]').evaluate(path => {
+    const p = path.getPointAtLength(12).matrixTransform(path.getScreenCTM());
+    return { x: p.x, y: p.y, id: path.dataset.flow };
+  });
+  const topBeforeStem = await scroll();
+  await page.mouse.click(stem.x, stem.y);
+  await assertFront(stem.id);
+  assert.equal(await scroll(), topBeforeStem, 'A narrow line remains selectable without moving the source');
   await choose('第一章');
   await assertFront(parent.id);
   await choose('树荫与路面温度');
@@ -486,6 +524,16 @@ try {
   assert.equal(partial[1].bottom, partial[2].top);
   assert.equal(await page.locator('[data-flow][stroke-dasharray]').count(), 1);
   await esc();
+  const treeZoom = q('.st-tree-zoom button:nth-child(2)');
+  const beforeResize = await treeZoom.innerText();
+  const canvas = await point(q('.st-tree'), .08, .16);
+  await drag(canvas, { x: canvas.x - 10, y: canvas.y - 60 });
+  await layout(980, 740, 'both');
+  assert.notEqual(await treeZoom.innerText(), beforeResize, 'An automatically fitted tree adapts to the narrower pane after panning');
+  await q('.st-tree-zoom button:nth-child(3)').click();
+  const manualZoom = await treeZoom.innerText();
+  await layout(1410, 900, 'both');
+  assert.equal(await treeZoom.innerText(), manualZoom, 'An explicit zoom survives a pane resize');
   await closePanel();
   console.log('PASS four independent levels, fixed-size book preview, three visible ranks and same-line drag');
 

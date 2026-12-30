@@ -107,6 +107,7 @@ function Workspace({ file, target, session: s, frame, index, chat, openChat }: S
   const scene = useMemo(() => sceneFor(preview, open, cut), [preview, open, cut]);
   const reading = useReading(target, file, index, Math.max(1, right - mapWidth), height, cut?.start ?? selected?.start);
   const { view, seek, seekText, scroll } = reading;
+  const dockZoom = width >= 920 && !armed && !chat && !reading.paper;
   const locked = busy || s.stale || !view.lines.length;
   const results = useMemo(() => searchStructure(index, search.query), [index, search.query]);
   const editor = panel?.kind === 'edit' && tree.nodes.get(panel.id);
@@ -243,7 +244,7 @@ function Workspace({ file, target, session: s, frame, index, chat, openChat }: S
           onSelect={select} onToggle={toggle} onHighlight={highlight} onRange={adjust} onAccept={review}
           onClear={clear} onEdit={id => display({ kind: 'edit', id })} />
         {!small && <Divider width={width} at={split} set={resize} />}
-        <ReadingPane {...{ reading, mapWidth, scene, hot, armed }} match={results[search.slot]} busy={locked} onPick={pick}
+        <ReadingPane {...{ reading, mapWidth, scene, hot, armed, dockZoom }} match={results[search.slot]} busy={locked} onPick={pick}
           onRange={setCut} onRestore={prev => s.update({ cut: prev })} onHighlight={highlight} />
         <div className="st-main-tools" data-armed={armed}>
           <button type="button" data-structure-add className="st-tool st-add" aria-pressed={armed}
@@ -258,7 +259,7 @@ function Workspace({ file, target, session: s, frame, index, chat, openChat }: S
         </div>
         <Status file={file} session={s} preview={reading.preview} />
       </div>
-      <ChapterFooter {...{ tree, session: s, reading, armed, preview, cancel }} busy={locked}
+      <ChapterFooter {...{ tree, session: s, reading, armed, preview, cancel, dockZoom }} busy={locked}
         onReview={() => { const row = index.sections.find(n => n.disabled); if (row) select(row.id); }}
         onGap={() => openGap(tree.gaps[0])} accept={() => { if (cut && preview !== tree) accept(preview.index, cut.id); }}
         apply={() => { if (s.apply()) { toast('success', t('structure.applied')); s.close(); } }} />

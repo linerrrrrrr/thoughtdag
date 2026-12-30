@@ -23,8 +23,8 @@
   isolation: isolate;
 }
 .st-dialog:not(.card-studio) {
-  width: min(100%, max(80%, 98rem));
-  height: min(100%, max(92%, 61.5rem));
+  width: min(100%, max(88%, 100rem));
+  height: 97%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -144,6 +144,10 @@
 .st-all svg { color: var(--color-success); }
 .st-count button.st-attention, .st-replacing { color: var(--color-warning); padding-inline: 0; }
 .st-end { margin-inline-start: auto; }
+.st-footer-zoom { display: flex; align-items: center; gap: var(--st-gap); margin-inline-start: auto; white-space: nowrap; }
+.st-footer-zoom .st-read-tools { position: static; max-width: none; }
+.st-footer-zoom .st-float { box-shadow: none; }
+.st-footer-zoom + .st-end { min-width: max-content; width: calc(26% - 90px); justify-content: flex-end; margin-inline-start: 0; }
 .st-instruction { display: flex; align-items: center; gap: var(--st-gap); }
 .st-quote-anchor { flex: none; }
 .st-foot .st-quote-trigger { border: 1px solid var(--color-line); text-align: left; line-height: 1.25; min-height: 40px; }

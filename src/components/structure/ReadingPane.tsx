@@ -14,7 +14,7 @@ import './ReadingPane.css';
 
 interface Props {
   scene: Scene; reading: Reading; mapWidth: number; hot?: string;
-  match?: Passage; armed: boolean; busy: boolean;
+  match?: Passage; armed: boolean; busy: boolean; dockZoom: boolean;
   onPick: (at: number) => void;
   onHighlight: (id?: string) => void;
   onRange: (id: string, range: Passage) => void;
@@ -26,7 +26,7 @@ interface Drag {
   x: number; y: number; clientX: number; clientY: number; moved: boolean;
 }
 
-function ReadingTools({ reading, mapWidth }: Pick<Props, 'reading' | 'mapWidth'>) {
+function ReadingTools({ reading, mapWidth = 0 }: { reading: Reading; mapWidth?: number }) {
   const t = useT();
   const { page, paper, view, room, jump, zoom, scale, fit, scroll } = reading;
   const [number, setNumber] = useState<string>();
@@ -79,7 +79,9 @@ function ReadingTools({ reading, mapWidth }: Pick<Props, 'reading' | 'mapWidth'>
   </div>;
 }
 
-export default function ReadingPane({ scene, reading, mapWidth, hot, armed, match, busy, onPick, onHighlight, onRange, onRestore }: Props) {
+export { ReadingTools as ChapterReadingTools };
+
+export default function ReadingPane({ scene, reading, mapWidth, hot, armed, match, busy, dockZoom, onPick, onHighlight, onRange, onRestore }: Props) {
   const t = useT();
   const { pdf, view, room, height, scroll, seek, scroller, onScroll, paper } = reading;
   const sheet = useRef<HTMLDivElement>(null), pointer = useRef<Drag | null>(null);
@@ -196,7 +198,7 @@ export default function ReadingPane({ scene, reading, mapWidth, hot, armed, matc
         </>}
       </div>
     </div>
-    <ReadingTools {...{ reading, mapWidth }} />
+    {!dockZoom && <ReadingTools {...{ reading, mapWidth }} />}
     {(paper || !!view.lines.length) && <DocumentOverview key={paper ? 'pages' : 'text'} {...{ view, scene, pdf, scroll, room, height, width: mapWidth, onScroll: seek }}
       thumbnails={reading.preview.thumbnails} markdown={reading.markdown} disabled={dragging} />}
   </section>;
