@@ -10,6 +10,7 @@ import { useProjects } from '../store/projects';
 import { useI18n, useT, fmt } from '../i18n';
 import { isImeComposing, generateId } from '../utils';
 import { askCanvas, aliasNodes, answerForCanvas, nodeLabel, type CanvasChatTurn } from '../lib/canvas-chat';
+import { canReferenceCanvasNode } from '../lib/node-numbers';
 import { isMindMapAnchor } from '../lib/mind-map-context';
 import { makeNode } from '../lib/import-chat';
 import { nodeRect } from '../lib/frames';
@@ -97,11 +98,14 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
   const drop = (turn: CanvasChatTurn, question: string) => {
     if (turn.project && turn.project !== projectId) return;
     const st = useStore.getState();
-    const cited = (turn.cites ?? []).filter((id) => st.nodes.some((n) => n.id === id));
-    const anchor = (turn.focus && st.nodes.find((n) => n.id === turn.focus)) || (cited.length ? st.nodes.find((n) => n.id === cited[cited.length - 1]) : undefined);
+    // A saved citation may refer to a turn that has since returned to a side chat.
+    const available = st.nodes.filter(canReferenceCanvasNode);
+    const cited = (turn.cites ?? []).filter(id => available.some(n => n.id === id));
+    const focus = available.find(n => n.id === turn.focus);
+    const anchor = focus ?? available.find(n => n.id === cited.at(-1));
     const below = anchor ? st.nodes.filter((n) => Math.abs(n.position.x - anchor.position.x) < 400 && n.position.y > anchor.position.y) : [];
     const position = anchor
-      ? { x: anchor.position.x + (turn.focus ? 0 : nodeRect(anchor).width + 40), y: turn.focus ? Math.max(anchor.position.y + 420, ...below.map((n) => n.position.y + 420)) : anchor.position.y }
+      ? { x: anchor.position.x + (focus ? 0 : nodeRect(anchor).width + 40), y: focus ? Math.max(anchor.position.y + 420, ...below.map((n) => n.position.y + 420)) : anchor.position.y }
       : { x: Math.max(0, ...st.nodes.map((n) => n.position.x + nodeRect(n).width + 40)), y: 0 };
     const node = makeNode(question, answerForCanvas(turn.text, mapOf(turn), st.nodes, lang));
     node.position = position;
@@ -109,10 +113,10 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
     st.pushHistory();
     const newEdges: ThoughtEdge[] = [];
     const referenced = new Set(turn.context?.filter(c => c.layer === 'reference').map(c => c.node));
-    const roots = st.nodes.filter(n => referenced.has(n.id) && isMindMapAnchor(n, st.edges));
+    const roots = available.filter(n => referenced.has(n.id) && isMindMapAnchor(n, st.edges));
     if (roots.length) node.data.graphReferenceIds = roots.map(n => n.id);
-    if (turn.focus && st.nodes.some((n) => n.id === turn.focus && !n.data.mindMap)) {
-      newEdges.push({ id: `edge-${turn.focus}-${node.id}`, source: turn.focus, target: node.id, type: 'smoothstep', sourceHandle: 'continue', targetHandle: 'top', style: { stroke: COLORS.accent, strokeWidth: 2 }, markerEnd: { type: 'arrowclosed', color: COLORS.accent, width: 18, height: 18 } as ThoughtEdge['markerEnd'], data: {} });
+    if (focus && !focus.data.mindMap) {
+      newEdges.push({ id: `edge-${focus.id}-${node.id}`, source: focus.id, target: node.id, type: 'smoothstep', sourceHandle: 'continue', targetHandle: 'top', style: { stroke: COLORS.accent, strokeWidth: 2 }, markerEnd: { type: 'arrowclosed', color: COLORS.accent, width: 18, height: 18 } as ThoughtEdge['markerEnd'], data: {} });
     }
     // The citations as single-node references, the shape addCrossLink draws, wired in one go: that action's
     // per-edge price toast would stack fifteen times here, and the summary toast below says it once

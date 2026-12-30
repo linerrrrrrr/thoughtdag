@@ -37,6 +37,12 @@ export function numberCanvasNodes(nodes: ThoughtNode[], lastNodeNumber = 0, prev
   return { nodes: result, lastNodeNumber };
 }
 
+// Hidden turns retain their stable numbers for undo and reattachment. They
+// belong to the side conversation and must not become independent inputs.
+export function canReferenceCanvasNode(node: ThoughtNode) {
+  return node.data.stepKind !== 'frame' && !(node.hidden && node.data.sideChatMember);
+}
+
 /** An explicit #number resolves within the current canvas, in mention order. */
 export function resolveNodeNumberReferences(text: string, nodes: ThoughtNode[], edges?: ThoughtEdge[]) {
   const mentioned = new Set<number>();
@@ -47,7 +53,7 @@ export function resolveNodeNumberReferences(text: string, nodes: ThoughtNode[], 
   const found: ThoughtNode[] = [];
   const missing: number[] = [];
   if (mentioned.size) {
-    const byNumber = new Map(nodes.filter(n => n.data.stepKind !== 'frame').map(n => [n.data.nodeNumber, n]));
+    const byNumber = new Map(nodes.filter(canReferenceCanvasNode).map(n => [n.data.nodeNumber, n]));
     for (const number of mentioned) {
       const node = byNumber.get(number);
       // Callers without hierarchy information cannot grant access to a topic.

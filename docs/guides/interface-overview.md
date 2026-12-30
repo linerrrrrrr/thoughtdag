@@ -26,6 +26,8 @@ In full view, click the chat icon in a document, Markdown, or link node’s head
 
 Select text in an answer, material, or code preview and click **Ask** beside it. You can also click **Ask about text** in the left toolbar first, then drag over the passage. Selecting the same passage again reopens its conversation. PDF and Office previews need selectable text. Quoting a passage leaves the file’s annotations unchanged. Under **Settings → Appearance & controls → Canvas controls**, you can turn each entry on or off independently. When both are off, you can still start a side chat from a node.
 
+Click the double chevron on the left once to collapse the chat and again to hide the toolbar. While the toolbar is visible, click a chat icon to resume that conversation. Once both are hidden, click **Side chat** on the node to return to your last conversation and draft. Click **×** to close a popup.
+
 A side chat docked on the left fills the visible height of its node. As you pan up or down, the side chat shrinks to its minimum height and stays that size as it moves off the canvas with the node. Pan back to continue editing your draft.
 
 ### **More actions** menu

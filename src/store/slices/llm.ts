@@ -19,7 +19,7 @@ import { condenseGuard } from '../../lib/condense-guard';
 import { requestAgentStop } from '../../lib/agents/agent-runtime';
 import { inheritedNodeExecution, withQuestionExecution } from '../../lib/node-execution';
 import { getCachedModels, rememberDraftExecutionModel } from '../../lib/use-models';
-import { resolveNodeNumberReferences } from '../../lib/node-numbers';
+import { canReferenceCanvasNode, resolveNodeNumberReferences } from '../../lib/node-numbers';
 import { isMindMapAnchor } from '../../lib/mind-map-context';
 import { pruneHighlights, resolvedHighlights, visibleHighlights } from '../../lib/highlight-match';
 import { isHighlightRulerHandle, linkedHighlight } from '../../lib/overview-ruler';
@@ -50,7 +50,7 @@ function resolveMentions(targetId: string, question: string, nodes: ThoughtNode[
   const extra: ThoughtEdge[] = [];
   for (const id of wanted) {
     const source = nodes.find(n => n.id === id);
-    if (id === targetId || !source || source.data.stepKind === 'frame') continue;
+    if (id === targetId || !source || !canReferenceCanvasNode(source)) continue;
     if (source.data.mindMap) {
       if (isMindMapAnchor(source, edges)) graphIds.push(id);
       continue;
@@ -73,7 +73,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     if (condenseGuard()) return;
     const { parentId, initialAttachments, excludeAllInheritedAttachments, mentions } = opts;
     const parent = parentId ? get().nodes.find(n => n.id === parentId) : undefined;
-    if (parentId && (!parent || parent.data.mindMap)) return;
+    if (parentId && (!parent || parent.data.mindMap || !canReferenceCanvasNode(parent))) return;
     // the ask is one step, recorded when its answer lands (settleNode); settle what came before it
     get().pushHistory();
     const id = generateId();
@@ -276,7 +276,8 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     const selected = [...new Set(nodeIds)]
       .map(id => originals.get(id))
       .filter((node): node is ThoughtNode => !!node && node.data.stepKind !== 'frame');
-    if (!selected.length || selected.some(n => n.data.mindMap) || (deleteAfter && selected.length < 2) || condenseGuard()) return;
+    if (!selected.length || selected.some(n => n.data.mindMap || !canReferenceCanvasNode(n))
+      || (deleteAfter && selected.length < 2) || condenseGuard()) return;
     const ids = selected.map(node => node.id);
     const originalsUnchanged = () => {
       const current = new Map(get().nodes.map(node => [node.id, node.data]));
@@ -410,7 +411,7 @@ ${intent.trim()}` : ''}` },
     const { nodes, edges } = get();
     const selected = nodeIds
       .map((id) => nodes.find((n) => n.id === id))
-      .filter((node): node is ThoughtNode => !!node && node.data.stepKind !== 'frame' && !node.data.mindMap);
+      .filter((node): node is ThoughtNode => !!node && canReferenceCanvasNode(node) && !node.data.mindMap);
     // Stable numbering: canvas order (nodes array), then mark order per node
     const wanted = highlightIds ? new Set(highlightIds) : null;
     const entries: { n: number; text: string; from: string }[] = [];

@@ -17,6 +17,7 @@ const stubs = {
     export const recallSnapshot = () => ({});`,
   'use-models': 'export const getCachedModels = () => null; export const rememberDraftExecutionModel = () => {};',
   'agent-runtime': 'export const requestAgentStop = () => {}; export const runtimeOf = () => null;',
+  'background-model': 'export const streamApiAnswer = () => { throw new Error("Unexpected model call"); };',
   'stale-judge': 'export const shownStaleIds = () => [];',
   'prompt-queues': 'export const pauseOwnerQueues = () => {};',
   'runnable-deletion': 'export const runnableDeletionBlocked = () => false;',
@@ -46,6 +47,8 @@ const bundle = await build({
     export { undoState } from './store/slices/history';
     export { questionBranches } from './lib/question-highlight-drafts';
     export { inputGraph } from './lib/node-input-sources';
+    export { buildCanvasChat } from './lib/canvas-chat';
+    export { resolveNodeNumberReferences } from './lib/node-numbers';
     import { createStore } from 'zustand/vanilla';
     import { createNodeSlice } from './store/slices/nodes';
     import { createLlmSlice } from './store/slices/llm';
@@ -67,6 +70,7 @@ const bundle = await build({
 });
 const { createSide, sideThreads, sameSidePassage, sideDraftKey, ensureSideDraft, isSideDraft, attachSide, detachSide, sendSide, structureRevision,
   autoLayout, placeNewNodes, frameMembers, canvasLayoutInputKey, canvasLayoutBounds, planCanvasLayout,
+  buildCanvasChat, resolveNodeNumberReferences,
   project, ui, calls, store, undoState, questionBranches, inputGraph, normalizeConversationGraph } =
   await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 const state = store.getState;
@@ -255,3 +259,29 @@ for (const stepKind of ['markdown', 'link', 'python', 'cli', 'notebook-cell', 't
   assert.ok(calls.at(-1).messages.some(message => message.content.includes(text)), stepKind);
 }
 console.log('PASS material and code context, page quotes, revision checks, persistence and reattachment');
+
+{
+  const publicCard = { ...source, data: { ...source.data, nodeNumber: 21, question: 'Official question',
+    response: 'Official answer', responses: ['Official answer'] } };
+  const hidden = { ...source, id: 'inside', hidden: true, data: { ...source.data, nodeNumber: 22,
+    sideChatMember: true, question: 'Private follow-up', response: 'Private reply', responses: ['Private reply'] } };
+  const initial = { nodes: [publicCard, hidden], edges: [{ id: 'side', source: publicCard.id, target: hidden.id,
+    hidden: true, data: { sideDock: 'root', sidePlain: true } }] };
+  store.setState({ ...initial, history: [initial], historyIndex: 0 });
+  const numbered = resolveNodeNumberReferences('#21 #22', state().nodes);
+  assert.deepEqual(numbered.nodes, [publicCard]);
+  assert.deepEqual(numbered.missing, [22]);
+  const chat = buildCanvasChat(state().nodes, state().edges, hidden.id, '#21 #22', [], 'en');
+  assert.match(JSON.stringify(chat.messages), /Official answer/);
+  assert.doesNotMatch(JSON.stringify(chat.messages), /Private/);
+  assert.equal(chat.byId.has(hidden.id), false);
+  const count = calls.length;
+  await state().addQuestion('Attempt', { parentId: hidden.id });
+  await state().batchMergeSummarize([hidden.id, publicCard.id]);
+  assert.equal(calls.length, count);
+  await state().addQuestion('Review #21 and #22', { mentions: [hidden.id] });
+  assert.equal(calls.length, count + 1);
+  assert.doesNotMatch(JSON.stringify(calls.at(-1).messages), /Private/);
+  assert.deepEqual(state().edges.filter(e => !e.hidden).map(e => e.source), [publicCard.id]);
+}
+console.log('PASS hidden side turns stay out of number references, mentions and canvas chat');

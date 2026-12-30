@@ -16,7 +16,7 @@ import type { ContextMessage } from './api';
 import { streamApiAnswer } from './background-model';
 import { activeSummary, activeTopic, generateId } from '../utils';
 import { documentCopyText, isEditableDocument } from './document-copy';
-import { resolveNodeNumberReferences } from './node-numbers';
+import { canReferenceCanvasNode, resolveNodeNumberReferences } from './node-numbers';
 import { mindMapReferenceBlocks, isMindMapAnchor } from './mind-map-context';
 
 export type ChatLayer = 'outline' | 'chain' | 'material' | 'reference';
@@ -49,8 +49,8 @@ const clip = (s: string, max: number): string => {
 
 /** Legacy turns used n1… in canvas order. New turns share the card's stable #number. */
 export function aliasNodes(nodes: ThoughtNode[], legacy = false, edges?: ThoughtEdge[]): { live: ThoughtNode[]; byId: Map<string, string>; byAlias: Map<string, string> } {
-  const live = nodes.filter((n) => !n.data.archived && n.data.stepKind !== 'frame'
-    && (legacy || !n.data.mindMap || (edges && isMindMapAnchor(n, edges))));
+  const live = nodes.filter((n) => !n.data.archived && (legacy ? n.data.stepKind !== 'frame'
+    : canReferenceCanvasNode(n) && (!n.data.mindMap || (edges && isMindMapAnchor(n, edges)))));
   const byId = new Map<string, string>(); const byAlias = new Map<string, string>();
   live.forEach((n, i) => {
     const alias = !legacy && n.data.nodeNumber ? `#${n.data.nodeNumber}` : `n${i + 1}`;
@@ -251,8 +251,8 @@ export function answerForCanvas(text: string, byAlias: Map<string, string>, node
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return citations(text, byAlias).map((p) => {
     if (p.kind === 'text') return p.text;
-    if (p.kind === 'unknown') return `<mark class="cite-chip" data-node-cite="">${esc(p.alias)}?</mark>`;
-    const n = nodes.find((x) => x.id === p.id);
+    const n = p.kind === 'node' ? nodes.find((x) => x.id === p.id) : undefined;
+    if (p.kind === 'unknown' || (n && !canReferenceCanvasNode(n))) return `<mark class="cite-chip" data-node-cite="">${esc(p.alias)}?</mark>`;
     const full = n ? nodeLabel(n.data, lang) : p.alias;
     const shown = label === 'alias' ? p.alias : one(clip(full.split('：')[0], 40));
     return `<mark class="cite-chip" data-node-cite="${esc(p.id)}">${esc(shown)}</mark>`;

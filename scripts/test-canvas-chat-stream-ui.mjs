@@ -141,6 +141,27 @@ try {
   assert.equal(requests.length, 3);
   assert.deepEqual(errors, []);
   console.log('PASS a failed stream keeps the visible answer and does not splice in another model');
+
+  // A previously visible turn has been put back into a side chat.
+  await page.evaluate(() => {
+    const source = window.__store.getState().nodes.find(n => n.id === 'source');
+    const owner = { ...source, id: 'owner', data: { ...source.data, nodeNumber: undefined } };
+    const turn = { ...source, hidden: true, data: { ...source.data, sideChatMember: true, question: 'Private follow-up' } };
+    const root = { id: 'side', source: owner.id, target: turn.id, hidden: true, data: { sideDock: 'root', sidePlain: true } };
+    window.__store.setState({ nodes: [owner, turn], edges: [root] });
+  });
+  await panel.locator('mark[data-node-cite="source"]').waitFor({ state: 'detached' });
+  await panel.locator('[data-chat-drop]').click();
+  const result = await page.evaluate(() => {
+    const { nodes, edges } = window.__store.getState();
+    return { answer: nodes.at(-1).data.response, count: nodes.length, edges: edges.map(e => e.id) };
+  });
+  assert.equal(result.count, 3);
+  assert.doesNotMatch(result.answer, /Private follow-up|data-node-cite="source"/);
+  assert.deepEqual(result.edges, ['side']);
+  assert.equal(requests.length, 3);
+  assert.deepEqual(errors, []);
+  console.log('PASS dropping saved answers cannot expose or reconnect a docked side turn');
 } finally {
   await browser?.close();
   stream.closeAllConnections();

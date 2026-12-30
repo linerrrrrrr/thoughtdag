@@ -19,6 +19,9 @@
   user-select: text;
 }
 [data-side-placement='left'] .branch-log { padding-block-start: var(--spacing-section-gap); }
+@container side-chat (height >= 318px) {
+  [data-side-placement='passage'][data-answered] .branch-log { margin-block-start: var(--spacing-section-gap); }
+}
 
 .side-chat-turn {
   --response-actions-gap: var(--spacing-related);
