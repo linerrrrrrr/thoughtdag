@@ -2,7 +2,9 @@ const $ = id => document.getElementById(id);
 const spec = JSON.parse($('spec').textContent);
 const frame = document.querySelector('iframe');
 const navigation = document.querySelector('nav');
-const variants = structuredClone(spec.variants);
+const standard = structuredClone(spec.variants);
+let variants = standard;
+const selected = new Map();
 let current = spec.initial;
 let camera;
 document.title = $('title').textContent = spec.title;
@@ -44,8 +46,10 @@ function apply() {
 }
 function choose(index) {
   current = index;
+  selected.set(variants, index);
   mark($('options'), $('options').children[index]);
   apply();
+  if (variants.some(variant => variant.ruler)) camera?.ruler(variants[current].ruler);
   const shadow = shadowValues();
   $('tune').hidden = !shadow;
   $('sliders').hidden = !shadow || $('tune').getAttribute('aria-pressed') !== 'true';
@@ -78,7 +82,11 @@ $('tune').onclick = () => {
   $('tune').setAttribute('aria-pressed', String($('sliders').hidden));
   $('sliders').hidden = !$('sliders').hidden;
 };
-$('reset').onclick = () => { variants[current] = structuredClone(spec.variants[current]); choose(current); };
+$('reset').onclick = () => {
+  const source = variants === standard ? spec.variants : spec.darkVariants;
+  variants[current] = structuredClone(source[current]);
+  choose(current);
+};
 $('copy').onclick = async () => {
   const text = JSON.stringify({ ...variants[current], shadow: shadowValues() });
   try {
@@ -97,12 +105,19 @@ $('theme').onclick = () => camera?.light(document.documentElement.dataset.theme 
 function ready(api, views) {
   if (camera) return;
   camera = api;
+  if (spec.lighting === 'light' || spec.lighting === 'dark') camera.light(spec.lighting);
   choose(current);
   navigation.replaceChildren();
   const html = frame.contentDocument.documentElement;
   function syncTheme() {
     document.documentElement.dataset.theme = html.dataset.theme;
     $('theme').textContent = html.dataset.theme === 'dark' ? '浅色' : '深色';
+    const choices = html.dataset.theme === 'dark' && darkVariants ? darkVariants : standard;
+    if (choices !== variants) {
+      variants = choices;
+      renderOptions();
+      choose(selected.get(variants) ?? 0);
+    }
   }
   new MutationObserver(syncTheme).observe(html, { attributes: true, attributeFilter: ['data-theme'] });
   syncTheme();
@@ -129,6 +144,18 @@ async function unpack(id) {
   const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
   return new Response(stream).json();
 }
+const darkVariants = spec.darkVariants && structuredClone(spec.darkVariants);
+function renderOptions() {
+  $('options').replaceChildren();
+  $('options').hidden = variants.length <= 1;
+  variants.forEach((variant, i) => {
+    const option = button($('options'), variant.name, () => choose(i));
+    const key = document.createElement('b');
+    key.textContent = variant.key ?? String.fromCharCode(65 + i);
+    if (variant.swatch) key.style.setProperty('--demo-swatch', variant.swatch);
+    option.prepend(key);
+  });
+}
 async function start() {
   const live = !$('runtime').textContent;
   if (spec.recordings?.length) {
@@ -140,13 +167,7 @@ async function start() {
     spec.savedScene = await followScene();
     document.querySelector('header small').textContent = '实时预览 · 跟随概览画布首项';
   }
-  $('options').hidden = variants.length <= 1;
-  variants.forEach((variant, i) => {
-    const option = button($('options'), variant.name, () => choose(i));
-    const key = document.createElement('b');
-    key.textContent = String.fromCharCode(65 + i);
-    option.prepend(key);
-  });
+  renderOptions();
   if (live) {
     const guide = spec.notebookGuide && await import('/scripts/canvas-demo/notebook-guide.js');
     window.mountCanvas = win => {

@@ -9,6 +9,7 @@ import { fileRecords } from '../../runtime/merge-legacy-storage.cjs';
 import { decodeStoredValue, encodeStoredValue } from '../../src/lib/disk-storage.ts';
 import { visualSceneKey } from '../../src/lib/visual-frame.ts';
 import { createSceneStore } from './scene-store.mjs';
+import { researchMaterials } from './research-materials.mjs';
 
 async function fixture(t, database = true) {
   const parent = resolve(tmpdir());
@@ -48,6 +49,30 @@ test('the demo shares the app scene and rejects stale saves', async t => {
   assert.notEqual(latest.revision, revision);
   await assert.rejects(() => store.save(scene, revision), { status: 409 });
   assert.deepEqual(await store.read(), latest);
+});
+
+test('published research stays readable offline after saving the demo scene', async t => {
+  const { store } = await fixture(t);
+  const nodes = Object.entries(researchMaterials()).map(([id, data], i) => ({
+    id, data, position: { x: i * 1000, y: 0 },
+  }));
+  await store.save({ graph: { nodes, edges: [] } }, (await store.read()).revision);
+  const { scene } = await store.read();
+  const materials = Object.fromEntries(scene.graph.nodes.map(n => [n.id, n.data]));
+  const report = materials.html.attachments[0];
+  assert.equal(report.type, 'text/html');
+  assert.equal(report.size, Buffer.byteLength(report.content));
+  assert.match(materials.web.linkUrl, /^https:\/\/[^/]+\/.*context-repair-pilot-v2\/zh\/$/);
+  for (const [html, text, chart] of [
+    [report.content, report.extractedText, materials.composition.attachments[0]],
+    [materials.web.linkSnapshotHtml, materials.web.question, materials.strategies.attachments[0]],
+  ]) {
+    assert.ok(html.includes('<style>') && html.includes('data:image/png;base64,' + chart.content));
+    assert.doesNotMatch(html, /<img [^>]*src="(?!data:)|<link rel="stylesheet"/);
+    assert.ok(text.length > 1000 && !text.includes('base64,'));
+  }
+  assert.ok(JSON.parse(materials.results.attachments[0].content).runners.codex.turns > 0);
+  assert.match(materials.benchmark.question, /^# ThoughtDAG Context Intervention Benchmark/);
 });
 
 const indexKey = 'thoughtdag:overview-canvases:v1';

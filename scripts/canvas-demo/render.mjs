@@ -53,13 +53,16 @@ async function runtime() {
   });
 }
 
-function pages(scene) {
+async function pages(scene) {
   const files = {};
-  if (scene === 'wetlands') {
+  if (scene === 'gallery') {
+    const { researchMaterials } = await import('./research-materials.mjs');
+    files.research = researchMaterials();
+  } else if (scene === 'wetlands') {
     for (const id of ['pdf', 'docx', 'xlsx', 'pptx']) {
       files[id] = readFileSync('src/assets/canvas-example/' + id + '.pdf', 'base64');
     }
-  } else if (scene === 'gallery') files.docx = readFileSync('workbench/examples/content/field-note.pdf', 'base64');
+  }
   return gzipSync(JSON.stringify(files));
 }
 
@@ -120,7 +123,7 @@ async function render() {
   } });
   if (values.list || values.help) {
     console.log('npm run -s demo -- [saved|wetlands|gallery|shadows|改动.css|方案.json] [--live | --out 文件.html] [--scene gallery | --canvas 画布.thoughtdag.json] [--start 文档组]\n' +
-      '默认使用概览画布清单首项。wetlands 内置文档   gallery 八个分区   shadows 阴影对比   --live 跟随源码和清单首项，否则生成离线 HTML\n' +
+      '默认使用概览画布清单首项。wetlands 内置文档   gallery 工作台选例   shadows 阴影对比   --live 跟随源码和清单首项，否则生成离线 HTML\n' +
       '--live --replay 仅在本机实时预览中回放本机项目历史回答');
     return;
   }

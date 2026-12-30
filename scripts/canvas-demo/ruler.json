@@ -1,0 +1,80 @@
+{
+  "title": "概览标尺 · 细边配色",
+  "lighting": "light",
+  "start": "研究说明",
+  "views": {
+    "研究说明": [
+      "research-benchmark"
+    ]
+  },
+  "variants": [
+    {
+      "name": "晴蓝",
+      "swatch": "#3278c9",
+      "ruler": {
+        "style": "single-gradient",
+        "design": {
+          "tone": 0
+        }
+      },
+      "key": "A"
+    },
+    {
+      "name": "青瓷",
+      "swatch": "#147f76",
+      "ruler": {
+        "style": "single-gradient",
+        "design": {
+          "tone": 1
+        }
+      },
+      "key": "B"
+    },
+    {
+      "name": "青灰",
+      "swatch": "#5c7189",
+      "ruler": {
+        "style": "single-gradient",
+        "design": {
+          "tone": 2
+        }
+      },
+      "key": "D"
+    }
+  ],
+  "darkVariants": [
+    {
+      "name": "冰蓝",
+      "swatch": "#7ec5ff",
+      "ruler": {
+        "style": "single-gradient",
+        "design": {
+          "tone": 0
+        }
+      },
+      "key": "A"
+    },
+    {
+      "name": "雾紫",
+      "swatch": "#c2b2ff",
+      "ruler": {
+        "style": "single-gradient",
+        "design": {
+          "tone": 1
+        }
+      },
+      "key": "C"
+    },
+    {
+      "name": "雾银",
+      "swatch": "#c1c4c7",
+      "ruler": {
+        "style": "single-gradient",
+        "design": {
+          "tone": 2
+        }
+      },
+      "key": "D"
+    }
+  ]
+}
