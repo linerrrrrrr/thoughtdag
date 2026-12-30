@@ -97,12 +97,21 @@ async function readingSurface(root, body, label) {
   const sheet = root.locator('[data-pdf-page]').first();
   const span = sheet.locator('.tdag-textlayer span').first();
   await span.waitFor();
+  assert.equal(await root.locator('[data-reading-tools], [data-wave-tools]').count(), 0);
+  await settle();
   const box = await sheet.boundingBox(); assert.ok(box);
   // This gutter lies outside the page/text layer and reproduces the reported cursor leak.
   await cursorAt({ x: box.x - 5, y: box.y + 100 }, 'default', `${label}: page gutter`, '.pdf-document-pages');
   await cursorAt(await point(sheet, .8, .25), 'default', `${label}: blank paper`, '.tdag-textlayer');
-  await cursorAt(await point(root.locator('.pdf-document-toolbar'), .97), 'default', `${label}: toolbar space`, '.pdf-document-toolbar');
+  // Test the visible gap between the ink tools and reading modes.
+  const gap = await root.locator('.pdf-document-toolbar').evaluate(toolbar => {
+    const ink = toolbar.querySelector('[data-pdf-ink-tools]').getBoundingClientRect();
+    const read = toolbar.querySelector('[data-pdf-mode="read"]').parentElement.getBoundingClientRect();
+    return { x: (ink.right + read.left) / 2, y: read.top + read.height / 2 };
+  });
+  await cursorAt(gap, 'default', `${label}: toolbar space`, '.pdf-document-toolbar');
   await cursorAt(await point(root.locator('[data-pdf-mode="read"]')), 'pointer', `${label}: read button`, 'button');
+  await cursorAt(await point(root.locator('[data-pdf-mode="erase"]')), 'pointer', `${label}: eraser button`, 'button');
   await cursorAt(await point(span), 'text', `${label}: text`, '.tdag-textlayer span');
   const pen = root.locator('[data-pdf-mode="highlight"]');
   await pen.click();

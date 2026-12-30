@@ -331,7 +331,16 @@
           "natural": "与入口右边对齐，在上下空间更充足的一侧展开。",
           "fallback": "宽高受视口限制，长文案换行，空间不足时菜单内滚动。",
           "coexistence": "外点、切换文件或按 Esc 收起。Esc 先关菜单，焦点回到入口，不影响正在阅读的文档。",
-          "evidence": ["src/components/DocumentActionsMenu.tsx#data-document-actions-menu"]
+          "evidence": ["src/components/DocumentActionsMenu.tsx#data-document-actions-menu", "src/components/OfficeDocumentEditor.tsx#data-office-navigate"]
+        },
+        {
+          "id": "highlight-branch-picker",
+          "name": "高亮分支选择",
+          "entry": "同一处高亮关联多个分支时，点击分支数量。",
+          "natural": "对齐按钮末端，在上方或下方留出 6px 间距。",
+          "fallback": "宽度受视口限制，列表较长时在菜单内滚动。",
+          "coexistence": "选择分支后打开详情。外点、按 Esc 或入口不可见时收起菜单。",
+          "evidence": ["src/components/HighlightBranchLink.tsx#data-highlight-branch-picker"]
         },
         {
           "id": "todo-row-actions",

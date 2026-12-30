@@ -30,10 +30,17 @@ export async function exerciseDocumentZoomPan(page, { home, deltaY, pageNumber, 
         + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth) : 0);
     const expectedWidth = Math.max(160, Math.min(900, contentWidth - 32));
     const textWidth = parseFloat(layer.style.width);
-    const ratio = Math.min(devicePixelRatio || 1, 1.75);
-    if (!Number.isFinite(expectedWidth) || !Number.isFinite(textWidth) || Math.abs(expectedWidth - logicalWidth) > .01 ||
-        Math.abs(canvas.width - logicalWidth * ratio) > 1 || Math.abs(textWidth - logicalWidth) > .01) return false;
     const zoom = window.__rf.getZoom();
+    const dpr = devicePixelRatio || 1;
+    // Check the text in layout pixels. Live reading pages sharpen their
+    // bitmap in quarter steps after zooming, within a 1440 x 2048 budget.
+    const base = Math.min(dpr, 1.75);
+    const scaleStep = Math.ceil((zoom * dpr - .01) * 4) / 4;
+    const ratio = sheet.closest('[data-reading-paper]')
+      ? Math.max(base, Math.min(3.5, scaleStep, 1440 / logicalWidth, 2048 / parseFloat(sheet.style.height))) : base;
+    if (sheet.closest('.react-flow')?.hasAttribute('data-reading-zoom-pending') ||
+        ![expectedWidth, logicalWidth, ratio, textWidth].every(Number.isFinite) || Math.abs(expectedWidth - logicalWidth) > .01 ||
+        Math.abs(canvas.width - logicalWidth * ratio) > 1 || Math.abs(textWidth - logicalWidth) > .01) return false;
     const scale = Number(document.querySelector('.react-flow').style.getPropertyValue('--canvas-conversation-scale'));
     if (Math.abs(scale - Math.min(zoom, 1) / zoom) > .0001) return false;
     const range = document.createRange(); range.selectNodeContents(span);

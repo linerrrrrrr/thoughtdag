@@ -17,7 +17,7 @@ const executablePath = process.env.CHROME_PATH || [chromium.executablePath(),
   'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
 assert.ok(executablePath, 'Set CHROME_PATH to a Chromium browser');
 const directory = path.resolve(process.env.NATIVE_OFFICE_DIR || '.office-runtime/native');
-const output = path.resolve('local-tests/office-native');
+const output = path.resolve(process.env.OFFICE_NATIVE_TEST_OUTPUT || 'local-tests/office-native');
 await mkdir(output, { recursive: true });
 const dataRoot = await mkdtemp(path.join(output, 'sessions-'));
 const report = { platform: process.platform, arch: process.arch, node: process.version, nativeCatalogDigest,
@@ -32,9 +32,9 @@ process.env.THOUGHTDAG_DISK_STORAGE = '0';
 process.env.VITE_API_BASE = '';
 let app, assets, host, browser, page;
 
-async function open(format, source) {
-  await timed((report.files[format] ? 'reopen-' : 'open-') + format, () => page.evaluate(async ({ format, content }) => {
-    const input = { name: '测试.' + format, content, mode: 'edit', lang: 'zh-CN',
+async function open(format, source, mode = 'edit') {
+  await timed((mode === 'view' ? 'view-' : report.files[format] ? 'reopen-' : 'open-') + format, () => page.evaluate(async ({ format, content, mode }) => {
+    const input = { name: '测试.' + format, content, mode, lang: 'zh-CN',
       scope: { projectId: 'native-test', nodeId: format, attachmentId: format } };
     const remote = await office.openOfficeDocument(input);
     if (!remote.native || !remote.embeddedOrigin) throw new Error('Native editor unavailable');
@@ -55,7 +55,16 @@ async function open(format, source) {
       onReadingEnd({ data }) { if (data) doc.reads.pop(); },
     });
     await promise.finally(() => clearTimeout(timer));
-  }, { format, content: source.toString('base64') }));
+  }, { format, content: source.toString('base64'), mode }));
+}
+
+async function setTheme(lighting) {
+  await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, lighting);
+  for (const section of await page.locator('section > iframe').elementHandles()) {
+    const editor = (await section.contentFrame()).childFrames()[0];
+    await editor.locator('body.theme-type-' + lighting).waitFor({ timeout: 4000 });
+    assert.equal(await editor.evaluate(() => window.uitheme.iscontentdark), false, 'Preserve the original document colors');
+  }
 }
 
 async function capture(format, action) {
@@ -137,11 +146,17 @@ try {
   for (const format of ['docx', 'xlsx', 'pptx']) {
     const source = format === 'docx' ? await createEmbeddedFixture()
       : await readFile(path.join(directory, 'converter/empty/en-US/new.' + format));
+    await setTheme('dark');
     await open(format, source);
     await page.locator('#' + format).scrollIntoViewIfNeeded();
     await page.waitForTimeout(360);
     assert.equal(await page.evaluate(f => window[f].changes, format), 0);
     const toolbar = page.frameLocator('#' + format + ' > iframe').frameLocator('iframe').first();
+    await toolbar.locator('body.theme-type-dark').waitFor({ timeout: 4000 });
+    await setTheme('light');
+    assert.equal(await page.evaluate(f => window[f].changes, format), 0, 'Changing theme leaves the file clean');
+    const ribbon = toolbar.locator('#toolbar .toolbar:not(.folded) .box-controls');
+    assert.ok(await ribbon.isVisible(), format + ' editing ribbon starts expanded');
     assert.equal(await toolbar.locator('#left-menu:visible, #right-menu:visible').count(), 0, format + ' panels hidden by default');
     if (format === 'docx') {
       const picker = toolbar.locator('#slot-field-fontname');
@@ -184,10 +199,13 @@ try {
     });
     const selected = await page.evaluate(f => window[f].instance.getSelection(), format);
     assert.match(selected.text, /nativetest/i);
+    await setTheme('dark');
+    await setTheme('light');
     await page.waitForTimeout(600);
     const readings = () => page.evaluate(f => window[f].reads, format);
     if (format === 'xlsx') assert.deepEqual(await readings(), [], 'A cell selection is not reading');
     else assert.deepEqual(await readings(), [selected.text.trim()], format + ' counts one extended text selection');
+    assert.ok(await ribbon.isVisible(), format + ' editing ribbon stays open after typing');
     await page.screenshot({ path: path.join(output, format + '.png') });
     const first = await capture(format, 'draft');
     assert.match(first.xml, /nativetest/i);
@@ -232,7 +250,16 @@ try {
     }, { f: format, revision: report.files[format].saved }));
     assert.equal(Buffer.from(pdf).toString('ascii', 0, 5), '%PDF-');
     await writeFile(path.join(output, format + '.pdf'), Buffer.from(pdf));
-    await open(format, await readFile(path.join(output, 'undo.' + format)));
+    const saved = await readFile(path.join(output, 'undo.' + format));
+    await open(format, saved, 'view');
+    await setTheme('dark');
+    await setTheme('light');
+    assert.equal(await page.evaluate(f => window[f].changes, format), 0);
+    await page.evaluate(f => {
+      window[f].instance.destroyEditor();
+      document.getElementById(f).remove();
+    }, format);
+    await open(format, saved);
     assert.equal(await page.evaluate(f => window[f].remote.recoveredDraft, format), false);
     if (format !== 'xlsx') {
       const pageNumber = format === 'docx' ? 2 : 1;
@@ -240,6 +267,34 @@ try {
       await page.waitForFunction(async ({ f, page }) => (await window[f].instance.getSelection()).page === page,
         { f: format, page: pageNumber }, { timeout: 2000 });
       await assert.rejects(page.evaluate(f => window[f].instance.navigate({ page: 999 }), format), /selection-changed/);
+    }
+    if (format === 'pptx') {
+      const host = page.locator('#pptx > iframe');
+      const editor = (await (await host.elementHandle()).contentFrame()).childFrames()[0];
+      const strip = editor.locator('#id_thumbnails');
+      const checkStrip = async compact => editor.waitForFunction(small => {
+        const area = document.getElementById('editor_sdk').getBoundingClientRect();
+        const slides = document.getElementById('id_panel_thumbnails').getBoundingClientRect();
+        const main = document.getElementById('id_viewer').getBoundingClientRect();
+        return slides.width >= area.width - 2 && slides.y >= main.bottom - 1 && main.height > 80
+          && slides.height >= 80 && slides.height < (small ? 100 : 125)
+          && Math.abs(area.bottom - slides.bottom) < 2;
+      }, compact, { timeout: 4000 });
+      await checkStrip(false);
+      await strip.click({ position: { x: 80, y: 56 } });
+      await page.keyboard.press('Control+d');
+      await editor.waitForFunction(() => window.Asc.editor.getCountPages() === 2 && window.Asc.editor.getCurrentPage() === 1);
+      await strip.click({ position: { x: 80, y: 56 } });
+      await editor.waitForFunction(() => window.Asc.editor.getCurrentPage() === 0);
+      await page.keyboard.press('Control+z');
+      await editor.waitForFunction(() => window.Asc.editor.getCountPages() === 1);
+      await host.evaluate(el => { el.style.width = '380px'; el.style.height = '420px'; });
+      await checkStrip(true);
+      await host.evaluate(el => { el.style.height = '316px'; });
+      await strip.waitFor({ state: 'hidden', timeout: 3000 });
+      await host.evaluate(el => { el.style.removeProperty('width'); el.style.removeProperty('height'); });
+      await checkStrip(false);
+      console.log('PASS bottom slide thumbnails, live changes, undo and compact layout');
     }
     if (format === 'xlsx') {
       await page.locator('#xlsx').scrollIntoViewIfNeeded();

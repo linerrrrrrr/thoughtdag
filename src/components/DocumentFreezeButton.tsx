@@ -52,7 +52,7 @@ export default function DocumentFreezeButton({ nodeId, attachment, inMenu }: { n
   };
   return <button type="button" data-document-freeze={attachment.id} data-export-omit="edit"
     role={inMenu ? 'menuitem' : undefined} data-divider={inMenu || undefined}
-    aria-label={inMenu ? undefined : t('document.freeze')} aria-pressed={frozen} data-tooltip={!inMenu && frozen ? t('document.thaw') : undefined}
+    aria-label={inMenu ? undefined : t('document.freeze')} aria-pressed={inMenu ? undefined : frozen} data-tooltip={!inMenu && frozen ? t('document.thaw') : undefined}
     disabled={pending} onClick={event => { if (!inMenu) event.stopPropagation(); void toggle(); }}
     className={inMenu ? undefined : 'nodrag nopan w-8 h-8 shrink-0 flex items-center justify-center rounded-control text-ink-muted hover:bg-wash hover:text-ink aria-pressed:bg-wash aria-pressed:text-accent-strong disabled:opacity-40'}>
     <Snowflake size={15} strokeWidth={1.75} aria-hidden="true" />

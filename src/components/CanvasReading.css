@@ -173,17 +173,35 @@
   & button:not([data-node-header-menu]) svg { width: 16px; height: 16px; }
   & button[aria-expanded='true']:not(.object-action-danger) { background: var(--panel-selection); color: var(--color-accent-strong); }
   & [data-pdf-save][data-idle] { display: none; }
+  & button:is([data-document-reader-open], [data-office-read]):not([data-button]) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--spacing-control-gap);
+    width: auto;
+    padding-inline: var(--spacing-related);
+  }
+  &:has([data-office-read]) [data-node-header-delete] { display: none; }
+  & [data-office-save]:enabled { color: var(--color-accent-strong); background: var(--panel-selection); }
   &:has([data-office-read]) :is([data-reading-entry], .side-chat-actions) { display: none; }
   &:has([data-office-save], [data-pdf-save]:not([data-idle])) [data-reading-entry] { display: none; }
 }
 @container node-header (max-width: 500px) {
   .material-document-status:has([data-idle]) { display: none; }
 }
+@container node-header (max-width: 440px) {
+  .material-file-header .node-header-actions {
+    & [data-document-reader-open] span, & [data-office-read] [data-return-full] { display: none; }
+    & [data-office-read] [data-return-short] { display: inline; }
+  }
+}
 @container node-header (max-width: 340px) {
   .material-file-header .node-header-actions .side-chat-actions { display: none; }
+  .material-file-header .node-header-actions [data-office-read] [data-return-short] { display: none; }
 }
 @container node-header (max-width: 256px) {
   .material-document-identity .node-header-identity { display: none; }
+  .material-file-header .node-header-actions button[data-document-reader-open]:not([data-button]) { display: none; }
 }
 /* Native editors and PDF pages supply their own inset. Clip only the pages
    to the inside corners, leaving ports, the ruler and resize targets free. */
@@ -193,10 +211,19 @@
   border-radius: 0 0 var(--node-inner-radius) var(--node-inner-radius);
 }
 .material-document-actions { display: flex; align-items: center; gap: 4px; }
-.material-document-actions button { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--radius-control); color: var(--color-ink-faint); }
-.material-document-actions button:hover:not(:disabled) { color: var(--color-accent); }
-.material-document-actions button:disabled { opacity: .4; }
-.material-document-actions button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.material-document-actions > button,
+.material-document-actions :is(.office-document-actions > .contents, [data-html-pen]) button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-control);
+  color: var(--color-ink-faint);
+  &:hover:not(:disabled) { color: var(--color-accent); background: var(--color-wash); }
+  &:disabled { opacity: .4; }
+  &:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+}
 .file-identity { flex: 0 0 58px; min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; border: 1px solid var(--color-material-file-line); border-radius: var(--radius-control); color: var(--color-material-file-ink); background: var(--color-material-file-wash); }
 .file-identity span { font-family: var(--font-mono); font-size: var(--text-meta); line-height: var(--text-meta--line-height); }
 .file-identity[data-file-kind='table'] { color: var(--color-material-table-ink); background: color-mix(in srgb, var(--color-material-table-ink) 7%, var(--color-card)); border-color: color-mix(in srgb, var(--color-material-table-ink) 30%, var(--color-line)); }

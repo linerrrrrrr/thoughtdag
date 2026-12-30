@@ -1,4 +1,6 @@
 [
+  {"key":"ProjectThumbnail","file":"src/components/ui/OverviewCanvasSettings.tsx","symbol":"ProjectThumbnail","group":"controls","selector":".overview-thumbnail-host"},
+  {"key":"OverviewCard","file":"src/components/ui/OverviewCanvasSettings.tsx","symbol":"OverviewCard","group":"controls","selector":"[data-overview-card]"},
   {"key":"TimelineBar","file":"src/components/ui/TimelineBar.tsx","symbol":"TimelineBar","group":"controls","selector":"[data-timeline-bar]","marker":"data-timeline-bar"},
   {"key":"TimelineRail","file":"src/components/ui/TimelineBar.tsx","symbol":"TimelineRail","group":"controls","selector":"[data-timeline-entries]","marker":"data-timeline-entries"},
   {"key":"AgentCwdChip","file":"src/components/ui/AgentCwdChip.tsx","symbol":"AgentCwdChip","group":"controls","selector":"section:has(> [data-agent-cwd])"},

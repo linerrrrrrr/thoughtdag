@@ -13,7 +13,7 @@
 .office-document-actions { display: flex; align-items: center; gap: var(--spacing-related); flex-shrink: 0; }
 .office-document-chrome { justify-content: space-between; padding: var(--spacing-related); flex-wrap: wrap; }
 .office-document-chrome .office-document-actions { max-width: 100%; flex-wrap: wrap; }
-.office-document-actions:not(.material-file-header *) button:not([data-button]) {
+.office-document-actions:not(.material-file-header *) > .contents > button:not([data-button]) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -24,8 +24,15 @@
   border-radius: var(--radius-control);
   color: var(--color-ink-muted);
 }
-.office-document-actions:not(.material-file-header *) button:not([data-button]):hover:not(:disabled) { color: var(--color-ink); background: var(--color-wash); }
+.office-document-actions:not(.material-file-header *) > .contents > button:not([data-button]):hover:not(:disabled) { color: var(--color-ink); background: var(--color-wash); }
 .office-document-actions button:disabled { opacity: .4; }
+.office-document-actions [data-office-read] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-control-gap);
+  white-space: nowrap;
+}
+.office-document-actions [data-return-short] { display: none; }
 .office-document-actions button:focus-visible,
 .office-document-notice button:focus-visible,
 .office-document-open:focus-visible,
@@ -34,7 +41,15 @@
 .office-document-notice[role="alert"] { background: var(--color-warning-wash); color: var(--color-warning); }
 .office-document-notice button { color: var(--color-accent); text-decoration: underline; text-underline-offset: 3px; }
 [data-office-status][data-warning] { color: var(--color-warning); }
-.office-document-body { position: relative; flex: 1; display: flex; min-width: 0; min-height: 0; isolation: isolate; }
+.office-document-body {
+  --office-slide-tabs-height: clamp(44px, 12%, 72px);
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  isolation: isolate;
+}
 .office-document-host { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--color-wash); outline: none; }
 .office-document-slot { position: absolute; inset: 0; }
 /* Keep document layers below the host's editing and recovery controls. */
@@ -70,10 +85,29 @@
 .office-document-failure [data-button="quiet"] { color: inherit; }
 .office-document-open {
   position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-control-gap);
   inset: auto var(--spacing-related) var(--spacing-related) auto;
   max-width: calc(100% - 2 * var(--spacing-related));
   min-height: var(--spacing-control-size);
   box-shadow: var(--shadow-sm);
+}
+.office-document-body:has([data-office-sheet-tabs]) > .office-document-open {
+  bottom: calc(var(--office-sheet-tabs-height, 30px) + var(--spacing-related));
+}
+.office-document-body:has([data-office-slide-tabs]) > .office-document-open {
+  bottom: calc(var(--office-slide-tabs-height) + var(--spacing-related));
+}
+.office-document-open[data-office-open][data-button="secondary"] {
+  --button-fill: var(--color-material-file-wash);
+  color: var(--color-material-file-ink);
+  border-color: var(--color-material-file-line);
+  &:enabled:is(:hover, :focus-visible) {
+    --button-fill: var(--color-card);
+    color: var(--color-accent-strong);
+    border-color: var(--color-accent);
+  }
 }
 .office-document-open:not([data-button]) {
   padding: var(--spacing-control-gap) var(--spacing-related);
@@ -82,6 +116,13 @@
   color: var(--color-ink);
   background: var(--color-card);
 }
+.office-document-open[data-office-floating-edit] {
+  min-height: 26px;
+  padding: 2px calc(var(--spacing-related) - 1px);
+  font-size: var(--text-inline-action);
+  line-height: var(--text-inline-action--line-height);
+}
+.office-document-open > svg { flex-shrink: 0; }
 .office-document-state {
   position: absolute;
   inset: 0;
@@ -100,13 +141,13 @@
   transform-origin: 0 0;
   overflow: hidden;
   isolation: isolate;
-  background: white;
-  color: black;
-  color-scheme: light;
+  background: var(--color-card);
+  color: var(--color-ink);
 }
 .office-native-frame[hidden] { display: none; }
 .office-native-frame[data-office-placement='host'] { position: absolute; left: 0; top: 0; }
-.office-native-frame > iframe { display: block; width: 100%; height: 100%; border: 0; }
+/* The editor's system theme reads the embedding element's color scheme. */
+.office-native-frame > iframe { display: block; width: 100%; height: 100%; border: 0; color-scheme: inherit; }
 .docx-edit-preview { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--spacing-related); background: var(--color-card); padding: var(--spacing-inset); }
 .docx-edit-preview-body { position: relative; overflow: auto; min-height: 0; }
 .docx-edit-preview-body mark { background: var(--color-material-file-wash); color: var(--color-material-file-ink); white-space: pre-wrap; }

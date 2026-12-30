@@ -182,7 +182,6 @@
   [data-reader-office] .reader-heading-inner { grid-template-columns: minmax(12rem, 1fr) minmax(0, auto) auto; }
 }
 @container reader-heading (max-width: 60rem) {
-  .reader-office-tools [data-office-read] > span,
   .reader-office-tools :is([data-office-open], [data-office-settings-entry]):not([data-button]) > span,
   [data-reader-file] .reader-history-label { display: none; }
   .reader-history-icon { display: inline-flex; }
@@ -211,4 +210,99 @@
   [data-reader-file] .reader-heading-inner { padding-inline: var(--spacing-related); column-gap: var(--spacing-control-gap); }
   [data-reader-file] :is(.reader-heading-leading, .reader-heading-identity, .reader-heading-file-tools) { gap: var(--spacing-control-gap); }
   [data-reader-file] .reader-heading-art { display: none; }
+}
+
+/* Use one fixed row for the file, its current task and the window controls.
+   The Office portal supplies its commands to the same row as the PDF reader. */
+[data-reader-document] {
+  & .reader-heading-inner {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: var(--spacing-related);
+    min-height: 52px;
+    padding-block: var(--spacing-control-gap);
+  }
+  & .reader-heading-identity, & .reader-heading-title { flex: 1; }
+  & .reader-heading-title {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-related);
+  }
+  & :is(.reader-heading-picker, .reader-heading-name) {
+    font-size: var(--text-control);
+    line-height: var(--text-control--line-height);
+  }
+  & .reader-heading-detail {
+    container-type: normal;
+    flex: none;
+    max-width: 45%;
+    overflow: hidden;
+  }
+  & .reader-heading-detail:not(:has(.reader-heading-status:not(:empty))),
+  & .reader-heading-detail:has([data-idle]), & [data-pdf-save][data-idle] { display: none; }
+  & .reader-heading-status, & .reader-heading-status > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--text-meta);
+    line-height: var(--text-meta--line-height);
+  }
+  & [data-warning] { color: var(--color-warning); }
+  & .reader-heading-toolbar {
+    grid-area: 1 / 2;
+    gap: var(--spacing-control-gap);
+    flex-wrap: nowrap;
+  }
+  & .reader-heading-tools, & .reader-heading-views { flex-wrap: nowrap; }
+  & .reader-office-tools, & .office-document-actions { display: contents; }
+  & .reader-heading-window {
+    gap: 2px;
+    border-inline-start: 1px solid var(--color-line);
+    padding-inline-start: var(--spacing-related);
+  }
+  & .reader-history-label, & .reader-history-toggle > svg { display: none; }
+  & .reader-history-icon { display: inline-flex; }
+  & .reader-history-toggle { padding-inline: var(--spacing-control-gap); }
+  & .reader-office-tools [data-button] { padding: 2px var(--spacing-related); }
+  & .reader-office-tools [data-button='secondary'] {
+    --button-fill: var(--panel-hover);
+    border-color: transparent;
+    color: var(--color-ink);
+  }
+  & .reader-office-tools [data-button='secondary']:enabled:hover { --button-fill: var(--panel-selection); }
+  & :is(.reader-heading-action, [data-button], .reader-heading-views button) { white-space: nowrap; }
+}
+@container reader-heading (max-width: 40rem) {
+  [data-reader-document] {
+    & [data-reader-clip-toggle] span { display: none; }
+    & .reader-heading-views [aria-pressed='true'] { display: none; }
+    & .reader-heading-views { padding: 0; }
+  }
+}
+@container reader-heading (max-width: 35rem) {
+  [data-reader-office]:has([data-office-read]) .reader-heading-art { display: none; }
+}
+@container reader-heading (max-width: 31rem) {
+  [data-reader-document] {
+    & [data-office-read] [data-return-full] { display: none; }
+    & [data-office-read] [data-return-short] { display: inline; }
+    & .reader-heading-inner { column-gap: var(--spacing-control-gap); }
+    & .reader-heading-toolbar, & .reader-heading-tools { gap: 2px; }
+    & .reader-heading-window { padding-inline-start: var(--spacing-control-gap); }
+    & .reader-office-tools [data-button] { padding-inline: 0; }
+    & .reader-office-tools :is([data-office-open], [data-office-settings-entry]) > span { display: none; }
+  }
+}
+@container reader-heading (max-width: 28rem) {
+  [data-reader-document] {
+    & .reader-heading-inner { padding-inline: var(--spacing-related); }
+    & .reader-heading-title { gap: var(--spacing-control-gap); }
+    & .office-document-actions > .contents > button:is([data-office-read], [data-office-save]):not([data-button]) {
+      padding-inline: var(--spacing-control-gap);
+    }
+  }
+}
+@container reader-heading (max-width: 22rem) {
+  [data-reader-document] [data-office-read] [data-return-short] { display: none; }
+}
+@container reader-heading (max-width: 25rem) {
+  [data-reader-document]:has([data-reader-expand]) [data-office-read] [data-return-short] { display: none; }
 }

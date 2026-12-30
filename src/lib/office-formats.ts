@@ -11,13 +11,13 @@ export function officeFormat(name: string): OfficeFormat | undefined {
   return /\.(docx|xlsx|pptx)$/i.exec(name)?.[1].toLowerCase() as OfficeFormat | undefined;
 }
 
-type OfficeFile = Pick<Attachment, 'name' | 'type' | 'opaqueFile'>;
+export type OfficeFile = Pick<Attachment, 'name' | 'type' | 'opaqueFile'>;
 const byMime = new Map(Object.entries(mimeTypes).map(([format, mime]) => [mime as string, format as OfficeFormat]));
 
 /** A preview PDF can intentionally keep the name of the native file. */
 export function attachmentOfficeFormat(file: OfficeFile): OfficeFormat | undefined {
   if (file.opaqueFile) return;
-  const mime = file.type.split(';', 1)[0].trim().toLowerCase();
+  const mime = (file.type ?? '').split(';', 1)[0].trim().toLowerCase();
   const known = byMime.get(mime);
   if (known) return known;
   const ext = officeFormat(file.name);
@@ -29,7 +29,7 @@ export function isOfficeDocument(file: OfficeFile): boolean {
 export function hasNativeOfficeSource(file: Attachment): boolean {
   const format = attachmentOfficeFormat(file);
   return !!format && (!!file.editedDocxRevision || !!file.editedDocxContent
-    || (!file.type.startsWith('text/') && (!!file.content || !!file.contentInVault)));
+    || (!file.type?.startsWith('text/') && (!!file.content || !!file.contentInVault)));
 }
 
 export async function blankOfficeBlob(format: OfficeFormat): Promise<Blob> {

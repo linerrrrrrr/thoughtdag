@@ -10,7 +10,8 @@ import { createOnlyOfficeHost } from '../runtime/onlyoffice-service.mjs';
 import { startNativeOffice, nativeCatalogDigest } from '../runtime/native-office.mjs';
 import managed from '../runtime/managed-documents.cjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
-import { clickDocumentAction } from './fixtures/node-header-actions.mjs';
+import { assertControlLayout } from './fixtures/control-layout.mjs';
+import { clickDocumentAction, openDocumentMenu } from './fixtures/node-header-actions.mjs';
 import { assertDocumentOutline, dropFixtureFiles } from './fixtures/original-file-browser.mjs';
 
 const directory = path.resolve(process.env.NATIVE_OFFICE_DIR || '.office-runtime/native');
@@ -76,7 +77,7 @@ async function typeInto(sample, format, text, reopen) {
   const native = await iframe.elementHandle();
   const box = await iframe.boundingBox();
   // Hit the title text itself, including after the empty placeholder has been saved and reopened.
-  await page.mouse.click(box.x + box.width * (format === 'pptx' ? .62 : .46), box.y + box.height * (format === 'pptx' ? .41 : .58));
+  await page.mouse.click(box.x + box.width * (format === 'pptx' ? .5 : .46), box.y + box.height * (format === 'pptx' ? .385 : .58));
   await page.keyboard.press(format === 'xlsx' ? 'Control+Home' : 'Control+End');
   await page.keyboard.type(text, { delay: 12 });
   if (format === 'xlsx') {
@@ -90,6 +91,56 @@ async function typeInto(sample, format, text, reopen) {
     }), sample);
     const reader = page.locator('[data-reader-body] [data-office-ready="true"]');
     await reader.waitFor();
+    const heading = page.locator('[data-reader-heading]');
+    const previousWidth = await page.evaluate(() => {
+      const ui = window.__ui.getState();
+      ui.setReaderWidth(380);
+      return ui.readerWidth;
+    });
+    await page.waitForFunction(() => document.querySelector('[data-reader-docked]')?.offsetWidth === 380);
+    const divider = page.locator('[data-reader-resize]');
+    const doc = format === 'docx' ? (await native.contentFrame()).childFrames()[0] : undefined;
+    if (doc) {
+      await doc.evaluate(() => window.editor.zoom(125));
+      await doc.locator('#id_horscrollpanel').waitFor({ state: 'visible' });
+    }
+    await divider.dblclick();
+    await page.waitForFunction(() => document.querySelector('[data-reader-docked]')?.offsetWidth > 1000);
+    if (doc) {
+      await doc.locator('#id_horscrollpanel').waitFor({ state: 'hidden' });
+      assert.equal(await doc.evaluate(() => window.DE.getController('ViewTab')._state.zoomValue), 125, 'Keep document zoom');
+      await doc.evaluate(() => window.focus());
+      const dockWidth = () => page.locator('[data-reader-docked]').evaluate(el => el.offsetWidth);
+      const fitted = await dockWidth();
+      const edge = await divider.boundingBox();
+      const x = edge.x + edge.width / 2;
+      await page.mouse.move(x, 300);
+      await page.mouse.down();
+      await page.mouse.move(x - 48, 300, { steps: 4 });
+      assert.ok(Math.abs(fitted - await dockWidth() - 64) < 2, 'A drag starts at the displayed fitted width');
+      await page.keyboard.press('Escape');
+      await page.locator('[data-reader-resize-overlay]').waitFor({ state: 'detached', timeout: 3000 });
+      await page.mouse.up();
+      assert.equal(await dockWidth(), fitted, 'Cancelling the drag restores the fitted width');
+      await doc.evaluate(() => window.editor.zoom(100));
+    }
+    await divider.dblclick();
+    await page.waitForFunction(() => document.querySelector('[data-reader-docked]')?.offsetWidth === 380);
+    assert.ok(await native.evaluate(el => el.isConnected), 'Fitting retains the live editor');
+    assert.equal(await reader.getAttribute('data-office-dirty'), 'true');
+    assert.equal(await heading.locator('[data-office-overview]').count(), 0, 'Navigation belongs in the document menu');
+    await assertControlLayout(heading, format + ' native editor at 380 px', {
+      required: ['[data-office-read]', '[data-office-save]', '[data-reader-locate-source]', '[data-document-more]', '[data-material-reader-close]'],
+      singleRow: 'button:not(.reader-heading-picker), .reader-heading-identity',
+    });
+    const menu = await openDocumentMenu(heading);
+    await assertControlLayout(menu, format + ' native draft actions', {
+      required: ['[data-document-freeze]', '[data-office-export-draft]', '[data-document-original]', '[data-office-settings-entry]', '[data-office-close]'],
+    });
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+    assert.ok(await heading.locator('[data-document-more]').evaluate(button => button === document.activeElement));
+    await page.evaluate(width => window.__ui.getState().setReaderWidth(width), previousWidth);
     const expand = page.locator('[data-reader-expand]');
     const allowExpansion = format === 'xlsx' || format === 'pptx';
     assert.equal(await expand.count(), allowExpansion ? 1 : 0, format + ' reader window controls');
@@ -200,6 +251,28 @@ try {
   }
   assert.equal(await page.locator('[data-office-frame] iframe').count(), 3);
   console.log('PASS three independent document frames survive menu actions and canvas moves');
+  await timed('follow-system-theme', async () => {
+    const editors = await Promise.all((await page.locator('[data-office-frame] > iframe').elementHandles())
+      .map(async frame => (await frame.contentFrame()).childFrames()[0]));
+    const previous = await page.evaluate(async () => {
+      const { useAppearance } = await import('/src/lib/appearance.ts');
+      const { lighting, setLighting } = useAppearance.getState();
+      setLighting('system', { persist: false });
+      return lighting;
+    });
+    for (const colorScheme of ['dark', 'light']) {
+      await page.emulateMedia({ colorScheme });
+      await page.locator('html[data-theme="' + colorScheme + '"]').waitFor();
+      for (const editor of editors) {
+        await editor.locator('body.theme-type-' + colorScheme).waitFor({ state: 'attached', timeout: 4000 });
+      }
+      assert.equal(await page.locator('[data-office-ready="true"][data-office-dirty="true"]').count(), 3);
+    }
+    await page.evaluate(async lighting => {
+      const { useAppearance } = await import('/src/lib/appearance.ts');
+      useAppearance.getState().setLighting(lighting, { persist: false });
+    }, previous);
+  });
 
   for (const format of formats) {
     const sample = report.files[format];

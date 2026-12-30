@@ -43,10 +43,11 @@ export const OfficeReview = dialog(OfficeReviewDialog, '查看文档修改', () 
 export const Condense = dialog(CondenseDialog, '打开对话提炼', () => ui().setCondenseDialogOpen(true));
 export const Workspace = dialog(WorkspaceSettings, '打开工作区设置', () => ui().setApiKeyModalOpen(true, 'general'));
 export const GeneralPage = dialog(WorkspaceSettings, '打开界面设置页', () => ui().setApiKeyModalOpen(true, 'general'));
+export const OverviewPage = dialog(WorkspaceSettings, '打开概览画布', () => ui().setApiKeyModalOpen(true, 'demoCanvas'));
 export const VisualPage = dialog(WorkspaceSettings, '打开视觉方案设置页', () => ui().setApiKeyModalOpen(true, 'visual'));
 export const VisualComparison = dialog(WorkspaceSettings, '打开对比画布', () => {
   const { nodeShadow, selectionShadow } = useAppearance.getState();
-  ui().setVisualPreview({ nodeShadow, selectionShadow });
+  ui().setVisualPreview({ section: 'visual', nodeShadow, selectionShadow });
 });
 export const NodesPage = dialog(WorkspaceSettings, '打开节点设置页', () => ui().setApiKeyModalOpen(true, 'nodes'));
 export const EdgesPage = dialog(WorkspaceSettings, '打开连线设置页', () => ui().setApiKeyModalOpen(true, 'edges'));

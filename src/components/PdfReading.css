@@ -1,20 +1,3 @@
-.material-file-header .node-header-actions button[data-pdf-reader-open]:not([data-button]) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-control-gap);
-  padding-inline: var(--spacing-related);
-}
-@container node-header (max-width:440px) {
-  .material-file-header .node-header-actions [data-pdf-reader-open] span {
-    display: none;
-  }
-}
-@container node-header (max-width:256px) {
-  .material-file-header .node-header-actions button[data-pdf-reader-open]:not([data-button]) {
-    display: none;
-  }
-}
 /* Keep a continuous clipping edge, even halfway through a white page. */
 [data-reading-paper] {
   --paper-desk: color-mix(in srgb, var(--color-line) 32%, var(--color-wash));
@@ -52,62 +35,42 @@
   padding-block: 13px;
 }
 .pdf-document-view[data-reading-paper] > .pdf-document-controls {
-  container: pdf-reading-controls pdf-tools / inline-size;
+  display: flex;
+  flex-direction: column;
+  container: pdf-tools / inline-size;
   background: var(--paper-tools);
-  box-shadow:
-    0 1px 0 var(--paper-rim),
-    0 3px 6px rgb(24 35 52 / 0.09);
 }
-[data-reading-paper] .pdf-document-controls .pdf-document-toolbar {
-  --bar-gap: var(--spacing-control-gap);
-  --bar-pad: var(--node-inset, var(--spacing-surface-inset));
-  --bar-block: var(--spacing-control-gap);
-  max-width: min(100%, var(--reader-column-width, 100%));
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--bar-gap);
-  padding: var(--bar-block) var(--bar-pad);
-  box-shadow: none;
-  white-space: nowrap;
-  overflow-x: auto;
-  scrollbar-width: thin;
+.pdf-document-view[data-reading-paper] > .pdf-document-controls::after {
+  content: '';
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 1px;
+  pointer-events: none;
+  background: var(--paper-rim);
+  box-shadow: 0 2px 5px rgb(24 35 52 / 0.09);
 }
-[data-reading-paper] .pdf-document-toolbar button {
+/* Float one row over the page. A wrapped row takes its own space so the
+   first line of PDF text stays reachable on a narrow card. */
+[data-reading-paper] .pdf-navigation {
+  position: relative;
+  top: auto;
   flex: none;
+  width: calc(100% - var(--heat-rail, 0px));
+  padding-block-start: var(--spacing-related);
+  margin-bottom: calc(-26px - var(--spacing-related));
 }
-[data-reading-paper] .pdf-document-toolbar button:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: -2px;
+/* Keep the PDF list open for jumping between passages and linked questions. */
+[data-reading-paper] .pdf-navigation:has(+ [data-pdf-highlight-list]) {
+  margin-bottom: var(--spacing-control-gap);
 }
-[data-reading-paper] [data-pdf-mode][aria-pressed='false']:enabled:hover {
-  background: var(--panel-hover);
-}
-@container pdf-reading-controls (max-width:640px) {
-  [data-reading-paper] .pdf-document-controls .pdf-document-toolbar {
-    --bar-pad: var(--spacing-section-gap);
-    --bar-gap: 2px;
-  }
-}
-@container pdf-reading-controls (max-width:530px) {
-  [data-reading-paper] .pdf-document-controls .pdf-document-toolbar {
-    --bar-pad: var(--spacing-related);
-  }
-}
-@container pdf-reading-controls (max-width:278px) {
-  [data-reading-paper] .pdf-document-toolbar {
-    --spacing-control-size: 24px;
-  }
+[data-reading-paper] .pdf-page-tools [data-pdf-mode='read'][aria-pressed='true'] {
+  color: var(--color-ink);
+  background: var(--paper-mode);
 }
 /* Use the existing short-card targets and reserve room for the scrollport. */
 [data-material-tight] .node-reading-frame:has([data-reading-paper]) .node-header-main {
   min-height: 32px;
   padding-block: 2px;
-}
-[data-material-short] [data-reading-paper] .pdf-document-controls .pdf-document-toolbar {
-  --bar-block: 0px;
-}
-[data-material-tight] [data-reading-paper] .pdf-document-toolbar {
-  --spacing-control-size: 24px;
 }
 canvas[data-reading-lens] {
   position: absolute;

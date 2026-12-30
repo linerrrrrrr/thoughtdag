@@ -15,6 +15,26 @@ const failure = (code: string) => new OfficeDocumentError(502, code);
 // Moving focus out of the editor would drop its insertion point. Only the
 // active local frame can cancel the current drag, over its existing port.
 const topicPorts = new WeakMap<Element, MessagePort>();
+const readerWidthPorts = new WeakMap<Element, MessagePort>();
+
+/** A width probe cannot change the selection, take focus or save the file. */
+export function measureOfficeReaderWidth(root: HTMLElement): Promise<number | undefined> | undefined {
+  const frame = root.querySelector('iframe');
+  const port = frame && readerWidthPorts.get(frame);
+  if (!port) return;
+  return new Promise(resolve => {
+    const { port1, port2 } = new MessageChannel();
+    const finish = (width?: number) => {
+      clearTimeout(timer);
+      port1.close();
+      resolve(width);
+    };
+    const timer = setTimeout(finish, 250);
+    port1.onmessage = ({ data }) => finish(Number.isFinite(data) && data > 0 ? data : undefined);
+    port.postMessage({ type: 'readerWidth', reply: port2 }, [port2]);
+  });
+}
+
 export function focusTopicEditor(frame?: HTMLIFrameElement | null) {
   if (!frame) return;
   if (document.activeElement !== frame) frame.focus({ preventScroll: true });
@@ -78,8 +98,9 @@ function topicDocumentView(canvas: HTMLElement, workspace: HTMLElement, stage: D
   return { x: left - stage.left, y: top - stage.top, width: right - left, height: bottom - top, inset: 0 };
 }
 
-type FrameOptions = { title: string; lang: string; mode: 'edit' | 'view'; fileType: string; media?: Record<string, string>; topicBody?: boolean; dark?: boolean };
+type FrameOptions = { title: string; lang: string; mode: 'edit' | 'view'; fileType: string; media?: Record<string, string>; topicBody?: boolean };
 type FrameHost = HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void };
+const darkAppearance = () => document.documentElement.dataset.theme === 'dark';
 
 // Start the SDK separately from the file conversion. An unused frame has
 // no session, capability, file, selection or history. It is consumed once.
@@ -101,7 +122,7 @@ function newFrame(origin: string, options: FrameOptions, bytes?: Uint8Array<Arra
       ['font', 'paragraph', 'styles', 'edit', 'math', 'media', 'text', 'pages', 'draw', 'paper',
         'arrange', 'background', 'view', 'theme', 'display'] as const
     ).map(key => [key, messages[`map.tools.${key}`]])) : undefined;
-    frame.contentWindow?.postMessage({ type: 'open', ...options, groups, buffer: bytes?.buffer }, origin,
+    frame.contentWindow?.postMessage({ type: 'open', ...options, dark: darkAppearance(), groups, buffer: bytes?.buffer }, origin,
       bytes ? [bytes.buffer, port2] : [port2]);
   };
   return slot;
@@ -170,7 +191,7 @@ function createFrame(origin: string, mount: HTMLElement, bytes: Uint8Array<Array
     const style = getComputedStyle(topic);
     const zoom = Math.round(10000 * rect.width / (parseFloat(style.width) || topic.offsetWidth)) / 10000;
     if (!zoom) return;
-    const dark = document.documentElement.dataset.theme === 'dark';
+    const dark = darkAppearance();
     const bounds = stage?.getBoundingClientRect();
     const dock = area?.getBoundingClientRect();
     const ui = bounds ? uiScale() : 1;
@@ -247,7 +268,11 @@ function createFrame(origin: string, mount: HTMLElement, bytes: Uint8Array<Array
   };
   const columns = workspace && new MutationObserver(watchDock);
   const camera = viewport && new MutationObserver(sync);
-  const theme = topic && new MutationObserver(sync);
+  // A topic sends the theme with its measured palette. Standalone documents
+  // also follow the app when the browser forces a different media preference.
+  const theme = new MutationObserver(topic ? sync : () => {
+    port1.postMessage({ type: 'theme', dark: darkAppearance() });
+  });
   let pending: { id: string; resolve: (result: Exported) => void; reject: (err: Error) => void } | undefined;
   let selection: { id: string; resolve: (result: OfficeEditorSelection) => void; reject: (err: Error) => void } | undefined;
   let selectionTimer: ReturnType<typeof setTimeout>;
@@ -268,6 +293,7 @@ function createFrame(origin: string, mount: HTMLElement, bytes: Uint8Array<Array
     switch (data.type) {
       case 'ready':
         if (data.resizeEscape) topicPorts.set(frame, port1);
+        if (data.readerWidth) readerWidthPorts.set(frame, port1);
         events.onDocumentReady?.({});
         break;
       case 'changed': events.onDocumentStateChange?.({ data: true }); break;
@@ -341,6 +367,7 @@ function createFrame(origin: string, mount: HTMLElement, bytes: Uint8Array<Array
     port1.postMessage({ type: 'topicSource', buffer: bytes.buffer, media: options.media }, [bytes.buffer]);
   } else if (stage) stage.append(frame);
   else mount.replaceWith(frame);
+  theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   if (topic) {
     frame.focus({ preventScroll: true });
     measure?.observe(topic);
@@ -356,8 +383,7 @@ function createFrame(origin: string, mount: HTMLElement, bytes: Uint8Array<Array
       measure?.observe(stage);
       watchDock();
     }
-    theme?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    theme?.observe(topic, { attributes: true, attributeFilter: ['data-topic-filled', 'style'] });
+    theme.observe(topic, { attributes: true, attributeFilter: ['data-topic-filled', 'style'] });
     sync();
   }
   return {
@@ -398,8 +424,9 @@ function createFrame(origin: string, mount: HTMLElement, bytes: Uint8Array<Array
         stage.removeAttribute('data-office-menu');
         stage.removeAttribute('data-topic-view');
       }
-      theme?.disconnect();
+      theme.disconnect();
       topicPorts.delete(frame);
+      readerWidthPorts.delete(frame);
       clearTimeout(timer);
       clearTimeout(selectionTimer);
       selection?.reject(failure('editor-closed'));
@@ -436,7 +463,7 @@ export async function createEmbeddedEditor(mount: HTMLElement, remote: OfficeRem
   }
   const frame = createFrame(remote.embeddedOrigin!, mount, bytes, {
     mode: config.editorConfig.mode, lang: config.editorConfig.lang ?? 'en', title: config.document.title,
-    fileType: config.document.fileType, media: native.media, topicBody, dark: document.documentElement.dataset.theme === 'dark',
+    fileType: config.document.fileType, media: native.media, topicBody,
   }, {
     ...events,
     onDocumentStateChange(event) { epoch++; invalidate(); events.onDocumentStateChange(event); },

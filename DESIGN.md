@@ -24,6 +24,14 @@ colors:
   warm-ink: "#87420F"
   highlight: "#FEF3C7"
   highlight-ink: "#854607"
+  paper-passage-hover: "#FFDC70"
+  paper-passage-number: "#80540B"
+  paper-passage-badge: "#FFEDB7"
+  passage-fill: "#FFE69A"
+  passage-hover: "#FFDC70"
+  passage-edge: "#D79412"
+  passage-number: "#80540B"
+  passage-badge: "#FFEDB7"
   material-table-ink: "#196B3E"
   surface: "#F4F5F7"
   card: "#FFFFFF"
@@ -63,6 +71,11 @@ colors:
   dark-warm-ink: "#F4BB80"
   dark-highlight: "#4A3E26"
   dark-highlight-ink: "#F2D18C"
+  dark-passage-fill: "#665028"
+  dark-passage-hover: "#805E22"
+  dark-passage-edge: "#EFBD54"
+  dark-passage-number: "#FFDB85"
+  dark-passage-badge: "#554528"
   dark-material-table-ink: "#93CCA0"
   dark-surface: "#171B22"
   dark-card: "#222833"
@@ -379,7 +392,11 @@ Group the title, controls and tabs in the header. The active detail tab uses the
 
 Place the material name at the leading edge and the window controls at the trailing edge. Keep the current activity visible by name. Markdown nodes accept edits directly from the reading surface, including its blank space. PDF pages offer their annotation tools, images offer clipping and zoom, links open their source, and conversations switch between the question and answer. Native document formatting stays next to the editable page. At narrow widths, the activity controls can occupy a second row.
 
-Single-file document nodes share the conversation and to-do header row. Use the control text size for the title and filename. Keep the file icon, name with its original suffix, status and actions on one line. Hide routine reading and saved labels on narrow cards before shortening important status messages. Reading tools and side chat give way to Back to reading and Save in the editor. A PDF with unsaved annotations shows Save. The trailing Node actions menu groups reading and discussion, file commands and removal separately. Include Delete node below its own divider only when the dedicated button no longer fits. List each available download in this menu, including unsaved drafts and the saved file. In the reader, group Copy body with the saved file download when both are available. Keep a single download directly accessible. Attachment details use one Close button at the trailing edge.
+Single-file document nodes share the conversation and to-do header row. Use the control text size for the title and filename. Keep the file icon, name with its original suffix, status and actions on one line. Hide routine reading and saved labels on narrow cards before shortening important status messages. Use a left panel icon for Details, a pen for editing, a left arrow for Back to reading, a disk for Save and a horizontal ellipsis for document actions. A PDF with unsaved annotations shows Save. In the Office editor, prioritize Back to reading and Save. Keep Back to reading and highlights in the menu. Group navigation, discussion, downloads, settings and file closure separately from removal. Put Delete node below its own divider when editing or when the dedicated button no longer fits. List each available download in this menu, including unsaved drafts and the saved file.
+
+In the Office and PDF reader, keep a single row with the file switcher at the leading edge. Use the filename hint for size. In both the reader and canvas nodes, place Edit document and Continue editing at the lower right of the document viewport. Keep Back to reading and Save file in the header. Show important status, the current reading or editing actions, related questions and More document actions. Separate window controls with a divider. Move structure, history, freeze, available downloads, settings and Close file into the menu. Shorten controls to their icons on narrow layouts while preserving their accessible names. Other materials pair Copy body with the saved file download when both are available. Attachment details use one Close button at the trailing edge.
+
+Office previews and PDF pages share a compact group beside the floating page controls at the upper left. Keep the highlighter, color swatch, eraser and Highlights count together in that order. Keep the list accessible at zero. Place PDF reading and comment modes together after this group. Allow the controls to wrap on narrow cards. Show the eraser on canvas marks in the Office list. Label native DOCX highlights “In file”. Keep the marks visible on dark slides as well as white pages. Place worksheet tabs or slide thumbnails below the reading viewport, clear of the edit button. Keep the selected thumbnail in sync with the current page. In the local PPTX editor, place the native thumbnail strip below the slide. Fold it away when the editor is too short and respect manual adjustments.
 
 In reading mode the document uses the full height below its header. The header links to the source node and shows related questions only when a discussion exists. Select a passage and choose Clip to canvas to create a Markdown node. Follow up belongs to an existing conversation or thread and opens one composer at the bottom. Editing a Markdown node opens a compact bottom row with save status, Cancel and Save, reachable while the text scrolls. Dismissing the editor preserves its session draft. Follow the [editing and dismissal contract](docs/reference/interaction-contract.md) for explicit commits and focus.
 
@@ -514,7 +531,7 @@ The infinite canvas is the primary spatial model. Automatic layout follows conte
 
 With Lock aspect ratio enabled, typing Width immediately updates the displayed Height, and typing Height immediately updates Width. The last edited axis drives the change. Multiple nodes each retain their own ratio and show a range when their derived dimensions differ. Enter or leaving the geometry editor commits valid fields as one reversible edit. Escape cancels pending dimensions. The lock and size actions first apply pending fields under the previous ratio in the same undo step. Both aspect presets preserve each node's width and position. The 1.618 preset uses φ and the 1.236 preset uses 2/φ. Apply landscape (width ÷ ratio) unless every selected node already has the preset’s fixed landscape height, then apply portrait (width × ratio). Respect each node’s minimum height in both directions. An active lock then follows the new ratio.
 
-The workspace has three columns. Docked material fills the left column, the canvas fills the available center, and node details fill the right column. Each reading column meets its outer window edge and the full height of the workspace. A single straight divider runs along its canvas-facing edge. Dragging that divider adjusts the column width, and a double-click restores the default. The hit area stays transparent, with a column-resize cursor while hovering or dragging. Closing a column gives its space back to the canvas. With limited room, the material reader folds to a full-height strip or opens in its centered reading mode.
+The workspace has three columns. Docked material fills the left column, the canvas fills the available center, and node details fill the right column. Each reading column meets its outer window edge and the full height of the workspace. A single straight divider runs along its canvas-facing edge. Dragging a divider sets the column width. Double-clicking the material reader’s right edge expands it to fit the current content within the available space. Double-click again to restore its previous width. Only dragging changes the saved width. Double-clicking the right details panel’s left edge restores its default. The hit area stays transparent, with a column-resize cursor while hovering or dragging. Closing a column gives its space back to the canvas. With limited room, the material reader folds to a full-height strip or opens in its centered reading mode.
 
 While either reading column opens, closes, or changes width, the same point on the graph stays at the center of the visible canvas at the current zoom.
 
@@ -584,7 +601,7 @@ Only paragraph layout and document rendering may wait for motion to settle. A pe
 
 ### Component layout and canvas zoom
 
-New question, material, runnable and to-do cards start at 800 canvas units, independent of the viewport and the widths of existing cards. A follow-up question inherits the source card's working width, including when the source is a material card. Placement uses the resulting width. Duplicating cards and importing a saved canvas preserve their recorded widths.
+New question, material, runnable and to-do cards start at 800 canvas units, independent of the viewport and the widths of existing cards. New PPTX cards start at 800 × 800. XLSX cards use the landscape 1.236 preset at their working width. Both allow free resizing. A follow-up question inherits the source card's working width, including when the source is a material card. Placement uses the resulting dimensions. Duplicating cards and importing a saved canvas preserve their recorded dimensions.
 
 Semantic zoom selects the full, summary or compact representation. Within the chosen representation, compare available width and control sizes in the same coordinate space. A camera zoom and a node resize that yield the same available width, content and control scale must yield the same arrangement. Editing and active approval sessions keep their working representation. Screen-space toolbars and readers follow their own container width.
 

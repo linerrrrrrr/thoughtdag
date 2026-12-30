@@ -1,4 +1,5 @@
 import type { OverviewRulerMark } from './overview-ruler';
+import { pdfPageWidth } from './material-content-height';
 import { markdownLabel } from './ruler-chapters';
 import { normalizeOfficePreviewText, officePreviewTextRange } from './office-preview-navigation';
 import type { SectionTarget } from './structure/ruler';
@@ -285,7 +286,8 @@ export function revealMountedPdfHighlight(host: HTMLElement, mark: OverviewRuler
   }
   const page = target.closest<HTMLElement>('[data-pdf-page]');
   if (page) {
-    const expected = Math.max(160, Math.min(900, pages.clientWidth - 32));
+    const zoom = Number(page.closest<HTMLElement>('[data-pdf-zoom]')?.dataset.pdfZoom ?? 100);
+    const expected = pdfPageWidth(pages.clientWidth + scroller.offsetWidth - scroller.clientWidth) * zoom / 100;
     if (Math.abs(page.offsetWidth - expected) > 1) return false;
     if (!page.hasAttribute('data-pdf-sized')) {
       centerHighlight(scroller, target);

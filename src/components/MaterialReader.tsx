@@ -1,11 +1,12 @@
 import { appSettings } from '../lib/disk-storage';
 import { prefersReducedMotion } from '../lib/motion';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { areaStyle, cropRegion, useRegionSelection, type ClipHandler } from '../lib/use-region-selection';
 import { officeDocumentBoundaryRef } from '../lib/office-document-session';
-import { captureEditorResizeEscape } from '../lib/office-embedded';
+import { captureEditorResizeEscape, measureOfficeReaderWidth } from '../lib/office-embedded';
+import { defaultDocxPaper, validDocxPaper } from '../lib/docx-paper';
 import { useSessionDraft } from '../lib/use-session-draft';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { focusComposerBackground } from '../lib/editor-focus';
@@ -18,7 +19,7 @@ import { canHighlightConversation, canHighlightText, useTextHighlighter } from '
 import { attachmentHighlights, conversationHighlights, highlightFoundIn, visibleHighlights } from '../lib/highlight-match';
 import { questionPassages } from '../lib/question-passages';
 import { useProjects } from '../store/projects';
-import { ChevronDown, ChevronRight, Copy, Crosshair, ExternalLink, LocateFixed, Loader2, Maximize2, MessagesSquare, PanelLeft, ScanText, Send, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { BookOpenText, ChevronDown, ChevronRight, Copy, Crosshair, ExternalLink, LocateFixed, Loader2, Maximize2, MessagesSquare, Minimize2, ScanText, Send, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { fileIconFor, nodeKindIcons } from '../lib/content-icons';
 import { isRunnableKind, type Attachment, type ThoughtNode } from '../types';
 import { useStore } from '../store';
@@ -58,14 +59,14 @@ import HighlighterButton from './ui/HighlighterButton';
 import ReaderHighlightMenu, { type ReaderHighlightEntry } from './ReaderHighlightMenu';
 import { MessageCopyButton, ResponseVersions } from './ui/ResponseActions';
 import { copyText } from '../lib/export';
-import { readerDockGeometry, READER_MIN_WIDTH, READER_DEFAULT_WIDTH, READER_STRIP_WIDTH, DOCK_MIN_WINDOW, type ReaderDock } from '../lib/reader-dock';
+import { readerDockGeometry, READER_MIN_WIDTH, READER_STRIP_WIDTH, DOCK_MIN_WINDOW, type ReaderDock } from '../lib/reader-dock';
 import { clampPanelWidth, DEFAULT_NODE_WIDTH } from '../lib/constants';
 import { screenToUi, uiToScreen, uiViewport } from '../lib/ui-scale';
 import { findHighlightedPassage, findSectionRange, revealHighlight, revealMountedPdfHighlight } from '../lib/highlight-navigation';
 import { indexRulerHeadings } from '../lib/ruler-heading-navigation';
 import { findRichHighlightRange } from '../lib/document-highlights';
 import { readPdfTextSelection, type PageSelection } from '../lib/pdf-text-selection';
-import { ReadingEntry } from './ReadingTools';
+import { ReadingEntry, ReadingPopover } from './ReadingTools';
 import VideoMaterial from './VideoMaterial';
 import { canTrackReading, readingSource } from '../lib/reading/sources';
 import { lastPassage, recordKey } from '../lib/reading/model';
@@ -235,6 +236,8 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const [readDocumentCopy, setReadDocumentCopy] = useState(false);
   const [documentActions, setDocumentActions] = useState<HTMLDivElement | null>(null);
   const [documentStatus, setDocumentStatus] = useState<HTMLSpanElement | null>(null);
+  const documentMenuRef = useRef<HTMLButtonElement>(null);
+  const [readingHistoryOpen, setReadingHistoryOpen] = useState(false);
   const [documentVisit, setDocumentVisit] = useState(0);
   const nativeOffice = !readDocumentCopy && editableAttachment && hasNativeOfficeSource(editableAttachment) ? editableAttachment : undefined;
   // Three faces, one body (lib/reader-dock decides which): the full-screen
@@ -246,7 +249,12 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const docked = dock.docked && !(expandedForJump && dock.collapsed);
   const collapsed = docked && dock.collapsed;
   const resizeHandle = useRef<HTMLDivElement>(null);
-  const resizeDrag = useRef<{ pointerId: number; startX: number; width: number; preference: number } | null>(null);
+  // Fit belongs to this open material. Only a completed drag changes the
+  // saved preference, which remains available for a second double-click.
+  const [fittedWidth, setFittedWidth] = useState<number>();
+  const fitRequest = useRef(0);
+  const dockWidth = Math.min(dock.maxWidth, fittedWidth ?? dock.width);
+  const resizeDrag = useRef<{ pointerId: number; startX: number; width: number; preference: number; fitted?: number } | null>(null);
   const [resizing, setResizing] = useState(false);
   const finishResize = useCallback((commit: boolean, event?: React.PointerEvent) => {
     const drag = resizeDrag.current;
@@ -256,8 +264,10 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     const handle = resizeHandle.current;
     if (handle?.hasPointerCapture(drag.pointerId)) handle.releasePointerCapture(drag.pointerId);
     const ui = useUiStore.getState();
-    if (!commit) ui.setReaderWidth(drag.preference);
-    else if (ui.readerWidth !== drag.preference) appSettings.setItem('thoughtdag.readerWidth', String(ui.readerWidth));
+    if (!commit) {
+      setFittedWidth(drag.fitted);
+      ui.setReaderWidth(drag.preference);
+    } else if (ui.readerWidth !== drag.preference) appSettings.setItem('thoughtdag.readerWidth', String(ui.readerWidth));
   }, []);
   useDismissableLayer({ open: resizing, refs: [resizeHandle], priority: 10, dismissOnOutside: false,
     restoreFocus: false, onDismiss: () => finishResize(false) });
@@ -274,8 +284,9 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const onResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !e.isPrimary || resizeDrag.current) return;
     e.preventDefault();
+    fitRequest.current++;
     e.currentTarget.setPointerCapture(e.pointerId);
-    resizeDrag.current = { pointerId: e.pointerId, startX: e.clientX, width: dock.width,
+    resizeDrag.current = { pointerId: e.pointerId, startX: e.clientX, width: dockWidth, fitted: fittedWidth,
       preference: useUiStore.getState().readerWidth };
     setResizing(true);
   };
@@ -283,11 +294,36 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     const drag = resizeDrag.current;
     if (!drag || e.pointerId !== drag.pointerId) return;
     const width = Math.round(drag.width + screenToUi(e.clientX - drag.startX));
-    useUiStore.getState().setReaderWidth(Math.min(dock.maxWidth, Math.max(READER_MIN_WIDTH, width)));
+    const next = Math.min(dock.maxWidth, Math.max(READER_MIN_WIDTH, width));
+    if (next === dockWidth) return;
+    setFittedWidth(undefined);
+    useUiStore.getState().setReaderWidth(next);
   };
-  const onResizeDoubleClick = () => {
-    useUiStore.getState().setReaderWidth(READER_DEFAULT_WIDTH);
-    appSettings.removeItem('thoughtdag.readerWidth');
+  const onResizeDoubleClick = async () => {
+    if (fittedWidth !== undefined) return setFittedWidth(undefined);
+    const handle = resizeHandle.current;
+    if (!handle || dock.width >= dock.maxWidth) return;
+    const request = ++fitRequest.current;
+    const editor = officeFrameRef.current;
+    const format = nativeOffice && attachmentOfficeFormat(nativeOffice);
+    let width: number;
+    if (format === 'docx') {
+      const paper = validDocxPaper(nativeOffice?.docxPaper) ? nativeOffice.docxPaper : defaultDocxPaper;
+      const measured = editor && await measureOfficeReaderWidth(editor);
+      if (request !== fitRequest.current || handle !== resizeHandle.current || editor !== officeFrameRef.current) return;
+      // Older editors and previews have no live measurements. Reserve room
+      // for the rulers, scrollbars and paper margins at normal zoom.
+      width = measured ? measured + 1 : Math.ceil(paper.width) + 84;
+    } else if (format === 'xlsx' || format === 'pptx') {
+      // Sheets and slides need a wider working area for the grid or filmstrip.
+      width = 1120;
+    } else {
+      // The reading column caps the page and centers it between two gutters.
+      const style = getComputedStyle(handle);
+      width = parseFloat(style.getPropertyValue('--reader-page-width'))
+        + 2 * parseFloat(style.getPropertyValue('--spacing-surface-inset')) + 16;
+    }
+    if (width > dock.width) setFittedWidth(width);
   };
   // the material switcher: every readable node on the canvas, this one marked
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -385,6 +421,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const [imagePanning, setImagePanning] = useState(false);
   const imagePan = useRef<{ pointerId: number; x: number; y: number; left: number; top: number } | null>(null);
   const docAtt = documentAttachment ?? htmlAtt;
+  const selectionFile = nativeOffice ?? pdfAtt;
   // Store the selection geometry for clipping and select-first highlights.
   const [excerpt, setExcerpt] = useState<{
     text: string; range?: Range; page: number | null; x: number; y: number;
@@ -425,7 +462,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
         const [first, ...rest] = pages;
         const additionalPages = rest.map(({ page, rects }) => ({ page, rects }));
         setExcerpt({ text, range: range.cloneRange(), page: first.page, x: event.clientX, y: event.clientY, attachmentId: docAtt?.id,
-          pdfSelection: pdfAtt && !officePreview ? { attachment: pdfAtt, pages } : undefined,
+          pdfSelection: selectionFile ? { attachment: selectionFile, pages } : undefined,
           geometry: { rects: first.rects, ...(additionalPages.length && { additionalPages }), ...(docxRevision && { docxRevision }) } });
         return;
       }
@@ -739,7 +776,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   if (excerpt && (guidedReading || (excerpt.sourceVersion !== undefined && excerpt.sourceVersion !== version)
     || (excerpt.sourceText !== undefined && (previewParts || excerpt.sourceText !== textBody))
     || (excerpt.htmlSource !== undefined && (previewParts || excerpt.htmlSource !== htmlOriginal))
-    || (excerpt.pdfSelection && excerpt.pdfSelection.attachment !== pdfAtt))) setExcerpt(null);
+    || (excerpt.pdfSelection && excerpt.pdfSelection.attachment !== selectionFile))) setExcerpt(null);
   // Keep the existing draft key for a conversation opened directly.
   const followTarget = lastTurn ?? (conversationTurn ? node : undefined);
   const [followDraft, setFollowDraft] = useSessionDraft(conversationTurn && !lastTurn
@@ -976,6 +1013,8 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
     : kind === 'markdown' ? t(editingMarkdown ? 'reader.editingMarkdown' : 'matov.kind.markdown') : kind === 'link' ? t('glyph.link') : '';
   const officeBody = !!nativeOffice && !exportBody && view === 'text';
   const pdfOriginal = !!pdfAtt && !exportBody && view === 'original' && !isViewerMode && !pdfAtt.documentFrozen;
+  const readerDocument = !isViewerMode && !exportBody && (officeBody || pdfAtt) ? documentAttachment : undefined;
+  const fileHint = readerDocument && headingDetail ? shownTitle + ' · ' + headingDetail : shownTitle;
   const hasViewControls = !!(pdfAtt || imageAtts.length || htmlAtt || nbAtt || linkHtml
     || (documentAttachment && readDocumentCopy));
   const headingName = headingFile ? <FileName name={shownTitle} /> : shownTitle;
@@ -983,7 +1022,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const downloadFile = !officeBody && (activeAttachment || attachments.length === 1) ? headingFile : undefined;
   const canCopy = !conversationTurn && !exportBody && kind !== 'markdown' && view === 'text' && !nativeOffice && hasBodyText;
   const reviewPdf = pdfOriginal && !conversationTurn && !data.archived;
-  const moreActions = !!downloadFile && !isViewerMode && (canCopy || showPdfRecognition || reviewPdf);
+  const moreActions = !!readerDocument || (!!downloadFile && !isViewerMode && (canCopy || showPdfRecognition || reviewPdf));
   const copyAction = canCopy && (
     <button type="button" className={moreActions ? undefined : 'reader-heading-action'} data-reader-copy-body
       role={moreActions ? 'menuitem' : undefined}
@@ -991,6 +1030,27 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
         .catch(() => toast('error', t('local.copyFailed')))}>
       <Copy size={15} strokeWidth={1.75} />{t('reader.copyBody')}
     </button>
+  );
+  const documentMenu = (officeCommands?: ReactNode, navigation?: ReactNode) => (
+    <DocumentActionsMenu triggerRef={documentMenuRef}>
+      {readerDocument && <StructureEntry nodeId={node.id} file={readerDocument} label role="menuitem" restoreFocusRef={documentMenuRef} />}
+      {navigation}
+      {reviewPdf ? <Suspense fallback={null}><PdfHistoryEntry nodeId={node.id} file={pdfAtt.id} detail /></Suspense>
+        : readerDocument && canTrackReading(data) && <button type="button" role="menuitem" data-reading-entry={node.id}
+          aria-haspopup="dialog" onClick={() => setReadingHistoryOpen(true)}>
+          <BookOpenText size={15} strokeWidth={1.75} />{t('reading.entry')}
+        </button>}
+      {readerDocument && <DocumentFreezeButton nodeId={node.id} attachment={readerDocument} inMenu />}
+      {officeCommands}
+      {copyAction}
+      {downloadFile && <DocumentOriginalButton attachment={downloadFile} inMenu />}
+      {showPdfRecognition && <button type="button" role="menuitem" data-pdf-recognize data-divider
+        className="when-unavailable" disabled={recognizing || !pagesToRecognize || !hasVisionModel}
+        data-tooltip={t(!pagesToRecognize ? 'reader.noImages' : !hasVisionModel ? 'model.settingsNoVision' : 'reader.recognizeTitle')}
+        onClick={() => void startRecognize()}>
+        <ScanText size={15} strokeWidth={1.75} />{recognizeLabel}
+      </button>}
+    </DocumentActionsMenu>
   );
   const readingHighlighter = !isViewerMode && canMarkBody && (
     <HighlighterButton
@@ -1139,6 +1199,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   const inner = (
     <>
         <header data-reader-heading data-reader-file={!!headingFile || undefined}
+          data-reader-document={readerDocument?.id}
           data-reader-office={officeBody ? attachmentOfficeFormat(nativeOffice) : undefined}
           className="reader-heading shrink-0 border-b border-line bg-card">
           <div className="reader-heading-inner">
@@ -1147,13 +1208,13 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                 <div className="reader-heading-art" data-kind={kind}>
                   {headingFile ? <FileIdentity name={headingFile.name} mime={headingFile.type} /> : <KindIcon size={20} strokeWidth={1.75} aria-hidden="true" />}
                 </div>
-                <div className="min-w-0">
+                <div className="reader-heading-title min-w-0">
                   {!conversationTurn && materials.length > 1 ? (
                     <div ref={pickerRef} className="relative min-w-0" data-reader-material-picker>
                       <button data-export-reading-label
                         onClick={() => setPickerOpen((v) => !v)}
                         aria-expanded={pickerOpen} aria-controls={pickerOpen ? 'reader-material-switcher' : undefined}
-                        aria-label={`${t('reader.switchMaterial')} · ${shownTitle}`} data-tooltip={shownTitle} data-tooltip-overflow
+                        aria-label={`${t('reader.switchMaterial')} · ${shownTitle}`} data-tooltip={fileHint} data-tooltip-overflow={!readerDocument || undefined}
                         className="reader-heading-picker flex items-center gap-1 text-title font-semibold text-ink min-w-0 max-w-full text-left rounded-control hover:text-accent transition-colors"
                       >
                         <span className="reader-heading-name">{headingName}</span>
@@ -1178,24 +1239,25 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                     </div>
                   ) : (
                     <span className="reader-heading-name text-title font-semibold text-ink" data-cursor="neutral" tabIndex={headingFile ? 0 : undefined}
-                      data-tooltip={shownTitle} data-tooltip-overflow>{headingName}</span>
+                      data-tooltip={fileHint} data-tooltip-overflow={!readerDocument || undefined}>{headingName}</span>
                   )}
                   <div className="reader-heading-detail text-meta text-ink-faint" data-cursor="neutral">
-                    {numPages != null && <span>{numPages === 1 ? t('attach.onePage') : fmt(t('attach.pages'), { n: numPages })}</span>}
+                    {!readerDocument && numPages != null && <span>{numPages === 1 ? t('attach.onePage') : fmt(t('attach.pages'), { n: numPages })}</span>}
                     {(officeBody || pdfOriginal) && <span ref={setDocumentStatus} className="reader-heading-status" />}
-                    {headingDetail && headingDetail !== shownTitle && <span className="reader-heading-meta">{headingDetail}</span>}
+                    {readerDocument?.documentFrozen && !officeBody && <span className="reader-heading-status">{t('officeDocument.frozen')}</span>}
+                    {!readerDocument && headingDetail && headingDetail !== shownTitle && <span className="reader-heading-meta">{headingDetail}</span>}
                     {canEditMarkdown && !editingMarkdown && markdownDraft.hasDraft && <span data-export-omit="edit">{t('reader.markdownDraftStatus')}</span>}
                   </div>
                 </div>
               </div>
-              <div className="reader-heading-file-tools">
+              {!readerDocument && <div className="reader-heading-file-tools">
                 {!exportBody && !isViewerMode && documentAttachment &&
                   <DocumentFreezeButton nodeId={node.id} attachment={documentAttachment} />}
                 {!exportBody && (conversationTurn || kind === 'markdown' || kind === 'link'
                   ? <StructureEntry nodeId={node.id} data={data} />
                   : attachments.length === 1 && <StructureEntry nodeId={node.id} file={attachments[0]} />)}
                 {!exportBody && !conversationTurn && !isViewerMode && !reviewPdf && <ReadingEntry nodeId={node.id} data={data} />}
-              </div>
+              </div>}
             </div>
             <div className="reader-heading-toolbar">
               {officeBody && <div className="reader-office-tools" ref={setDocumentActions} />}
@@ -1243,12 +1305,12 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                       setExcerpt(null);
                       setClipMode(v => !v);
                     }}
-                    data-reader-clip-toggle aria-pressed={clipMode}
+                    data-reader-clip-toggle aria-pressed={clipMode} aria-label={pdfAtt ? t('reader.clip') : undefined}
                     data-tooltip={pdfAtt ? t(clipMode ? 'reader.pdfClipExit' : 'reader.pdfClipTitle') : clipMode ? undefined : t('reader.clipTitle')}
                     className="reader-heading-action"
                   >
                     <Crosshair size={13} strokeWidth={1.75} />
-                    {clipMode && !pdfAtt ? t('reader.clipActive') : t('reader.clip')}
+                    <span>{clipMode && !pdfAtt ? t('reader.clipActive') : t('reader.clip')}</span>
                   </button>
                 )}
                 {pdfOriginal && <div ref={setDocumentActions} className="reader-heading-tools empty:hidden" />}
@@ -1275,7 +1337,8 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                   </span>
                 )}
               </div>
-              {discussionTools}
+              {!(readerDocument && officeBody) && discussionTools}
+              {readerDocument && !officeBody && documentMenu()}
             </div>
             <div className="reader-heading-window">
               {!exportBody && !editingMarkdown && <button type="button" data-reader-locate-source data-export-omit="run"
@@ -1283,23 +1346,14 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                 aria-label={t('reader.locate')}>
                 <LocateFixed size={15} strokeWidth={1.75} />
               </button>}
-              {moreActions ? <DocumentActionsMenu>
-                {reviewPdf && <Suspense fallback={null}><PdfHistoryEntry nodeId={node.id} file={pdfAtt.id} detail /></Suspense>}
-                {copyAction}
-                <DocumentOriginalButton attachment={downloadFile} inMenu />
-                {showPdfRecognition && <button type="button" role="menuitem" data-pdf-recognize data-divider
-                  className="when-unavailable" disabled={recognizing || !pagesToRecognize || !hasVisionModel}
-                  data-tooltip={t(!pagesToRecognize ? 'reader.noImages' : !hasVisionModel ? 'model.settingsNoVision' : 'reader.recognizeTitle')}
-                  onClick={() => void startRecognize()}>
-                  <ScanText size={15} strokeWidth={1.75} />{recognizeLabel}
-                </button>}
-              </DocumentActionsMenu> : downloadFile && <DocumentOriginalButton attachment={downloadFile} />}
+              {!readerDocument && (moreActions ? documentMenu() : downloadFile && <DocumentOriginalButton attachment={downloadFile} />)}
               {docked ? expandButton : uiViewport().width >= DOCK_MIN_WINDOW && (
                 <button onClick={() => { setExpandedForJump(false); useUiStore.getState().setReaderMode('dock'); }} aria-label={t('reader.dock')} data-reader-dock className="canvas-toolbar-button">
-                  <PanelLeft size={15} strokeWidth={1.75} />
+                  <Minimize2 size={15} strokeWidth={1.75} />
                 </button>
               )}
-              <button onClick={close} data-material-reader-close aria-label={t('panel.close')} className="canvas-toolbar-button">
+              <button onPointerDown={event => { if (officeBody) event.preventDefault(); }}
+                onClick={close} data-material-reader-close aria-label={t(readerDocument ? 'reader.closeDetails' : 'panel.close')} className="canvas-toolbar-button">
                 <X size={16} strokeWidth={1.75} />
               </button>
             </div>
@@ -1312,6 +1366,8 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
             </select>}
           </div>
         </header>
+        {readerDocument && readingHistoryOpen && <ReadingPopover anchor={documentMenuRef}
+          source={readingSource(node.id, data, readerDocument)} close={() => setReadingHistoryOpen(false)} />}
 
         {/* body: document column + (optional) thread view — beside the text
             in the overlay, stacked under it in the docked column */}
@@ -1385,8 +1441,12 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                 nativeOffice
                   ? <Suspense fallback={<p className="text-control text-ink-faint">{t('richDocument.loading')}</p>}>
                     <OfficeDocumentEditor key={documentVisit} editDocument={documentVisit > 0} nodeId={node.id} attachment={nativeOffice} readOnly={isViewerMode} rulerMark={landing?.rulerMark}
+                      renderNodeTools={readerDocument ? (commands, navigation) => <>{discussionTools}{documentMenu(commands, navigation)}</> : undefined}
                       actionsHost={documentActions} statusHost={documentStatus}
-                      reading={{ page: landing?.officeTarget ? undefined : landing?.page, officeTarget: landing?.officeTarget, anchorsByPage, activeThreadId: threadId, onAnchorClick: setThreadId }}
+                      reading={{ page: landing?.officeTarget ? undefined : landing?.page, officeTarget: landing?.officeTarget, anchorsByPage,
+                        activeThreadId: threadId, onAnchorClick: setThreadId,
+                        selection: { button: pdfPenRef, pages: excerpt?.pdfSelection?.pages, revision: excerpt?.geometry?.docxRevision,
+                          dismiss: () => setExcerpt(null) } }}
                       onRulerMarkHandled={mark => setLanding(current => current?.rulerMark === mark ? null : current)} />
                     </Suspense>
                   : <DocumentRichBody attachment={editableAttachment} />
@@ -1533,7 +1593,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
   if (docked) {
     return (
       <div ref={layerRef} role="complementary" tabIndex={-1} aria-label={shownTitle} className={`absolute inset-y-0 left-0 z-[30] flex flex-col ${resizing ? 'select-none' : ''}`}
-        style={{ width: dock.width }} data-type-surface="reading" data-material-reader data-reader-docked>
+        style={{ width: dockWidth }} data-type-surface="reading" data-material-reader data-reader-docked>
         <div className="reader-dock-sheet">{inner}</div>
         <div ref={resizeHandle}
           onPointerDown={onResizePointerDown}
@@ -1544,7 +1604,8 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
           onDoubleClick={onResizeDoubleClick}
           data-cursor="resize-column" data-resizing={resizing || undefined}
           className="absolute right-0 top-0 h-full w-[8px] -mr-[3px] z-20 touch-none"
-          role="separator" aria-orientation="vertical" aria-label={t('panel.resizeTitle')}
+          role="separator" aria-orientation="vertical"
+          aria-label={t(fittedWidth === undefined ? 'reader.resizeFit' : 'reader.resizeRestore')}
           data-reader-resize
         />
         {/* Older engines position the editor above the dock. Cover both the

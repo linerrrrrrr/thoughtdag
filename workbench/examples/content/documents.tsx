@@ -19,7 +19,9 @@ import { useUiStore } from '../../../src/lib/ui-store';
 import MaterialReader from '../../../src/components/MaterialReader';
 import AgentRulesFile from '../../../src/components/AgentRulesFile';
 import FileTextPreview, { StreamingFileText } from '../../../src/components/FileTextPreview';
-import OfficeDocumentEditor from '../../../src/components/OfficeDocumentEditor';
+import OfficeDocumentEditor, { OfficeNavigationMenu } from '../../../src/components/OfficeDocumentEditor';
+import OfficeSheetTabs from '../../../src/components/OfficeSheetTabs';
+import { HighlightBranchLink } from '../../../src/components/HighlightBranchLink';
 import PdfDocumentView from '../../../src/components/PdfDocumentView';
 import { Again, entry, html, nodeId, notebook, OpenChild, paragraph, plain, webPage } from './fixtures';
 import { TopicBody } from '../../../src/components/TopicBody';
@@ -117,6 +119,27 @@ function RulesExample() {
     attachment={file} fill={false} onEditingChange={() => {}} /> : null;
 }
 
+// Ordered worksheet metadata from the public FY25 Q4 financial statements.
+const sheets = [
+  { id: '1', title: 'Splash', part: 'xl/worksheets/sheet1.xml' },
+  { id: '2', title: 'Income Statements', part: 'xl/worksheets/sheet2.xml' },
+  { id: '15', title: 'Comprehensive Income', part: 'xl/worksheets/sheet3.xml' },
+  { id: '3', title: 'Balance Sheets', part: 'xl/worksheets/sheet4.xml' },
+  { id: '4', title: 'Cash Flows', part: 'xl/worksheets/sheet5.xml' },
+];
+function SheetNavigation() {
+  const [activeId, select] = useState(sheets[0].id);
+  return <div className="flex w-full min-w-0 flex-col gap-2">
+    <div className="flex justify-end">
+      <DocumentActionsMenu>
+        <OfficeNavigationMenu overview={{ format: 'xlsx', entries: sheets, truncated: true }}
+          disabled={false} onSelect={index => select(sheets[index].id)} />
+      </DocumentActionsMenu>
+    </div>
+    <OfficeSheetTabs sheets={sheets} activeId={activeId} onSelect={select} />
+  </div>;
+}
+
 function NativeDocument() {
   return <NativeFile format="docx">{file => <div data-reader-body className="w-full min-w-0 flex flex-col" style={{height:'88vh'}}>
     <OfficeDocumentEditor nodeId={nodeId} attachment={file} compact />
@@ -197,5 +220,12 @@ export const documentExamples = {
   NotebookView: entry('笔记本文档', group, '浏览本地笔记本的 Markdown、代码及已保存的执行结果。', () => <NotebookView att={notebook} />),
   NotebookCells: entry('笔记本单元格', group, '分别查看说明、代码、执行序号和输出。', () => <NotebookCells notebook={parseNotebook(notebook.content)} />),
   PdfDocumentView: entry('PDF 阅读与标注', group, '滚动两页原始 PDF，在页面上选择文字或添加标注。', PdfExample),
-  OfficeDocumentEditor: entry('办公文档编辑器', group, '离线样例未连接文档服务。点击「打开文档编辑」可查看连接提示并重试。', NativeDocument),
+  HighlightBranchLink: entry('高亮分支', group, '点击分支数量，查看同一处高亮关联的节点。', () =>
+    <HighlightBranchLink number={1} targets={['walk-source-0', 'walk-source-1']} />),
+  OfficeDocumentEditor: entry('办公文档编辑器', group, '离线样例未连接文档服务。点击「编辑文档」可查看连接提示并重试。', NativeDocument),
+  OfficeNavigationMenu: entry('工作表与幻灯片跳转', group, '选择工作表，检查底部标签是否跟随切换。按 Esc 后可从更多文档操作重新打开。', () =>
+    <OpenChild selector="[data-office-navigate][aria-expanded=false]">
+      <OpenChild selector="[data-document-more][aria-expanded=false]"><SheetNavigation /></OpenChild>
+    </OpenChild>),
+  OfficeSheetTabs: entry('工作表标签与幻灯片缩略图', group, '点选工作表标签或用左右方向键切换，检查窄窗口中的选中项。', SheetNavigation),
 };

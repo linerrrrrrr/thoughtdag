@@ -53,6 +53,7 @@ try {
   assert.equal(await node().locator('[data-file-header="doc"] input, [data-file-header="doc"] textarea').count(), 0);
   assert.equal(await node().locator('.material-header [data-office-save]').count(), 0);
   const header = node().locator('.material-header');
+  assert.ok(await header.locator('[data-document-reader-open]').isVisible());
   assert.equal(await header.locator('[data-office-settings-entry], [data-office-export], [data-document-freeze]').count(), 0);
   assert.equal(await node().locator('[data-node-reader="document"]').count(), 1);
   assert.equal(await node().locator('[data-attachment-remove], [data-document-open]').count(), 0);
@@ -67,11 +68,11 @@ try {
   await more.click();
   await menu.locator('[data-office-export]').waitFor();
   assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), [
-    '打开阅读器', '概览标尺', '新建侧聊', '冻结文档', '下载文件', '办公文档设置', '从节点移除文件',
+    '打开阅读器', '概览标尺', '划读与停留统计', '新建侧聊', '冻结文档', '下载文件', '办公文档设置', '从节点移除文件',
   ]);
   assert.equal(await menu.locator('[data-office-close], [data-document-original]').count(), 0);
   await menu.locator('[data-document-open="doc"]').hover();
-  const hint = page.getByRole('tooltip').filter({ hasText: /双击顶栏.*阅读器/ });
+  const hint = page.getByRole('tooltip').filter({ hasText: /双击顶栏/ });
   await hint.waitFor();
   const [hintBox, menuBox] = await Promise.all([hint.boundingBox(), menu.boundingBox()]);
   assert.ok(hintBox.x + hintBox.width <= menuBox.x || hintBox.x >= menuBox.x + menuBox.width,
@@ -103,6 +104,7 @@ try {
       required: ['[data-node-header-menu]'], singleRow: 'button, .material-file-name',
     });
     const headerWidth = await header.evaluate(el => el.clientWidth);
+    assert.equal(await header.locator('[data-office-status]').isVisible(), headerWidth > 500, 'Hide routine reading status before shortening the title');
     assert.equal(await header.locator('[data-node-header-delete]').isVisible(), headerWidth > 256, `Delete visibility at ${width} (header ${headerWidth})`);
     if (width === 240) {
       await clickDocumentAction(node(), '[data-document-delete-node]');
@@ -150,12 +152,40 @@ try {
   await page.evaluate(() => window.__ui.getState().setReaderMode('full'));
   await clickNodeAction(node(), '[data-document-open="doc"]');
   const heading = page.locator('[data-reader-heading]');
-  await heading.locator('[data-office-export]').waitFor();
+  const readerEdit = page.locator('[data-reader-body] [data-office-open]');
+  await readerEdit.waitFor();
+  const insets = await readerEdit.evaluate(button => {
+    const box = button.getBoundingClientRect();
+    const body = button.closest('.office-document-body').getBoundingClientRect();
+    const scale = button.currentCSSZoom || 1;
+    return { right: (body.right - box.right) / scale, bottom: (body.bottom - box.bottom) / scale,
+      clickable: button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)) };
+  });
+  assert.ok(Math.abs(insets.right - 8) <= 1 && Math.abs(insets.bottom - 8) <= 1 && insets.clickable,
+    'The edit action stays clickable in the lower-right corner of the document');
   assert.equal(await page.locator('[data-reader-docked]').count(), 1, 'DOCX opens beside the canvas even after another material was expanded');
   assert.equal(await heading.locator('[data-reader-expand], [data-reader-dock]').count(), 0);
   assert.equal(await page.evaluate(() => window.__ui.getState().readerMode), 'full');
   await page.evaluate(() => window.__ui.getState().setReaderMode('dock'));
-  assert.equal(await heading.locator('[data-document-original]').count(), 0, 'A clean file has just one download action');
+  await assertControlLayout(heading, 'Long DOCX name and reader controls', {
+    required: ['[data-document-more]', '[data-reader-locate-source]', '[data-material-reader-close]'],
+    singleRow: 'button, .reader-heading-identity',
+  });
+  assert.equal(await heading.locator('[data-office-open], [data-office-export], [data-document-original], [data-reading-entry]').count(), 0);
+  await clickDocumentAction(heading, '[data-reading-entry="document"]');
+  const history = page.locator('[data-reading-menu]');
+  await history.waitFor();
+  assert.ok(await history.evaluate(panel => panel.contains(document.activeElement)));
+  await page.keyboard.press('Escape');
+  await history.waitFor({ state: 'detached' });
+  assert.ok(await heading.locator('[data-document-more]').evaluate(button => document.activeElement === button
+    && button.getAttribute('aria-expanded') === 'false'), 'Closing reading history restores focus without reopening the file menu');
+  const readerMenu = await openDocumentMenu(heading);
+  await readerMenu.locator('[data-office-export]').waitFor();
+  assert.equal(await readerMenu.locator('[data-document-original], [data-office-export-draft], [data-office-export-previous]').count(),
+    0, 'A clean file has just one download action');
+  const [readerFile] = await Promise.all([page.waitForEvent('download'), clickDocumentAction(heading, '[data-office-export]')]);
+  assert.deepEqual(await readFile(await readerFile.path()), source.buffer, 'The reader downloads the original file with one menu selection');
   await heading.locator('[data-material-reader-close]').click();
   await heading.waitFor({ state: 'detached' });
   console.log('PASS long file names retain the suffix and attachment previews share their controls with the header');
@@ -174,11 +204,15 @@ try {
   console.log('PASS old source links are detached on reload and omitted from shares');
 
   await editOfficeFixture(page, node(), 'FILE CHANGE');
+  assert.ok(await header.locator('[data-office-status][data-warning]').isVisible());
   assert.ok(await node().locator('[data-office-save]').isEnabled());
   await assertControlLayout(header, 'Editing a document with an unsaved change', {
     required: ['[data-office-read]', '[data-office-save]', '[data-node-header-menu]'], singleRow: 'button, .material-file-name',
   });
+  assert.equal(await header.locator('[data-node-header-delete]').isVisible(), false, 'Keep deletion away from save');
   const draftMenu = await openDocumentMenu(node());
+  assert.ok(await draftMenu.locator('[data-document-delete-node]').isVisible());
+  assert.ok(await draftMenu.locator('[data-office-show-highlights]').isVisible());
   await draftMenu.locator('[data-office-export-draft]').waitFor();
   assert.equal(await draftMenu.locator('[data-office-export]').count(), 0);
   assert.equal(await draftMenu.locator('[data-office-close]').count(), 1);

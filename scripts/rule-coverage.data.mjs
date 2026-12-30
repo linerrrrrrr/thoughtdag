@@ -283,7 +283,7 @@ export const journeys = [
     ...ui, read: reading, data, scale: partial('核对画布与阅读器间的原文定位。', 'test-document-viewport-ui.mjs'),
     perf: partial('需复核多文档冻结和恢复的峰值与延迟。', 'test-pdf-freeze-ui.mjs'),
   }, ['src/lib/canvas-pdf-scheduler.ts']),
-  row(reader, 'PDF 原文与批注', 'PdfComment PdfDocumentView PdfOriginalPage PdfPageSurface PdfLayerPicker PdfPageTools HighlightBranchLink HighlightExcerpt PdfHighlightList', {
+  row(reader, 'PDF 原文与批注', 'PdfComment PdfDocumentView PdfOriginalPage PdfPageSurface PdfLayerPicker PdfPageTools HighlightBranchLink HighlightBranchPicker HighlightExcerpt PdfHighlightList', {
     ...ui, type: cursorChecks('文字页、扫描页、荧光笔切换、摘图选框移动与八个缩放手柄。', 'test-document-cursor-ui.mjs', 'test-pdf-document-ui.mjs', 'test-pdf-clip-ui.mjs'),
     layers: partial('摘图操作条在窄栏和页边可点击，批注选层与其他浮层共存仍需复核。', 'test-pdf-clip-ui.mjs', 'test-pdf-stacks-ui.mjs'),
     edit: covered('批注草稿外点保留、Esc 取消、显式保存与重叠批注选层。摘图可取消，复制不建节点，确认提取才创建。', 'test-layer-dismiss-ui.mjs', 'test-pdf-stacks-ui.mjs', 'test-pdf-clip-ui.mjs'),
@@ -299,13 +299,13 @@ export const journeys = [
     ...ui, type: cursorChecks('网页与分页原文内部的荧光笔及原有光标还原。', 'test-html-highlights-ui.mjs'),
     layers: layer, data, read: partial('原版与提取文本分别验证。', 'test-html-report-ui.mjs', 'test-html-highlights-ui.mjs'),
   }, ['src/lib/html-highlights.ts', 'src/lib/html-material.ts']),
-  row(reader, '办公文档编辑与审阅', 'DocumentEditPreview OfficeDocumentEditor OfficeDocumentPreview OfficeDocumentView OfficeCloseDialog OfficeReview OfficeReviewDialog', {
+  row(reader, '办公文档编辑与审阅', 'DocumentEditPreview OfficeDocumentEditor OfficeDocumentPreview OfficeDocumentView OfficeNavigationMenu OfficeSheetTabs OfficeCloseDialog OfficeReview OfficeReviewDialog', {
     ...ui, type: cursorChecks('编辑器在阅读器与画布之间转交。', 'test-office-document-ui.mjs'),
-    keys: partial('审阅入口、长列表和关闭确认核对初始焦点、键盘前进及返回。原生内核内部焦点另验。', 'test-design-composition-ui.mjs', 'test-office-settings-ui.mjs', 'test-desktop-close.mjs'),
+    keys: partial('核对跳转菜单、工作表标签、幻灯片缩略图的方向键及返回阅读。审阅入口、长列表和关闭确认核对初始焦点、键盘前进及返回。原生内核内部焦点另验。', 'test:office-documents-ui', 'test:office-suite-ui', 'test-design-composition-ui.mjs', 'test-office-settings-ui.mjs', 'test-desktop-close.mjs'),
     layout: partial('审阅列表和文档关闭操作已实测，系统原生窗口的全部组合需在安装环境验证。', 'test-design-composition-ui.mjs', 'test:office-suite-ui'),
     layers: layer, edit, run, data, read: reading, hosts: partial('开发机测试不能替代干净系统离线安装、真实输入、恢复和保真验收。', 'test:office-documents-ui', 'test:office-native-desktop'),
     perf: partial('仍需真实内核与大型文档压力实测。', 'test:office-native'),
-  }, ['runtime/status-pages/office.html', 'src/lib/office-document-client.ts', 'src/lib/office-embedded.ts', 'src/lib/office-document-session.ts', 'src/lib/agents/office-package.ts', 'src/lib/office-blank.ts']),
+  }, ['runtime/status-pages/office.html', 'src/lib/office-document-client.ts', 'src/lib/office-embedded.ts', 'src/lib/office-document-session.ts', 'src/lib/agents/office-package.ts', 'src/lib/office-blank.ts', 'src/lib/office-workbook.ts', 'src/lib/office-slides.ts']),
   row(reader, '画布文件、文件菜单与本地链接', 'CanvasFileMenu CanvasFileProperties CanvasFilesPanel ConversationLink ConversationLinkMenu FilePreview', {
     ...ui, type: cursorChecks('根目录和可拖动文件行。', 'test:canvas-file-menu'),
     layers: layer, edit, graph, read: reading, data: partial('文件身份和移动有检查，系统回收站及外部移动需实机复核。', 'test:local-files', 'test:canvas-file-menu', 'test:file-links-ui'),
@@ -341,7 +341,7 @@ export const journeys = [
     layers: layer, edit, data, graph, read: reading, run: covered('运行、观察、输出预览和工作区。', 'test:runnable-nodes'),
     perf: partial('需对照大型输出、并发运行和环境释放耗时。'),
   }, ['runtime/node-run-service.cjs', 'runtime/node-jupyter.cjs']),
-  row(tools, '设置导航、外观与偏好', 'AppearanceChoices InterfacePreferences ProjectReadme NodePreferences CanvasAppearanceChoices NodeDetailChoices NodeShadowChoices RulerPresetChoices RulerSample RulerDesignPanel RulerSlider RulerViews RulerPresetStrip RulerReadingCurves VisualPreferences OverviewCanvasSettings OverviewCanvasViewer VisualWorkspace Comparison CanvasSettingSwitch BrowserNotificationSettings SettingsHelp SettingsNavigation WorkspaceGeneralPage WorkspaceNodesPage WorkspaceSettings CodeSettings HighlightPromptSettings OfficeSettings', {
+  row(tools, '设置导航、外观与偏好', 'AppearanceChoices InterfacePreferences ProjectReadme NodePreferences CanvasAppearanceChoices NodeDetailChoices NodeShadowChoices RulerPresetChoices RulerSample RulerDesignPanel RulerSlider RulerViews RulerPresetStrip RulerReadingCurves VisualPreferences OverviewCanvasSettings OverviewCanvasViewer ProjectThumbnail OverviewCard VisualWorkspace Comparison CanvasSettingSwitch BrowserNotificationSettings SettingsHelp SettingsNavigation WorkspaceGeneralPage WorkspaceNodesPage WorkspaceSettings CodeSettings HighlightPromptSettings OfficeSettings', {
     ...settings, run,
     keys: covered('设置窗口的焦点循环、Esc 和焦点恢复。办公设置的子确认默认取消。标尺预览可用方向键切换分区、浏览预设和微调曲线。', 'test-layer-dismiss-ui.mjs', 'test:office-settings-ui', 'test-ruler-preview-ui.mjs'),
     edit: partial('检查项目说明切换语言时的界面偏好、预览还原、退出、直接应用及标尺方案另存。其他设置按各自提交边界复验。', 'test-project-readme-ui.mjs', 'test-visual-preview-ui.mjs', 'test-ruler-preview-ui.mjs'),

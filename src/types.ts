@@ -77,6 +77,8 @@ export interface Attachment {
   legacyDocumentHtml?: string;
   legacyDocumentText?: string;
   pdfAnnotations?: PdfAnnotation[]; // local original-page marks; never included in model text implicitly
+  /** Canvas-only reading marks, keyed by the Office package revision that produced the pages. */
+  officeReadingMarks?: Record<string, PdfAnnotation[]>;
   /** Reading positions of explicit highlights in the saved document body. */
   documentHighlights?: DocumentHighlight[];
   /** Paragraph headings from the original or last committed DOCX main story. */

@@ -4,27 +4,20 @@
 .pdf-document-compact { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
 .pdf-document-compact > .pdf-document-controls { position: relative; flex-shrink: 0; }
 .pdf-document-compact > .pdf-page-viewport { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-/* Keep the four modes on their own row, including in short cards. */
-.pdf-document-toolbar { display: flex; align-items: center; gap: var(--spacing-control-gap); padding: var(--spacing-control-gap) 0; border-bottom: 1px solid var(--color-line); }
+.pdf-document-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-control-gap); pointer-events: auto; }
 .pdf-document-tool { display: inline-flex; align-items: center; justify-content: center; gap: var(--spacing-control-gap); min-height: var(--spacing-control-size); padding-inline: var(--spacing-related); border-radius: var(--radius-control); }
-.pdf-document-tool[data-pdf-mode] { width: var(--spacing-control-size); padding: 0; }
 .pdf-document-tool:disabled { opacity: .4; }
 .pdf-document-controls:has([data-pdf-highlight-toggle]) { container: pdf-tools / inline-size; }
-.pdf-document-controls:has([data-pdf-highlight-list]) {
+.pdf-document-controls:has(> [data-pdf-highlight-list]) {
   display: flex;
   flex-direction: column;
   max-height: min(40vh, 384px);
 }
-.pdf-document-compact > .pdf-document-controls:has([data-pdf-highlight-list]) {
+.pdf-document-compact > .pdf-document-controls:has(> [data-pdf-highlight-list]) {
   max-height: min(100%, 384px, max(96px, 48%));
 }
 [data-material-short] [data-pdf-highlight-list] { padding-block: 0; }
 [data-material-tight] [data-pdf-highlight-list] .node-highlight-item { padding-block: 2px; }
-.pdf-document-toolbar [data-pdf-highlight-toggle] {
-  margin-inline-start: auto;
-  white-space: nowrap;
-  flex: none;
-}
 [data-pdf-highlight-toggle]:is(:hover, [aria-expanded='true']) {
   background: var(--color-reading-meta);
   color: var(--color-ink);
@@ -35,9 +28,7 @@
   [data-pdf-highlight-toggle] :is([data-button-label], svg:last-child) { display: none; }
 }
 @container pdf-tools (max-width: 236px) {
-  .pdf-document-toolbar { gap: 0; }
   [data-pdf-highlight-toggle] svg { display: none; }
-  .pdf-document-tool[data-pdf-highlight-toggle] { padding-inline: var(--spacing-control-gap); }
 }
 [data-pdf-highlight-list] {
   --highlight-lines: 2;
@@ -67,13 +58,23 @@
   border-radius: var(--radius-tag);
 }
 [data-pdf-highlight-list] .node-highlight-text { padding-block: 3.5px; }
-[data-pdf-highlight-list] [data-pdf-highlight-page] {
+[data-pdf-highlight-list] [data-empty-highlights] { padding: var(--spacing-control-gap); }
+[data-pdf-highlight-list] :is([data-pdf-highlight-page], [data-office-locate-native]) {
   min-height: 28px;
   white-space: nowrap;
   border-radius: var(--radius-tag);
 }
-[data-pdf-highlight-page]:hover { color: var(--color-accent-strong); }
-[data-pdf-highlight-page]:focus-visible, [data-pdf-highlight-toggle]:focus-visible {
+[data-office-erase-highlight] {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-tag);
+}
+[data-office-erase-highlight]:hover { background: var(--color-wash); }
+:is([data-pdf-highlight-page], [data-office-locate-native], [data-office-erase-highlight]):hover { color: var(--color-accent-strong); }
+:is([data-pdf-highlight-page], [data-office-locate-native], [data-office-erase-highlight], [data-pdf-highlight-toggle]):focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
 }
@@ -87,19 +88,18 @@
   padding-inline: var(--spacing-control-gap);
   min-width: 24px;
   border-radius: var(--radius-tag);
-  background: #ffedb7;
-  color: #80540b;
+  background: var(--color-paper-passage-badge);
+  color: var(--color-paper-passage-number);
   text-align: center;
   font-size: var(--text-meta);
   line-height: var(--text-meta--line-height);
   font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
-[data-pdf-highlight-pin][data-highlight-paired] { background: #ffdc70; }
+[data-pdf-highlight-pin][data-highlight-paired] { background: var(--color-paper-passage-hover); }
 [data-pdf-highlight-ink][data-highlight-paired] .pdf-document-mark {
-  box-shadow: inset 0 -2px var(--passage-edge);
+  box-shadow: inset 0 -2px var(--color-passage-edge);
 }
-[data-material-short] .pdf-document-compact .pdf-document-toolbar { padding-block: 0; }
 [data-material-short] .pdf-document-compact .pdf-document-tool { min-height: 24px; }
 [data-material-tight] .pdf-fallback-notice { padding: 0; }
 [data-material-tight] .pdf-fallback-notice p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -135,7 +135,14 @@
 .pdf-comment-actions button[data-pdf-delete-comment]:enabled:hover { color: var(--color-danger); }
 .pdf-comment-actions button:focus-visible { outline-offset: -2px; }
 .pdf-document-quote { margin: 0; border-left: 2px solid var(--color-line); padding-left: 10px; max-height: 56px; overflow: auto; white-space: pre-wrap; }
-.pdf-document-pages { display: flex; flex-direction: column; align-items: center; gap: 20px; padding: 12px 16px 20px; }
+.pdf-document-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: 12px 16px 20px;
+  padding-inline-end: max(0px, 16px - var(--pdf-scrollbar, 0px));
+}
 .pdf-document-page-wrap { flex-shrink: 0; max-width: 100%; }
 .pdf-document-page { position: relative; flex-shrink: 0; background: white; box-shadow: 0 0 0 1px var(--color-line); }
 .pdf-document-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -162,6 +169,8 @@
 /* Blend ink with ink first, then with the paper. Even many dark layers
    leave a portion of the printed page visible. */
 .pdf-document-ink { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 3; background: white; opacity: .82; mix-blend-mode: multiply; }
+/* A projected slide can have light lettering on a dark background. */
+.office-document-preview .pdf-document-ink { background: transparent; opacity: .47; mix-blend-mode: normal; }
 .pdf-layer-picker { width: min(21rem, calc(100 * var(--ui-vw) - 16px)); max-height: min(65vh, var(--menu-available-height, 65vh)); overflow: auto; overscroll-behavior: contain; }
 .pdf-layer-picker button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 .pdf-document-mark { position: absolute; z-index: 3; border: 0; padding: 0; opacity: .35; mix-blend-mode: multiply; border-radius: 0; }
@@ -251,17 +260,10 @@ span.pdf-document-comment-pin { pointer-events: none; color: var(--color-accent)
 /* Reader tools align with the document column. */
 [data-reader-body] .pdf-document-controls { background: var(--color-surface); }
 
-[data-reader-body] :is(.pdf-document-toolbar, .pdf-page-viewport) {
+[data-reader-body] .pdf-page-viewport {
   width: 100%;
   max-width: var(--reader-column-width);
   margin-inline: auto;
-}
-
-[data-reader-body] .pdf-document-toolbar {
-  align-items: center;
-  gap: var(--spacing-control-gap);
-  padding: var(--spacing-control-gap) var(--spacing-surface-inset) 0;
-  border: 0;
 }
 
 [data-reader-body] .pdf-document-tool:focus-visible {
@@ -271,38 +273,38 @@ span.pdf-document-comment-pin { pointer-events: none; color: var(--color-accent)
 
 [data-reader-body] .pdf-document-pages {
   gap: calc(2 * var(--spacing-section-gap));
-  padding: var(--spacing-related) var(--spacing-surface-inset) calc(2 * var(--spacing-surface-inset));
+  padding-block: var(--spacing-related) calc(2 * var(--spacing-surface-inset));
 }
 
 /* The reader scrolls both axes. Measure the unzoomed column independently
    of the wider paper, and keep the controls inside its visible width. */
+[data-reader-body]:has(> .pdf-document-view:not(.pdf-document-compact)) { scrollbar-gutter: auto; }
 [data-reader-body] .pdf-document-view:not(.pdf-document-compact) {
   display: flex;
   flex-direction: column;
   min-height: 100%;
-  & > .pdf-navigation { margin-top: auto; }
-  & > .pdf-document-controls, & > .pdf-navigation { left: 0; width: 100cqi; }
-  &[data-pdf-enlarged] > .pdf-page-viewport { width: 100cqi; }
+  & > .pdf-document-controls { left: 0; width: min(100%, 100cqi); }
+  & > .pdf-page-viewport { max-width: calc(var(--reader-column-width) - var(--pdf-scrollbar, 0px)); }
+  &[data-pdf-enlarged] > .pdf-page-viewport { width: calc(100cqi - var(--pdf-scrollbar, 0px)); }
   &[data-pdf-enlarged] .pdf-document-page-wrap { max-width: none; }
 }
+/* The fixed controls end at the top of the visible paper, even when the
+   annotation list is expanded. Float over that corner without adding a row. */
 .pdf-navigation {
-  position: sticky;
-  bottom: var(--spacing-related);
-  height: 0;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  pointer-events: none;
-  z-index: 10;
-  container: pdf-navigation / inline-size;
-}
-.pdf-document-compact > .pdf-navigation {
   position: absolute;
-  inset-inline: var(--spacing-related);
-  justify-content: flex-start;
+  top: calc(100% + var(--spacing-related));
+  inset-inline: 0;
+  padding-inline: var(--spacing-related);
+  display: flex;
+  pointer-events: none;
+  container: pdf-navigation / inline-size;
+  flex-wrap: wrap;
+  gap: var(--spacing-control-gap);
 }
-/* Clear the horizontal scroll gutter without moving the zoom button out from under the pointer. */
-.pdf-document-compact[data-pdf-enlarged] > .pdf-navigation { bottom: max(var(--spacing-related), 12px); }
+[data-reader-body] .pdf-navigation {
+  max-width: var(--reader-column-width);
+  margin-inline: auto;
+}
 .pdf-page-tools {
   display: flex;
   align-items: center;
@@ -311,56 +313,84 @@ span.pdf-document-comment-pin { pointer-events: none; color: var(--color-accent)
   user-select: none;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  padding: 2px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-content);
-  background: var(--color-card);
-  color: var(--color-ink-muted);
+  padding-inline: 1px;
+  border: 1px solid var(--color-material-file-line);
+  border-radius: var(--radius-control);
+  background: var(--color-material-file-wash);
+  color: var(--color-material-file-ink);
   box-shadow: var(--shadow-sm);
 }
 .pdf-page-tools button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 26px;
-  height: 26px;
+  min-width: 24px;
+  height: 24px;
   border-radius: var(--radius-control);
 }
-.pdf-page-tools button:disabled { opacity: .38; }
-.pdf-page-tools button:enabled:hover { background: var(--color-wash); color: var(--color-ink); }
-.pdf-page-tools :is(button:focus-visible, input:focus) { outline: 2px solid var(--color-accent); outline-offset: -2px; }
-.pdf-page-tools input {
+.pdf-page-tools button:disabled { opacity: .45; }
+.pdf-page-tools [data-page-reset] { min-width: 5ch; color: var(--color-ink); }
+.pdf-page-tools [data-page-reset][data-zoomed] { color: var(--color-accent-strong); }
+.pdf-page-tools :is(button:enabled:hover, button:focus-visible) {
+  background: var(--color-card);
+  color: var(--color-accent-strong);
+}
+.pdf-page-tools button[aria-pressed='true'] { background: var(--color-accent); color: var(--color-card); }
+.pdf-ink-tools input[type='color'] {
+  width: 24px;
+  height: 24px;
+  padding: 7px;
+  border: 0;
+  background: transparent;
+  border-radius: var(--radius-control);
+}
+.pdf-ink-tools input::-webkit-color-swatch-wrapper { padding: 0; }
+.pdf-ink-tools input::-webkit-color-swatch { border: 0; border-radius: 50%; }
+.pdf-ink-tools input::-moz-color-swatch { border: 0; border-radius: 50%; }
+.pdf-page-tools [data-pdf-highlight-toggle] {
+  gap: var(--spacing-control-gap);
+  padding-inline: var(--spacing-control-gap);
+}
+.office-document-preview > .pdf-document-compact { container-type: size; }
+.office-document-preview .pdf-navigation [data-pdf-highlight-list] {
+  position: absolute;
+  top: calc(100% + var(--spacing-control-gap));
+  inset-inline: var(--spacing-related);
+  width: auto;
+  max-height: min(260px, max(52px, 100cqh - 84px));
+  pointer-events: auto;
+  background: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-md);
+}
+@container pdf-navigation (max-width: 400px) {
+  .pdf-ink-tools [data-pdf-highlight-toggle] :is([data-button-label], svg:last-child) { display: none; }
+}
+/* Reserve the normal single-row widths. Fractional canvas zoom rounds
+   each icon independently, which would otherwise move the next group. */
+@container pdf-navigation (width > 400px) {
+  [data-pdf-page-tools] { min-width: 192px; }
+  .pdf-ink-tools:has(input) { min-width: 171px; }
+}
+.pdf-page-tools input:is(:hover, :focus) { background: var(--color-card); }
+.pdf-page-tools :is(button:focus-visible, input:focus) { outline: 2px solid var(--color-accent-strong); outline-offset: -2px; }
+.pdf-page-tools [data-page-jump] {
   box-sizing: content-box;
   min-block-size: 0;
-  height: 26px;
+  min-width: 16px;
+  height: 24px;
   padding: 0 var(--spacing-control-gap);
   background: transparent;
   border: 0;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.pdf-page-tools input:is(:hover, :focus) { background: var(--color-wash); }
-.pdf-page-tools [data-page-reset] { min-width: 5ch; }
-.pdf-page-divider { width: 1px; height: 14px; background: var(--color-divider); margin-inline: var(--spacing-control-gap); }
-@container pdf-navigation (max-width: 360px) {
-  .office-document-body:has(.office-document-open) .pdf-page-tools {
-    margin-bottom: calc(var(--spacing-control-size) + var(--spacing-related));
-  }
-}
-@container pdf-navigation (max-width: 226px) {
+.pdf-page-divider { width: 1px; height: 12px; background: var(--color-material-file-line); margin-inline: 2px; }
+@container pdf-navigation (max-width: 208px) {
   .pdf-page-tools [data-page-reset] { display: none; }
 }
 
-/* The file header is shared with the other document formats. */
-[data-page-surface] .pdf-document-toolbar {
-  border: 0;
-  padding-inline: var(--node-control-inset);
-  box-shadow: inset 0 -1px var(--color-line);
-}
-[data-page-surface] .pdf-document-tool[aria-pressed="true"] {
-  color: var(--panel-selection-ink);
-  background: var(--panel-selection);
-}
 [data-document-fill] > .pdf-document-compact {
   & .pdf-page-viewport { background: var(--color-surface); }
   & .pdf-document-page { box-shadow: 0 0 0 1px var(--color-divider), var(--shadow-sm); }

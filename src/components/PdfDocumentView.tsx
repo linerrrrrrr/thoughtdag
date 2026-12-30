@@ -5,6 +5,7 @@ import { nodeKindIcons } from '../lib/content-icons';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import type { Attachment, PdfAnnotation } from '../types';
 import { documentCopyText } from '../lib/document-copy';
+import { wordHighlightColor } from '../lib/document-highlights';
 import { pdfPageWidth } from '../lib/material-content-height';
 import { acquirePdfDocument, beginPdfDocumentSave, cachePdfPage, getCachedPdfPage, isPdfDocumentSaving, pdfDocumentKey, peekPdfDocument, readOriginalPdfBytes, releasePdfDocument, setPdfCacheFrozen, subscribePdfSaves, type PdfDocumentResource } from '../lib/pdf-document-cache';
 import { alignLegacyPdfMarks, readPdfTextSelection, type PageSelection } from '../lib/pdf-text-selection';
@@ -14,9 +15,10 @@ import { PdfPageRenderQueue, type PdfPageView } from '../lib/pdf-page-render-que
 import { followAnchoredMenu } from '../lib/anchored-menu';
 import { containsPdfPoint, hasPdfText, isPdfPointNote, PDF_PEN_COLOR, pdfInkGroups, pdfInkStyle, pdfQuadClip } from '../lib/pdf-mark';
 import PdfLayerPicker from './PdfLayerPicker';
-import PdfHighlightList from './PdfHighlightList';
+import PdfHighlightList, { type OfficeHighlightSource } from './PdfHighlightList';
 import PdfPageTools from './PdfPageTools';
-import { pdfHighlightIndex, pdfPagePins } from '../lib/pdf-highlight-index';
+import type { SlidePosition } from '../lib/office-slides';
+import { officeHighlightQuotes, pdfHighlightIndex, pdfPagePins } from '../lib/pdf-highlight-index';
 import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { areaStyle, regionEdges, screenRegion, useRegionSelection, type ClipHandler } from '../lib/use-region-selection';
@@ -38,13 +40,15 @@ import './PdfReading.css';
 
 type Pdfjs = typeof import('pdfjs-dist');
 type Rect = [number, number, number, number];
-type Mode = 'read' | 'highlight' | 'erase' | 'comment';
-const tools = [
-  { value: 'read', icon: MousePointer2, label: 'pdfDocument.read', hint: 'pdfDocument.read' },
-  { value: 'highlight', icon: Highlighter, label: 'pdfDocument.highlight', hint: 'pdfDocument.highlightHint' },
-  { value: 'erase', icon: Eraser, label: 'pdfDocument.eraser', hint: 'pdfDocument.eraseHint' },
-  { value: 'comment', icon: MessageSquare, label: 'pdfDocument.comment', hint: 'pdfDocument.commentHint' },
-] as const;
+type Mode = keyof typeof tools;
+const penColors = [PDF_PEN_COLOR, ...['green', 'cyan', 'magenta', 'blue', 'red', 'lightgray', 'darkgray'].map(name => wordHighlightColor(name))];
+export type ReaderSelection = { button: RefObject<HTMLButtonElement | null>; pages?: PageSelection[]; dismiss: () => void };
+const tools = {
+  read: { icon: MousePointer2, label: 'pdfDocument.read', hint: 'pdfDocument.read' },
+  highlight: { icon: Highlighter, label: 'pdfDocument.highlight', hint: 'pdfDocument.highlightHint' },
+  erase: { icon: Eraser, label: 'pdfDocument.eraser', hint: 'pdfDocument.eraseHint' },
+  comment: { icon: MessageSquare, label: 'pdfDocument.comment', hint: 'pdfDocument.commentHint' },
+} as const;
 type Anchor = { id: string; question: string; rects: Rect[] };
 type CommentTarget = { id: string; anchor: HTMLButtonElement };
 type ClipAction = 'copy' | 'extract';
@@ -82,20 +86,28 @@ function annotationsByPage(annotations: PdfAnnotation[]) {
 }
 
 /** Render the imported pages and the undoable canvas marks exactly once. */
-export default function PdfDocumentView({ nodeId, attachment, compact = false, readOnly: forcedReadOnly = false, actionsHost, statusHost, anchorsByPage, activeThreadId, onAnchorClick, clipMode = false, onClipped, onCancelClip, onEditingChange, savedPages, readerSelection }: {
+export default function PdfDocumentView({ nodeId, attachment, compact = false, readOnly: forcedReadOnly = false, actionsHost, statusHost, anchorsByPage, activeThreadId, onAnchorClick, clipMode = false, onClipped, onCancelClip, onEditingChange, savedPages, readerSelection, pageInk, slides }: {
   nodeId: string; attachment: Attachment; compact?: boolean; readOnly?: boolean;
   actionsHost?: HTMLElement | null; statusHost?: HTMLElement | null;
   anchorsByPage?: Map<number, Anchor[]>; activeThreadId?: string | null; onAnchorClick?: (id: string) => void;
   clipMode?: boolean; onClipped?: ClipHandler; onCancelClip?: () => void; onEditingChange?: (editing: boolean) => void;
   /** Keep the same page geometry for clipping and select-first highlighting. */
-  readerSelection?: { button: RefObject<HTMLButtonElement | null>; pages?: PageSelection[]; dismiss: () => void };
+  readerSelection?: ReaderSelection;
+  slides?: SlidePosition;
+  /** An immutable Office projection can host canvas marks, never PDF writes. */
+  pageInk?: OfficeHighlightSource & {
+    marks?: PdfAnnotation[];
+    onChange?: (marks: PdfAnnotation[]) => void;
+    highlights?: { open: boolean; onOpenChange: (open: boolean) => void };
+  };
   /** Static HTML export supplies already rendered, passive pages. */
   savedPages?: string;
 }) {
   const t = useT();
   const projectId = useProjects(state => state.activeId);
   const frozen = !!attachment.documentFrozen;
-  const readOnly = forcedReadOnly || isViewerMode || frozen;
+  const readOnly = !!pageInk || forcedReadOnly || isViewerMode || frozen;
+  const canMark = pageInk ? !isViewerMode && !!pageInk.onChange : !readOnly;
   const saving = useSyncExternalStore(subscribePdfSaves, () => isPdfDocumentSaving(projectId, nodeId, attachment.id), () => false);
   const [repairs, setRepairs] = useState(() => new Map<PdfAnnotation, PdfAnnotation>());
   const localMarks = useMemo(() => attachment.pdfAnnotations?.map(mark => repairs.get(mark) ?? mark) ?? NO_ANNOTATIONS,
@@ -115,15 +127,19 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
   const resourceRef = useRef<PdfDocumentResource | null>(null);
   const previousRetry = useRef(0);
   const [mode, setMode] = useState<Mode>('read');
+  const [penColor, setPenColor] = useState(PDF_PEN_COLOR);
+  const colorsId = useId();
   const [target, setTarget] = useState<CommentTarget | null>(null);
   const [loaded, setLoaded] = useState<{ doc: PDFDocumentProxy; pdfjs: Pdfjs; resource: PdfDocumentResource } | null>(initialResource);
   // A detached read-only viewer can display a legacy file without a writable node.
   const pendingImport = !attachment.pdfHighlightsIndexed ? loaded?.resource.imported : undefined;
-  const annotations = useMemo(() => pendingImport ? [...pendingImport, ...localMarks] : localMarks, [pendingImport, localMarks]);
+  const pdfMarks = useMemo(() => pendingImport ? [...pendingImport, ...localMarks] : localMarks, [pendingImport, localMarks]);
+  const annotations = pageInk ? pageInk.marks ?? NO_ANNOTATIONS : pdfMarks;
   const [error, setError] = useState<'missing' | 'failed' | null>(null);
   const [retry, setRetry] = useState(0);
   const [fitWidth, setFitWidth] = useState(() => cached?.widths.get(compact ? 'compact' : 'reader') ?? (compact ? 380 : 680));
   const [pageZoom, setPageZoom] = useState(() => compact ? cached?.canvasZoom ?? 100 : 100);
+  const [slideHost, setSlideHost] = useState<HTMLDivElement | null>(null);
   const width = fitWidth * (pageZoom / 100);
   const [pageWindow, setPageWindow] = useState<{ resource: PdfDocumentResource; pages: Set<number> }>();
   useEffect(() => {
@@ -178,16 +194,20 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
   }, [loaded, compact, savedPages, pageQueue, view, frozen]);
   const marksByPage = useMemo(() => annotationsByPage(annotations), [annotations]);
   const { entries, numbers } = useMemo(() => pdfHighlightIndex(annotations), [annotations]);
+  const totalHighlights = entries.length + (pageInk?.nativeMarks.length ?? 0);
   const listId = useId();
+  const navigation = useRef<HTMLDivElement>(null);
+  const listToggle = useRef<HTMLButtonElement>(null);
   const [listFile, setListFile] = useState<string | null>(null);
-  const showList = listFile === attachment.id && entries.length > 0 && !clipMode;
+  const showList = !clipMode && (pageInk?.highlights?.open ?? (listFile === attachment.id));
+  const setShowList = pageInk?.highlights?.onOpenChange ?? ((open: boolean) => setListFile(open ? attachment.id : null));
   const onTextReady = (page: number, layer: HTMLElement) => {
     const marks = marksByPage.get(page);
     if (!marks) return;
     const updates = alignLegacyPdfMarks(layer, marks);
     if (updates.size) setRepairs(previous => new Map([...previous, ...updates]));
   };
-  const effectiveMode = readOnly || clipMode || error || !loaded ? 'read' : mode;
+  const effectiveMode = !canMark || clipMode || error || !loaded ? 'read' : mode;
   const reading = !!loaded && !readOnly && !clipMode && !error && savedPages === undefined && attachment.type === 'application/pdf';
   usePdfReading(root, nodeId, attachment.id, !compact, reading, attachment.extractedText, attachment.numPages);
   // Pen taps still select a word. Only the committed annotation records the passage.
@@ -196,9 +216,18 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
   const active = target && !clipMode && (readOnly || effectiveMode === 'comment')
     ? annotations.find(mark => mark.id === target.id) : undefined;
   useEffect(() => {
-    if (frozen || clipMode) setMode('read');
-  }, [frozen, clipMode]);
-  useDismissableLayer({ open: effectiveMode !== 'read', refs: [root], dismissOnOutside: false, onDismiss: () => setMode('read') });
+    if (!canMark || clipMode) setMode('read');
+  }, [canMark, clipMode]);
+  const floatingList = !!pageInk && showList && !!loaded && !error;
+  useDismissableLayer({ open: effectiveMode !== 'read', refs: [root], dismissOnOutside: false,
+    restoreFocus: !floatingList, onDismiss: () => setMode('read') });
+  useDismissableLayer({ open: floatingList, refs: [navigation], restoreFocusRef: listToggle,
+    dismissOnFocusOutside: true, onDismiss: () => setShowList(false) });
+  // The editor shortcut parks a focused iframe while the projection loads.
+  // Move keyboard navigation back to the disclosure on this surface.
+  useEffect(() => {
+    if (floatingList) listToggle.current?.focus({ preventScroll: true });
+  }, [floatingList]);
   const editingChanged = useRef(onEditingChange);
   editingChanged.current = onEditingChange;
   const isEditing = !!active && !!loaded && !error && !readOnly && !!active.text?.trim();
@@ -217,7 +246,9 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
     const { document: doc, pdfjs } = resource;
     setLoaded(current => current?.resource === resource ? current : doc && pdfjs ? { doc, pdfjs, resource } : null);
     setError(null);
-    setFitWidth(resource.widths.get(compact ? 'compact' : 'reader') ?? (compact ? 380 : 680));
+    // A saved revision can replace the PDF without resizing its viewport.
+    // Keep the measured column until the new resource is measured below.
+    setFitWidth(previous => resource.widths.get(compact ? 'compact' : 'reader') ?? previous);
     setPageZoom(compact ? resource.canvasZoom ?? 100 : 100);
     void resource.promise.then(({ doc, pdfjs }) => {
       if (dead) return;
@@ -251,10 +282,24 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
   useEffect(() => {
     const element = pageViewport.current;
     if (!element) return;
+    const scroller = view.viewport();
     let zoom: number | undefined;
     let density = window.devicePixelRatio;
+    let scrollbar = 0;
     const observer = new ResizeObserver(entries => {
-      if (!element.isConnected || entries[0].contentRect.width <= 0) return;
+      if (!element.isConnected) return;
+      // The native track shares the paper's right inset. Measure its actual
+      // width, including zero on systems with overlay scrollbars.
+      const port = entries.find(entry => entry.target === scroller);
+      if (port) {
+        const gutter = Math.max(0, port.borderBoxSize[0].inlineSize - port.contentRect.width);
+        if (scrollbar !== gutter) {
+          scrollbar = gutter;
+          element.style.setProperty('--pdf-scrollbar', gutter + 'px');
+        }
+      }
+      const column = entries.find(entry => entry.target === element);
+      if (!column || column.contentRect.width <= 0) return;
       // UI zoom or a move to another display can change hinted glyphs
       // without changing the logical width. Refit after the new layout is
       // available, without replacing any nodes in a live selection.
@@ -263,7 +308,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
       }
       zoom = element.currentCSSZoom;
       density = window.devicePixelRatio;
-      const next = pdfPageWidth(entries[0].contentRect.width);
+      const next = pdfPageWidth(column.contentRect.width + scrollbar);
       const host = compact ? 'compact' : 'reader';
       const previous = resourceRef.current?.widths.get(host);
       // Fractional CSS zoom can turn 820 into 819.97. Replacing the page
@@ -274,8 +319,9 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
     });
     observer.observe(element, { box: 'devicePixelContentBoxSize' in ResizeObserverEntry.prototype
       ? 'device-pixel-content-box' : 'content-box' });
+    if (scroller && scroller !== element) observer.observe(scroller);
     return () => observer.disconnect();
-  }, [compact]);
+  }, [compact, view, cacheKey, attachment.pdfFileRevision, retry]);
 
   useEffect(() => {
     // Once the original has moved to the vault, the short-lived cache should
@@ -284,7 +330,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
   }, [attachment.contentInVault]);
 
   useEffect(() => {
-    if (!compact) return;
+    if (!compact || slides) return;
     const scroller = pageViewport.current;
     const resource = resourceRef.current;
     if (!scroller || !resource) return;
@@ -298,7 +344,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
       if (scroller.isConnected) remember();
       scroller.removeEventListener('scroll', remember);
     };
-  }, [cacheKey, retry, compact]);
+  }, [cacheKey, retry, compact, slides]);
 
   const currentAttachment = () => {
     const projects = useProjects.getState();
@@ -359,6 +405,10 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
     }
   };
   const commit = (change: (current: PdfAnnotation[]) => PdfAnnotation[]) => {
+    if (pageInk) {
+      if (canMark) pageInk.onChange?.(change(annotations));
+      return;
+    }
     if (readOnly) return;
     const state = useStore.getState();
     const current = currentAttachment();
@@ -371,14 +421,19 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
     state.pushHistory();
   };
   const highlight = (pages: { page: number; rects: Rect[]; text?: string }[]) => {
-    if (readOnly || clipMode || !loaded || error || !pages.length) return;
-    const live = currentAttachment();
-    if (!live || live.documentFrozen || peekPdfDocument(cacheKey, live) !== loaded.resource) return;
+    if (!canMark || clipMode || !loaded || error || !pages.length) return;
+    if (!pageInk) {
+      const live = currentAttachment();
+      if (!live || live.documentFrozen || peekPdfDocument(cacheKey, live) !== loaded.resource) return;
+    }
     // A highlight drawn across a page break remains one comment target.
     const group = pages.length > 1 ? { commentGroupId: generateId() } : {};
     const createdAt = new Date().toISOString();
-    const additions = pages.map<PdfAnnotation>(page => ({ ...page, ...group, id: generateId(), kind: 'highlight',
-      textAligned: page.text ? true : undefined, color: PDF_PEN_COLOR, createdAt }));
+    // A canvas reading mark needs only geometry. Do not copy text from an
+    // unsaved Office draft into the attachment or its portable history.
+    const additions = pages.map<PdfAnnotation>(({ page, rects, text }) => ({ page, rects, ...group, id: generateId(), kind: 'highlight',
+      ...(!pageInk && text && { text, textAligned: true }), color: penColor, createdAt }));
+    if (pageInk) additions.forEach((mark, i) => officeHighlightQuotes.set(mark, pages[i].text ?? ''));
     commit(current => [...current, ...additions]);
   };
   const applySelection = (pending?: PageSelection[]) => {
@@ -394,6 +449,7 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
     if (live) selection.removeAllRanges();
   };
   const chooseMode = (value: Mode) => {
+    if (pageInk) setShowList(false);
     if (effectiveMode === 'read' && value === 'highlight') {
       applySelection(readerSelection?.pages);
       readerSelection?.dismiss();
@@ -454,8 +510,10 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
     setTarget(current => current?.id === annotation.id ? null : current);
     return true;
   };
+  const eraseReadingMark = (annotation: PdfAnnotation) => commit(current => current.filter(item => !sameComment(item, annotation)));
   const erase = async (annotation: PdfAnnotation) => {
-    if (readOnly || saving || effectiveMode !== 'erase' || isPdfPointNote(annotation)) return;
+    if (!canMark || saving || effectiveMode !== 'erase' || isPdfPointNote(annotation)) return;
+    if (pageInk) return eraseReadingMark(annotation);
     const key = commentKey(projectId, nodeId, attachment.id, annotation.commentGroupId ?? annotation.id);
     const draft = useUiStore.getState().drafts[key];
     if (annotation.comment || draft?.trim()) {
@@ -479,11 +537,11 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
     return Array.from({ length: loaded.doc.numPages }, (_, index) => {
       const page = index + 1;
       return <PdfOriginalPage key={attachment.id + ':' + page} doc={loaded.doc} pdfjs={loaded.pdfjs} resource={loaded.resource} pageNo={page} width={width} mode={effectiveMode}
-        annotations={marksByPage.get(page) ?? NO_ANNOTATIONS} numbers={numbers} readOnly={readOnly}
+        annotations={marksByPage.get(page) ?? NO_ANNOTATIONS} numbers={numbers} readOnly={!canMark}
         activeId={activeMark} onAnnotationClick={setTarget} anchors={anchorsByPage?.get(page)} activeThreadId={activeThreadId} onAnchorClick={onAnchorClick}
         label={fmt(pageLabel, { page })} savedLabel={savedLabel} />;
     });
-  }, [loaded, savedPages, error, attachment.id, width, effectiveMode, marksByPage, numbers, readOnly, activeMark, anchorsByPage, activeThreadId, onAnchorClick, pageLabel, savedLabel]);
+  }, [loaded, savedPages, error, attachment.id, width, effectiveMode, marksByPage, numbers, canMark, activeMark, anchorsByPage, activeThreadId, onAnchorClick, pageLabel, savedLabel]);
   // Changing the visible window only changes the pages that gain or lose a surface.
   const pages = placeholders.slice();
   if (loaded && placeholders.length && pageWindow?.resource === loaded.resource) {
@@ -499,48 +557,82 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
   const saveButton = <button type="button" data-type-surface="portal" data-pdf-save data-idle={idle || undefined} disabled={!needsWrite || saving || !loaded}
     onClick={() => void saveAnnotations()} aria-label={t('document.saveNode')}
     className={actionsHost ? compact ? undefined : 'reader-heading-action' : 'pdf-document-tool text-control text-ink-muted hover:bg-wash'}><Save size={15} strokeWidth={1.75} /></button>;
-  const statusText = t(saving ? 'richDocument.saving' : needsWrite ? 'docx.unsaved' : 'nativeDocument.saved');
+  const statusText = t(frozen ? 'officeDocument.frozen' : saving ? 'richDocument.saving' : needsWrite ? 'docx.unsaved' : 'nativeDocument.saved');
   const status = <span data-pdf-save-status data-type-surface="portal" role="status" className="text-meta text-ink-faint"
-    data-idle={idle || undefined} data-warning={needsWrite && !saving || undefined}
+    data-idle={idle && !frozen || undefined} data-warning={needsWrite && !saving && !frozen || undefined}
     data-tooltip={statusText} data-tooltip-overflow>{statusText}</span>;
   const fallbackNotice = error && <div className={`pdf-fallback-notice flex items-center gap-2 flex-wrap text-control text-ink-muted ${compact ? 'p-3' : ''}`}>
     <p className="flex-1 min-w-0" data-tooltip={t('pdfDocument.textFallback')} data-tooltip-overflow>{t('pdfDocument.textFallback')}</p>
     {!isViewerMode && <button type="button" onClick={() => setRetry(value => value + 1)} className="pdf-document-tool text-control text-accent"><RefreshCw size={14} />{t('pdfDocument.retry')}</button>}
   </div>;
-  const toolbar = !readOnly && (loaded || savedPages !== undefined) && !error && <div data-type-surface="portal" className="pdf-document-toolbar" role="group" aria-label={t('pdfDocument.tools')}>
-    {tools.map(({ value, icon: Icon, label, hint }) => (
-      <button key={value} type="button" disabled={clipMode} aria-pressed={effectiveMode === value} data-pdf-mode={value}
-        ref={value === 'highlight' ? readerSelection?.button : undefined}
-        onMouseDown={event => {
-          if (event.button === 0 && value === 'highlight' && effectiveMode === 'read'
-            && window.getSelection()?.isCollapsed === false) event.preventDefault();
-        }}
-        onClick={() => chooseMode(value)}
-        aria-label={t(label)} data-tooltip={t(hint)}
-        className={`pdf-document-tool text-control ${effectiveMode === value ? 'bg-accent/10 text-accent' : 'text-ink-muted hover:bg-wash'}`}>
-        <Icon size={16} strokeWidth={1.75} />
-      </button>
-    ))}
-    {!!entries.length && <button type="button" className="pdf-document-tool text-control text-ink-muted" data-pdf-highlight-toggle
-      data-export-omit disabled={clipMode} aria-expanded={showList} aria-controls={showList ? listId : undefined}
-      aria-label={t('highlight.title') + ' ' + entries.length} data-tooltip={t('highlight.title')} data-tooltip-icon-only
-      onClick={event => { event.stopPropagation(); setListFile(showList ? null : attachment.id); }}>
-      <List size={15} strokeWidth={1.75} aria-hidden /><span data-button-label>{t('highlight.title')}</span>
-      <span className="node-highlight-number">{entries.length}</span><ChevronDown size={13} aria-hidden />
-    </button>}
+  const modeButton = (value: Mode) => {
+    const { icon: Icon, label, hint } = tools[value];
+    return <button type="button" disabled={clipMode} aria-pressed={effectiveMode === value}
+      data-pdf-mode={pageInk ? undefined : value} data-office-ink={pageInk ? value : undefined}
+      ref={value === 'highlight' ? readerSelection?.button : undefined}
+      onMouseDown={event => {
+        if (event.button === 0 && value === 'highlight' && effectiveMode === 'read'
+          && window.getSelection()?.isCollapsed === false) event.preventDefault();
+      }}
+      onClick={() => chooseMode(value)}
+      aria-label={t(label)} data-tooltip={t(pageInk ? value === 'highlight' ? 'officeDocument.markHint' : 'officeDocument.eraseHint' : hint)}>
+      <Icon size={14} strokeWidth={1.75} />
+    </button>;
+  };
+  const listButton = <button ref={listToggle} type="button" className="text-control"
+    data-pdf-highlight-toggle data-export-omit disabled={clipMode} aria-expanded={showList} aria-controls={showList ? listId : undefined}
+    aria-label={t('highlight.title') + ' ' + totalHighlights} data-tooltip={t('highlight.title')} data-tooltip-icon-only
+    onClick={event => {
+      event.stopPropagation();
+      if (pageInk) { setMode('read'); readerSelection?.dismiss(); }
+      setShowList(!showList);
+    }}>
+    <List size={14} strokeWidth={1.75} aria-hidden /><span data-button-label>{t('highlight.title')}</span>
+    <span className="node-highlight-number">{totalHighlights}</span><ChevronDown size={13} aria-hidden />
+  </button>;
+  const highlightList = showList && <PdfHighlightList id={listId} nodeId={nodeId} attachmentId={attachment.id}
+    entries={entries} office={pageInk && loaded ? { ...pageInk, doc: loaded.doc, onErase: canMark ? eraseReadingMark : undefined } : undefined}
+    canMark={canMark}
+    onFold={() => { setShowList(false); listToggle.current?.focus({ preventScroll: true }); }} />;
+  const inkTools = <div role="group" className="pdf-page-tools pdf-ink-tools" aria-label={t('officeDocument.readingMarks')}
+    data-office-ink-tools={pageInk ? '' : undefined} data-pdf-ink-tools={pageInk ? undefined : ''}
+    onMouseUp={event => event.stopPropagation()}>
+    {canMark && <>
+      {modeButton('highlight')}
+      <input type="color" list={colorsId} data-office-ink-color={pageInk ? '' : undefined}
+        data-pdf-ink-color={pageInk ? undefined : ''} data-cursor="action" disabled={clipMode}
+        aria-label={t('officeDocument.penColor')} data-tooltip={t('officeDocument.penColor')}
+        value={penColor} onChange={event => setPenColor(event.target.value)} />
+      <datalist id={colorsId}>{penColors.map(color => <option key={color} value={color} />)}</datalist>
+      {modeButton('erase')}
+    </>}
+    {listButton}
   </div>;
+  const toolbar = !readOnly && (loaded || savedPages !== undefined) && !error &&
+    <div data-type-surface="portal" className="pdf-document-toolbar" role="group" aria-label={t('pdfDocument.tools')}>
+      {inkTools}
+      <div className="pdf-page-tools">{modeButton('read')}{modeButton('comment')}</div>
+    </div>;
   const enlarged = loaded && !error && pageZoom > 100;
   return <div ref={root} className={`pdf-document-view nodrag nopan nowheel ${compact ? 'pdf-document-compact' : ''}`}
     data-pdf-enlarged={enlarged || undefined} style={!compact && enlarged ? { minWidth: width + 32 } : undefined}
     data-pdf-document={attachment.id} data-reading-paper={reading || undefined} onDoubleClick={event => event.stopPropagation()} onPointerDownCapture={() => pageQueue.prefer(view)} onMouseUp={selectText}>
     <div data-type-surface="material-control" data-node-control className="pdf-document-controls">
       {reading && loaded && <HistoryView nodeId={nodeId} detail={!compact} pdf={loaded.doc} file={attachment.id} />}
-      {toolbar}
-      {toolbar && showList && <PdfHighlightList id={listId} nodeId={nodeId} attachmentId={attachment.id}
-        entries={entries} onFold={() => setListFile(null)} />}
       {toolbar && (actionsHost ? createPortal(saveButton, actionsHost) : <div className="flex items-center gap-2">{!statusHost && status}{saveButton}</div>)}
-      {toolbar && statusHost && createPortal(status, statusHost)}
+      {(toolbar || (compact && frozen)) && statusHost && createPortal(status, statusHost)}
       {compact && fallbackNotice}
+      {loaded && !error && !clipMode && savedPages === undefined ? <div ref={navigation} className="pdf-navigation" data-export-omit>
+        <PdfPageTools key={cacheKey} view={view} total={loaded.doc.numPages} zoom={pageZoom}
+          slides={slides && slideHost ? { position: slides, doc: loaded.doc, host: slideHost } : undefined} onZoom={value => {
+          if (compact) loaded.resource.canvasZoom = value;
+          setPageZoom(value);
+        }} />
+        {toolbar}
+        {pageInk && !isViewerMode && inkTools}
+        {pageInk && !isViewerMode && highlightList}
+      </div> : toolbar}
+      {toolbar && highlightList}
     </div>
     {active && target && loaded && !error && <PdfComment key={active.id} annotation={active} anchor={target.anchor}
       nodeId={nodeId} attachmentId={attachment.id} saving={saving} compact={compact} readOnly={readOnly || !active.text?.trim() || isPdfPointNote(active)}
@@ -560,14 +652,9 @@ export default function PdfDocumentView({ nodeId, attachment, compact = false, r
           </article>)}
         </section>}
       </div> : !loaded ? <div className="pdf-document-status text-control text-ink-muted"><Loader2 size={16} className="animate-spin" />{t('pdfDocument.loading')}</div>
-        : <div className="pdf-document-pages" data-pdf-zoom={pageZoom} style={compact && enlarged ? { minWidth: width + 32 } : undefined}>{pages}</div>}
+        : <div className="pdf-document-pages" data-pdf-zoom={pageZoom} style={compact && enlarged ? { minWidth: `calc(${width + 32}px - var(--pdf-scrollbar, 0px))` } : undefined}>{pages}</div>}
     </div>
-    {loaded && !error && !clipMode && savedPages === undefined && <div className="pdf-navigation" data-type-surface="material-control" data-node-control data-export-omit>
-      <PdfPageTools key={cacheKey} view={view} total={loaded.doc.numPages} zoom={pageZoom} onZoom={value => {
-        if (compact) loaded.resource.canvasZoom = value;
-        setPageZoom(value);
-      }} />
-    </div>}
+    {slides && <div ref={setSlideHost} className="contents" data-export-omit />}
   </div>;
 }
 
@@ -781,7 +868,11 @@ function PdfPageSurface({ holder, doc, pdfjs, resource, pageNo, width, mode, onR
     let layer: InstanceType<Pdfjs['TextLayer']> | undefined;
     const base = Math.min(window.devicePixelRatio || 1, 1.75);
     const ratio = resource.pageRatios.get(pageNo) ?? resource.pageRatios.get(1) ?? 1.4142;
-    const factor = Math.max(base, Math.min(readingScale, 1440 / width, 2048 / (width * ratio)));
+    // Match live zoom-out on remount. A sharper bitmap at the same page width
+    // can restore its text layer without rerendering while the canvas is moving.
+    const cached = !frozen && !view.reader ? resource.pages.get(pageNo) : undefined;
+    const targetScale = cached?.width === width ? Math.max(readingScale, cached.pixelRatio) : readingScale;
+    const factor = Math.max(base, Math.min(targetScale, 1440 / width, 2048 / (width * ratio)));
     const output = bitmapHost.current, target = textLayer.current, sheet = holder.current;
     if (!output || !target || !sheet) return;
     // A scheduling change leaves a finished page and its native selection intact.

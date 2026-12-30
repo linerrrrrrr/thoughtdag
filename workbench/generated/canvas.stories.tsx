@@ -50,6 +50,7 @@ export const FrameObjectActions = { ...componentStory('FrameObjectActions'), nam
 export const FrameSelectionActions = { ...componentStory('FrameSelectionActions'), name: "分区内容选择" };
 export const FrameSettings = { ...componentStory('FrameSettings'), name: "分区设置" };
 export const GeometryEditor = { ...componentStory('GeometryEditor'), name: "节点几何编辑器" };
+export const HighlightExcerpt = { ...componentStory('HighlightExcerpt'), name: "HighlightExcerpt" };
 export const InterfacePreferences = { ...componentStory('InterfacePreferences'), name: "界面与操作选项" };
 export const LabelLayer = { ...componentStory('LabelLayer'), name: "连线标签层" };
 export const LadderMorph = { ...componentStory('LadderMorph'), name: "分层摘要过渡" };

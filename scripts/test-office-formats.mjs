@@ -50,6 +50,10 @@ try {
       const att = window.__store.getState().nodes.find(n => n.id === node)?.data.attachments?.[0];
       if (!att || !hasNativeOfficeSource(att) || att.type !== officeMime(format)
           || !att.contentInVault || att.content || !FILE_INPUT_ACCEPT.includes('.' + format)) throw new Error('Invalid creation: ' + format);
+      // A saved attachment can lack MIME metadata. A PDF preview can retain the Office filename.
+      if (!hasNativeOfficeSource({ ...att, type: undefined }) || hasNativeOfficeSource({ ...att, type: 'application/pdf' })) {
+        throw new Error('Incorrect Office source detection: ' + format);
+      }
       const file = await openNodeFile(canvasId, node, att);
       samples[format] = { node, canvasId, id: att.id, name: att.name, path: file.path, relative: file.relativePath,
         base64: await loadDocumentContent(att), overview: att.officeIndex };
@@ -64,6 +68,19 @@ try {
   assert.equal(samples.xlsx.overview.entries[0].title, 'Sheet1');
   assert.equal(samples.pptx.overview.entries[0].id, '256');
   console.log('PASS blank DOCX, XLSX, PPTX creation to native canvas files with the same vaulted bytes');
+
+  const geometry = ids => page.evaluate(async ids => {
+    const { nextRatioOrientation } = await import('/src/lib/node-geometry.ts');
+    return ids.map(id => {
+      const node = window.__store.getState().nodes.find(n => n.id === id);
+      return [node.width, node.height == null ? null : Number(node.height.toFixed(2)), !!node.data.lockAspectRatio,
+        nextRatioOrientation([node], 'pairedGoldenRatio')];
+    });
+  }, ids);
+  const landscape = width => [width, Number((width * (1 + Math.sqrt(5)) / 4).toFixed(2)), false, 'portrait'];
+  const presentation = [800, 800, false, 'landscape'];
+  assert.deepEqual(await geometry([samples.docx.node, samples.xlsx.node, samples.pptx.node]),
+    [[800, null, false, 'landscape'], landscape(800), presentation]);
 
   function fixtureEdits(archive, part, before, after) {
     return archive.file(part).async('string').then(xml => {
@@ -147,6 +164,7 @@ try {
       .then(() => { throw new Error('Accepted a mismatched revision'); }, () => {});
     return results;
   }, { samples, edited });
+  assert.deepEqual(await geometry([result.xlsx.alias, result.pptx.alias]), [landscape(800), presentation]);
   assert.equal(result.xlsx.index.sheets[0].cells[0].value, '本期合计');
   assert.equal(result.xlsx.index.sheets[0].cells[1].formula, '数据!B2*2');
   assert.equal(result.xlsx.index.sheets[0].cells[1].value, '42');
@@ -177,6 +195,22 @@ try {
       return file.officeFileId === fileId && file.officeIndex.entries.length === 1 && file.editedText?.length < 10;
     }), { ids, fileId: sample.id });
   }
+  const slots = await page.evaluate(async edited => {
+    const { spawnContentNode, ingestFiles } = await import('/src/lib/content.ts');
+    const { decodeBytes } = await import('/src/lib/attachment-vault.ts');
+    const file = format => new File([decodeBytes(edited[format])], 'Import.' + format.toUpperCase());
+    const state = () => window.__store.getState();
+    const first = spawnContentNode('file', { x: 0, y: 1700 });
+    state().setSelectionGeometry([first], { width: 475 });
+    await ingestFiles(first, [file('xlsx'), file('pptx')]);
+    const sibling = state().nodes.at(-1).id;
+    const resized = spawnContentNode('file', { x: 0, y: 2600 });
+    state().setSelectionGeometry([resized], { height: 310 });
+    await ingestFiles(resized, [file('xlsx')]);
+    return [first, sibling, resized];
+  }, edited);
+  assert.deepEqual(await geometry(slots), [landscape(475), presentation, [800, 310, false, 'landscape']]);
+  console.log('PASS landscape sheets and square slides on creation, file tree and batch import, retaining manual sizes');
   assert.deepEqual(errors, []);
   assert.deepEqual(modelWrites, []);
   console.log('PASS native save, portable backup, legacy migration, shared identity, rename and external replacement without model requests');

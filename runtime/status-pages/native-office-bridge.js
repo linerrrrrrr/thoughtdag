@@ -304,6 +304,50 @@
     return { sheet, range, text, formula };
   }
 
+  // Keep selection, reordering and unsaved previews in the slide SDK.
+  // Its default 67.5 mm sidebar is too tall when moved below the slide.
+  function layoutSlideThumbnails() {
+    const win = view(), editor = api();
+    const bottom = win.AscCommon?.thumbnailsPositionMap?.bottom;
+    const host = win.document.getElementById('editor_sdk');
+    const strip = editor.va?.Um?.[0]; // Desktop Editors 10.0 splitter, in mm
+    if (!host || bottom == null || !editor.asc_SetThumbnailsPosition || !strip?.setPosition) return;
+    editor.asc_SetThumbnailsPosition(bottom);
+    // Reapply the current ruler insets after the SDK rebuilds its panes.
+    editor.va.dnc?.();
+    let applied;
+    const resize = () => {
+      const height = host.clientHeight;
+      if (!height) return;
+      // Stop managing the strip once the user hides or resizes it.
+      if (applied !== undefined && strip.position !== applied) return observer.disconnect();
+      const next = height < 216 ? 0 : height < 340 ? 24 : 30;
+      if (next === applied) return;
+      if (next) strip.setPosition(next, true);
+      editor.ShowThumbnails(next > 0);
+      applied = strip.position;
+    };
+    const observer = new win.ResizeObserver(resize);
+    observer.observe(host);
+    resize();
+  }
+
+  // Measure only on request. The native drawing surface uses its own zoom
+  // and can have rulers or side panels outside the visible paper.
+  function readerWidth() {
+    const win = view(), editor = api();
+    const viewer = win.document.getElementById('id_viewer');
+    if (!viewer?.offsetWidth) return;
+    const page = editor.getCurrentPage();
+    const bounds = editor.wa?.Ec?.dl?.[page]?.zp;
+    const paper = bounds?.right - bounds?.left;
+    if (!(paper > 0)) return;
+    const visible = viewer.getBoundingClientRect().width;
+    // The editor needs a 20 px margin on each side to hide its horizontal
+    // scrollbar. Allow another 4 px per edge for fractional scaling.
+    return Math.ceil(win.innerWidth - visible + (paper + 48) * visible / viewer.offsetWidth);
+  }
+
   function navigate({ page, sheet, range }) {
     const editor = api();
     if (editingCell) return false;
@@ -377,6 +421,27 @@
       editor.asc_enableKeyEvents(true);
       editor.pluginMethod_FocusEditor();
     }
+  }
+
+  const themeId = dark => dark ? 'theme-night' : 'theme-white';
+
+  // Apply the SDK skin in this frame only. The normal theme picker persists
+  // a preference on the shared asset origin, affecting other open documents.
+  function refreshInterface(win, dark) {
+    const storage = win.Common.localStorage;
+    const read = storage.getItem;
+    try {
+      storage.getItem = key => key === 'ui-theme-id' ? themeId(dark) : read.call(storage, key);
+      win.Common.UI.Themes.refreshTheme(true);
+    } finally { storage.getItem = read; }
+  }
+
+  function syncDocumentTheme(dark) {
+    document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+    if (!ready) return;
+    const win = view();
+    if (!win?.Common?.UI?.Themes || win.document.body.classList.contains(themeId(dark))) return;
+    refreshInterface(win, dark);
   }
 
   // Keep the editor's tab strip, panels, split buttons and galleries intact.
@@ -619,17 +684,10 @@
     // The native View tab controls this document only. Keep its preferences
     // inside this disposable frame, including changes made in the side panels.
     win.Common.localStorage.save = () => {};
-    const themes = win.Common.UI.Themes;
     const setTheme = dark => {
-      // Scope the editor theme to this embedded view. Do not write the
-      // desktop user's preference or change any other open documents.
-      const storage = win.Common.localStorage;
-      const read = storage.getItem;
-      try {
-        storage.getItem = key => key === 'ui-theme-id' ? (dark ? 'theme-night' : 'theme-white') : read.call(storage, key);
-        themes.refreshTheme(true);
-      } finally { storage.getItem = read; }
-      themes.setContentTheme(dark ? 'dark' : 'light', true, false);
+      refreshInterface(win, dark);
+      // Only the transparent mind-map surface blends its paper with the host.
+      win.Common.UI.Themes.setContentTheme(dark ? 'dark' : 'light', true, false);
       editor.asc_setContentDarkMode(dark);
       const paper = doc.getElementById('id_viewer');
       paper.style.filter = dark ? 'brightness(.78) contrast(1.32)' : 'none';
@@ -854,8 +912,14 @@
     editable = data.mode === 'edit';
     topicBody = data.topicBody === true && editable && format === 'docx';
     if (!types.has(format) || !media || !['edit', 'view'].includes(data.mode)) return send('error');
+    syncDocumentTheme(data.dark);
     port.onmessage = ({ data: request }) => {
       try {
+        if (request?.type === 'theme' && !topicBody && typeof request.dark === 'boolean') {
+          data.dark = request.dark;
+          syncDocumentTheme(data.dark);
+          return;
+        }
         if (topicBody && !data.buffer && request?.type === 'topicSource' && request.buffer instanceof ArrayBuffer) {
           data.buffer = request.buffer;
           media = request.media;
@@ -876,6 +940,12 @@
           return;
         }
         if (request?.type === 'resize') { resizeId = request.id; return; }
+        if (request?.type === 'readerWidth') {
+          let width;
+          try { if (ready && format === 'docx' && !topicBody) width = readerWidth(); } catch { /* No live page yet. */ }
+          request.reply.postMessage(width);
+          return;
+        }
         if (request?.type === 'topicViewport' && topicBody) {
           topicViewport = request;
           updateTopic?.();
@@ -915,9 +985,9 @@
       },
       editorConfig: {
         mode: data.mode, lang: data.lang, user: { id: 'local', name: 'ThoughtDAG' },
-        customization: { autosave: false, plugins: false, macros: false, help: false,
+        customization: { autosave: false, plugins: false, macros: false, help: false, uiTheme: themeId(data.dark),
           ...(!topicBody && { layout: { leftMenu: { mode: false }, rightMenu: { mode: false } } }),
-          compactHeader: true, compactToolbar: !topicBody, toolbarHideFileName: true },
+          compactHeader: true, compactToolbar: !editable, toolbarHideFileName: true },
       },
       events: {
         onAppReady() {
@@ -925,10 +995,14 @@
         },
         onDocumentReady() {
           if (ready) return;
+          if (editable && format === 'pptx') layoutSlideThumbnails();
           if (editable) api().asc_registerCallback('asc_onDocumentChanged', changed);
           ready = true;
-          const loaded = () => port.postMessage({ type: 'ready', resizeEscape: true });
-          if (!topicBody) return loaded();
+          const loaded = () => port.postMessage({ type: 'ready', resizeEscape: true, readerWidth: format === 'docx' && !topicBody });
+          if (!topicBody) {
+            syncDocumentTheme(data.dark);
+            return loaded();
+          }
           bindTopic(data);
           // Load the math font before accepting the first keystroke. Otherwise
           // the next characters can land in the paragraph before the equation.

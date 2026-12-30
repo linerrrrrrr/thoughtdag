@@ -111,7 +111,15 @@ try {
   assert.equal(await reader.locator('[data-pdf-mode]').count(), 0);
   await reader.locator('[data-pdf-comment-pin="note"]').click();
   assert.match(await page.locator('[data-pdf-comment-preview]').innerText(), /Published note/);
-  await page.locator('[data-reader-heading] [data-document-freeze]').click();
+  const heading = page.locator('[data-reader-heading]');
+  assert.equal(await heading.locator('[data-document-freeze], [data-pdf-save]').count(), 0);
+  const readerMenu = await openDocumentMenu(heading);
+  assert.equal(await readerMenu.locator(toggle).textContent(), '解冻文档');
+  await page.keyboard.press('Escape');
+  await readerMenu.waitFor({ state: 'detached' });
+  assert.ok(await heading.locator('[data-document-more]').evaluate(button => document.activeElement === button));
+  assert.equal(await reader.locator('[data-pdf-mode]').count(), 0, 'Dismissing the menu keeps the reader frozen');
+  await clickDocumentAction(heading, toggle);
   await reader.locator('[data-pdf-mode="comment"]').click();
   await reader.locator('[data-pdf-annotation="note"]').click();
   assert.equal(await page.locator('[data-pdf-comment-editor] textarea').inputValue(), 'Unsaved revision');
@@ -120,14 +128,16 @@ try {
   // Closing the dock can animate the canvas back. Settle all three anchors
   // before checking each file's own menu and returning to the warm page.
   await setInitialCamera(page, { x: 0, y: 0, zoom: 1 });
-  assert.equal(await (await openDocumentMenu(card)).locator(toggle).getAttribute('aria-pressed'), 'false');
+  assert.equal(await (await openDocumentMenu(card)).locator(toggle).textContent(), '冻结文档');
   await clickDocumentAction(card, toggle);
   // Leave the selected document before opening an adjacent file. Its
   // properties panel otherwise occupies the final book's right-hand tools.
   await page.mouse.click(650, 760);
   for (const id of ['pdf-0', 'pdf-1', 'pdf-2']) {
-    const menu = await openDocumentMenu(page.locator(`[data-document-card="${id}"]`));
-    assert.equal(await menu.locator(`[data-document-freeze="${id}"]`).getAttribute('aria-pressed'), 'true');
+    const bookCard = page.locator(`[data-document-card="${id}"]`);
+    assert.equal(await bookCard.locator('.material-document-status').innerText(), '已冻结，只能阅读');
+    const menu = await openDocumentMenu(bookCard);
+    assert.equal(await menu.locator(`[data-document-freeze="${id}"]`).textContent(), '解冻文档');
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'detached' });
   }

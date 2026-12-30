@@ -515,7 +515,7 @@ export function createOnlyOfficeHost({ dataRoot, nativeOrigin, nativeConvert, ve
         permissions: { edit: editable, review: editable, comment: editable, fillForms: editable, download: true, print: true } },
       editorConfig: { mode: session.mode, lang: /^zh(?:-|$)/i.test(lang || '') ? 'zh-CN' : 'en', ...(callbackUrl && { callbackUrl }),
         user: { id: `td-${session.scope.slice(0, 24)}`, name: 'ThoughtDAG' },
-        customization: { autosave: true, forcesave: editable, compactHeader: true, compactToolbar: true, toolbarHideFileName: true,
+        customization: { uiTheme: 'theme-system', autosave: true, forcesave: editable, compactHeader: true, compactToolbar: !editable, toolbarHideFileName: true,
           layout: { leftMenu: { mode: false }, rightMenu: { mode: false } } } },
     };
     return { ...config, token: embedded ? '' : sign(config, options.secret, now(), 7 * 86400) };

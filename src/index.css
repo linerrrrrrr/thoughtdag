@@ -326,6 +326,15 @@
   --ruler-chapter-color: #375075;
   --ruler-section-color: var(--color-ink-faint);
   --ruler-highlight-color: #846300;
+  /* PDF page badges sit on white paper even when the surrounding reader is dark. */
+  --color-paper-passage-hover: #ffdc70;
+  --color-paper-passage-number: #80540b;
+  --color-paper-passage-badge: #ffedb7;
+  --color-passage-fill: #ffe69a;
+  --color-passage-hover: var(--color-paper-passage-hover);
+  --color-passage-edge: #d79412;
+  --color-passage-number: var(--color-paper-passage-number);
+  --color-passage-badge: var(--color-paper-passage-badge);
   --ruler-chapter-track: #E2E8EF;
   --ruler-highlight-track: #E8E7E2;
   --ruler-curve-band: #286EAC;
@@ -356,6 +365,11 @@
   color-scheme: dark;
   --ruler-chapter-color: #86B3FF;
   --ruler-highlight-color: var(--color-trace);
+  --color-passage-fill: #665028;
+  --color-passage-hover: #805e22;
+  --color-passage-edge: #efbd54;
+  --color-passage-number: #ffdb85;
+  --color-passage-badge: #554528;
   --ruler-chapter-track: #334256;
   --ruler-highlight-track: #484332;
   --ruler-curve-band: #78BAFF;

@@ -333,6 +333,7 @@ export const contentExamples: Record<string, Example> = {
   ImageDialog: part('QuestionAttachmentDialog', '图片原图预览', '在适合窗口与原始尺寸之间切换。'),
   QuestionAttachmentTile: part('QuestionAttachmentTray', '提问附件标签', '点附件标签查看详情，或使用移除按钮。'),
   OfficeDocumentView: part('OfficeDocumentEditor', '办公文档工作区', '检查阅读页、编辑入口和文件的保存状态。'),
+  HighlightBranchPicker: part('HighlightBranchLink', '高亮分支选择', '展开分支列表，用方向键切换，按 Esc 返回入口。', '[data-highlight-branch-link]'),
   OfficeDocumentPreview: part('OfficeDocumentEditor', '办公文档阅读页', '检查阅读页暂不可用时的提示和重试入口。'),
   Card: part('Tutorial', '指南图例中的节点', '查看图例中节点轮廓与状态，再翻页比较不同操作。'),
   DIAGRAMS: part('Tutorial', '指南操作图解', '逐页查看节点、连线和阅读操作的图解。'),

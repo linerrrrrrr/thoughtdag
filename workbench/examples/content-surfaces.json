@@ -1,4 +1,7 @@
 [
+  {"key":"OfficeNavigationMenu","file":"src/components/OfficeDocumentEditor.tsx","symbol":"OfficeNavigationMenu","group":"content","selector":"[data-office-navigate]"},
+  {"key":"OfficeSheetTabs","file":"src/components/OfficeSheetTabs.tsx","symbol":"OfficeSheetTabs","group":"content","selector":"[data-office-sheet-tabs]"},
+  {"key":"HighlightBranchPicker","file":"src/components/HighlightBranchLink.tsx","symbol":"HighlightBranchPicker","group":"content","selector":"[data-highlight-branch-picker]"},
   {"key":"TodoOverview","file":"src/components/TodoNode.tsx","symbol":"TodoOverview","group":"content","selector":"[data-todo-overview]"},
   {"key":"ReferencePicker","file":"src/components/TodoFiles.tsx","symbol":"ReferencePicker","group":"content","selector":"[data-reference-picker]"},
   {"key":"TodoModel","file":"src/components/TodoDialogue.tsx","symbol":"TodoModel","group":"content","selector":".todo-model"},

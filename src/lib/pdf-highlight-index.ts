@@ -1,6 +1,10 @@
 import type { PdfAnnotation } from '../types';
 import { pdfHighlightRect } from './pdf-mark';
 
+// Keep exact selections available across the two views without writing
+// text from a private editor draft into the canvas or undo history.
+export const officeHighlightQuotes = new WeakMap<PdfAnnotation, string>();
+
 // Page order is independent of creation order. Keep each PDF layer addressable,
 // even when the renderer paints several annotations on the same footprint.
 export interface PdfHighlightEntry {

@@ -7,6 +7,7 @@ import { t } from '../i18n';
 import { canvasFiles, type CanvasFileEntry, type FileBinding } from './managed-document-file';
 import { decodeBytes, internAttachment } from './attachment-vault';
 import { placeNewNodes } from './layout';
+import { initialFileHeight } from './node-geometry';
 import type { InsertionTarget } from './canvas-insertion';
 import { officeFormat, officeMime } from './office-formats';
 
@@ -84,6 +85,7 @@ export async function placeTreeFile(canvasId: string, path: string, position: In
   function publish(attachment: Attachment) {
     if (!assertActive()) return false;
     node.data.attachments = [{ ...attachment, treePath: path, nodeFileRevision: revision }];
+    node.height = initialFileHeight(attachment, node.width);
     published = canvasFiles(canvasId, { op: 'treeBind', path, nodeId: node.id, attachmentId: attachment.id, revision }).then(binding => {
       if (!assertActive()) return;
       if (office && binding.officeFileId) {

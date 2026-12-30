@@ -72,7 +72,7 @@ export default function OverviewCanvasViewer({ source, fromLibrary, restore, onC
     finally { setPreparing(false); }
   }
 
-  return <section role="dialog" aria-modal="true" aria-label={source.name} ref={panel} tabIndex={-1}
+  return <div data-scrim="none" className="contents"><section role="dialog" aria-modal="true" aria-label={source.name} ref={panel} tabIndex={-1}
     data-overview-viewer className="overview-viewer">
     <header className="overview-viewer-head">
       <button type="button" data-button="quiet" data-overview-back onClick={leave}>
@@ -117,5 +117,5 @@ export default function OverviewCanvasViewer({ source, fromLibrary, restore, onC
     <footer className="overview-status text-control" aria-live="polite">
       {error || status || t(review ? 'overview.reviewHint' : 'overview.readOnly')}
     </footer>
-  </section>;
+  </section></div>;
 }

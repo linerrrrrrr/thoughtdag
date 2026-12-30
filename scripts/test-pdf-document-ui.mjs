@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { degrees, PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 import { assertDocumentOutline, documentBrowser } from './fixtures/original-file-browser.mjs';
+import { openDocumentMenu } from './fixtures/node-header-actions.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium'].find(existsSync);
 assert.ok(executablePath);
@@ -46,16 +47,18 @@ const fixture = { id: 'pdf-original', type: 'thought', dragHandle: '.drag-handle
     attachments: [{ id: 'pdf-original-att', name: '原页与扫描页.pdf', type: 'application/pdf', size: 1300, content: source, extractedText: 'Original source text.', numPages: 2 }] } };
 const originalPath = `${output}/${fixture.data.attachments[0].name}`;
 await writeFile(originalPath, Buffer.from(source, 'base64'));
+const savedPdf = () => page.evaluate(async () => {
+  const { loadNodePdfFile } = await import('/src/lib/attachment-vault.ts');
+  return loadNodePdfFile(window.__store.getState().nodes[0].data.attachments[0]);
+});
 async function savedAnnotations() {
-  const content = await page.evaluate(async () => {
-    const { loadNodePdfFile } = await import('/src/lib/attachment-vault.ts');
-    return loadNodePdfFile(window.__store.getState().nodes[0].data.attachments[0]);
-  });
+  const content = await savedPdf();
   const pdf = await PDFDocument.load(Buffer.from(content, 'base64'));
   return pdf.getPages().flatMap((page, index) => (page.node.Annots()?.asArray() ?? []).map(ref => {
     const dict = pdf.context.lookup(ref, PDFDict);
     return { page: index + 1, type: dict.get(PDFName.of('Subtype')).asString().slice(1),
       id: dict.get(PDFName.of('NM')).decodeText(), comment: dict.get(PDFName.of('Contents')).decodeText(),
+      color: dict.lookupMaybe(PDFName.of('C'), PDFArray)?.asArray().map(n => Math.round(255 * n.asNumber())),
       quad: dict.lookupMaybe(PDFName.of('QuadPoints'), PDFArray)?.asArray().map(n => n.asNumber()),
       appearance: dict.has(PDFName.of('AP')) };
   }));
@@ -120,12 +123,29 @@ try {
     return { header: rect('[data-file-header]'), toolbar: rect('.pdf-document-toolbar'), viewport: rect('[data-content-body]') };
   });
   const positions = await chromePositions();
-  const modes = ['read', 'highlight', 'erase', 'comment'];
-  const checkModes = async scope => assert.deepEqual(
-    await scope.locator('.pdf-document-toolbar [data-pdf-mode]').evaluateAll(buttons => buttons.map(button => button.dataset.pdfMode)), modes);
+  const modes = ['highlight', 'erase', 'read', 'comment'];
+  const checkModes = async scope => {
+    assert.deepEqual(await scope.locator('.pdf-document-toolbar [data-pdf-mode]').evaluateAll(buttons =>
+      buttons.map(button => button.dataset.pdfMode)), modes);
+    const ink = scope.locator('[data-pdf-ink-tools]');
+    assert.deepEqual(await ink.locator('button,input').evaluateAll(items => items.map(el =>
+      el.dataset.pdfMode ?? (el.matches('[data-pdf-ink-color]') ? 'color' : el.matches('[data-pdf-highlight-toggle]') ? 'list' : '?'))),
+      ['highlight', 'color', 'erase', 'list']);
+    assert.equal(await ink.locator('input[type=color]').inputValue(), '#ffdf00');
+    const [paper, tools] = await Promise.all([scope.locator('[data-pdf-page-tools]').boundingBox(), ink.boundingBox()]);
+    assert.ok(Math.abs(tools.y - paper.y) < 1 && tools.height === paper.height && tools.x > paper.x + paper.width,
+      'The compact ink tools sit next to the pager');
+  };
   await checkModes(root());
-  assert.ok(positions.header.bottom <= positions.viewport.top && positions.toolbar.bottom <= positions.viewport.top,
-    'The PDF scrollbar starts below the filename and annotation tools');
+  const emptyHighlights = root().locator('[data-pdf-highlight-toggle]');
+  assert.equal(await emptyHighlights.getAttribute('aria-label'), '高亮 0');
+  await emptyHighlights.click();
+  await root().locator('[data-pdf-highlight-list] [data-empty-highlights]').waitFor();
+  await emptyHighlights.click();
+  await root().locator('[data-pdf-highlight-list]').waitFor({ state: 'hidden' });
+  check('The PDF highlight list opens at zero without counting an existing point note');
+  assert.ok(Math.abs(positions.header.bottom - positions.viewport.top) < 2 && positions.toolbar.top > positions.viewport.top,
+    'Floating ink tools leave the full area below the filename to the page');
   await body.hover(); await page.waitForTimeout(100); await page.mouse.wheel(0, 420);
   await page.waitForFunction(() => document.querySelector('[data-content-body]').scrollTop > 100);
   assert.deepEqual(await page.evaluate(() => window.__rf.getViewport()), before);
@@ -134,6 +154,15 @@ try {
   check('PDF uses continuous immutable original pages inside the canvas without moving the viewport');
 
   const navigation = root().locator('[data-pdf-page-tools]');
+  const toolsBox = await navigation.boundingBox();
+  const portBox = await body.boundingBox();
+  assert.ok(Math.abs(toolsBox.x - portBox.x - 8) < 1 && Math.abs(toolsBox.y - portBox.y - 8) < 1,
+    'The pager floats in the top left of the page viewport beside the annotation controls');
+  assert.ok(toolsBox.height <= 26 && toolsBox.width < 195, 'The compact pager fits on a short card');
+  for (const button of await navigation.locator('button, input').all()) {
+    const hit = await button.boundingBox();
+    assert.ok(hit.width >= 24 && hit.height >= 24, 'The compact layout preserves a complete hit area');
+  }
   const pageNumber = navigation.locator('[data-page-jump]');
   await navigation.locator('[data-page-prev]:disabled').waitFor();
   assert.equal(await navigation.count(), 1);
@@ -148,6 +177,7 @@ try {
   assert.ok(Math.abs((await secondSheet.boundingBox()).width - initialWidth * 1.25) < 1);
   assert.equal(await pageNumber.inputValue(), '2');
   assert.ok(await body.evaluate(el => el.scrollLeft > 0 && el.scrollWidth > el.clientWidth));
+  assert.deepEqual(await navigation.boundingBox(), toolsBox, 'Zoom and two-axis scrolling keep the page controls in place');
   await navigation.locator('[data-page-reset]').click();
   await navigation.locator('[data-page-minus]').click();
   assert.ok(Math.abs((await secondSheet.boundingBox()).width - initialWidth * .75) < 1);
@@ -161,6 +191,8 @@ try {
   await root().locator('[data-page="1"] .tdag-textlayer span').first().waitFor();
   check('One floating toolbar turns pages and zooms the original without moving the canvas or taking reading space');
 
+  await root().locator('[data-pdf-ink-color]').fill('#45b271');
+  assert.deepEqual(await annotations(), [], 'Choosing a color does not mark the document');
   await root().locator('[data-pdf-mode="highlight"]').click();
   await root().locator('[data-pdf-mode="highlight"]').click();
   assert.equal(await root().locator('[data-pdf-mode="read"]').getAttribute('aria-pressed'), 'true');
@@ -172,6 +204,7 @@ try {
   await page.mouse.move(textBox.x + textBox.width - 2, textBox.y + textBox.height / 2, { steps: 12 }); await page.mouse.up();
   await waitCount(1);
   const first = (await annotations())[0];
+  assert.equal(first.color, '#45b271');
   assert.ok(first.text.includes('Original PDF'));
   assert.equal(first.page, 1);
   assert.ok(first.rects.every(rect => rect.every(value => value >= 0 && value <= 1) && rect[2] > 0 && rect[3] > 0));
@@ -265,6 +298,7 @@ try {
   assert.equal(firstSave.find(mark => mark.id === 'existing').comment, 'Existing note');
   assert.equal(firstSave.find(mark => mark.id === first.id).comment, '这是一条待保存的评论');
   assert.equal(firstSave.find(mark => mark.id === first.id).appearance, true);
+  assert.deepEqual(firstSave.find(mark => mark.id === first.id).color, [69, 178, 113]);
   await mark.focus();
   await mark.press('Enter');
   assert.equal(await preview().locator('p').innerText(), '这是一条待保存的评论');
@@ -382,8 +416,13 @@ try {
   const readerPdf = page.locator('[data-reader-body] [data-pdf-document]');
   await checkModes(readerPdf);
   const readerNavigation = readerPdf.locator('[data-pdf-page-tools]');
+  const readerToolsBox = await readerNavigation.boundingBox();
+  const readerPage = await readerPdf.locator('[data-pdf-page]').first().boundingBox();
+  assert.ok(Math.abs(readerToolsBox.x - readerPage.x) < 10 && Math.abs(readerToolsBox.y - readerPage.y) < 10,
+    'The reader anchors the controls to the top left of the page');
   await readerNavigation.locator('[data-page-next]').click();
   assert.equal(await readerNavigation.locator('[data-page-jump]').inputValue(), '2');
+  assert.deepEqual(await readerNavigation.boundingBox(), readerToolsBox, 'The reader keeps page controls in place after a jump');
   assert.equal(await canvasNode().locator('[data-page-jump]').inputValue(), '1');
   await readerNavigation.locator('[data-page-prev]').click();
   await readerNavigation.locator('[data-page-jump]').fill('2');
@@ -393,7 +432,19 @@ try {
   const readerSave = page.locator('[data-reader-heading] [data-pdf-save]');
   if (await readerSave.isEnabled()) await readerSave.click();
   await page.waitForFunction(() => document.querySelector('[data-reader-heading] [data-pdf-save]')?.disabled && document.querySelector('[data-reader-heading] [data-pdf-save-status]').textContent.includes('已保存'));
+  assert.equal(await readerSave.isVisible(), false, 'The saved PDF releases its Save slot');
   assert.equal((await savedAnnotations()).length, 4);
+  const heading = page.locator('[data-reader-heading]');
+  assert.equal(await heading.locator('[data-structure-open], [data-document-freeze], [data-document-original]').count(), 0);
+  const menu = await openDocumentMenu(heading);
+  for (const action of ['data-structure-open', 'data-document-freeze', 'data-document-original']) {
+    assert.ok(await menu.locator(`[role="menuitem"][${action}="pdf-original-att"]`).isVisible(), action);
+  }
+  const [download] = await Promise.all([page.waitForEvent('download'), menu.locator('[data-document-original]').click()]);
+  await menu.waitFor({ state: 'detached' });
+  assert.equal(download.suggestedFilename(), fixture.data.attachments[0].name);
+  assert.equal((await readFile(await download.path())).toString('base64'), await savedPdf());
+  check('PDF reader hides idle Save and downloads the saved revision from its own menu');
   await readerPdf.locator('[data-pdf-mode="highlight"]').click();
   await clickHighlight(readerPdf, first.id);
   await comment().locator('textarea').fill('不保存的修改');

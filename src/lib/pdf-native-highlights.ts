@@ -69,7 +69,7 @@ function geometry(item: PDFDict, view: View) {
 
 // Index runs once per annotated page. Repeated quads share their quote, and
 // scanned regions without a text layer never acquire invented text.
-async function pageQuotes(page: PDFPageProxy, view: View) {
+export async function pageQuotes(page: PDFPageProxy, view: View = page.getViewport({ scale: 1 })) {
   const rows = new Map<number, number[]>(), cache = new Map<string, string>();
   const runs: { text: string[]; rtl: boolean; x: number; y: number; dx: number; dy: number }[] = [];
   const bucket = (y: number) => Math.floor(clamp(y) * 160);

@@ -1479,15 +1479,6 @@
     "storyId": "parts-controls--delete-response-version"
   },
   {
-    "key": "DemoCanvasPreferences",
-    "file": "src/components/ui/VisualPreferences.tsx",
-    "symbol": "DemoCanvasPreferences",
-    "group": "controls",
-    "title": "DemoCanvasPreferences",
-    "preview": "product-page",
-    "storyId": "parts-controls--demo-canvas-preferences"
-  },
-  {
     "key": "DesignRuleOverview",
     "file": "src/components/ui/DesignRuleOverview.tsx",
     "symbol": "DesignRuleOverview",
@@ -2019,6 +2010,27 @@
     "storyId": "parts-content--heat-map"
   },
   {
+    "key": "HighlightBranchLink",
+    "file": "src/components/HighlightBranchLink.tsx",
+    "symbol": "HighlightBranchLink",
+    "group": "content",
+    "title": "高亮分支",
+    "category": "文档与附件",
+    "description": "点击分支数量，查看同一处高亮关联的节点。",
+    "storyId": "parts-content--highlight-branch-link"
+  },
+  {
+    "key": "HighlightBranchPicker",
+    "file": "src/components/HighlightBranchLink.tsx",
+    "symbol": "HighlightBranchPicker",
+    "group": "content",
+    "selector": "[data-highlight-branch-picker]",
+    "title": "高亮分支选择",
+    "description": "展开分支列表，用方向键切换，按 Esc 返回入口。",
+    "category": "文档与附件",
+    "storyId": "parts-content--highlight-branch-picker"
+  },
+  {
     "key": "HighlightedMarkdown",
     "file": "src/components/Markdown.tsx",
     "symbol": "HighlightedMarkdown",
@@ -2037,6 +2049,15 @@
     "category": "阅读与对话",
     "description": "点按切换荧光笔的开启状态。",
     "storyId": "parts-controls--highlighter-button"
+  },
+  {
+    "key": "HighlightExcerpt",
+    "file": "src/components/NodeHighlightsSection.tsx",
+    "symbol": "HighlightExcerpt",
+    "group": "canvas",
+    "title": "HighlightExcerpt",
+    "preview": "product-page",
+    "storyId": "parts-canvas--highlight-excerpt"
   },
   {
     "key": "HighlightPromptSettings",
@@ -2751,7 +2772,7 @@
     "group": "content",
     "title": "办公文档编辑器",
     "category": "文档与附件",
-    "description": "离线样例未连接文档服务。点击「打开文档编辑」可查看连接提示并重试。",
+    "description": "离线样例未连接文档服务。点击「编辑文档」可查看连接提示并重试。",
     "storyId": "parts-content--office-document-editor"
   },
   {
@@ -2773,6 +2794,17 @@
     "description": "检查阅读页、编辑入口和文件的保存状态。",
     "category": "文档与附件",
     "storyId": "parts-content--office-document-view"
+  },
+  {
+    "key": "OfficeNavigationMenu",
+    "file": "src/components/OfficeDocumentEditor.tsx",
+    "symbol": "OfficeNavigationMenu",
+    "group": "content",
+    "selector": "[data-office-navigate]",
+    "title": "工作表与幻灯片跳转",
+    "category": "文档与附件",
+    "description": "选择工作表，检查底部标签是否跟随切换。按 Esc 后可从更多文档操作重新打开。",
+    "storyId": "parts-content--office-navigation-menu"
   },
   {
     "key": "OfficeReview",
@@ -2806,6 +2838,17 @@
     "category": "设置",
     "description": "查看文档编辑方式和当前编辑会话。示例未连接文档服务。",
     "storyId": "parts-controls--office-settings"
+  },
+  {
+    "key": "OfficeSheetTabs",
+    "file": "src/components/OfficeSheetTabs.tsx",
+    "symbol": "OfficeSheetTabs",
+    "group": "content",
+    "selector": "[data-office-sheet-tabs]",
+    "title": "工作表标签与幻灯片缩略图",
+    "category": "文档与附件",
+    "description": "点选工作表标签或用左右方向键切换，检查窄窗口中的选中项。",
+    "storyId": "parts-content--office-sheet-tabs"
   },
   {
     "key": "OfflineCanvas",
@@ -2856,6 +2899,37 @@
     "description": "对照代码单元和本地文件保存的输出值。",
     "category": "文档与附件",
     "storyId": "parts-content--output"
+  },
+  {
+    "key": "OverviewCanvasSettings",
+    "file": "src/components/ui/OverviewCanvasSettings.tsx",
+    "symbol": "OverviewCanvasSettings",
+    "group": "controls",
+    "title": "概览画布设置页",
+    "category": "设置",
+    "description": "查看概览画布的分组和展示顺序。",
+    "storyId": "parts-controls--overview-canvas-settings"
+  },
+  {
+    "key": "OverviewCanvasViewer",
+    "file": "src/components/ui/OverviewCanvasViewer.tsx",
+    "symbol": "OverviewCanvasViewer",
+    "group": "controls",
+    "title": "概览画布预览",
+    "category": "设置",
+    "description": "点开画布预览，查看全图后返回列表。",
+    "storyId": "parts-controls--overview-canvas-viewer"
+  },
+  {
+    "key": "OverviewCard",
+    "file": "src/components/ui/OverviewCanvasSettings.tsx",
+    "symbol": "OverviewCard",
+    "group": "controls",
+    "selector": "[data-overview-card]",
+    "title": "概览画布卡片",
+    "category": "设置",
+    "description": "查看画布名称和统计信息，检查卡片上的操作。",
+    "storyId": "parts-controls--overview-card"
   },
   {
     "key": "OverviewPropertyScene",
@@ -2969,6 +3043,15 @@
     "storyId": "parts-content--pdf-document-view"
   },
   {
+    "key": "PdfHighlightList",
+    "file": "src/components/PdfHighlightList.tsx",
+    "symbol": "PdfHighlightList",
+    "group": "content",
+    "title": "PdfHighlightList",
+    "preview": "product-page",
+    "storyId": "parts-content--pdf-highlight-list"
+  },
+  {
     "key": "PdfLayerPicker",
     "file": "src/components/PdfLayerPicker.tsx",
     "symbol": "PdfLayerPicker",
@@ -2996,6 +3079,15 @@
     "description": "选取页面文字，或使用高亮工具标记原文。",
     "category": "文档与附件",
     "storyId": "parts-content--pdf-page-surface"
+  },
+  {
+    "key": "PdfPageTools",
+    "file": "src/components/PdfPageTools.tsx",
+    "symbol": "PdfPageTools",
+    "group": "content",
+    "title": "PdfPageTools",
+    "preview": "product-page",
+    "storyId": "parts-content--pdf-page-tools"
   },
   {
     "key": "PickedSelectionControl",
@@ -3096,6 +3188,17 @@
     "category": "首页与画布入口",
     "description": "打开项目菜单，浏览两份样例画布及其管理操作。",
     "storyId": "parts-content--project-switcher"
+  },
+  {
+    "key": "ProjectThumbnail",
+    "file": "src/components/ui/OverviewCanvasSettings.tsx",
+    "symbol": "ProjectThumbnail",
+    "group": "controls",
+    "selector": ".overview-thumbnail-host",
+    "title": "画布缩略图",
+    "category": "设置",
+    "description": "查看概览画布中已载入的项目预览。",
+    "storyId": "parts-controls--project-thumbnail"
   },
   {
     "key": "ProjectUuid",

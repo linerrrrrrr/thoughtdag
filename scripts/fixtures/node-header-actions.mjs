@@ -17,20 +17,20 @@ export async function clickNodeAction(card, selector) {
   await (await openNodeAction(card, selector)).click();
 }
 
-// A reader or another file may have its own portal. Resolve the menu from
-// this node's persistent button, including while the native editor is open.
-export async function openDocumentMenu(card) {
-  const trigger = card.locator('[data-document-more][data-node-header-menu]');
+// The canvas card and its reader can both be mounted. Resolve the portal
+// from the trigger in the requested header, including during live editing.
+export async function openDocumentMenu(scope) {
+  const trigger = scope.locator('[data-document-more]');
   if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
   const id = await trigger.getAttribute('aria-controls');
-  if (!id) throw new Error('The file menu has no associated trigger for ' + card);
-  const menu = card.page().locator(`[data-document-actions-menu][id="${id}"]`);
+  if (!id) throw new Error('The file menu has no associated trigger for ' + scope);
+  const menu = scope.page().locator(`[data-document-actions-menu][id="${id}"]`);
   await menu.waitFor();
   return menu;
 }
 
-export async function clickDocumentAction(card, selector) {
-  const menu = await openDocumentMenu(card);
+export async function clickDocumentAction(scope, selector) {
+  const menu = await openDocumentMenu(scope);
   await menu.locator(selector).click();
   await menu.waitFor({ state: 'detached' });
 }

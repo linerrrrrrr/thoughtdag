@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Loader2 } from 'lucide-react';
 import { buildReaderPages, type ReaderPage } from '../lib/html-material';
 import { HtmlAppPreview } from './HtmlAppPreview';
+import { observeNativeSelection } from '../lib/reading/native-selection';
 import { fitHtmlPage } from '../lib/material-content-height';
 import { readHtmlImages } from '../lib/managed-document-file';
 import { hasCanvasFileHost } from '../lib/canvas-file-layout';
@@ -112,7 +113,7 @@ export function HtmlMaterialView({ source, canvas = false, onSelect, clipMode, o
           {p.page != null && (
             <div className="reader-page-caption text-meta">{fmt(t('pdfDocument.page'), { page: p.page })}</div>
           )}
-          <PageFrame srcdoc={p.srcdoc} images={p.images} page={p.page} canvas={canvas} attachmentId={attachmentId}
+          <PageFrame nodeId={nodeId} srcdoc={p.srcdoc} images={p.images} page={p.page} canvas={canvas} attachmentId={attachmentId}
             highlights={highlights} pen={pen} onSelect={onSelect} clipMode={clipMode} onClipped={onClipped} clipFailedText={t('reader.clipFailed')} />
         </div>
       ))}
@@ -120,8 +121,9 @@ export function HtmlMaterialView({ source, canvas = false, onSelect, clipMode, o
   );
 }
 
-function PageFrame({ srcdoc, images, page, canvas, attachmentId, highlights, pen, onSelect, clipMode, onClipped, clipFailedText }: ReaderPage & {
+function PageFrame({ nodeId, srcdoc, images, page, canvas, attachmentId, highlights, pen, onSelect, clipMode, onClipped, clipFailedText }: ReaderPage & {
   canvas: boolean;
+  nodeId?: string;
   attachmentId?: string;
   highlights: Highlight[];
   pen?: PagePen;
@@ -202,6 +204,11 @@ function PageFrame({ srcdoc, images, page, canvas, attachmentId, highlights, pen
   useLayoutEffect(() => {
     pageDocument?.documentElement.toggleAttribute('data-tdag-pen', !!pen?.active);
   }, [pageDocument, pen?.active]);
+
+  useEffect(() => {
+    if (isViewerMode || !pageDocument || !nodeId || !attachmentId || pen?.active || clipMode) return;
+    return observeNativeSelection(pageDocument.body, nodeId, attachmentId, 'body');
+  }, [pageDocument, nodeId, attachmentId, pen?.active, clipMode]);
 
   // Frame listeners must follow the current tool without reloading the page.
   const onPageMouseUp = useEffectEvent((event: MouseEvent) => {

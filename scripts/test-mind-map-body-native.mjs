@@ -521,6 +521,14 @@ try {
       await settle();
       await shot('wide-dark');
       const native = editorFrame();
+      for (const lighting of ['light', 'dark']) {
+        await page.evaluate(async lighting => {
+          const { useAppearance } = await window.__importLive('/src/lib/appearance.ts');
+          useAppearance.getState().setLighting(lighting, { persist: false });
+        }, lighting);
+        await native.locator('body.theme-type-' + lighting).waitFor();
+        assert.equal(await native.evaluate(() => window.Common.UI.Themes.isContentThemeDark()), lighting === 'dark');
+      }
       await insertTab();
       await native.locator('#tlbtn-insertequation .dropdown-toggle').click();
       await native.locator('#tlbtn-insertequation .menu-item').filter({ hasText: '分数' }).first().hover();

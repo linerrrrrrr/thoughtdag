@@ -134,8 +134,8 @@ import { incomingContextEdges, isConversationStart, isStructuralEdge } from './l
 import { contextFocusForSelection } from './lib/context-focus';
 import { exportActiveProjectHtml, exportActiveProjectJson, exportEventLogCsv } from './lib/export';
 import { buildExampleGraph } from './lib/example-graph';
-import { DEFAULT_NODE_WIDTH, EDGE_ARROW_GEOMETRY } from './lib/constants';
-import { renderResizeNodes, repeatsNodeMeasurements } from './lib/node-geometry';
+import { DEFAULT_NODE_WIDTH, EDGE_ARROW_GEOMETRY, LAYOUT_V_GAP } from './lib/constants';
+import { initialFileHeight, renderResizeNodes, repeatsNodeMeasurements } from './lib/node-geometry';
 import { locateCanvasNode, viewportUnchanged } from './lib/canvas-node-navigation';
 import { motionDuration } from './lib/motion';
 import { resetSideView } from './components/side-chat/side-chat-view';
@@ -588,8 +588,13 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
       return current.length === batch.length && current.every((node, index) => node.id === batch[index])
         && viewportUnchanged(rfInstance.current, initialView);
     };
+    let rowY = 120;
     const imports = files.map((f, i) => {
-      const id = spawnContentNode('file', { x: 120 + (i % 3) * (DEFAULT_NODE_WIDTH + 80), y: 120 + Math.floor(i / 3) * 620 });
+      if (i > 0 && i % 3 === 0) {
+        const heights = files.slice(i - 3, i).map(file => initialFileHeight(file) ?? 0);
+        rowY += Math.max(620, Math.max(...heights) + LAYOUT_V_GAP);
+      }
+      const id = spawnContentNode('file', { x: 120 + (i % 3) * (DEFAULT_NODE_WIDTH + 80), y: rowY });
       batch.push(id);
       if (i !== readerIndex) return ingestFiles(id, [f]);
       // Empty file slots are not readable. Open only once the attachment is

@@ -2,6 +2,7 @@ import type { StateCreator } from 'zustand';
 import type { Attachment, ThoughtData } from '../../types';
 import { summariesForVersions } from '../node-content';
 import { inheritedAttachments } from '../../lib/graph';
+import { initialFileHeight, workingCardWidth } from '../../lib/node-geometry';
 import { attachmentFingerprint } from '../../lib/attachments';
 import { savedThinking, toolStepIds } from '../../lib/turn-insight';
 import { toast } from '../../lib/ui-store';
@@ -28,12 +29,15 @@ export const createAttachmentSlice: StateCreator<StoreState, [], [], AttachmentS
       toast('info', t('content.oneFilePerNode'));
       return;
     }
+    // A file can arrive after the empty slot has already been sized by the user.
+    const height = node.data.stepKind === 'file' && node.height == null && node.style?.height == null && !node.data.fitContentHeight
+      ? initialFileHeight(attachment, workingCardWidth(node)) : undefined;
     get().logEvent('material-add', nodeId, { type: attachment.type });
     get().pushHistory();
     set((state) => ({
       nodes: state.nodes.map((n) =>
         n.id === nodeId
-          ? { ...n, data: withAttachments(n.data, [...(n.data.attachments || []), attachment]) }
+          ? { ...n, ...(height !== undefined && { height }), data: withAttachments(n.data, [...(n.data.attachments || []), attachment]) }
           : n
       ),
     }));

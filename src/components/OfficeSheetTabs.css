@@ -1,0 +1,98 @@
+.office-sheet-tabs {
+  --sheet-scroll-size: 24px;
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: var(--office-sheet-tabs-height, 30px);
+  border-top: 1px solid var(--color-divider);
+  background: var(--color-card);
+  color: var(--color-ink-muted);
+  user-select: none;
+}
+.office-sheet-window {
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+}
+.office-sheet-tabs [role="tablist"] {
+  display: flex;
+  position: relative;
+  width: max-content;
+  height: 100%;
+}
+.office-sheet-tabs [role="tab"] {
+  flex: none;
+  max-width: min(16em, 100cqi - 2 * var(--sheet-scroll-size));
+  padding-inline: var(--spacing-related);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.office-sheet-tabs [data-office-sheet-scroll] {
+  display: grid;
+  place-items: center;
+  flex: 0 0 var(--sheet-scroll-size);
+  height: var(--sheet-scroll-size);
+  border-radius: var(--radius-control);
+}
+.office-sheet-tabs button:disabled { opacity: .4; }
+.office-sheet-tabs button:enabled:hover:not([aria-selected="true"]) { background: var(--color-wash); color: var(--color-ink); }
+.office-sheet-tabs button[aria-selected="true"] {
+  background: var(--color-material-file-wash);
+  color: var(--color-material-file-ink);
+  box-shadow: inset 0 -2px var(--color-material-file-ink);
+}
+.office-sheet-tabs button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+
+/* The number stays readable while the visible slide pixels are being drawn. */
+.office-sheet-tabs[data-office-slide-tabs] {
+  height: var(--office-slide-tabs-height, 64px);
+  padding-inline: var(--spacing-control-gap);
+}
+[data-office-slide-tabs] [role="tablist"] {
+  align-items: center;
+  gap: var(--spacing-related);
+  padding-inline: var(--spacing-control-gap);
+}
+.office-sheet-tabs [data-office-slide] {
+  display: grid;
+  place-items: center;
+  position: relative;
+  height: calc(100% - 2 * var(--spacing-related));
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-wash);
+  box-shadow: 0 0 0 1px var(--color-line);
+}
+.office-sheet-tabs [data-office-slide]:hover { box-shadow: 0 0 0 1px var(--color-ink-muted); }
+.office-sheet-tabs button[data-office-slide][aria-selected="true"] {
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+.office-sheet-tabs [data-office-slide]:focus-visible { outline-offset: 2px; }
+[data-office-slide] canvas {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+[data-office-slide] canvas:not([data-painted]) { visibility: hidden; }
+[data-office-slide] span {
+  position: absolute;
+  inset: auto auto 0 0;
+  min-width: 1.45em;
+  padding-inline: var(--spacing-control-gap);
+  line-height: 1.35;
+  border-start-end-radius: var(--radius-control);
+  background: var(--color-card);
+  color: var(--color-ink);
+}
+[data-office-slide][aria-selected="true"] span {
+  background: var(--color-accent);
+  color: var(--color-card);
+}

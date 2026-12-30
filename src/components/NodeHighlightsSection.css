@@ -1,31 +1,16 @@
-/* Excerpts, inline marks and PDF locations share the same palette. */
-:is(.conversation-node-content, .focus-panel-content, .pdf-document-view, .overview-ruler) {
-  --passage-fill: #ffe69a;
-  --passage-hover: #ffdc70;
-  --passage-edge: #d79412;
-  --passage-number: #80540b;
-  --passage-badge: #ffedb7;
-}
-:root[data-theme='dark'] :is(.conversation-node-content, .focus-panel-content, .pdf-document-view, .overview-ruler) {
-  --passage-fill: #665028;
-  --passage-hover: #805e22;
-  --passage-edge: #efbd54;
-  --passage-number: #ffdb85;
-  --passage-badge: #554528;
-}
 :is(.conversation-node-content, .focus-panel-content) .markdown-body mark.highlight-mark {
   padding: 0;
   margin: 0;
   color: inherit;
   font-weight: inherit;
-  background: linear-gradient(transparent 10%, var(--passage-fill) 10% 92%, transparent 92%);
+  background: linear-gradient(transparent 10%, var(--color-passage-fill) 10% 92%, transparent 92%);
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
   border-radius: .09em;
 }
 :is(.conversation-node-content, .focus-panel-content) .markdown-body mark.highlight-mark[data-highlight-paired] {
-  background: var(--passage-hover);
-  box-shadow: inset 0 -1.5px var(--passage-edge);
+  background: var(--color-passage-hover);
+  box-shadow: inset 0 -1.5px var(--color-passage-edge);
 }
 
 .node-highlights {
@@ -46,11 +31,11 @@
   max-height: max(192px, 50%);
 }
 .node-highlights [data-highlight-disclosure] [data-disclosure-meta] {
-  color: var(--passage-number);
+  color: var(--color-passage-number);
   font-weight: var(--font-weight-semibold);
 }
 .node-highlights:has([data-disclosure-meta]) .highlighter-toggle:not(:hover, :disabled, [aria-pressed='true']) {
-  color: var(--passage-number);
+  color: var(--color-passage-number);
 }
 .node-highlights-content:not([hidden]) {
   display: flex;
@@ -82,14 +67,14 @@
   border-radius: var(--radius-tag);
 }
 .node-highlight-list[data-wrapped] .node-highlight-item { padding-block: 5px; }
-.node-highlight-item[data-highlight-paired] { background: color-mix(in srgb, var(--passage-fill) 34%, transparent); }
+.node-highlight-item[data-highlight-paired] { background: color-mix(in srgb, var(--color-passage-fill) 34%, transparent); }
 .node-highlight-number {
   min-width: 26px;
   margin-block-start: 5px;
   padding-inline: 2px;
   border-radius: var(--radius-tag);
-  background: var(--passage-badge);
-  color: var(--passage-number);
+  background: var(--color-passage-badge);
+  color: var(--color-passage-number);
   text-align: center;
   font-size: var(--text-meta);
   line-height: var(--text-meta--line-height);

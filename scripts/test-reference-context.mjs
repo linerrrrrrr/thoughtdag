@@ -652,7 +652,8 @@ try {
     .replace("import { toast } from '../../lib/ui-store';", 'const toast = () => {};')
     .replace("import { t } from '../../i18n';", 'const t = (key: string) => key;');
   buildSync({ stdin: { contents: attachmentSource, resolveDir: join(root, 'src/store/slices'), loader: 'ts' },
-    bundle: true, format: 'esm', platform: 'node', outfile: attachmentBundle, define: { 'import.meta.env': '{}' }, logLevel: 'silent' });
+    bundle: true, format: 'esm', platform: 'node', outfile: attachmentBundle, define: { 'import.meta.env': '{}' },
+    loader: { '.css': 'text' }, logLevel: 'silent' });
   const { createAttachmentSlice } = await import(pathToFileURL(attachmentBundle).href);
   const contextUrl = pathToFileURL(bundle).href;
   const llmSource = readFileSync(join(root, 'src/store/slices/llm.ts'), 'utf8')

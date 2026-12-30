@@ -237,7 +237,7 @@ function docxChapterMarks(att: Attachment, source: string): OverviewRulerMark[] 
   return marks;
 }
 
-function documentMarks(att: Attachment): OverviewRulerMark[] {
+export function nativeDocumentMarks(att: Pick<Attachment, 'id' | 'documentHighlights'>): OverviewRulerMark[] {
   const prefix = `${PREFIX}mark/${encode(att.id)}/`;
   const marks: OverviewRulerMark[] = [];
   // The native format stores separate paragraph ranges. One pen gesture owns one port.
@@ -254,6 +254,12 @@ function documentMarks(att: Attachment): OverviewRulerMark[] {
     marks.push(tick);
     if (mark.strokeId) strokes.set(mark.strokeId, tick);
   }
+  return marks;
+}
+
+function documentMarks(att: Attachment): OverviewRulerMark[] {
+  const marks = nativeDocumentMarks(att);
+  const prefix = `${PREFIX}mark/${encode(att.id)}/`;
   const annotations = att.pdfAnnotations ?? [];
   const pages = annotations.reduce((count, mark) => Number.isInteger(mark.page) ? Math.max(count, mark.page) : count,
     Math.max(1, att.numPages || 0, att.pageImages?.length ?? 0));

@@ -2,10 +2,14 @@ import type { Attachment } from '../types';
 import { inlineOfficeSource, loadDocumentContent, nodeFileVaultKey } from './attachment-vault';
 import { diskStorageNamespace } from './disk-storage';
 import { openOfficeDocument } from './office-document-client';
+import type { WorkbookSheet } from './office-workbook';
 import { loadOfficePreview, officePreviewAttachment, releaseOfficePreview, type OfficePreviewSource } from './office-document-preview';
 
 interface ReadingRequest {
-  projectId: string; nodeId: string; attachment: Attachment; source?: OfficePreviewSource;
+  projectId: string; nodeId: string; attachment: Attachment;
+  source?: OfficePreviewSource & { content?: string };
+  /** Omitted for the workbook's original active sheet. */
+  sheet?: WorkbookSheet;
 }
 
 interface Reading {
@@ -18,14 +22,15 @@ interface Reading {
   paper?: Attachment;
 }
 
-// Cache the whole saved-package read, including the session POST. A draft's
-// access token and revision are intentionally handled only by loadOfficePreview.
+// Cache each read-only conversion, including the session POST. The unmodified
+// draft already has its own immutable preview in loadOfficePreview.
 const readings = new Map<string, Reading>();
 const MAX_ENCODED_BYTES = 64 * 1024 * 1024;
 
-function scope({ projectId, nodeId, attachment: file }: ReadingRequest) {
+function scope({ projectId, nodeId, attachment: file, sheet, source }: ReadingRequest) {
   const edited = !!file.editedDocxRevision || file.editedDocxContent !== undefined;
-  return JSON.stringify([diskStorageNamespace(), projectId, nodeId, file.id, file.name, edited]);
+  return JSON.stringify([diskStorageNamespace(), projectId, nodeId, file.id, file.name, edited,
+    sheet?.id, source?.access.id, source?.revision]);
 }
 
 function matches(entry: Reading, file: Attachment) {
@@ -42,7 +47,7 @@ function matches(entry: Reading, file: Attachment) {
 }
 
 export function peekOfficeReading(request: ReadingRequest): Attachment | undefined {
-  if (request.source) return;
+  if (request.source && !request.sheet) return;
   const entry = readings.get(scope(request));
   return entry?.paper && matches(entry, request.attachment) ? entry.paper : undefined;
 }
@@ -74,18 +79,23 @@ function subscribe(entry: Reading, signal: AbortSignal) {
   }).finally(() => release(entry));
 }
 
-async function readSaved({ projectId, nodeId, attachment }: ReadingRequest, signal: AbortSignal, previous?: Reading) {
+async function readPackage({ projectId, nodeId, attachment, source, sheet }: ReadingRequest, signal: AbortSignal, previous?: Reading) {
   // internAttachment moves inline packages to immutable vault keys. Keep the
   // in-flight conversion alive while checking the newly stored bytes once.
   if (previous) previous.consumers++;
   let content: string;
   try {
-    content = await loadDocumentContent(attachment);
+    content = source ? source.content ?? '' : await loadDocumentContent(attachment);
     signal.throwIfAborted();
     if (!content) throw new Error('Document bytes are unavailable');
     if (previous?.inline === content) return subscribe(previous, signal);
   } finally {
     if (previous) release(previous);
+  }
+  if (sheet) {
+    const { workbookSheetContent } = await import('./office-workbook');
+    signal.throwIfAborted();
+    content = await workbookSheetContent(content, sheet);
   }
   const [{ useI18n }, { browserNamespace }] = await Promise.all([import('../i18n'), import('./managed-document-file')]);
   signal.throwIfAborted();
@@ -99,13 +109,19 @@ async function readSaved({ projectId, nodeId, attachment }: ReadingRequest, sign
   // of these bytes in the lower-level draft/session cache.
   releaseOfficePreview(session);
   signal.throwIfAborted();
-  return officePreviewAttachment(attachment, session.baseRevision, bytes);
+  if (!sheet) return officePreviewAttachment(attachment, session.baseRevision, bytes);
+  // Server revisions always refer to real package bytes. Keep local reading
+  // coordinates scoped to the original revision and stable worksheet ID.
+  const revision = source?.revision ?? attachment.editedDocxRevision ?? attachment.nodeFileRevision ?? session.baseRevision;
+  const paper = officePreviewAttachment(attachment, `${revision}:sheet:${sheet.id}`, bytes);
+  paper.id += `:sheet:${sheet.id}`;
+  return paper;
 }
 
 export async function loadOfficeReading(request: ReadingRequest, signal: AbortSignal) {
   signal.throwIfAborted();
   const { attachment, source } = request;
-  if (source) {
+  if (source && !request.sheet) {
     const bytes = await loadOfficePreview(source, signal);
     signal.throwIfAborted();
     return officePreviewAttachment(attachment, source.revision, bytes);
@@ -128,7 +144,7 @@ export async function loadOfficeReading(request: ReadingRequest, signal: AbortSi
     vault, inline: vault ? undefined : attachment.editedDocxContent ?? attachment.content,
     revision: attachment.editedDocxRevision ?? attachment.nodeFileRevision,
     controller, consumers: 0,
-    promise: readSaved(request, controller.signal, previous).then(paper => {
+    promise: readPackage(request, controller.signal, previous).then(paper => {
       entry.paper = paper;
       trim();
       return paper;

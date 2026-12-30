@@ -6,6 +6,7 @@ import { decodeBytes, loadDocumentContent } from './attachment-vault';
 import { browserNamespace } from './managed-document-file';
 import { diskStorageNamespace } from './disk-storage';
 import { attachmentOfficeFormat, officeMime } from './office-formats';
+import { SlidePosition } from './office-slides';
 import { DocumentSourceError } from './document-errors';
 import { officeRevisionPatch } from './node-file-edits';
 import { isViewerMode } from './viewer';
@@ -63,6 +64,9 @@ export interface OfficeDocumentSession {
   sourceCheckVersion?: number;
   /** Last assembled revision for reading; it never replaces the canonical attachment. */
   readingSnapshot?: OfficeDocumentSnapshot;
+  /** Shared by the node and reader without editing the workbook or its saved view. */
+  readingSheet?: { id?: string; title: string };
+  slides?: SlidePosition;
   readingError?: unknown;
   readingEpoch?: number;
   readingTask?: Promise<OfficeDocumentSnapshot | undefined>;
@@ -80,6 +84,13 @@ export const subscribeOfficeDocuments = (listener: () => void) => {
 };
 export const officeDocumentSnapshot = () => version;
 function emit() { version++; listeners.forEach(listener => listener()); }
+
+export function selectOfficeSheet(session: OfficeDocumentSession, sheet: NonNullable<OfficeDocumentSession['readingSheet']>) {
+  if (session.readingSheet?.title === sheet.title && (!sheet.id || session.readingSheet.id === sheet.id)) return;
+  session.readingSheet = sheet;
+  emit();
+}
+
 const sessionKey = (projectId: string, attachment: Attachment, readOnly: boolean) =>
   JSON.stringify([projectId, attachment.officeFileId ?? attachment.id, readOnly ? 'view' : 'edit']);
 const sourceMime = (attachment: Attachment) => {
@@ -135,6 +146,7 @@ export function getOfficeSession(projectId: string, nodeId: string, attachment: 
   document.body.append(root);
   const session: OfficeDocumentSession = {
     key, projectId, nodeId, attachment, readOnly, root, placement, hosts: new Set(), owner: null,
+    slides: attachmentOfficeFormat(attachment) === 'pptx' ? new SlidePosition() : undefined,
     status: 'idle', dirty: false, pendingInput: false, saving: false, conflict: false,
     recoveredDraft: false, retainedDrafts: [], epoch: 0, generation: 0,
   };

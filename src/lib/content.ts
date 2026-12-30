@@ -4,7 +4,7 @@ import { useStore } from '../store';
 import { placeNewNodes } from './layout';
 import type { InsertionTarget } from './canvas-insertion';
 import { DEFAULT_NODE_WIDTH } from './constants';
-import { workingCardWidth } from './node-geometry';
+import { initialFileHeight, workingCardWidth } from './node-geometry';
 import { pruneHighlights } from './highlight-match';
 import { openPdf, processFile, readFileToAttachment, renderPdfRecognitionPage } from './attachments';
 import { internAttachment, loadNodePdfFile } from './attachment-vault';
@@ -15,7 +15,7 @@ import { getModelsOnce } from './use-models';
 import { contextSignal } from './context-policy';
 import { toast, useUiStore } from './ui-store';
 import { t, fmt, useI18n } from '../i18n';
-import { blankOfficeBlob, officeMime, type OfficeFormat } from './office-formats';
+import { attachmentOfficeFormat, blankOfficeBlob, officeMime, type OfficeFormat } from './office-formats';
 import { adjacentFilePosition } from './single-file-nodes';
 import { condenseGuard } from './condense-guard';
 import { isViewerMode } from './viewer';
@@ -76,7 +76,10 @@ export function spawnContentNode(
 ): string {
   const st = getState();
   const node = buildContentNode(kind, typeof position === 'function' ? { x: 0, y: 0 } : position, init);
-  if (kind === 'file' && init?.attachment) node.data.attachments = [init.attachment];
+  if (kind === 'file' && init?.attachment) {
+    node.data.attachments = [init.attachment];
+    node.height ??= initialFileHeight(init.attachment, node.width);
+  }
   if (init?.anchor) node.data.anchor = init.anchor;
   if (typeof position === 'function') node.position = position(node, st.nodes);
   st.pushHistory();
@@ -212,8 +215,9 @@ export async function ingestFiles(nodeId: string, files: FileList | File[], onAt
           // A file added to a connected material inherits its outgoing
           // connections, just as it did inside the original multi-file node.
           const next = buildContentNode('file', target.position);
-          next.width = workingCardWidth(target);
-          next.position = adjacentFilePosition(state.nodes, target, next.width);
+          if (attachmentOfficeFormat(att) !== 'pptx') next.width = workingCardWidth(target);
+          next.height = initialFileHeight(att, next.width);
+          next.position = adjacentFilePosition(state.nodes, target, next.width, next.height);
           destinationId = next.id;
           const outgoing = state.edges.filter(edge => edge.source === nodeId).map(edge => ({
             ...edge, id: `edge-${next.id}-${generateId()}`, source: next.id, selected: false,

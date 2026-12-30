@@ -17,6 +17,9 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const started = Date.now();
 const tempRoot = await fs.realpath(os.tmpdir());
 const files = ['.storybook', 'workbench', 'src', 'scripts', 'runtime', 'public', 'vendor',
+  // Workbench examples and the in-app README import these assets through Vite.
+  'website/assets', 'README.md', 'README_ZH.md', 'docs/hero-demo-en.gif', 'docs/hero-demo-zh.gif',
+  'docs/supporters/support-thoughtdag.svg',
   'package.json', 'package-lock.json', 'tsconfig.json', 'tsconfig.app.json', 'tsconfig.node.json',
   'DESIGN.md', 'index.html', 'vite.config.ts'];
 const executablePath = process.env.CHROME_PATH ?? [

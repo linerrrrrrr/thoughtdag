@@ -56,6 +56,7 @@ function viewerAttachment(a: Attachment): Attachment {
     pdfFileRevision: undefined,
     pdfFileContent: undefined,
     pdfSavedAnnotations: undefined,
+    officeReadingMarks: undefined,
     content: a.opaqueFile || a.type.startsWith('image/') || a.type === 'application/pdf' || hasNativeOfficeSource(a) || isNotebook(a) ? '' : a.content,
     contentInVault: undefined,
     contentVaultId: undefined,

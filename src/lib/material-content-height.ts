@@ -58,7 +58,7 @@ function readingHeight(viewport: HTMLElement) {
   } else if (content.classList.contains('pdf-document-pages')) {
     const pages = content.querySelectorAll<HTMLElement>('[data-pdf-page]');
     if (!pages.length) return;
-    const width = pdfPageWidth(viewport.clientWidth) * (Number(content.dataset.pdfZoom ?? 100) / 100);
+    const width = pdfPageWidth(viewport.offsetWidth) * (Number(content.dataset.pdfZoom ?? 100) / 100);
     for (const page of pages) {
       if (!page.hasAttribute('data-pdf-sized')) return;
       const current = parseFloat(page.style.width);

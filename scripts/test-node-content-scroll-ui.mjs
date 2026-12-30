@@ -84,7 +84,13 @@ async function checkScroll(label, content, fixed) {
   assert.ok(area && area.height > 5, `${label}: reading area collapsed`);
   const bounds = await card.boundingBox();
   assert.ok(area.y >= bounds.y - 1 && area.y + area.height <= bounds.y + bounds.height + 1, `${label}: reading area outside card`);
-  for (const rect of chrome) {
+  for (const [index, rect] of chrome.entries()) {
+    if (await fixed[index].evaluate(el => !!el.closest('.pdf-navigation'))) {
+      assert.ok(rect.y >= area.y - 1 && rect.y + rect.height <= area.y + 36 &&
+        rect.x >= area.x && rect.x + rect.width <= area.x + area.width,
+      `${label}: floating annotation tools stay inside the top of the page viewport`);
+      continue;
+    }
     assert.ok(rect.y + rect.height <= area.y + 1 || area.y + area.height <= rect.y + 1,
       `${label}: fixed element overlaps the reading area`);
   }
@@ -107,6 +113,21 @@ async function checkScroll(label, content, fixed) {
 const material = () => [card.locator('.material-header'), card.locator('[data-node-name]')];
 const file = () => [...material(), card.locator('[data-file-header]')];
 const attachment = (name, type, content) => ({ id: name, name, type, content, size: content.length });
+
+async function checkPaper(label, scope) {
+  const sheet = scope.locator('[data-pdf-page]').first();
+  await sheet.waitFor();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const stats = await sheet.evaluate(el => {
+    const port = el.closest('.pdf-document-compact') ? el.closest('.pdf-page-viewport') : el.closest('[data-reader-body]');
+    const rect = port.getBoundingClientRect(), paper = el.getBoundingClientRect();
+    return { left: paper.left - rect.left, right: rect.right - paper.right, overflow: port.scrollWidth - port.clientWidth,
+      scale: rect.width / port.offsetWidth };
+  });
+  assert.ok(Math.abs(stats.left - stats.right) < 1, label + ' keeps the sheet centered: ' + JSON.stringify(stats));
+  assert.ok(Math.abs(stats.left - 16 * stats.scale) < 1, label + ' uses the full paper width');
+  assert.ok(stats.overflow <= 1, label + ' fits at 100% without horizontal scrolling');
+}
 
 // At 100% the native thumb starts just below the header. Sample inside its
 // shortest possible length, away from both the cap and the card border.
@@ -288,13 +309,17 @@ try {
   await extraction.getByRole('button', { name: '取消' }).click();
 
   const pdfFile = attachment('Fixture.pdf', 'application/pdf', Buffer.from(await pdf.save()).toString('base64'));
-  await seed('file', { attachments: [pdfFile] }, { height: 120 });
+  // The fixed save action is only shown when there is a pending annotation.
+  await seed('file', { attachments: [{ ...pdfFile, pdfAnnotations: [
+    { id: 'pending', page: 1, kind: 'highlight', rects: [[.2, .3, .3, .04]], color: '#ffdf00' },
+  ] }] }, { height: 120 });
   await checkScroll('PDF pages, modes and save action', card.locator('[data-pdf-page]').first(),
     [...file(), card.locator('.pdf-document-toolbar'), card.locator('[data-pdf-save]')]);
 
   await seed('file', { attachments: [attachment('Fixture.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', docx.buffer.toString('base64'))] },
     { height: 420 });
   await checkScroll('DOCX reading pages', card.locator('[data-office-preview] [data-pdf-page]').first(), file());
+  await checkPaper('DOCX card', card);
 
   await seed('markdown', { question: prose }, { height: null });
   await checkScroll('Automatic note height', card.locator('.markdown-body p').first(), material());
@@ -303,7 +328,17 @@ try {
   await seed('file', { attachments: [pdfFile] }, { height: null });
   await checkScroll('Automatic PDF height', card.locator('[data-pdf-page]').first(), [...file(), card.locator('.pdf-document-toolbar')]);
   await checkNaturalHeight(520);
+  await checkPaper('PDF card', card);
   await checkScrollbar('PDF', 12);
+  await checkPaper('PDF card after drag', card);
+  await page.evaluate(() => {
+    const ui = window.__ui.getState();
+    ui.setReaderMode('dock');
+    ui.setReaderWidth(500);
+    ui.setReaderNodeId('scroll-test', { attachmentId: 'Fixture.pdf' });
+  });
+  await checkPaper('Docked PDF', page.locator('[data-reader-body]'));
+  console.log('PASS paper and native scrollbars share the same right inset');
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

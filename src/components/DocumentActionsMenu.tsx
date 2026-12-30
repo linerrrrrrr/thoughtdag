@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { FileDown, MoreHorizontal } from 'lucide-react';
+import { Download, MoreHorizontal } from 'lucide-react';
 import { useT } from '../i18n';
 import { followAnchoredMenu } from '../lib/anchored-menu';
 import { navigateActionMenu } from '../lib/menu-keyboard';
@@ -9,8 +9,9 @@ import { NodeMenuIcon } from '../design-system/NodeMenuIcon';
 import './CanvasFilesPanel.css';
 
 /** A file node and its reader share the same secondary action menu. */
-export default function DocumentActionsMenu({ compact, nodeReader, triggerRef, download, children, overflowDelete }: {
+export default function DocumentActionsMenu({ compact, documentMenu, nodeReader, triggerRef, download, children, overflowDelete }: {
   download?: boolean;
+  documentMenu?: boolean;
   compact?: boolean;
   nodeReader?: string;
   triggerRef?: RefObject<HTMLButtonElement | null>;
@@ -51,7 +52,7 @@ export default function DocumentActionsMenu({ compact, nodeReader, triggerRef, d
         if (event.key === 'ArrowDown') { event.preventDefault(); event.stopPropagation(); setOpen(true); }
       }}
       onClick={event => { event.stopPropagation(); setOpen(!open); }}>
-      {download ? <FileDown size={15} /> : compact ? <NodeMenuIcon /> : <MoreHorizontal size={16} strokeWidth={1.75} aria-hidden />}
+      {download ? <Download size={15} strokeWidth={1.75} /> : compact && !documentMenu ? <NodeMenuIcon /> : <MoreHorizontal size={16} strokeWidth={1.75} aria-hidden />}
     </button>
     {open && createPortal(<div ref={menu} id={id} role="menu" aria-label={label} data-node-header-overflow={!download && compact || undefined}
       data-document-actions-menu data-context-menu="anchor" data-selection-menu data-cursor="neutral" data-type-surface="portal" data-export-omit="files"

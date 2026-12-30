@@ -266,14 +266,14 @@ try {
   assert.equal(editRequests, 1);
   const probes = report.deploymentRequests.length;
   missing = true;
-  await heading.locator('[data-office-open]').click();
+  await reader.locator('[data-office-open]').click();
   await reader.locator('[data-office-retry]').waitFor();
   await reader.locator('.tdag-textlayer').first().waitFor();
   assert.equal(await heading.locator('[data-office-settings-entry], [data-office-save]').count(), 0);
   await one('[data-reader-docked]').screenshot({ path: path.join(output, 'connection-failure.png') });
   await reader.locator('[data-office-read]').click();
   assert.equal(await reader.locator('[data-office-retry]').count(), 0);
-  await heading.locator('[data-office-open]').click();
+  await one('[data-reader-docked] [data-office-open]').click();
   await reader.locator('[data-office-settings-entry]').click();
   await current('server').waitFor();
   await layout(1440, 1000, 'zh', 'light', 'unconfigured');
@@ -290,7 +290,7 @@ try {
   await current('local').waitFor();
   await one('[data-office-return]').click();
   await reader.locator('.tdag-textlayer').first().waitFor();
-  assert.equal(await heading.locator('[data-office-open]').isVisible(), true);
+  assert.equal(await reader.locator('[data-office-open]').isVisible(), true);
   assert.equal(await persisted(), 'local');
   assert.equal(editRequests, 3, 'Switching must not start the original document automatically');
   assert.equal(report.deploymentRequests.length, probes);

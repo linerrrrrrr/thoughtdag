@@ -78,7 +78,7 @@
     "test:source-build": "node scripts/test-source-build.mjs && node scripts/test-source-dependencies.mjs",
     "test:office-documents": "node scripts/test-onlyoffice-service.mjs && node scripts/test-office-native-service.mjs && node scripts/test-office-runtime-config.mjs && node scripts/test-office-highlight-index.mjs && node scripts/test-office-document-preview.mjs",
     "test:office-native-desktop": "node scripts/test-office-native-desktop.mjs",
-    "test:office-formats": "node scripts/test-office-formats.mjs",
+    "test:office-formats": "node --test scripts/office-workbook.test.ts && node scripts/test-office-formats.mjs",
     "test:office-suite-ui": "node scripts/test-office-suite-ui.mjs",
     "test:office-native": "node scripts/test-office-native-ui.mjs",
     "office:stage:server": "node scripts/stage-office-server.mjs all",

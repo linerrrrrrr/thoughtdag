@@ -67,6 +67,7 @@
     "src/components/FileTextPreview.tsx": { "[data-node-control]": "material-control" },
     "src/components/OfficeDocumentEditor.tsx": { "[data-node-control]": "material-control" },
     "src/components/OfficeDocumentPreview.tsx": { "[data-node-control]": "material-control" },
+    "src/components/OfficeSheetTabs.tsx": { "[data-node-control]": "material-control" },
     "src/components/PdfDocumentView.tsx": { "[data-node-control]": "material-control" },
     "src/components/RunnableCodeEditor.tsx": { "[data-node-control]": "material-control" },
     "src/components/RunnableEnvironmentPanel.tsx": { "[data-node-control]": "material-control" },

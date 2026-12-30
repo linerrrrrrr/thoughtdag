@@ -9,7 +9,8 @@ const { outputFiles } = await build({ stdin: { contents: `
   export * from './src/lib/canvas-resize-alignment';
   export * from './src/lib/node-geometry';
 `, resolveDir: fileURLToPath(new URL('../', import.meta.url)) },
-bundle: true, write: false, format: 'esm', platform: 'node', define: { 'import.meta.env.VITE_API_BASE': '""', 'import.meta.env.DEV': 'false' } });
+bundle: true, write: false, format: 'esm', platform: 'node', loader: { '.css': 'text' },
+define: { 'import.meta.env.VITE_API_BASE': '""', 'import.meta.env.DEV': 'false' } });
 const {
   alignmentCandidates, alignmentGuides, alignmentInViewport, indexAlignmentObjects, sameAlignmentCoordinate, createResizeGesture,
   createResizeAlignment, movingWithChildren, translateMovingNodes, canvasNodePositions,

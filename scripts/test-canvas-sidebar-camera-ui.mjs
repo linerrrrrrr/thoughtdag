@@ -134,8 +134,11 @@ try {
       const before = await dock.boundingBox();
       await drag('[data-reader-resize]', 67);
       near((await dock.boundingBox()).width - before.width, 67, 'Left drag follows the pointer');
+      const adjusted = await dock.boundingBox();
       await page.locator('[data-reader-resize]').dblclick();
-      near((await dock.boundingBox()).width, before.width, 'Left width resets on double-click');
+      assert.ok((await dock.boundingBox()).width > adjusted.width + 100, 'Left column fits the content on double-click');
+      await page.locator('[data-reader-resize]').dblclick();
+      near((await dock.boundingBox()).width, adjusted.width, 'Second double-click restores the adjusted width');
       await closeReader();
     }));
     await page.evaluate(() => window.__store.getState().setSelectedNodeId('witness'));

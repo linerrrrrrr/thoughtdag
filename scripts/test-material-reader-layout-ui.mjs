@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { documentBrowser } from './fixtures/original-file-browser.mjs';
+import { assertControlLayout } from './fixtures/control-layout.mjs';
+import { openDocumentMenu } from './fixtures/node-header-actions.mjs';
 
 const url = process.env.APP_URL ?? 'http://127.0.0.1:5180';
 const executablePath = process.env.CHROME_PATH ?? [
@@ -39,6 +41,14 @@ const screenshot = async (name, target = page.locator('[data-material-reader]'))
 async function checkWidth(locator, name) {
   const [actual, visible] = await locator.evaluate(el => [el.scrollWidth, el.clientWidth]);
   assert.ok(actual <= visible + 1, `${name} overflows by ${actual - visible}px`);
+}
+
+async function checkPdfHeader(scenario) {
+  await assertControlLayout(heading, scenario, {
+    selector: 'button, summary',
+    required: ['[data-reader-related-toggle]', '[data-reader-locate-source]', '[data-document-more]', '[data-material-reader-close]'],
+    singleRow: '.reader-heading-identity, button, summary',
+  });
 }
 
 async function checkDockFrames(viewer = page, left = 'docked', right = true) {
@@ -172,13 +182,23 @@ try {
     await checkDockFrames();
     await screenshot(`${lang}-short-docks`, page);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.locator('[data-reader-resize]').dblclick();
-    const resetLeft = await checkDockFrames();
-    assert.ok(Math.abs(resetLeft.material.width - initial.material.width) <= 1, 'Double-click restores the material reader’s default width');
-    assert.ok(Math.abs(resetLeft.details.width - afterRight.details.width) <= 1, 'Resetting the material keeps the details width');
+    const divider = page.locator('[data-reader-resize]');
+    const manualWidth = await page.evaluate(() => window.__ui.getState().readerWidth);
+    await divider.dblclick();
+    const fittedDock = await checkDockFrames();
+    assert.ok(fittedDock.material.width > afterLeft.material.width + 100, 'Double-click opens the full reading column');
+    assert.ok(Math.abs(fittedDock.details.width - afterRight.details.width) <= 1, 'Fitting leaves details at its own width');
+    assert.equal(await page.evaluate(() => window.__ui.getState().readerWidth), manualWidth, 'Fitting preserves the manual preference');
+    await page.setViewportSize({ width: 1200, height: 900 });
+    const constrained = await checkDockFrames();
+    assert.ok(Math.abs(constrained.canvas.width - 240) <= 1, 'Leave at least 320 UI units for the canvas beside details');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    assert.ok(Math.abs((await checkDockFrames()).material.width - fittedDock.material.width) <= 1, 'Fit recovers after a constrained window');
+    await divider.dblclick();
+    const restoredLeft = await checkDockFrames();
+    assert.ok(Math.abs(restoredLeft.material.width - afterLeft.material.width) <= 1, 'Double-click again restores the hand-adjusted width');
     await page.locator('[data-node-details-close]').click();
     await checkDockFrames(page, 'docked', false);
-    const divider = page.locator('[data-reader-resize]');
     const grip = await divider.boundingBox();
     await page.mouse.move(grip.x + grip.width / 2, grip.height / 2);
     await page.mouse.down();
@@ -189,7 +209,7 @@ try {
     await page.mouse.up();
     await page.setViewportSize({ width: 1440, height: 900 });
     const restored = await checkDockFrames(page, 'docked', false);
-    assert.ok(Math.abs(restored.material.width - initial.material.width) <= 1, 'Removing the divider cancels an unfinished drag');
+    assert.ok(Math.abs(restored.material.width - restoredLeft.material.width) <= 1, 'Removing the divider cancels an unfinished drag');
     assert.equal(await page.locator('[data-reader-resize-overlay]').count(), 0, 'Returning to columns restores normal hit targets');
     await screenshot(`${lang}-original`);
     assert.equal(await footer.count(), 0, 'The resting reader reserves no footer');
@@ -217,31 +237,40 @@ try {
     });
     const edge = async locator => (await locator.boundingBox()).x;
     const paperEdge = await edge(body.locator('[data-pdf-page]').first());
-    assert.ok(Math.abs(await edge(body.locator('[data-pdf-mode="read"]')) - paperEdge) < 1, 'Align document tools to the page');
+    const pager = body.locator('[data-pdf-page-tools]');
+    assert.ok(Math.abs(await edge(pager) - paperEdge) < 10, 'Float the pager at the leading edge of the page');
+    assert.ok(await edge(body.locator('[data-pdf-ink-tools]')) > await edge(pager), 'Keep highlighter tools after the pager');
     assert.ok(await edge(heading.locator('.reader-heading-identity')) < paperEdge, 'Window header uses the full dock');
-    const tabs = await heading.locator('.reader-heading-views').boundingBox();
-    const closeButton = await heading.locator('[data-material-reader-close]').boundingBox();
-    assert.ok(Math.abs(tabs.y + tabs.height / 2 - closeButton.y - closeButton.height / 2) < 1, 'Wide dock header occupies one row');
+    await checkPdfHeader(lang + ' wide PDF reader header');
     await page.evaluate(() => window.__ui.getState().setReaderWidth(380));
+    await checkDockFrames(page, 'docked', false);
     await checkWidth(heading, 'Narrow dock header');
+    await checkPdfHeader(lang + ' narrow PDF reader header');
     const name = lang === 'zh' ? '正文' : 'Body';
     await heading.getByRole('button', { name, exact: true }).click();
     await body.getByText('Why Saved Articles', { exact: false }).first().waitFor();
     assert.equal(await heading.locator('[data-reader-expand], [data-reader-dock]').count(), 0, 'PDF text keeps the same window controls');
+    await checkPdfHeader(lang + ' narrow PDF text header');
     assert.doesNotMatch(await body.innerText(), /tdag-page/);
     assert.equal(await materialAsk.count(), 0);
-    await heading.locator('[data-document-more]').click();
-    const menu = page.locator('[data-document-actions-menu]');
-    assert.equal(await menu.getByRole('menuitem').count(), 3, 'The PDF body groups copy, download, and recognition');
-    assert.equal(await menu.locator('[data-reader-copy-body]').count(), 1);
-    assert.equal(await menu.locator('[data-document-original]').count(), 1);
+    const menu = await openDocumentMenu(heading);
+    for (const action of ['data-structure-open', 'data-reading-entry', 'data-document-freeze', 'data-reader-copy-body', 'data-document-original']) {
+      assert.equal(await heading.locator(`[${action}]`).count(), 0, 'No duplicated ' + action);
+      await menu.locator(`[${action}]`).waitFor();
+    }
     const recognize = menu.getByRole('menuitem', {
       name: lang === 'zh' ? '重新识别并替换正文' : 'Recognize again and replace body', exact: true,
     });
     assert.ok(await recognize.isDisabled(), 'Recognition stays unavailable without a vision model');
     assert.ok(await recognize.evaluate(el => el.scrollWidth <= el.clientWidth && getComputedStyle(el).cursor !== 'pointer'));
-    await page.keyboard.press('Escape');
+    await menu.locator('[data-reading-entry]').click();
+    const readingMenu = page.locator('[data-reading-menu]');
+    await readingMenu.waitFor();
     await menu.waitFor({ state: 'detached' });
+    await page.keyboard.press('Escape');
+    await readingMenu.waitFor({ state: 'detached' });
+    assert.ok(await heading.locator('[data-document-more]').evaluate(button => document.activeElement === button),
+      'The reading history returns focus to the reader menu trigger');
     await checkWidth(body, name);
     await screenshot(`${lang}-${name}`);
     await relatedToggle.click();

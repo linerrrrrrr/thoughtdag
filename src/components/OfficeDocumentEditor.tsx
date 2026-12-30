@@ -1,16 +1,16 @@
-import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, CircleAlert, Eye, FileDown, FilePenLine, FileX2, Loader2, Save, Settings } from 'lucide-react';
+import { ArrowLeft, ChevronDown, CircleAlert, Download, Eye, FilePenLine, FileX2, Highlighter, ListTree, Loader2, RefreshCw, Save, Settings } from 'lucide-react';
 import type { Attachment } from '../types';
 import type { OverviewRulerMark } from '../lib/overview-ruler';
 import { useProjects } from '../store/projects';
-import { useT } from '../i18n';
+import { fmt, useT } from '../i18n';
 import { confirmDialog, toast, useUiStore } from '../lib/ui-store';
 import { attachmentOfficeFormat } from '../lib/office-formats';
 import { OfficeDocumentError } from '../lib/office-document-client';
 import { registerDocxRulerHost } from '../lib/docx-ruler-navigation';
 import {
-  attachOfficeHost, claimOfficeHost, exportOfficeSession, exportRetainedOfficeDraft, getOfficeSession, hideOfficeSession,
+  attachOfficeHost, claimOfficeHost, exportOfficeSession, exportRetainedOfficeDraft, getOfficeSession, hideOfficeSession, selectOfficeSheet,
   canRequestOfficeClose, officeDocumentSnapshot, officeStatusLabel, refreshOfficeDocumentSnapshot, reopenOfficeSession, requestOfficeClose, saveOfficeSession, startOfficeSession, subscribeOfficeDocuments, updateOfficeAttachment,
 } from '../lib/office-document-session';
 import DocumentActionsMenu from './DocumentActionsMenu';
@@ -20,6 +20,33 @@ import { useFileEditPreview } from '../lib/document-edit-preview';
 import OfficeDocumentPreview, { type OfficeReading } from './OfficeDocumentPreview';
 import './OfficeDocumentEditor.css';
 
+export function OfficeNavigationMenu({ overview, disabled, onSelect }: {
+  overview: NonNullable<Attachment['officeIndex']>; disabled: boolean; onSelect: (index: number) => void;
+}) {
+  const t = useT();
+  const id = useId();
+  const [expanded, setExpanded] = useState(false);
+  const label = t(overview.format === 'xlsx' ? 'officeDocument.goToSheet' : 'officeDocument.goToSlide');
+  const open = expanded && !disabled;
+  return <>
+    <button type="button" role="menuitem" data-office-navigate disabled={disabled} className="when-unavailable"
+      aria-expanded={open} aria-controls={open ? id : undefined}
+      data-tooltip={disabled ? t('officeDocument.saveBeforeJump') : undefined}
+      onClick={event => { event.stopPropagation(); setExpanded(!open); }}>
+      <ListTree size={15} />{label}<ChevronDown size={14} className={open ? 'rotate-180' : undefined} />
+    </button>
+    {open && <div id={id} role="group" aria-label={label} className="max-h-48 overflow-y-auto overscroll-contain">
+      {overview.entries.map((entry, index) =>
+        <button key={entry.part} type="button" role="menuitem" data-office-jump={index} onClick={() => onSelect(index)}>
+          {entry.title && <span className="tabular-nums text-ink-faint">{index + 1}</span>}
+          <span className="truncate" data-tooltip={entry.title || undefined} data-tooltip-overflow>
+            {entry.title || fmt(t('pdfDocument.page'), { page: index + 1 })}
+          </span>
+        </button>)}
+    </div>}
+  </>;
+}
+
 export interface OfficeDocumentEditorProps {
   nodeId: string;
   attachment: Attachment;
@@ -28,7 +55,7 @@ export interface OfficeDocumentEditorProps {
   readOnly?: boolean;
   onEditingChange?: (attachmentId: string, active: boolean) => void;
   actionsHost?: HTMLElement | null;
-  renderNodeTools?: (fileActions: ReactNode) => ReactNode;
+  renderNodeTools?: (fileActions: ReactNode, navigation?: ReactNode) => ReactNode;
   statusHost?: HTMLElement | null;
   rulerMark?: OverviewRulerMark;
   reading?: OfficeReading;
@@ -58,6 +85,7 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
   const [activate] = useState(() => !compact && !readOnly && !reading?.page && !rulerMark
     && (editDocument || !!reading?.officeTarget || (!!session.returnToEditor && session.status === 'ready')));
   const [landing, setLanding] = useState<OverviewRulerMark>();
+  const [showHighlights, setShowHighlights] = useState(false);
   useEffect(() => updateOfficeAttachment(session, attachment), [session, attachment]);
   useLayoutEffect(() => {
     if (!host) return;
@@ -71,7 +99,20 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
   const failed = ownsView && session.status === 'error' && !session.conflict;
   const showReading = !ownsView || session.status === 'error' || session.status === 'loading';
   const settings = () => useUiStore.getState().openOfficeSettings({ projectId, nodeId, attachment, reader: !!reading, host });
-  const read = () => hideOfficeSession(session, host);
+  const read = () => {
+    // The native editor identifies a sheet by name. Never delay hiding the
+    // frame, or overwrite a tab the user chose while the bridge was replying.
+    const { instance, readingSheet } = session;
+    if (active && (session.slides || attachmentOfficeFormat(attachment) === 'xlsx')) {
+      const slide = session.slides?.current;
+      void instance?.getSelection?.().then(({ sheet, page }) => {
+        if (session.owner || session.instance !== instance) return;
+        if (sheet && session.readingSheet === readingSheet) selectOfficeSheet(session, { title: sheet });
+        if (page && session.slides?.current === slide) session.slides?.select(page);
+      }).catch(() => {});
+    }
+    hideOfficeSession(session, host);
+  };
   useEffect(() => { if (rulerMark) setLanding(rulerMark); }, [rulerMark]);
   useEffect(() => {
     if (reading?.page && host && !session.saving) hideOfficeSession(session, host);
@@ -92,16 +133,31 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
     onEditingChange?.(attachment.id, keepExpanded);
     return () => onEditingChange?.(attachment.id, false);
   }, [attachment.id, onEditingChange, keepExpanded]);
+  const openPosition = useRef<{ sheet?: string; page?: number } | undefined>(undefined);
   const open = () => {
     if (!host || session.closing || (session.status === 'error' && (session.pendingInput || session.conflict))) return;
     setLanding(undefined);
+    setShowHighlights(false);
+    // Transferring a live editor must preserve its native selection. Only
+    // a transition from reading should apply a sheet or slide destination.
+    openPosition.current = session.owner ? undefined
+      : session.slides && (session.status === 'ready' || session.slides.current !== 1) ? { page: session.slides.current }
+      : session.readingSheet ? { sheet: session.readingSheet.title } : undefined;
     claimOfficeHost(session, host);
     host.focus({ preventScroll: true });
     void startOfficeSession(session);
   };
-  const [destination] = useState(reading?.officeTarget);
+  const initialTarget = useRef(reading?.officeTarget);
   useEffect(() => {
-    if (!active || !destination) return;
+    if (!active) return;
+    const destination = initialTarget.current;
+    initialTarget.current = undefined;
+    const position = openPosition.current;
+    openPosition.current = undefined;
+    if (!destination) {
+      if (position) void session.instance?.navigate?.(position).catch(() => toast('info', t('officeDocument.stale')));
+      return;
+    }
     const revision = session.dirty ? session.readingEpoch === session.epoch && session.readingSnapshot?.draftRevision
       : session.remote?.baseRevision;
     if (!session.instance?.navigate || destination.fileId !== (attachment.officeFileId ?? attachment.id)
@@ -110,7 +166,7 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
       return;
     }
     void session.instance.navigate(destination).catch(() => toast('info', t('officeDocument.stale')));
-  }, [destination, active, session, attachment.id, attachment.officeFileId, t]);
+  }, [active, session, attachment.id, attachment.officeFileId, t]);
   const save = async () => {
     try { await saveOfficeSession(session, true); }
     catch { if (!session.saveFailed && !session.conflict) toast('error', t('officeDocument.saveFailed')); }
@@ -148,13 +204,15 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
   const statusKey = attachment.documentFrozen ? 'officeDocument.frozen'
     : readOnly || needsService || (failed && !session.dirty) ? 'officeDocument.readOnly' : officeStatusLabel(session, !ownsView);
   const statusText = t(statusKey);
+  const readerDraft = !compact && renderNodeTools && (statusKey === 'officeDocument.draft' || statusKey === 'officeDocument.readingDraft');
   const status = <span data-office-status data-type-surface="portal" role="status" className="text-control text-ink-muted"
     data-idle={statusKey === 'officeDocument.reading' || statusKey === 'officeDocument.saved' || undefined}
     data-warning={(!readOnly && (session.conflict || session.dirty || session.saveFailed)) || undefined}
-    data-tooltip={statusText} data-tooltip-overflow>{statusText}</span>;
+    data-tooltip={statusText} data-tooltip-overflow={!readerDraft || undefined}>{readerDraft ? t('docx.unsaved') : statusText}</span>;
   const openLabel = t(needsService ? 'officeDocument.checkSettings' : readOnly ? 'officeDocument.openReadonly' : session.status === 'error' ? 'officeDocument.retry'
     : session.owner ? 'officeDocument.claim' : session.status === 'ready' ? 'document.continueEditing' : 'officeDocument.open');
-  const openInHeader = !compact && !!actionsHost && !!statusHost;
+  const floatingEdit = !needsService && !readOnly && session.status !== 'error';
+  const openInHeader = !floatingEdit && !compact && !!actionsHost && !!statusHost;
   const exportingDraft = session.dirty || (!!session.recovery && !session.remote);
   const canDownloadDraft = !session.saving && !exporting && (!!session.recovery && !session.remote
     || session.status === 'ready' && !!session.remote);
@@ -162,74 +220,93 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
   const openButton = !ownsView && !session.conflict && <button type="button" data-office-open={needsService ? undefined : ''}
     data-office-settings-entry={needsService || undefined} data-type-surface="material-control"
     data-node-control={!openInHeader || undefined} data-office-claim={session.owner ? '' : undefined}
+    data-office-floating-edit={floatingEdit || undefined}
     className={openInHeader ? 'text-control' : 'office-document-open text-control'} aria-label={openLabel}
     data-tooltip={openInHeader ? openLabel : undefined} data-tooltip-icon-only={openInHeader || undefined}
-    data-button={needsService ? 'secondary' : !readOnly && !session.dirty ? 'primary' : undefined}
+    data-button={needsService ? 'secondary' : readOnly || session.dirty ? undefined
+      : floatingEdit || (openInHeader && renderNodeTools) ? 'secondary' : 'primary'}
     disabled={session.closing || session.status === 'error' && session.pendingInput} onClick={needsService ? settings : open}>
-    {openInHeader && (needsService ? <Settings size={15} /> : readOnly ? <BookOpen size={15} /> : <FilePenLine size={15} />)}
+    {needsService ? <Settings size={15} strokeWidth={1.75} /> : readOnly ? <Eye size={15} strokeWidth={1.75} />
+      : session.status === 'error' ? <RefreshCw size={15} strokeWidth={1.75} aria-hidden />
+      : <FilePenLine size={14} strokeWidth={1.75} aria-hidden />}
     <span>{openLabel}</span>
   </button>;
+  const overview = active && session.instance?.navigate && attachment.officeIndex?.entries.length
+    ? attachment.officeIndex : undefined;
+  const navigate = (index: number) => {
+    const entry = overview?.entries[index];
+    if (!overview || !entry || session.dirty) return;
+    void session.instance?.navigate?.(overview.format === 'xlsx' ? { sheet: entry.title } : { page: index + 1 })
+      .catch(() => toast('info', t('officeDocument.stale')));
+  };
+  const inMenu = !!renderNodeTools;
+  const readingMarks = active && !readOnly && !session.conflict && <button type="button" data-office-show-highlights className="text-control"
+      role={inMenu ? 'menuitem' : undefined} aria-label={t('officeDocument.readHighlights')} data-tooltip={t('officeDocument.showHighlights')}
+      disabled={session.saving || session.closing} onClick={() => { setShowHighlights(true); read(); }}>
+      <Highlighter size={15} strokeWidth={1.75} />{inMenu && t('officeDocument.readHighlights')}
+    </button>;
   const primaryActions = <>
     {openInHeader && openButton}
     {ownsView && !failed && <button type="button" data-office-read data-office-hide={compact ? '' : undefined} className="text-control"
-      aria-label={t('officeDocument.read')} data-tooltip={t('officeDocument.read')} data-tooltip-icon-only disabled={session.saving || session.closing}
+      aria-label={t('officeDocument.read')}
+      data-tooltip={t(!readOnly && session.dirty ? 'officeDocument.readDraftHint' : 'officeDocument.read')}
+      disabled={session.saving || session.closing}
       onClick={read}>
-      {compact ? <Eye size={15} /> : <><BookOpen size={15} /><span>{t('officeDocument.read')}</span></>}
+      <ArrowLeft size={16} strokeWidth={1.75} aria-hidden />
+      <span data-return-full>{t('officeDocument.read')}</span><span data-return-short>{t('officeDocument.back')}</span>
     </button>}
-    {!compact && active && session.instance?.navigate && !!attachment.officeIndex?.entries.length &&
+    {overview && !renderNodeTools &&
       <select aria-label={t('officeDocument.overview')} data-office-overview data-editor="field" className="max-w-48"
-        value="" disabled={session.dirty} onChange={event => {
-          const index = Number(event.target.value);
-          const entry = attachment.officeIndex?.entries[index];
-          if (entry) void session.instance?.navigate?.(attachment.officeIndex?.format === 'xlsx' ? { sheet: entry.title } : { page: index + 1 })
-            .catch(() => toast('info', t('officeDocument.stale')));
-        }}>
+        value="" disabled={session.dirty} onChange={event => navigate(Number(event.target.value))}>
         <option disabled value="">{t('officeDocument.overview')}</option>
-        {attachment.officeIndex.entries.map((entry, i) => <option key={entry.part} value={i}>{entry.title || String(i + 1)}</option>)}
+        {overview.entries.map((entry, i) => <option key={entry.part} value={i}>{entry.title || String(i + 1)}</option>)}
       </select>}
     {!readOnly && (active || session.dirty || !!session.ackRevision) && session.status === 'ready' &&
       <button type="button" data-office-save className="text-control" onPointerDown={event => event.preventDefault()} onClick={() => void save()}
         data-button={!compact && (session.dirty || session.ackRevision) && !session.conflict ? 'primary' : undefined}
         disabled={session.saving || session.closing || session.conflict || (!session.dirty && !session.ackRevision)}
         aria-label={saveLabel} data-tooltip={saveLabel} data-tooltip-icon-only>
-        {session.saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}{!compact && <span>{saveLabel}</span>}
+        {session.saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} strokeWidth={1.75} />}{!compact && <span>{saveLabel}</span>}
       </button>}
   </>;
   const copies = exportingDraft || hasPrevious || session.retainedDrafts.length > 0 ? <>
       {exportingDraft && <button type="button" role="menuitem" data-office-export-draft disabled={!canDownloadDraft} onClick={() => void exportFile()}>
-        <FileDown size={15} />{t('document.downloadDraft')}
+        <Download size={15} strokeWidth={1.75} />{t('document.downloadDraft')}
       </button>}
       <DocumentOriginalButton attachment={attachment} inMenu />
       {session.retainedDrafts.map((draft, index) => <button type="button" role="menuitem" key={`${draft.access.id}:${draft.revision}`}
         data-office-export-retained={index} onClick={() => { void exportRetainedOfficeDraft(session, index)
           .catch(() => toast('error', t('richDocument.exportFailed'))); }}>
-        <FileDown size={15} />{t('officeDocument.retainedDraft')} {index + 1}
+        <Download size={15} strokeWidth={1.75} />{t('officeDocument.retainedDraft')} {index + 1}
       </button>)}
       {hasPrevious && <button type="button" role="menuitem" data-office-export-previous disabled={exportingPrevious}
-        onClick={() => void exportPrevious()}><FileDown size={15} />{t('docx.exportPreviousCopy')}</button>}
+        onClick={() => void exportPrevious()}><Download size={15} strokeWidth={1.75} />{t('docx.exportPreviousCopy')}</button>}
   </> : null;
-  const inMenu = !!renderNodeTools;
   const fileActions = <>
     {copies ? inMenu ? copies : <DocumentActionsMenu compact={compact} download>{copies}</DocumentActionsMenu>
       : <button type="button" data-office-export className="text-control" onClick={() => void exportFile()}
         role={inMenu ? 'menuitem' : undefined} disabled={session.saving || exporting} aria-label={t('officeDocument.export')}
         data-tooltip={inMenu ? undefined : t('officeDocument.export')} data-tooltip-icon-only={!inMenu || undefined}>
-        <FileDown size={15} />{inMenu && t('officeDocument.export')}
+        <Download size={15} strokeWidth={1.75} />{inMenu && t('officeDocument.export')}
       </button>}
     {!readOnly && !needsService && !failed && !session.conflict && <button type="button" data-office-settings-entry
       role={inMenu ? 'menuitem' : undefined} aria-label={t('officeDocument.settings')}
       data-tooltip={inMenu ? undefined : t('officeDocument.settings')} data-tooltip-icon-only={!inMenu || undefined} onClick={settings}>
-      <Settings size={15} />{inMenu && t('officeDocument.settings')}
+      <Settings size={15} strokeWidth={1.75} />{inMenu && t('officeDocument.settings')}
     </button>}
     {(ownsView || (!session.owner && session.status !== 'idle')) &&
-      <button type="button" data-office-close disabled={!canRequestOfficeClose(session)}
+      <button type="button" data-office-close data-divider={inMenu || undefined} disabled={!canRequestOfficeClose(session)}
         role={inMenu ? 'menuitem' : undefined} aria-label={t('officeDocument.close')}
         data-tooltip={inMenu ? undefined : t('officeDocument.close')} data-tooltip-icon-only={!inMenu || undefined}
-        onClick={() => void requestOfficeClose(session)}><FileX2 size={15} />{inMenu && t('officeDocument.close')}</button>}
+        onClick={() => void requestOfficeClose(session)}><FileX2 size={15} strokeWidth={1.75} />{inMenu && t('officeDocument.close')}</button>}
   </>;
   const actions = <div className="office-document-actions" data-type-surface="portal" data-export-omit={inMenu ? undefined : 'files'}>
-    {primaryActions}
-    {renderNodeTools ? renderNodeTools(fileActions) : fileActions}
+    <div className="contents" data-export-omit="files">
+      {primaryActions}
+      {!renderNodeTools && <>{readingMarks}{fileActions}</>}
+    </div>
+    {renderNodeTools?.(fileActions, <>{readingMarks}
+      {overview && <OfficeNavigationMenu overview={overview} disabled={session.dirty} onSelect={navigate} />}</>)}
   </div>;
   return <div className={`office-document-workspace nodrag nopan nowheel${compact ? ' office-document-workspace--compact' : ''}`}
     data-office-document={attachment.id} data-office-ready={active} data-office-dirty={session.dirty}
@@ -276,8 +353,13 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
         {showReading && <>
           {(!session.dirty || session.readingSnapshot || session.conflict || session.status === 'error') && <OfficeDocumentPreview projectId={projectId} nodeId={nodeId}
             attachment={session.conflict ? attachment : session.attachment} reading={reading}
+            slides={session.slides} sheetId={session.readingSheet?.id} sheetTitle={session.readingSheet?.title}
+            onSelectSheet={sheet => selectOfficeSheet(session, sheet)}
+            markOwner={attachment} highlights={{ open: showHighlights, onOpenChange: setShowHighlights }}
+            canMark={!readOnly && !session.conflict && !session.saving
+              && (!session.dirty || session.readingEpoch === session.epoch)}
             source={!session.conflict && session.remote && session.readingSnapshot
-              ? { access: session.remote, revision: session.readingSnapshot.draftRevision } : undefined}
+              ? { access: session.remote, revision: session.readingSnapshot.draftRevision, content: session.readingSnapshot.content } : undefined}
             rulerMark={landing} onRulerMarkHandled={mark => {
               setLanding(current => current === mark ? undefined : current);
               onRulerMarkHandled?.(mark);

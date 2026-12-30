@@ -4,6 +4,8 @@
 
 Open **Documents** on the left toolbar, even on an empty canvas. Click a creation option to place the node automatically or drag it to a specific spot. The first option, **Empty document node**, lets you add a file later. The second, **New Markdown node**, lets you write notes directly on the canvas. The DOCX, XLSX, and PPTX options that follow each create a node with a blank file.
 
+New and imported PPTX files start in **800 × 800** nodes. XLSX nodes start in landscape with a **1.236** aspect ratio. Drag the edges to resize freely or lock the aspect ratio in Selection Properties.
+
 Drag, paste, or use the attachment control to add a supported file, image, text, Markdown node, or link snapshot. See [Supported inputs](/reference/supported-inputs) for current format boundaries.
 
 You can also paste text onto the canvas to create a Markdown node. Dropping a `.md` file creates a file node that keeps the original attachment. Notes from older canvases open automatically as Markdown nodes.
@@ -12,13 +14,34 @@ A material node shows its source name, type, and connection state. Unwired mater
 
 ## Use the document header
 
-Open **Node actions** at the top right of a single-file node to open the reader, start a side chat, freeze or unfreeze the document, or download a file. If you have unsaved changes, the menu lists available drafts separately from the saved file.
+DOCX, XLSX and PPTX files use the same controls in the node and the left reader. Click **Details** (the side panel icon) or double-click the node header to open the reader. On narrow nodes, you can also use **… → Open reader**.
 
-When editing a DOCX, XLSX or PPTX file, use **Back to reading** to keep your draft or **Save file** to save your changes. Choose **Node actions → Close file** to end the session. Both editor side panels start collapsed. Open **View** to show either panel. In a narrow editor, use the right arrow beside the tabs to find **View**.
+| Task | Direct controls | In the **…** menu |
+| --- | --- | --- |
+| Read a file | Click the pen labeled **Edit document** at the bottom right. You can also double-click the preview in a node. Double-clicking text in the reader selects a word. | Overview ruler, reading statistics, freeze or unfreeze, downloads and document settings |
+| Edit a file | **← Back to reading** keeps the draft without writing to the file. **Save file** writes the changes and keeps the editor open. | **Back to reading and highlights**, navigation to a sheet or slide when available, and **Close file** |
+| Resume editing | Click **Continue editing** at the bottom right. Use **Continue editing here** to take over the same draft from the other view. Unsaved drafts can also be saved from the header. | Separate downloads for the current draft and saved file |
+| Leave the reader | Use the location button to find the source node. Click **×** to close the reader and continue on the canvas. | Choose **Close file** to end the session. If there are unsaved changes, choose whether to save, discard or cancel. |
+
+Frozen and read-only files support viewing and downloads. If the editor fails to connect, you can retry or keep reading. While editing a node, the **…** menu keeps removing the file and deleting the node separate.
+
+The editing toolbar stays open by default. Double-click the **Home** tab to collapse or pin it. Both side panels start hidden. Open **View** to show either panel. In a narrow editor, use the right arrow beside the tabs to find **View**.
+
+The toolbar, menus and status bar follow the app’s light, dark or system setting. You can keep editing in place while changing the appearance. Pages, cells and slides retain their original colors. If you previously chose an editor theme on a separate document server, set the interface theme back to the system setting under **View**.
+
+When reading a PPTX, click a thumbnail at the bottom of the node or reader to switch slides. Scrolling or using the page controls updates the selected thumbnail. With a thumbnail focused, press the left or right arrow key to change slides or Home and End to reach the first and last slides. The local editor opens on the current slide. If its thumbnail strip folds away, increase the height of the window or node to bring it back.
 
 ## Understand the reader
 
-**Double-click a file, image, or link node** to open the reader. It docks on the left. Drag its right edge to resize it. Use the title menu or select another material on the canvas to switch sources. Selecting a question with a page number scrolls to that page.
+**Double-click the header of a file, image, or link node** to open the reader. It docks on the left. **Double-click the right edge** to widen the reader to fit the content. Double-click again to restore the previous width, or drag the edge to adjust it. Use the title menu or select another material on the canvas to switch sources. Selecting a question with a page number scrolls to that page.
+
+When reading a DOCX, XLSX, PPTX or PDF, hover over the filename for the full name and size. Open **… (More document actions)** for the overview ruler, reading history, freeze or unfreeze, and downloads. Office settings and Close file are also in this menu. The number beside the conversation icon shows how many questions relate to this file. Use the location button to find the source node on the canvas. The × button closes only the reader.
+
+When editing a DOCX file, double-clicking the right edge fits the current page at its existing zoom level. The reader leaves room for the canvas and any open details panel.
+
+When an XLSX workbook has several visible sheets, select a tab at the bottom of the node or the reader. Both views show the same sheet. Use the wheel or the arrows at either end to scroll through the tabs. With a tab focused, use the left and right arrow keys to switch sheets or Home and End to reach the first and last sheets. The page counter covers just the current sheet. Switching sheets leaves the workbook unchanged.
+
+While editing a spreadsheet or presentation, choose **Go to worksheet** or **Go to slide** from **More document actions** and select a destination. Save any changes first.
 
 Only images (including screenshots), XLSX spreadsheets and PPTX slides have an **Expand to full screen** button in the top right. Use the dock button to return to the canvas. Other materials open beside the canvas and preserve your full-screen preference. On narrow windows the reader automatically covers the canvas.
 
@@ -31,7 +54,11 @@ Only images (including screenshots), XLSX spreadsheets and PPTX slides have an *
 | Thread band | Show the question chain grown from the source, continue it, and jump to its canvas node; under the text when docked, beside it in full screen |
 | Related questions | Open the question count in the header to revisit existing discussions and follow up. |
 
-In the original PDF, DOCX, XLSX, or PPTX preview, a floating toolbar at the bottom shows the current page and page count. Use the arrows to turn pages, or type a page number and press Enter to jump. Use − and + to zoom the document and click the percentage to return to 100%. Canvas zoom stays unchanged.
+In the original PDF, DOCX, XLSX, or PPTX preview, a compact toolbar in the upper left of the document shows the current page and page count. Use the arrows to turn pages, or type a page number and press Enter to jump. Use − and + to zoom the document and click the percentage to return to 100%. Canvas zoom stays unchanged.
+
+In a DOCX, XLSX or PPTX preview, choose **Highlighter** beside the page controls and select text. Click the swatch next to the pen to choose a color for your next mark. On pages with no selectable text, drag a rectangle. Choose **Eraser** and click a mark on the page, or click the eraser beside its entry in the list. Click the active tool again or press Esc to exit. Marks stay on the canvas and appear only on the matching file version or draft. The original file and its text formatting stay unchanged.
+
+The **Highlights** button at the upper left always shows the count. You can open the list even at zero. Click an excerpt or page number to jump to the passage in the current node or reader. The canvas eraser leaves DOCX highlights labeled **In file** intact. Click one to locate it, then open the editor to change its formatting. While editing, choose **… → Back to reading and highlights** to keep your draft and open the list.
 
 PDF and image views also expose relevant zoom, region-clipping, and recognition controls. When a scanned PDF has no selectable text, switch to extracted text or use recognition; recognition and image understanding that call a model use your [model configuration](/guides/models-tools#connect-and-select-a-model).
 
@@ -77,6 +104,12 @@ The chapter tree on the left connects to passages on the right with colored band
 
 Under **Ruler display**, changes to the visible heading levels and highlights take effect immediately. Hiding a mark folds branches reachable only through that mark. Show it again to restore them. Click a mark to jump to the source.
 
+Nearby headings and highlights share a ruler mark with up to five strokes. Hover to see the count. Click the mark to see the passages in document order. Click a row to jump to it, drag a row to reference it, or check several rows and drag them together.
+
+You can also drag the mark first and choose passages from the same list when you release it. On empty canvas, create a node with an unsent question. On an existing node, add more references. Passages already linked to the node are marked and cannot be added twice. Press Esc to cancel.
+
+Each mark has one line and one arrow per destination. Click a yellow reference in the destination node to edit its prompt independently. Deleting the line removes all references on that line together. You can undo the deletion.
+
 ## Read HTML with figures and formulas
 
 Keep the HTML file and its figures together in the local canvas folder. If `answer.html` references `figures/a.png`, put the `figures` folder next to `answer.html`. Dragging in the HTML file alone does not copy neighboring files.
@@ -89,9 +122,9 @@ Some single-file prototypes rely on embedded scripts to draw the entire page. If
 
 ## Highlight and clip PDF passages
 
-Select text on a PDF page in the canvas or reader, then click **Highlighter**. You can keep marking passages or undo a multi-page highlight in one step. Press Esc to dismiss the selection. Choose **Save** on the file to write annotations to the node's PDF.
+In the canvas or reader, click the color dot beside **Highlighter** at the upper left of the PDF to choose a color for new marks. Select text on a PDF page, then click **Highlighter**. You can keep marking passages or undo a multi-page highlight in one step. Press Esc to dismiss the selection. Choose **Save** on the file to write annotations to the node's PDF.
 
-Open **Highlights** on the PDF toolbar to see excerpts in page order. Select an excerpt or its page number to jump to the source. When the same PDF is open in the reader, the card’s list navigates the reader. Choose **Branch** to see linked questions. Page margins and connected ruler ticks use the same numbers as the list where space permits.
+Open **Highlights** on the PDF toolbar to see excerpts in page order. The list opens even when the count is zero. Select an excerpt or its page number to jump to the source. When the same PDF is open in the reader, the card’s list navigates the reader. Choose **Branch** to see linked questions. Page margins and connected ruler ticks use the same numbers as the list where space permits.
 
 1. **Double-click the PDF node** to open the reader.
 2. Select text and choose **Clip to canvas**. For an image, choose **Clip area**, draw and adjust a rectangle, then click **Extract**.

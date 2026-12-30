@@ -7,9 +7,9 @@ import { recordedNodeWidth } from './node-content-height';
 import { carriesContext, directedContextEdges, edgeRelation, isChapterRulerHandle, isFullContextEdge, referenceRangeHandle } from './graph';
 
 /** Find room for another file without moving any existing canvas object. */
-export function adjacentFilePosition(nodes: ThoughtNode[], anchor: ThoughtNode, width: number): { x: number; y: number } {
+export function adjacentFilePosition(nodes: ThoughtNode[], anchor: ThoughtNode, width: number, fileHeight = 0): { x: number; y: number } {
   const anchorWidth = recordedNodeWidth(anchor) ?? 400;
-  const height = Math.max(anchor.height ?? anchor.measured?.height ?? 0, 620);
+  const height = Math.max(anchor.height ?? anchor.measured?.height ?? 0, fileHeight, 620);
   const gap = 60;
   const occupied = nodes.filter(node => node.data.stepKind !== 'frame').map(node => ({
     x: node.position.x, y: node.position.y,

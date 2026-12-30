@@ -1,5 +1,6 @@
 import { appSettings } from './disk-storage';
 import { loadPanelWidth } from './constants';
+import { READER_DEFAULT_WIDTH } from './reader-dock';
 import { isViewerMode } from './viewer-mode';
 import { inVisualFrame } from './visual-frame';
 import { create } from 'zustand';
@@ -536,7 +537,7 @@ export const useUiStore = browserRenderStore(create<UiState>((set, get) => ({
     // An explicitly addressed node-body mark must not inherit a previous file selection.
     readerAttachmentId: id && !jump?.conversationTurn ? (jump?.attachmentId ?? (jump?.rulerMark ? '' : id === state.readerNodeId ? state.readerAttachmentId : null)) : null })),
   readerMode: appSettings.getItem('thoughtdag.readerMode') === 'full' ? 'full' : 'dock',
-  readerWidth: (() => { const raw = appSettings.getItem('thoughtdag.readerWidth'); const n = raw ? parseInt(raw, 10) : NaN; return Number.isFinite(n) ? n : 560; })(),
+  readerWidth: (() => { const raw = appSettings.getItem('thoughtdag.readerWidth'); const n = raw ? parseInt(raw, 10) : NaN; return Number.isFinite(n) ? n : READER_DEFAULT_WIDTH; })(),
   setReaderMode: (mode) => { appSettings.setItem('thoughtdag.readerMode', mode); set({ readerMode: mode }); },
   setReaderWidth: (w) => set({ readerWidth: w }),
   drafts: {},

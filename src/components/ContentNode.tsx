@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useReactFlow, type NodeProps } from '@xyflow/react';
 import { useBatchedNodeInternals } from '../lib/use-batched-node-internals';
-import { BookOpen, ChevronDown, ChevronRight, ExternalLink, FileMinus, FolderOpen, Loader2, PanelRightOpen, RefreshCw, Trash2 } from 'lucide-react';
+import { BookOpenText, ChevronDown, ChevronRight, ExternalLink, FileMinus, FolderOpen, Loader2, PanelLeftOpen, RefreshCw, Trash2 } from 'lucide-react';
 import { creationIcons, nodeKindIcons } from '../lib/content-icons';
 import type { Attachment, ThoughtNode as ThoughtNodeType } from '../types';
 import { useStore } from '../store';
@@ -33,7 +33,8 @@ import { isRulesNode } from '../lib/agents/canvas-rule-source';
 import { HtmlMaterialView } from './HtmlMaterialView';
 import DocumentFreezeButton from './DocumentFreezeButton';
 import { StructureEntry } from './StructureEntry';
-import { ReadingEntry } from './ReadingTools';
+import { ReadingEntry, ReadingPopover } from './ReadingTools';
+import { canTrackReading, readingSource } from '../lib/reading/sources';
 import { VideoPreview } from './VideoMaterial';
 import { videoType } from '../lib/video';
 import { useReadingGestures, useNativeReading } from '../lib/reading/use-reading';
@@ -133,6 +134,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   const { width: customWidth, height: configuredHeight } = useNodeShellSize(id);
   const nodeRef = useRef<HTMLDivElement>(null);
   const documentMenuButton = useRef<HTMLButtonElement>(null);
+  const [readingHistoryOpen, setReadingHistoryOpen] = useState(false);
   const [editing, setEditing] = useState(!isViewerMode && kind === 'markdown' && !data.question);
   const markdownDraft = useMarkdownDraft(id, data.question);
   const hasMarkdownChanges = markdownDraft.value !== data.question;
@@ -326,12 +328,13 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
     data-document-open={kind === 'file' && attachments[0] && isEditableDocument(attachments[0]) ? attachments[0].id : undefined}
     className={isViewerMode ? 'text-ink-faint hover:text-accent rounded-control w-6 h-6 flex items-center justify-center transition-colors' : undefined}
   >
-    <BookOpen size={isViewerMode ? 13 : 17} strokeWidth={1.75} aria-hidden />{!isViewerMode && t('reader.open')}
+    <PanelLeftOpen size={isViewerMode ? 13 : 16} strokeWidth={1.75} aria-hidden />{!isViewerMode && t('reader.open')}
   </button>;
   const sideChat = !isViewerMode && !data.archived;
   const reading = sideChat && !agentRules && singleDocument?.type === 'application/pdf' && !singleDocument.documentFrozen;
+  const documentReader = !isViewerMode && (singleNativeDocument || singleDocument?.type === 'application/pdf');
   const deleteNode = () => void confirmNodeDeletion({ nodeIds: [id] });
-  const nodeTools = (fileActions?: ReactNode) => <>
+  const nodeTools = (fileActions?: ReactNode, navigation?: ReactNode) => <>
     {isViewerMode && onlyFile && !hasNativeOfficeSource(onlyFile) && <DocumentOriginalButton attachment={onlyFile} compact />}
     {isViewerMode && !singleFile && readerButton}
     {kind === 'link' && data.linkUrl && (
@@ -347,21 +350,26 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       </a>
     )}
     {singleFile && clipSourceButton}
-    {reading && canRead && <button type="button" data-pdf-reader-open data-export-omit="edit" onClick={openReader}
+    {documentReader && canRead && <button type="button" data-document-reader-open data-pdf-reader-open={reading || undefined} data-export-omit="edit" onClick={openReader}
       aria-label={t('reader.open')} data-tooltip={t('reader.openHint')} className="text-control text-ink-muted hover:bg-wash rounded-control">
-      <PanelRightOpen size={16} aria-hidden /><span>{t('reader.pdfDetails')}</span>
+      <PanelLeftOpen size={16} strokeWidth={1.75} aria-hidden /><span>{t('reader.pdfDetails')}</span>
     </button>}
-    {!reading && !agentRules && !isViewerMode && (singleFile || kind === 'markdown') && <ReadingEntry nodeId={id} data={data} compact />}
+    {!documentReader && !agentRules && !isViewerMode && (singleFile || kind === 'markdown') && <ReadingEntry nodeId={id} data={data} compact />}
     {sideChat && <SideChatActions id={id} reading={reading} />}
-    {!isViewerMode && canRead && <DocumentActionsMenu compact key={onlyFile?.id} nodeReader={id} triggerRef={documentMenuButton}
+    {!isViewerMode && canRead && <DocumentActionsMenu compact documentMenu={documentReader} key={onlyFile?.id} nodeReader={id} triggerRef={documentMenuButton}
       overflowDelete={singleFile && <button type="button" role="menuitem" data-document-delete-node data-divider
         className="object-action-danger" onClick={deleteNode}>
         <Trash2 size={15} strokeWidth={1.75} />{t('actions.deleteNode')}
       </button>}>
       {readerButton}
-      {reading && <Suspense fallback={null}><PdfHistoryEntry nodeId={id} file={singleDocument.id} /></Suspense>}
       {(singleFile || kind !== 'file') && <StructureEntry nodeId={id} file={singleFile} data={data} label
         role="menuitem" restoreFocusRef={documentMenuButton} />}
+      {navigation}
+      {reading && <Suspense fallback={null}><PdfHistoryEntry nodeId={id} file={singleDocument.id} /></Suspense>}
+      {documentReader && !reading && canTrackReading(data) && <button type="button" role="menuitem" data-reading-entry={id}
+        aria-haspopup="dialog" onClick={() => setReadingHistoryOpen(true)}>
+        <BookOpenText size={15} strokeWidth={1.75} />{t('reading.entry')}
+      </button>}
       {sideChat && <SideChatMenu id={id} canCreate={!data.isLoading} />}
       {singleDocument && <DocumentFreezeButton nodeId={id} attachment={singleDocument} inMenu />}
       {fileActions}
@@ -381,6 +389,8 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
         </button>}
       </>}
     </DocumentActionsMenu>}
+    {documentReader && readingHistoryOpen && <ReadingPopover anchor={documentMenuButton}
+      source={readingSource(id, data, singleDocument)} close={() => setReadingHistoryOpen(false)} />}
     {!isViewerMode && <button type="button" data-node-header-delete
       onClick={(e) => { e.stopPropagation(); deleteNode(); }}
       aria-label={t('actions.deleteNode')}

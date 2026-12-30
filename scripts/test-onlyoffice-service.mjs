@@ -196,8 +196,9 @@ try {
   assert.deepEqual(claims.editorConfig, session.config.editorConfig);
   assert.equal(session.config.document.permissions.edit, true);
   assert.equal(session.config.editorConfig.customization.forcesave, true);
+  assert.equal(session.config.editorConfig.customization.uiTheme, 'theme-system');
   assert.equal(session.config.editorConfig.customization.compactHeader, true);
-  assert.equal(session.config.editorConfig.customization.compactToolbar, true);
+  assert.equal(session.config.editorConfig.customization.compactToolbar, false);
   assert.equal(session.config.editorConfig.customization.toolbarHideFileName, true);
   assert.deepEqual(session.config.editorConfig.customization.layout, { leftMenu: { mode: false }, rightMenu: { mode: false } });
   assert.equal(session.config.editorConfig.lang, 'zh-CN');
@@ -226,6 +227,8 @@ try {
   assert.notEqual(view.id, session.id);
   assert.notEqual(view.config.document.key, session.config.document.key);
   assert.equal(view.config.document.permissions.edit, false);
+  assert.equal(view.config.editorConfig.customization.compactToolbar, true);
+  assert.equal(view.config.editorConfig.customization.uiTheme, 'theme-system');
   assert.equal((await example.route(view, 'save', { method: 'POST', data: {} })).status, 403);
   assert.equal((await example.callback(view, { key: view.config.document.key, status: 6, url: example.engineUrl + '/files/current.docx' })).status, 403);
   pass('read-only session has a distinct document key and cannot save or accept editable callbacks');

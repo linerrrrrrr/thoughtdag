@@ -231,9 +231,9 @@ try {
       if (width === 180) {
         const header = node().locator('.material-header');
         assert.ok(await header.evaluate(el => {
-          const [identity, actions] = el.children;
+          const [identity, actions] = (el.querySelector(':scope > .node-header-main') ?? el).children;
           const title = identity.getBoundingClientRect(), tools = actions.getBoundingClientRect();
-          // Narrow single-file cards place the actions on a second line.
+          // Single-file cards can also place the actions below the filename.
           const separate = title.right <= tools.left || (el.hasAttribute('data-file-header') && title.bottom <= tools.top);
           return separate && actions.scrollWidth <= actions.clientWidth && tools.bottom <= el.getBoundingClientRect().bottom;
         }), kind + ' header leaves room for its actions');

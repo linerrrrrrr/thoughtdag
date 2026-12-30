@@ -8,6 +8,7 @@ import { contentHeightKey, conversationMinHeight, getNodeContentHeightLimit, int
 import { resizeEdgeAxes, type ResizeEdge } from './resize-controls';
 import { topicHeight, topicInsets, topicMinWidth, topicPadding } from './mind-map-geometry';
 import { useTopicBodyEdit } from './mind-map-editing';
+import { attachmentOfficeFormat, type OfficeFile } from './office-formats';
 
 interface GeometryFields {
   width?: number;
@@ -67,6 +68,14 @@ export function restoreResizeGeometry(live: ThoughtNode, original: ThoughtNode):
 }
 
 const conversationMinWidth = 360;
+const materialMinHeight = 120;
+
+/** Presentations start square and spreadsheets use the landscape preset. */
+export function initialFileHeight(file: OfficeFile, width = DEFAULT_NODE_WIDTH): number | undefined {
+  const format = attachmentOfficeFormat(file);
+  if (format === 'pptx') return Math.max(materialMinHeight, width);
+  if (format === 'xlsx') return Math.max(materialMinHeight, width / nodeAspectRatios.pairedGoldenRatio);
+}
 
 export function workingCardWidth(node: ThoughtNode): number {
   return recordedNodeWidth(node) ?? (isFrameNode(node) ? 640 : NODE_CSS_WIDTH);
@@ -101,7 +110,7 @@ export function nodeGeometryMinimum(node: ThoughtNode): { width: number; height:
   if (node.data.mindMap) return { width: topicMinWidth,
     height: topicHeight(node) + 2 * (topicInsets.minY - (node.data.mindMap.paddingY ?? topicInsets.y)) };
   if (isFrameNode(node)) return { width: FRAME_MIN_WIDTH, height: FRAME_MIN_HEIGHT };
-  if (isMaterial(node.data.stepKind)) return { width: 0, height: 120 };
+  if (isMaterial(node.data.stepKind)) return { width: 0, height: materialMinHeight };
   return { width: conversationMinWidth, height: conversationMinHeight };
 }
 

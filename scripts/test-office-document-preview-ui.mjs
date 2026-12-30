@@ -1,10 +1,12 @@
 // A real PDF.js render with a controlled conversion response. This verifies
-// visible-page painting and navigation, not the external engine's DOCX layout.
+// visible-page painting and navigation independently of native Office layout.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { DOMParser } from '@xmldom/xmldom';
+import JSZip from 'jszip';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { chromium } from 'playwright-core';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
@@ -41,6 +43,54 @@ async function pdfFixture(label, destination = 17) {
   return Buffer.from(await pdf.save());
 }
 const firstPdf = await pdfFixture('ORIGINAL'), nextPdf = await pdfFixture('UPDATED', 5), canonicalPdf = await pdfFixture('CANONICAL', 21);
+const workbookPdfs = new Map();
+const packageRevision = content => createHash('sha256').update(Buffer.from(content, 'base64')).digest('hex');
+// Use the application's real package, with a hidden sheet between visible
+// tabs. The sheet ID, visible position and workbook index must not coincide.
+async function workbookFixture(page) {
+  const blank = await page.evaluate(async () => {
+    const { blankOfficeBlob } = await import('/src/lib/office-formats.ts');
+    const { encodeBytes } = await import('/src/lib/attachment-vault.ts');
+    return encodeBytes(new Uint8Array(await (await blankOfficeBlob('xlsx')).arrayBuffer()));
+  });
+  const zip = await JSZip.loadAsync(blank, { base64: true });
+  const xml = part => zip.file(part).async('string');
+  const book = (await xml('xl/workbook.xml')).replace('</sheets>',
+    '<sheet name="Hidden" sheetId="5" r:id="rId2" state="hidden"/><sheet name="明细" sheetId="9" r:id="rId3"/></sheets>');
+  zip.file('xl/workbook.xml', book);
+  const rels = 'xl/_rels/workbook.xml.rels';
+  const extra = [2, 3];
+  zip.file(rels, (await xml(rels)).replace('</Relationships>', extra.map(n =>
+    `<Relationship Id="rId${n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${n}.xml"/>`
+  ).join('') + '</Relationships>'));
+  zip.file('[Content_Types].xml', (await xml('[Content_Types].xml')).replace('</Types>', extra.map(n =>
+    `<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
+  ).join('') + '</Types>'));
+  const empty = await xml('xl/worksheets/sheet1.xml');
+  const save = async values => {
+    values.forEach((value, i) => zip.file(`xl/worksheets/sheet${i + 1}.xml`, empty.replace('<sheetData/>',
+      `<sheetData><row r="1"><c r="A1"><v>${value}</v></c></row></sheetData>`)));
+    return zip.generateAsync({ type: 'base64', compression: 'DEFLATE' });
+  };
+  const content = await save([101, 202, 303]);
+  zip.file('xl/workbook.xml', book.replace('明细', '草稿明细'));
+  return { content, draft: await save([401, 502, 603]) };
+}
+
+// The controlled converter reads the submitted package, never the clicked tab.
+async function convertWorkbook(content) {
+  const zip = await JSZip.loadAsync(content, { base64: true, checkCRC32: true });
+  const xml = async part => new DOMParser().parseFromString(await zip.file(part).async('string'), 'application/xml');
+  const book = await xml('xl/workbook.xml');
+  const index = Number(book.getElementsByTagName('workbookView')[0]?.getAttribute('activeTab') || 0);
+  const sheet = book.getElementsByTagName('sheet')[index];
+  assert.ok(sheet && (!sheet.getAttribute('state') || sheet.getAttribute('state') === 'visible'));
+  const data = await xml(`xl/worksheets/sheet${index + 1}.xml`);
+  const pdf = await PDFDocument.create();
+  pdf.addPage([520, 360]).drawText('A1 = ' + data.getElementsByTagName('v')[0].textContent, { x: 60, y: 250 });
+  workbookPdfs.set(packageRevision(content), Buffer.from(await pdf.save()));
+}
+
 const fixture = { id: 'preview-file', name: 'Styled.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   content: docx.toString('base64'), size: docx.length,
   documentHighlights: [{ id: 'target-mark', text: 'Highlighted paragraph on page 17.', fraction: 16.5 / 24, color: '#ffff00' },
@@ -79,6 +129,41 @@ function draw() {
 }
 const destination = () => ({id:'ruler/mark/preview-file/revision-mark',attachmentId:attachment.id,documentMarkId:'revision-mark',text:'Revision destination passage.',fraction:.5,color:'#ffff00'});
 window.previewFixture = {opened:0,commits:[],handled:[],render(next){if(next)revision=next;draw();},
+  async slides(){
+    const {SlidePosition}=await import('/src/lib/office-slides.ts');
+    const {officeMime}=await import('/src/lib/office-formats.ts');
+    const slides=new SlidePosition();
+    const file={id:'deck',name:'Slides.pptx',type:officeMime('pptx'),content:'',size:0};
+    const source={access:{id:'preview-session',clientToken:'preview-secret'},revision:'${revision}'};
+    root.render(['card','reader'].map(host=>React.createElement('section',{
+      key:host,id:'slides-'+host,style:{width:'50%'}},
+      React.createElement(OfficeDocumentPreview,{projectId:'preview-project',nodeId:'slides',attachment:file,
+        slides,source,reading:host==='reader'?reading:undefined,onOpen(){window.previewFixture.opened++;}}))));
+  },
+  async workbook(content,baseRevision){
+    const {default:OfficeDocumentEditor}=await import('/src/components/OfficeDocumentEditor.tsx');
+    const {getOfficeSession}=await import('/src/lib/office-document-session.ts');
+    const {officeReadingMetadata}=await import('/src/lib/office-index.ts');
+    const {officeMime}=await import('/src/lib/office-formats.ts');
+    const {officeIndex}=await officeReadingMetadata('xlsx',content);
+    const book={id:'workbook',name:'Book.xlsx',type:officeMime('xlsx'),content,size:atob(content).length,officeIndex,
+      officeReadingMarks:{[baseRevision]:[{id:'first-cell',kind:'highlight',page:1,rects:[[.1,.25,.18,.07]],color:'#ffff00',createdAt:new Date().toISOString()}]}};
+    const session=getOfficeSession('preview-project','sheet-node',book);
+    const show=()=>root.render([true,false].map(compact=>React.createElement('section',{
+      key:String(compact),id:compact?'sheet-card':'sheet-reader',style:{width:'50%'}},
+      React.createElement(OfficeDocumentEditor,{nodeId:'sheet-node',attachment:book,compact,
+        reading:compact?undefined:{anchorsByPage:new Map(),activeThreadId:null,onAnchorClick(){}}}))));
+    this.workbookState=()=>({original:session.attachment.content===content,dirty:session.dirty,editing:!!session.owner,
+      status:session.status,draft:session.readingSnapshot?.content ?? null});
+    this.retainDraft=(content,draftRevision)=>{
+      session.dirty=true;
+      session.readingEpoch=session.epoch;
+      session.readingSnapshot={content,baseRevision,draftRevision};
+      session.remote={id:'preview-session',clientToken:'preview-secret',baseRevision,draftRevision};
+      show();
+    };
+    show();
+  },
   showCard(){reading=undefined;draw();},
   replaceAndJump(next){revision=next;external=true;attachment={...attachment,documentHighlights:[...attachment.documentHighlights]};landing=destination();draw();},
   canonical(content,next,jump=false){revision=next;external=false;attachment={...attachment,editedDocxContent:content,documentHighlights:[...attachment.documentHighlights]};landing=jump?destination():undefined;draw();},
@@ -127,10 +212,12 @@ try {
       const body = request.postDataJSON();
       assert.equal(body.mode, 'view');
       assert.equal(body.previewOnly, true);
-      const revision = createHash('sha256').update(Buffer.from(body.content, 'base64')).digest('hex');
+      const revision = packageRevision(body.content);
+      const workbook = body.name.endsWith('.xlsx');
+      if (workbook) await convertWorkbook(body.content);
       return route.fulfill({ headers, json: { id: 'preview-session', clientToken: 'preview-secret', baseRevision: revision, draftRevision: revision,
-        recoveredDraft: false, apiUrl: 'https://unused.test/web-apps/apps/api/documents/api.js', config: { token: 'unused-view-token', documentType: 'word',
-          document: { key: revision, fileType: 'docx', title: body.name, url: 'https://unused.test/source.docx' }, editorConfig: { mode: 'view' } } } });
+        recoveredDraft: false, apiUrl: 'https://unused.test/web-apps/apps/api/documents/api.js', config: { token: 'unused-view-token', documentType: workbook ? 'cell' : 'word',
+          document: { key: revision, fileType: workbook ? 'xlsx' : 'docx', title: body.name, url: 'https://unused.test/' + body.name }, editorConfig: { mode: 'view' } } } });
     }
     assert.equal(request.method(), 'GET');
     assert.equal(url.pathname, '/api/office/sessions/preview-session/preview');
@@ -139,7 +226,7 @@ try {
     const gate = gates.get(expected);
     if (gate) { gate.arrived(); await gate.blocked; }
     return route.fulfill({ contentType: 'application/pdf', headers: { ...headers, 'x-document-revision': expected },
-      body: expected === canonicalRevision ? canonicalPdf : expected === nextRevision ? nextPdf : firstPdf });
+      body: workbookPdfs.get(expected) ?? (expected === canonicalRevision ? canonicalPdf : expected === nextRevision ? nextPdf : firstPdf) });
   });
   await page.goto(origin + '/office-preview-fixture.html');
   const preview = page.locator('[data-office-preview="preview-file"]');
@@ -233,9 +320,80 @@ try {
   await preview.locator('[data-page="21"] .tdag-textlayer span').filter({ hasText: 'Revision destination passage.' }).dblclick();
   assert.equal(await page.evaluate(() => window.previewFixture.opened), 1);
   check('Double-click keeps the document editing entry available above the read-only PDF child');
-  assert.deepEqual(report.errors, []);
+  assert.equal(await preview.locator('[data-office-sheet-tabs]').count(), 0);
   await mkdir(output, { recursive: true });
   await page.screenshot({ path: path.join(output, 'preview.png') });
+
+  // Reuse the 24-page projection to exercise the shared reader and card controls.
+  await page.evaluate(() => window.previewFixture.slides());
+  const slideCard = page.locator('#slides-card'), slideReader = page.locator('#slides-reader');
+  const slide = (host, n) => host.locator(`[data-office-slide="${n}"]`);
+  const checkSlide = async n => {
+    for (const host of [slideCard, slideReader]) {
+      await host.locator(`[data-office-slide="${n}"][aria-selected="true"] [data-painted]`).waitFor();
+      assert.equal(await host.locator('[data-page-jump]').inputValue(), String(n));
+      const visible = await host.locator('[data-slide-thumbnail][data-painted]').count();
+      assert.ok(visible > 0 && visible < 24, 'Render only the visible thumbnails');
+    }
+  };
+  await checkSlide(1);
+  await slide(slideCard, 3).click();
+  await checkSlide(3);
+  await slide(slideReader, 3).press('End');
+  await checkSlide(24);
+  await slide(slideReader, 24).press('Home');
+  await checkSlide(1);
+  await slideCard.locator('[data-page-next]').click();
+  await checkSlide(2);
+  await slideReader.locator('.pdf-page-viewport').evaluate(view => { view.scrollTop = view.scrollHeight; });
+  await checkSlide(24);
+  await slide(slideCard, 24).dblclick();
+  assert.equal(await page.evaluate(() => window.previewFixture.opened), 1, 'Slide tabs do not enter editing');
+  check('Slide thumbnails, scrolling and the pager share one position across the card and reader');
+
+  const { content, draft } = await workbookFixture(page);
+  await page.evaluate(args => window.previewFixture.workbook(...args), [content, packageRevision(content)]);
+  const card = page.locator('#sheet-card'), reader = page.locator('#sheet-reader');
+  const tabs = '[data-office-sheet-tabs] [role="tab"]';
+  const tab = (host, id) => host.locator(tabs + `[data-office-sheet="${id}"]`);
+  async function checkSheet(id, value, marked) {
+    const revisions = new Set();
+    for (const host of [card, reader]) {
+      await host.locator(tabs + `[data-office-sheet="${id}"][aria-selected="true"]`).waitFor();
+      await host.locator('.tdag-textlayer').filter({ hasText: 'A1 = ' + value }).waitFor();
+      assert.equal(await host.locator(tabs + '[aria-selected="true"]').count(), 1);
+      assert.equal(await host.locator('[data-pdf-annotation="first-cell"]').count(), marked ? 1 : 0);
+      assert.equal(await host.locator('[data-office-open]').isVisible(), true);
+      revisions.add(await host.locator('[data-office-preview]').getAttribute('data-office-preview-revision'));
+    }
+    assert.equal(revisions.size, 1);
+    return [...revisions][0];
+  }
+  assert.equal(await checkSheet(1, 101, true), packageRevision(content));
+  assert.equal(await page.locator('[data-office-slide-tabs]').count(), 0);
+  for (const host of [card, reader]) {
+    assert.deepEqual(await host.locator(tabs).allTextContents(), ['Sheet1', '明细']);
+  }
+  await tab(card, 9).click();
+  const details = await checkSheet(9, 303, false);
+  assert.ok(details && details !== packageRevision(content));
+  await page.screenshot({ path: path.join(output, 'workbook.png') });
+  await tab(reader, 9).press('ArrowLeft');
+  assert.equal(await checkSheet(1, 101, true), packageRevision(content));
+  assert.deepEqual(await page.evaluate(() => window.previewFixture.workbookState()),
+    { original: true, dirty: false, editing: false, status: 'idle', draft: null });
+  check('Workbook tabs skip hidden sheets, synchronize card and reader, and isolate highlights without opening an editor');
+
+  await convertWorkbook(draft);
+  await page.evaluate(args => window.previewFixture.retainDraft(...args), [draft, packageRevision(draft)]);
+  await checkSheet(1, 401, false);
+  await tab(reader, 9).filter({ hasText: '草稿明细' }).waitFor();
+  await tab(reader, 9).click();
+  assert.notEqual(await checkSheet(9, 603, false), details);
+  assert.deepEqual(await page.evaluate(() => window.previewFixture.workbookState()),
+    { original: true, dirty: true, editing: false, status: 'idle', draft });
+  check('Switching sheets reads the retained draft names and cells while keeping both the draft and original workbook intact');
+  assert.deepEqual(report.errors, []);
 } catch (error) {
   report.failure = error instanceof Error ? error.stack : String(error);
   await mkdir(output, { recursive: true });

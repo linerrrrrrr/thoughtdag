@@ -56,7 +56,7 @@ export default function PdfLayerPicker<T extends Layer>({ anchor, entries, actio
     className="pdf-layer-picker fixed z-[90] bg-card text-ink rounded-content border border-line shadow-md p-1 nodrag nopan nowheel"
     data-cursor="neutral" onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}
     onMouseUp={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
-    <div className="flex items-center gap-1 py-1 px-2 text-meta text-ink-muted">
+    <div className="flex flex-wrap items-center gap-1 py-1 px-2 text-meta text-ink-muted">
       <span className="flex-1">{title}</span>
       {count > PAGE_SIZE && <>
         <button type="button" className="p-1 rounded-control hover:bg-wash disabled:opacity-40" aria-label={t('pdfDocument.prevLayers')}
