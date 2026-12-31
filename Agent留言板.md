@@ -2,7 +2,30 @@
 
 本页保留两项任务交接时的记录。两项源码均已纳入本次 `main` 更新，后续从当前版本接手。下文的未提交状态、旧基线和补丁说明仅供追溯。整合进度见[项目留言板](docs/.agents/board.md)，本机资料链接只在原机可用。
 
-## 2026-12-31　ThoughtDAG 的 DOCX 侧聊精简读取　待接手验收
+## 2026-12-31　ThoughtDAG 的 DOCX 侧聊精简读取　专项与 45 项选测通过
+
+**18:59（北京时间）续验完成**　从 `main` 的 `67070c24` 接手。本项只修改了 [DOCX 定位](src/lib/agents/office-reading-query.ts)和[专项测试](scripts/test-office-reading.mjs)。更新同色高亮的可靠位置后，移除高亮仍能读到改写和续写后的完整文字。整段选区只在定位时将 CRLF 对齐到正文的 LF，原文和分页偏移保持不变。工具、界面、历史和修改审核流程不变。未提交、推送、发布或切换版本。
+
+**七轮对照**　134 段合成 DOCX，插段后 135 段，七轮共取 2 次草稿快照。首次返回 3 处黄色候选，选定后跳过青色，插段并改写 121 字，查前文再看下一处。固定调用参数和模拟回复，前轮工具返回逐一回放，普通阅读未取选区。[同版本对照数据](local-tests/docx-reading-01a2cb93/metrics.json)按 UTF-16 码元计，不含模型账单、工具注册和运行时额外指令。
+
+| 七轮合计 | 仅传编号检查字段 | 精简读取 |
+| --- | ---: | ---: |
+| 工具返回 | 93,857 | 1,020 |
+| 历史中的工具返回 | 280,533 | 3,161 |
+| 请求（已含历史）加本轮返回 | 377,951 | 8,157 |
+
+**真实编辑器**　[Edge](local-tests/docx-reading-01a2cb93/live-draft.log) 和 [Chromium](local-tests/docx-reading-01a2cb93/live-draft-chromium.log) 均用隔离的本地 ONLYOFFICE、键盘选区和原生高亮命令验证了[未保存草稿](local-tests/docx-reading-01a2cb93/draft-fixture.png)。插段、原处改写与续写、移除高亮、前后跳转、整段选区后查前文均通过。模拟导出失败时拒绝旧稿，恢复后读到最新输入，独立改动磁盘文件后拒绝短读。画布及原件未被自动提交。原生审核首次在确认后立即回读时触发版本保护，原样重跑和修正后复验均通过，含取消、确认、撤销及退出保护。
+
+**综合验收**　下列 12 个路径在隔离副本运行 `npm run check:plan -- <路径列表>` 和 `npm run check:changed -- <路径列表>`。[四轮记录](local-tests/docx-reading-01a2cb93/acceptance.json)依次通过 41、44、44、45 项，最后一次 Edge 159 整轮退出码为 0，12 个文件与主目录一致。磁盘并发单跑连续 3 次通过，Office 和 PDF 选中线在并行修正后通过。Chromium 149 的文件链接测试曾在第 133 行丢失页面上下文，[单独复测通过](local-tests/docx-reading-01a2cb93/file-chromium-retry.log)。
+
+18:37 记录的[缩放时 0.5 px 回落](local-tests/docx-reading-01a2cb93/stream-scroll.json)曾使追加文字距末尾 40 px，聊天渲染会话已修正。最后一轮开始后该会话又调整了 `use-stream-follow.ts`，最新版本已单跑 `npm run test:answer-stream-ui`，在 [Edge](local-tests/docx-reading-01a2cb93/stream-last-edge.log) 和 [Chromium](local-tests/docx-reading-01a2cb93/stream-last-chromium.log) 均通过，类型和定向 lint 通过。
+
+**复验与限制**　在隔离副本设置临时 `THOUGHTDAG_HOME`、`THOUGHTDAG_DISK_STORAGE=0` 和 `CHROME_PATH`，执行 `node scripts/test-office-reading.mjs`、`npm run test:office-agent`。备好本地内核后追加 `npm run test:office-agent -- --native`。本机从仓库根目录运行 `node local-tests/docx-reading-01a2cb93/live-draft.mjs` 复验草稿，同目录 `full-fields.mjs` 可复算对照，`boundaries.mjs` 覆盖重复文字、分支、长选区与前文分页。未调用实机模型，参数自主选择及实际用量须另行授权。部署检查缺少 amd64 和 arm64 离线扩展包，脚本跳过这两项，备齐后可重跑 `npm run test:office-deployment`。
+
+<details>
+<summary>此前接手记录与旧清单，仅供追溯</summary>
+
+**18:09（北京时间）接手记录**　「DOCX 侧聊精简读取 · 续验与修正」会话已从 `main` 的 `67070c24` 接手。已核对读取实现与测试脚本，先用合成文档复验七轮读取，再在独立副本中跑相关验收。下文实测数据来自上一轮。
 
 用户要求控制范围，计算尽量在内部完成，交给 Agent 的内容要简洁、可读、可调用。**核心改动已实现，接下来只做验证和必要修正。** 不要照原方案继续加工具、界面、历史改写或第二套编辑器。
 
@@ -22,7 +45,9 @@
 
 专项已通过，包括改写和续写、分支隔离、拒绝越权、选择超时、长选区分页、磁盘变更拒绝覆盖、阅读不替换修改凭证、原审查取消和撤销。七轮脚本中的“执行”仅测读取，没有写入文档。
 
-### 本轮文件
+</details>
+
+### 选测文件（12 个）
 
 ```text
 runtime/agents/canvas-tools.cjs
@@ -39,7 +64,24 @@ scripts/rule-coverage.data.mjs
 scripts/acceptance-plan.mjs
 ```
 
-## 2026-12-31　统一所有聊天的图文渲染　待接手复核
+## 2026-12-31　统一所有聊天的图文渲染　功能复核通过，性能对照未定
+
+**19:16（北京时间）续验完成**　从 `main` 的 `67070c24` 接手。原机脚本不在本机，按实际源码和项目规则[重建 163 个路径](local-tests/chat-render-01a2cb93/scope-verified.json)，与本次 12 个直接改动文件的选测合并。178 项中 177 项通过，1 项性能对照仍不确定。结果按分批运行和最后相关复测汇总。见[逐项结果](local-tests/chat-render-01a2cb93/checks.tsv)和[本机验收记录](local-tests/chat-render-01a2cb93/验收记录.md)。下方旧清单及补丁仅供追溯。
+
+**两处修正**　[主节点](src/components/ui/AnswerProgress.tsx)同时显示工具记录和公开思考图时，原来的高度上限会截掉图的上半部。现在仅纯文字保留紧凑末段，图和 HTML 可以随对话滚动查看。[修复前](local-tests/chat-render-01a2cb93/shots/clipped-before.png)与[修复后](local-tests/chat-render-01a2cb93/long/canvas-fixed.png)。另修复了 [65% → 150% 缩放后追加段落停在末尾上方 40 像素](src/lib/use-stream-follow.ts)的问题。用视口上下沿和内容范围区分自动重排与向上阅读，保留滚轮、键盘和触摸暂停。Edge 159 与隔离 Chromium 149 共 300 次交替缩放，末尾偏差均在 ±0.5 本地像素内。
+
+**功能复测**　主节点、详情、阅读器、侧聊、[章节 AI 识别窄栏](local-tests/chat-render-01a2cb93/final/local-tests/chat-media/chapter-live.png)、待办、卡片、分支、执行记录、排队追问、保存恢复和画布流通过。验证了[收到正文后再开思考图](local-tests/chat-render-01a2cb93/surfaces/reasoning-and-reply.png)、同条消息的 [PNG、JPEG、GIF 和 WebP](local-tests/chat-render-01a2cb93/shots/formats.png) 缩略图与原图解码、Enter 或空格放大和 Esc 返回。两浏览器各通过 35 项 Office 宿主和 12 项预览检查，140% 画布缩放时实际点击后保持输入焦点，原断言未动。独立参考描边校验了选中线在两浏览器的栅格差异，粗线和遮挡仍会失败。焦点测试用模拟传输，另用本地真实 ONLYOFFICE 验证合成文档及卡片编辑、撤销、保存和重开。
+
+**入口和构建**　规则、类型、lint、构建、工作台 31 张关联组件卡以及[四入口明暗主题与 100% 和 21.5% 缩放](local-tests/chat-render-01a2cb93/entry-latest/parity.log)通过。主目录默认 `npm run desktop:prepare` 连续运行两次，第二次确认 [Desktop build already up to date](local-tests/chat-render-01a2cb93/logs/desktop-default2.log)。没有关闭用户应用、读取私人材料、调用付费模型、切换版本、提交、推送或发布。
+
+**性能**　[六个拖动场景](local-tests/chat-render-01a2cb93/motion/result.json)共 145 个绘制帧，四种缺绘负例都被拦截。普通画布以整合前 `083a7219` 对照现工作树，两组均为每版 21 轮。[首组](local-tests/chat-render-01a2cb93/current21.json)平移 P95 中位数 60.2 → 69.8 ms，恢复输入 282.5 → 327.6 ms，两项均不确定。[复测](local-tests/chat-render-01a2cb93/current21-repeat.json)平移 70.2 → 60.4 ms，通过。恢复输入 317.1 → 309.3 ms，差值区间 −57.7 至 35.5 ms，跨过 31.71 ms 容差。两组中位数变化方向相反，未稳定复现退化。对照涵盖整批主线变化，无法单独归因到聊天渲染。
+
+**复验和限制**　在独立副本设临时 `THOUGHTDAG_HOME`、`THOUGHTDAG_DISK_STORAGE=0` 和对应的 `CHROME_PATH`。依次跑 `node scripts/test-chat-media-ui.mjs`、`node scripts/test-canvas-chat-stream-ui.mjs`、`npm run test:answer-stream-ui`、`npm run test:answer-stream-ui -- --touch` 和 `npm run test:office-documents-ui`。性能复测按[普通画布基准](docs/reference/optimization-checks.md#普通画布基准)在低负载下顺序运行两版并保留新报告。Chromium 文件布局测试曾间歇丢失页面上下文，原样复测通过。无头浏览器跳过浏览器级缩放快捷键，Electron 菜单缩放和重置通过。缺少 amd64 和 arm64 离线扩展包，未验离线包、干净系统安装或发布。
+
+<details>
+<summary>此前接手记录与旧清单，仅供追溯</summary>
+
+**18:09（北京时间）接手记录**　「统一聊天图文渲染 · 续验与修正」会话已从 `main` 的 `67070c24` 接手。当前机器缺少原机的 `scope.json` 和 `resume.sh`，按文末换机步骤重建验收范围。该会话负责主工作区的跨入口复核和桌面构建。下文通过数来自上一轮。
 
 用户要下班，已要求本轮收尾并把余项交给下一位 agent。目标是让主聊天、详情、阅读器和所有侧聊共用底层渲染，覆盖 HTML、流式配图、公开思考摘要与查看图片。截图中的窄栏是「章节结构 → AI 识别」。
 
@@ -98,3 +140,5 @@ npm run desktop:prepare && npm run desktop:prepare
 ```
 
 若在另一台机器只有源码和本留言，先确认完整工作树，按当地路径设置临时 `THOUGHTDAG_HOME`、`THOUGHTDAG_DISK_STORAGE=0` 和 `CHROME_PATH`。从 `node scripts/test-chat-media-ui.mjs`、`npm run test:side-chat`、`npm run test:structure`、`npm run test:todo-ui`、`npm run test:side-cards`、`node scripts/test-canvas-chat-stream-ui.mjs` 入手，再按 `CONTRIBUTING_ZH.md` 运行 `npm run check:changed` 和跨入口验收。若本机资料缺失，不能只凭留言声称复核已过。
+
+</details>

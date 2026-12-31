@@ -49,7 +49,12 @@ try {
   await trigger.click();
   await sourceRow.waitFor();
   await panel.locator('[data-draft-manage-connections]').click();
-  await preview.getByRole('status').filter({ hasText: 'Agent' }).waitFor();
+  await preview.getByRole('status').filter({ hasText: '订阅账号' }).waitFor();
+  await panel.waitFor({ state: 'detached' });
+  await preview.getByRole('button', { name: '关闭', exact: true }).click();
+  await trigger.click();
+  await panel.locator('[data-configure-agent]').click();
+  await preview.getByRole('status').filter({ hasText: 'Agent 执行' }).waitFor();
   await panel.waitFor({ state: 'detached' });
 
   await openCard('source-picker--source-row', 'source-row');

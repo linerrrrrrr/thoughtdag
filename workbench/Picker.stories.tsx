@@ -6,7 +6,7 @@ import { modelExecutionKind, supportedAgentOptions } from '../src/lib/node-execu
 import { catalogModel } from '../src/lib/model-sources';
 import { setModelsCache } from '../src/lib/use-models';
 import { useUiStore } from '../src/lib/ui-store';
-import { useI18n } from '../src/i18n';
+import { useI18n, useT } from '../src/i18n';
 import type { AgentTurnOptions } from '../src/types';
 import { ComponentCard } from './ComponentCard';
 import { initialModel, models } from './examples/picker-models';
@@ -21,6 +21,7 @@ function PickerExample({ cardId, scenario }: {
   const showDestination = useUiStore(state => state.apiKeyModalOpen);
   const destination = useUiStore(state => state.apiKeyModalSection);
   const zh = useI18n(state => state.lang === 'zh');
+  const t = useT();
   return <ComponentCard cardId={cardId} scenario={scenario}>
     <div className="landing-composer" style={{ width: 'min(100%, 32rem)' }}>
       <div className="landing-execution" data-workbench-picker>
@@ -31,8 +32,7 @@ function PickerExample({ cardId, scenario }: {
           onAgentOptionsChange={options => setSelection(previous => ({ ...previous, options }))} />
       </div>
       {showDestination && <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-2 text-control">
-        <span role="status">{zh ? '目标设置页' : 'Settings destination'} · {destination === 'agents'
-          ? (zh ? 'Agent 连接' : 'Agent connections') : (zh ? 'API 连接' : 'API connections')}</span>
+        <span role="status">{zh ? '目标设置页' : 'Settings destination'} · {t(`settings.${destination}`)}</span>
         <button type="button" className="rounded-control px-2 py-1 text-accent hover:bg-wash"
           onClick={() => useUiStore.getState().setApiKeyModalOpen(false)}>{zh ? '关闭' : 'Dismiss'}</button>
       </div>}

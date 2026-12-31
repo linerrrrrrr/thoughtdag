@@ -44,9 +44,9 @@ async function actualPanel(factor) {
       localStorage.setItem('thoughtdag.lang', 'zh');
     });
     await page.goto(appUrl.href, { waitUntil: 'networkidle' });
-    await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf);
-    await page.evaluate(async () => {
-      const ui = (await import('/src/lib/ui-store.ts')).useUiStore;
+    await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui);
+    await page.evaluate(() => {
+      const ui = window.__ui;
       const response = Array.from({ length: 40 }, (_, i) => `回答 ${i + 1}：问答分别阅读，到达边界后停止，外层固定不滚。`).join('\n\n');
       const nodes = [{ id: 'fractional-panel-fixture', type: 'thought', position: { x: 0, y: 0 }, width: 600, height: 600, data: {
         question: Array.from({ length: 60 }, (_, i) => `问题 ${i + 1}：长问题在实际阅读栏中的滚动应当连续。`).join('\n\n'),

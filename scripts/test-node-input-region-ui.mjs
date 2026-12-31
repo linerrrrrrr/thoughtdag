@@ -208,11 +208,14 @@ try {
       const footer = content.querySelector('[data-node-response-footer]');
       const top = header.getBoundingClientRect().top;
       const bottom = footer.getBoundingClientRect().bottom;
+      // Changing the input layout can retain the previous scroll position at the end.
+      scrollport.scrollTop = 0;
+      const atStart = scrollport.scrollTop === 0;
       const answerBefore = answer.querySelector('[data-conversation-answer]').getBoundingClientRect().top;
       scrollport.scrollTop = scrollport.scrollHeight;
       content.scrollTop = 100;
       return {
-        answerScrolls: scrollport.clientHeight > 0 && scrollport.scrollTop > 0 &&
+        answerScrolls: atStart && scrollport.clientHeight > 0 && scrollport.scrollTop > 0 &&
           answer.querySelector('[data-conversation-answer]').getBoundingClientRect().top < answerBefore,
         shellOffset: content.scrollTop,
         headerFixed: header.getBoundingClientRect().top === top,

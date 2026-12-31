@@ -25,7 +25,7 @@ function clip(text: string, budget: number, tail = false) {
   return result;
 }
 
-function locate(story: Story, prior: Position) {
+function locate(story: Story, prior: Position): { start: number; text: string; current?: DocumentHighlight } | undefined {
   const { body, blocks, marks } = story;
   const { text, anchor, prefix, suffix } = prior;
   const same = marks.find(mark => mark === prior);
@@ -37,7 +37,7 @@ function locate(story: Story, prior: Position) {
       // Check the current highlight first. Its old text may still be a prefix after typing.
       const changed = marks.find(m => m.anchor?.blockId === anchor.blockId && m.anchor.start === anchor.start);
       if (changed && ((prefix && changed.prefix === prefix) || (suffix && changed.suffix === suffix))) {
-        return { start, text: changed.text };
+        return { start, text: changed.text, current: changed };
       }
       if (start + text.length <= matching[0].end && body.startsWith(text, start)) return { start, text };
     }
@@ -79,6 +79,8 @@ export function queryDocx(story: Story, args: Options, source: 'draft' | 'saved'
   const memory = positions.get(canvas) ?? new Map<string, Position>();
   const prior = memory.get(key) ?? story.marks.find(mark => branchMark && encodeURIComponent(mark.strokeId ?? mark.id) === branchMark);
   const here = prior && locate(story, prior);
+  // Keep the verified passage when a later draft removes its highlighting.
+  if (here?.current && here.current.color === prior?.color) memory.set(key, here.current);
   const color = typeof args.color === 'string' ? wordHighlightColor(args.color) : prior?.color;
   const marks = story.marks.filter(mark => !color || mark.color === color);
   const choose = () => ({
@@ -98,7 +100,8 @@ export function queryDocx(story: Story, args: Options, source: 'draft' | 'saved'
   let remember: Position | undefined;
   if (scope === 'selection') {
     if (!selection) return { source, status: 'empty selection' };
-    const selected = { text: selection, color: '' };
+    // ONLYOFFICE includes CRLF in paragraph selections. The DOCX story uses LF.
+    const selected = { text: selection.replace(/\r\n/g, '\n'), color: '' };
     const unique = locate(story, selected);
     focus = unique ?? { start: -1, text: selection };
     if (unique) remember = selected;
@@ -122,13 +125,15 @@ export function queryDocx(story: Story, args: Options, source: 'draft' | 'saved'
   const { start, text } = focus;
   if (start >= 0 && !body.startsWith(text, start)) return { source, status: 'passage changed' };
   const from = mark ? 0 : offset;
-  if (from >= text.length || /[\uDC00-\uDFFF]/.test(text[from])) throw new Error('Invalid text offset.');
-  const part = clip(text.slice(from), 680);
+  // Preserve the editor's exact text and UTF-16 offsets when paging the selection.
+  const output = scope === 'selection' && selection ? selection : text;
+  if (from >= output.length || /[\uDC00-\uDFFF]/.test(output[from])) throw new Error('Invalid text offset.');
+  const part = clip(output.slice(from), 680);
   const next = from + part.length;
   const index = mark ? marks.indexOf(mark) : -1;
   const result = {
     source, ...(index >= 0 && { position: (index + 1) + '/' + marks.length }), text: part,
-    ...(next < text.length && { scope: scope === 'selection' ? 'selection' : 'focus', nextOffset: next }),
+    ...(next < output.length && { scope: scope === 'selection' ? 'selection' : 'focus', nextOffset: next }),
   };
   if (remember && !from) {
     memory.set(key, mark ?? { ...remember, prefix: body.slice(Math.max(0, start - 40), start),

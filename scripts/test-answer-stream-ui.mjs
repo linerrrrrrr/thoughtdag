@@ -299,6 +299,15 @@ try {
     await atTail('node');
     assert.deepEqual(await savedGeometry(), geometry);
   }
+  // A zoom reflow can clamp the pane to its end even after following stopped.
+  // Require a separate chunk to move the pane once text scaling has settled.
+  await page.waitForFunction(() => !document.querySelector('.react-flow[data-reading-zoom-pending]'));
+  await settle();
+  const zoomedTop = await pane('node').evaluate(el => el.scrollTop);
+  await append('\n\nAnother paragraph after the zoom reflow.');
+  assert.ok(await pane('node').evaluate(el => el.scrollTop) > zoomedTop, 'Following stays active after zoom');
+  await atTail('node');
+  assert.deepEqual(await savedGeometry(), geometry);
   check('Canvas streaming follows in transformed coordinates without rewriting saved geometry at 65% and 150% zoom');
 
   await setZoom(1);

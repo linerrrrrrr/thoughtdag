@@ -6,8 +6,8 @@ import { AgentTrace } from './AgentTrace';
 import ToolProgressLine from './ToolProgressLine';
 import { AnswerMarkdown } from '../Markdown';
 
-/** Progress before the first answer token. Both reading surfaces use the
- * same rows, while the canvas shows only the tail of a long live note. */
+/** Compact views show the tail of plain text. Keep images and HTML fully
+ * reachable in the conversation scroll area before the first answer token. */
 export default function AnswerProgress({ data, compact, streamRef }: {
   data: Pick<ThoughtData, 'agentTrace' | 'toolProgress' | 'reasoning' | 'liveResponseMedia'>;
   compact?: boolean;
@@ -27,7 +27,7 @@ export default function AnswerProgress({ data, compact, streamRef }: {
   return <div ref={trace ? undefined : streamRef} className="conversation-progress">
     {trace ? <AgentTrace entries={trace} compact={compact} />
       : data.toolProgress && <ToolProgressLine progress={data.toolProgress} />}
-    {reasoning && <div data-live-reasoning data-node-reasoning-live={compact || undefined} className="bg-wash/70 rounded-content">
+    {reasoning && <div data-live-reasoning data-node-reasoning-live={(compact && !rich) || undefined} className="bg-wash/70 rounded-content">
       <div className="flex items-center gap-control-gap text-control text-ink-faint mb-control-gap">
         <Brain size={13} strokeWidth={1.75} aria-hidden />{t('node.reasoningLive')}
       </div>

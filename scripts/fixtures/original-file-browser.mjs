@@ -39,21 +39,31 @@ export async function assertDocumentOutline(page, id) {
   await page.evaluate(id => window.__store.getState().setSelectedNodeId(id), id);
   await page.locator(`${selector}.node-selected [data-page-surface]`).waitFor();
   assert.deepEqual(await card.boundingBox(), bounds, 'Selection preserves document geometry');
-  const { accent, lineWidth } = await card.evaluate(async el => {
+  const { accent, lineWidth, screenStroke } = await card.evaluate(async el => {
     // Capture the settled color in both normal and reduced-motion profiles.
     await Promise.all(el.getAnimations().filter(animation => animation instanceof CSSTransition).map(animation => animation.finished));
     const style = getComputedStyle(el);
-    return { accent: style.outlineColor.match(/\d+/g).map(Number), lineWidth: style.outlineWidth };
+    return { accent: style.outlineColor.match(/\d+/g).map(Number), lineWidth: style.outlineWidth,
+      screenStroke: Number(style.getPropertyValue('--selection-stroke-width')) };
   });
   // At 50% zoom Chromium snaps the 0.75 screen pixel target down to one
   // local pixel. Compare its coverage over the actual page and iframe.
+  assert.equal(screenStroke, .75, 'Document selection target in screen pixels');
   assert.equal(lineWidth, '1px', 'Document selection at 50% zoom');
   const { x, y, width, height } = bounds;
   const clip = { x: x - 2, y: y - 2, width: width + 4, height: height + 4 };
   const image = pngPixels(await page.screenshot({ scale: 'css', clip }));
   const backdrop = pngPixels(await page.screenshot({ scale: 'css', clip,
     style: `${selector} { outline-color: transparent !important; transition: none !important; }` }));
-  const stroke = (u, v, coverage = .5) => {
+  // The same snapped line covers 3/8 or 1/2 of a pixel depending on the
+  // rasterizer. Measure a separate black-on-white reference at 50% zoom.
+  const reference = pngPixels(await page.screenshot({ scale: 'css', clip: { x: 0, y: 0, width: 48, height: 48 },
+    style: `html::after { content: ""; position: fixed; left: 8px; top: 8px; z-index: 2147483647;
+      width: 64px; height: 64px; border-radius: 14px; background: white; box-shadow: 0 0 0 8px white;
+      outline: 1.5px solid black; transform: scale(.5); transform-origin: 0 0; pointer-events: none; }` }));
+  const straight = 1 - reference.color(7, 24)[0] / 255;
+  assert.ok(Math.abs(straight - .375) < .02 || Math.abs(straight - .5) < .02, `Unexpected reference stroke: ${straight}`);
+  const stroke = (u, v, coverage = straight) => {
     const col = Math.floor(u + 2), row = Math.floor(v + 2);
     const pixel = image.color(col, row), base = backdrop.color(col, row);
     const expected = base.map((value, i) => Math.round(value + coverage * (accent[i] - value)));
@@ -61,8 +71,7 @@ export async function assertDocumentOutline(page, id) {
       && pixel.every((value, i) => Math.abs(value - expected[i]) < 12),
       `${id} selection at ${u},${v}: ${pixel} vs ${expected} over ${base}`);
   };
-  // Straight edges cover half a pixel. The outer sample at 45 degrees
-  // covers about a quarter of a pixel on both lower corners.
+  // The outer sample at 45 degrees covers about a quarter of a pixel on both lower corners.
   const radius = await card.evaluate(el => parseFloat(getComputedStyle(el).borderBottomLeftRadius) * .5);
   const diagonal = radius - (radius + .25) * Math.SQRT1_2;
   for (const u of [-.5, width + .5]) stroke(u, height * .7);

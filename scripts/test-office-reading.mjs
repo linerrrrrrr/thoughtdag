@@ -28,11 +28,12 @@ async function fixture(stage) {
   labels[8] = stage ? '原先的第一处已经改写并取消了高亮。' : '旧稿标记一';
   labels[12] = '特征构建';
   labels[13] = stage ? targets[0] : '旧稿标记二';
-  labels[24] = stage === 3 ? rewritten + '补充说明。' : stage === 2 ? rewritten : targets[1];
+  labels[24] = stage >= 3 ? rewritten + '补充说明。' : stage === 2 ? rewritten : targets[1];
   labels[25] = '后文还会比较不同周期的计算成本。';
   labels[42] = targets[2];
+  const yellow = stage === 4 ? [13, 42] : stage ? [13, 24, 42] : [8, 13];
   const rows = labels.map((text, i) => {
-    const color = (stage ? [13, 24, 42] : [8, 13]).includes(i) ? 'yellow' : i === 18 ? 'cyan' : '';
+    const color = yellow.includes(i) ? 'yellow' : i === 18 ? 'cyan' : '';
     const heading = i === 12 ? '<w:pPr><w:outlineLvl w:val="0"/></w:pPr>' : '';
     const fill = color ? '<w:rPr><w:highlight w:val="' + color + '"/></w:rPr>' : '';
     return '<w:p w14:paraId="' + String(i + 1).padStart(8, '0') + '">' + heading +
@@ -119,6 +120,8 @@ try {
     assert.ok(request.canvasTools && request.reviewOffice);
     validateHistory(request.codexHistory);
     const history = request.codexHistory.items;
+    assert.deepEqual(history.filter(i => i.type === 'function_call_output').map(i => i.output.length),
+      results.map(turn => turn.output), 'Replay each previous short receipt once');
     const input = [request.instructions, ...history.flatMap(i => i.content?.map(c => c.text) ?? [i.output ?? i.arguments]), request.prompt].filter(Boolean);
     assert.ok(!input.join('').includes('旧稿标记'), 'The saved body must stay out of the native request');
     const invocation = { action: 'canvas_read_office', args: { nodeNumber: await page.evaluate(() => window.docNumber), ...args } };
@@ -189,13 +192,22 @@ try {
   current = await fixture(3);
   await page.evaluate(() => { window.session.epoch++; });
   assert.equal((await read({ scope: 'focus' })).text, rewritten + '补充说明。');
+  current = await fixture(4);
+  await page.evaluate(() => { window.session.epoch++; });
+  assert.equal((await read({ scope: 'focus' })).text, rewritten + '补充说明。');
+  assert.equal((await read({ move: 'next' })).text, targets[2]);
+  assert.equal((await read({ move: 'previous' })).text, targets[0]);
   assert.equal((await read({ scope: 'focus', context: 0 }, true)).text, targets[0]);
   assert.equal((await read({ scope: 'selection' })).status, 'empty selection');
   await page.evaluate(() => { window.session.instance.getSelection = async () => {
     throw Object.assign(new Error(), { code: 'selection-timeout' });
   }; });
   assert.equal((await read({ scope: 'selection' })).status, 'selection timed out');
-  const long = '第"一"段😀\t'.repeat(410);
+  const paragraph = targets[0] + '\r\n';
+  await page.evaluate(text => { window.session.instance.getSelection = async () => ({ text }); }, paragraph);
+  assert.equal((await read({ scope: 'selection' })).text, paragraph);
+  assert.deepEqual((await read({ scope: 'before', search: '周期' })).matches, previous.matches);
+  const long = '第"一"段😀\t\r\n'.repeat(410);
   await page.evaluate(text => { window.session.instance.getSelection = async () => ({ text }); }, long);
   let collected = '', offset = 0;
   do {
@@ -208,8 +220,10 @@ try {
   assert.equal(collected, long);
   await page.evaluate(() => { window.session.pendingInput = true; });
   await assert.rejects(read({ color: 'yellow' }), /pending/);
-  assert.equal(reads, 3);
-  console.log('PASS scoped access, separate side chats, ambiguous matches, boundaries, selection and pending input');
+  await page.evaluate(() => { Object.assign(window.session, { pendingInput: false, remote: undefined }); });
+  await assert.rejects(read({ color: 'yellow' }), /changed/);
+  assert.equal(reads, 4);
+  console.log('PASS scoped access, separate side chats, highlight removal, boundaries, selection and unavailable drafts');
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

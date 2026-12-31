@@ -75,12 +75,11 @@ const drag = async (surface, delta) => {
   await settle();
 };
 const near = (actual, expected, tolerance, label) => assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: expected ${expected}, received ${actual}`);
-const openPanel = () => page.evaluate(async id => {
-  const { useUiStore } = await import('/src/lib/ui-store.ts');
+const openPanel = () => page.evaluate(id => {
   window.__store.getState().setSelectedNodeId(id);
-  useUiStore.getState().setPanelOpen(true, id);
+  window.__ui.getState().setPanelOpen(true, id);
 }, nodeId);
-const closePanel = () => page.evaluate(async () => (await import('/src/lib/ui-store.ts')).useUiStore.getState().setPanelOpen(false));
+const closePanel = () => page.evaluate(() => window.__ui.getState().setPanelOpen(false));
 const resetScroll = surface => Promise.all([question(surface), answer(surface)].map(locator => locator.evaluate(el => { el.scrollTop = 0; })));
 
 async function checkQuestionActions(surface, pane) {
@@ -117,12 +116,12 @@ async function checkQuestionActions(surface, pane) {
 
 try {
   await page.goto(appUrl.href, { waitUntil: 'networkidle' });
-  await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf);
-  await page.evaluate(async id => {
-    const { useUiStore } = await import('/src/lib/ui-store.ts');
-    useUiStore.getState().setTutorialOpen(false);
-    useUiStore.getState().setReleaseNotesOpen(false);
-    useUiStore.getState().setPanelOpen(false);
+  await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui);
+  await page.evaluate(id => {
+    const ui = window.__ui.getState();
+    ui.setTutorialOpen(false);
+    ui.setReleaseNotesOpen(false);
+    ui.setPanelOpen(false);
     const question = Array.from({ length: 26 }, (_, i) => `问题 ${i + 1}：解释这组指标的定义、来源和适用范围。Question ${i + 1}: describe the assumptions and source.`).join('\n\n');
     const response = Array.from({ length: 42 }, (_, i) => `回答 ${i + 1}：这段较长的说明用于验证两个区域能分别滚动，调整比例不会改变内容或执行生成。Answer ${i + 1}: the reading area preserves all content.`).join('\n\n');
     window.__store.getState().setNodes([{ id, type: 'thought', width: 620, height: 780,

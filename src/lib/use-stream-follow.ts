@@ -21,6 +21,7 @@ export function useStreamFollow(active: boolean, identity: string) {
     if (!active || !content) return;
     const view = content.closest<HTMLElement>('[data-conversation-split-answer]') ?? content;
     let previousTop = view.scrollTop;
+    let previousBottom = previousTop + view.clientHeight;
     let automaticTop: number | undefined;
     let frame: number | undefined;
     let touch: { x: number; y: number } | undefined;
@@ -36,7 +37,8 @@ export function useStreamFollow(active: boolean, identity: string) {
         * view.offsetHeight / box.height + view.scrollTop - view.clientTop;
       return Math.min(maximum, Math.max(0, bottom - view.clientHeight));
     };
-    const atTail = () => Math.abs(tailTop() - view.scrollTop) <= 1;
+    const scrollTolerance = 1;
+    const atTail = () => Math.abs(tailTop() - view.scrollTop) <= scrollTolerance;
     const follow = () => {
       frame = undefined;
       if (!following.current || !content.isConnected) return;
@@ -46,6 +48,7 @@ export function useStreamFollow(active: boolean, identity: string) {
         automaticTop = view.scrollTop;
       }
       previousTop = view.scrollTop;
+      previousBottom = previousTop + view.clientHeight;
     };
     const scheduleFollow = () => {
       if (frame === undefined) frame = requestAnimationFrame(follow);
@@ -81,19 +84,24 @@ export function useStreamFollow(active: boolean, identity: string) {
     };
     const onScroll = () => {
       const top = view.scrollTop;
+      const bottom = top + view.clientHeight;
+      const oldTop = previousTop;
+      const oldBottom = previousBottom;
+      previousTop = top;
+      previousBottom = bottom;
       // A delayed event from our own scroll must not treat a newer chunk's
       // increased height as the reader leaving the bottom.
-      if (automaticTop !== undefined && Math.abs(top - automaticTop) <= 1) {
+      if (automaticTop !== undefined && Math.abs(top - automaticTop) <= scrollTolerance) {
         automaticTop = undefined;
-        previousTop = top;
         return;
       }
       automaticTop = undefined;
-      // A short answer can have upward intent without dispatching a scroll.
-      // Once it grows, an actual return to the tail resumes following.
-      if (top < previousTop && !atTail()) following.current = false;
-      else if (top > previousTop && atTail()) following.current = true;
-      previousTop = top;
+      // Reflow can grow the pane while keeping its bottom fixed, or shrink
+      // the document past the old position. Neither is an upward scroll.
+      // Explicit wheel, key and touch intent still pauses before overflow.
+      if (top < oldTop && oldBottom - bottom > scrollTolerance
+        && oldBottom <= view.scrollHeight + scrollTolerance && tailTop() - top > scrollTolerance) following.current = false;
+      else if (top > oldTop && atTail()) following.current = true;
     };
 
     view.addEventListener('wheel', onWheel, { capture: true, passive: true });

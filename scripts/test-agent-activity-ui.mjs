@@ -70,11 +70,11 @@ const outputText = async (scope, id) => {
 
 try {
   await page.goto(appUrl, { waitUntil: 'networkidle', timeout: 90000 });
-  await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf);
-  await page.evaluate(async activity => {
-    const { useUiStore } = await import('/src/lib/ui-store.ts');
-    useUiStore.getState().setTutorialOpen(false);
-    useUiStore.getState().setReleaseNotesOpen(false);
+  await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__ui);
+  await page.evaluate(activity => {
+    const ui = window.__ui.getState();
+    ui.setTutorialOpen(false);
+    ui.setReleaseNotesOpen(false);
     window.__store.getState().setNodes([{ id: 'agent-ui', type: 'thought', position: { x: 0, y: 0 }, data: {
       question: '检查构建失败的原因，并验证修复。', response: '', responses: [], responseIndex: 0,
       isCollapsed: false, isEditing: false, isEditingResponse: false, isLoading: true,
@@ -109,10 +109,9 @@ try {
   check('activity, answer text, and an approval remain visible together');
   await patch({ pendingApprovals: [] });
 
-  await page.evaluate(async () => {
-    const { useUiStore } = await import('/src/lib/ui-store.ts');
+  await page.evaluate(() => {
     window.__store.getState().setSelectedNodeId('agent-ui');
-    useUiStore.getState().setPanelOpen(true, 'agent-ui');
+    window.__ui.getState().setPanelOpen(true, 'agent-ui');
   });
   const panel = page.locator('[data-focus-panel]');
   await row(panel, 'comment-1').waitFor({ state: 'visible' });
@@ -148,7 +147,7 @@ try {
   // The work panel intentionally closes when the entire viewport is too
   // narrow to coexist with the canvas. Exercise its supported minimum width.
   await page.evaluate(async () => {
-    (await import('/src/lib/ui-store.ts')).useUiStore.getState().setPanelWidth(380);
+    window.__ui.getState().setPanelWidth(380);
     (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('dark');
   });
   await row(panel, 'command-1').waitFor({ state: 'visible' });
@@ -229,8 +228,8 @@ try {
   await page.setViewportSize({ width: 1450, height: 1050 });
   await page.evaluate(async () => {
     (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('light');
-    (await import('/src/lib/ui-store.ts')).useUiStore.getState().setPanelWidth(620);
-    (await import('/src/lib/ui-store.ts')).useUiStore.getState().setPanelOpen(false);
+    window.__ui.getState().setPanelWidth(620);
+    window.__ui.getState().setPanelOpen(false);
   });
 
   // Measure the visible pane, not just the scroll position inside the list.
@@ -317,14 +316,14 @@ try {
   assert.match(await row(node(), 'file-1').locator('.activity-diff-remove').textContent(), /const count = "1"/);
   assert.match(await row(node(), 'file-1').locator('.activity-diff-add').textContent(), /const count = 1/);
   check('file changes reveal a readable diff with separate added and removed lines');
-  await page.evaluate(async () => {
+  await page.evaluate(() => {
     window.__store.getState().setSelectedNodeId('agent-ui');
-    (await import('/src/lib/ui-store.ts')).useUiStore.getState().setPanelOpen(true, 'agent-ui');
+    window.__ui.getState().setPanelOpen(true, 'agent-ui');
   });
   await row(panel, 'file-1').locator('.activity-files summary').press('Enter');
   assert.match(await row(panel, 'file-1').locator('.activity-diff-add').textContent(), /const count = 1/);
   await screenshot('structured-plan-file');
-  await page.evaluate(async () => (await import('/src/lib/ui-store.ts')).useUiStore.getState().setPanelOpen(false));
+  await page.evaluate(() => window.__ui.getState().setPanelOpen(false));
 
   await patch({ isLoading: false, generationFailed: true, agentActivity: [
     { id: 'completed-turn', kind: 'status', sourceType: 'turn', status: 'completed', startedAt: now, endedAt: now + 500 },
@@ -425,8 +424,8 @@ try {
   await patch({ agentActivities: [[imported[0], imported[1], secondInstruction, ...imported.slice(2)]],
     interruptedResponses: [false], responseDurationsMs: [93000] });
   await resetViewport();
-  await page.evaluate(async () => {
-    const ui = (await import('/src/lib/ui-store.ts')).useUiStore.getState();
+  await page.evaluate(() => {
+    const ui = window.__ui.getState();
     ui.setPanelWidth(380);
     ui.setPanelOpen(true, 'agent-ui');
   });
@@ -460,8 +459,8 @@ try {
     }
   }
   check('stacked instructions match the question and keep their spacing in both history states on the canvas and narrow panel');
-  await page.evaluate(async () => {
-    const ui = (await import('/src/lib/ui-store.ts')).useUiStore.getState();
+  await page.evaluate(() => {
+    const ui = window.__ui.getState();
     ui.setPanelOpen(false);
     ui.setPanelWidth(620);
   });
@@ -475,7 +474,7 @@ try {
   check('folded commands lay out only a preview and expand to the full original command');
   await patch({ response: '有计时的普通回答。', responses: ['有计时的普通回答。'], responseIndex: 0, agentActivity: null,
     agentActivities: [], reasonings: [], responseDurationsMs: [1368000], generationFailed: false });
-  await page.evaluate(async () => (await import('/src/lib/ui-store.ts')).useUiStore.getState().setPanelOpen(true, 'agent-ui'));
+  await page.evaluate(() => window.__ui.getState().setPanelOpen(true, 'agent-ui'));
   for (const surface of [node(), panel]) {
     const time = surface.locator('[data-answer-duration]');
     await time.waitFor();

@@ -168,14 +168,57 @@ try {
   console.log('PASS dropping saved answers cannot expose or reconnect a docked side turn');
 
   const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const gif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+  const [diagram, jpeg, webp] = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 240;
+    canvas.height = 80;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#f4f6fb';
+    ctx.fillRect(0, 0, 240, 80);
+    ctx.fillStyle = '#403486';
+    ctx.font = '22px sans-serif';
+    ctx.fillText('240 × 80', 72, 48);
+    return ['png', 'jpeg', 'webp'].map(format => canvas.toDataURL('image/' + format));
+  });
+  const figures = [png, jpeg, gif, webp];
+  const preview = async (button, url, key) => {
+    const thumb = button.locator('img');
+    await thumb.waitFor();
+    assert.equal(await thumb.getAttribute('src'), url);
+    await thumb.evaluate(el => el.decode());
+    if (key) await button.press(key);
+    else await thumb.click();
+    const dialog = page.locator('[data-question-attachment-dialog]');
+    const original = dialog.locator('img[data-attachment-original]');
+    await original.waitFor();
+    assert.equal(await original.getAttribute('src'), url);
+    await original.evaluate(el => el.decode());
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    assert.ok(await button.isVisible(), 'Escape closes only the image viewer');
+  };
   await send('请给出图和预览。');
   const media = await nextRequest(3);
-  media.write({ reasoning: '分析样本 **尺寸**' });
+  media.write({ reasoning: '分析样本 **尺寸**', reasoningImage: diagram });
+  await preview(activeAnswer.locator('[data-live-reasoning] button[aria-haspopup="dialog"]'), diagram);
   media.write({ text: '图前\n\n' });
   media.write({ image: png });
   const image = activeAnswer.locator('[data-chat-answer] img');
   await image.waitFor({ timeout: 5000 });
   assert.equal(await image.evaluate(async el => { await el.decode(); return el.naturalWidth; }), 1);
+  const toggle = activeAnswer.locator('[data-reasoning-toggle]');
+  await toggle.click();
+  await preview(activeAnswer.locator('[data-reasoning-body] button[aria-haspopup="dialog"]'), diagram, 'Enter');
+  await toggle.click();
+  for (const image of figures.slice(1)) media.write({ image });
+  const buttons = activeAnswer.locator('[data-chat-answer] button[aria-haspopup="dialog"]');
+  for (const [i, format] of ['png', 'jpeg', 'gif', 'webp'].entries()) {
+    assert.ok(figures[i].startsWith('data:image/' + format + ';base64,'));
+    await preview(buttons.nth(i), figures[i], i % 2 ? 'Space' : 'Enter');
+  }
+  assert.equal(await image.count(), 4);
+  console.log('PASS live reasoning and the reply open distinct originals, including keyboard zoom for PNG, JPEG, GIF and WebP');
   media.write({ text: '图后\n\n~~~html\n<style>p { color: teal }</style><p>预览内容</p><script>parent.postMessage("unsafe", "*")</script>\n~~~\n' });
   const frame = activeAnswer.locator('iframe[data-chat-html]');
   await frame.contentFrame().getByText('预览内容').waitFor({ timeout: 5000 });
@@ -195,12 +238,15 @@ try {
     const { loadCanvasChat } = await window.__importLive('/src/lib/canvas-chat-history.ts');
     return (await loadCanvasChat(window.__projects.getState().activeId)).at(-1);
   });
-  assert.deepEqual(savedMedia.figures, [png]);
+  assert.deepEqual(savedMedia.reasoningFigures, [diagram]);
+  assert.deepEqual(savedMedia.figures, figures);
   assert.ok(!savedMedia.text.includes('base64'));
   await page.keyboard.press('Escape');
   await panel.waitFor({ state: 'detached' });
   await open();
-  await last.locator('[data-chat-answer] img').waitFor();
+  const restored = last.locator('[data-chat-answer] img');
+  await restored.nth(3).waitFor();
+  assert.deepEqual(await restored.evaluateAll(images => images.map(el => el.src)), figures);
   await last.locator('iframe[data-chat-html]').contentFrame().getByText('预览内容').waitFor();
   await send('继续');
   const onlyImage = await nextRequest(4);

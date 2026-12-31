@@ -68,6 +68,23 @@ async function checkAnswer(scope) {
   assert.equal(await scope.locator('img[alt="章节示例"]').count(), 1);
 }
 
+async function checkLiveFigure(image) {
+  await image.waitFor();
+  assert.ok(await image.evaluate(async el => {
+    await el.decode();
+    const box = el.getBoundingClientRect();
+    const note = el.closest('[data-live-reasoning]').getBoundingClientRect();
+    return box.top >= note.top - 1 && box.bottom <= note.bottom + 1 &&
+      box.left >= note.left - 1 && box.right <= note.right + 1;
+  }), 'The live summary must not clip its image');
+  await image.click();
+  await dialog.locator('img').waitFor();
+  assert.equal(await dialog.locator('img').getAttribute('src'), viewed);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  assert.ok(await image.isVisible());
+}
+
 async function checkHistory(scope) {
   const history = scope.locator('[data-activity-history]').first();
   if (await history.getAttribute('aria-expanded') !== 'true') await history.click();
@@ -202,9 +219,9 @@ try {
   await checkQuestion([root, panel]);
 
   await patch({ isLoading: true, restreaming: true, agentActivity: [], reasoning: '确认图表\n\n![过程图](#tdag-figure-1)',
-    agentTrace: [{ id: 'tool', name: 'read', query: 'notes', status: 'ok' }], liveResponseMedia: { reasoningFigures: [dot] } });
+    agentTrace: [{ id: 'tool', name: 'read', query: 'notes', status: 'ok' }], liveResponseMedia: { reasoningFigures: [viewed] } });
   for (const surface of [root, panel]) {
-    await surface.locator('[data-live-reasoning] img[alt="过程图"]').waitFor();
+    await checkLiveFigure(surface.locator('[data-live-reasoning] img[alt="过程图"]'));
     assert.equal(await surface.locator('img[alt="章节示例"]').count(), 0);
   }
   await patch({ isLoading: false, restreaming: false, agentActivity: null, agentTrace: null, reasoning: null, liveResponseMedia: null });
@@ -254,8 +271,8 @@ try {
   assert.equal(await side.locator('[data-chat-html]').count(), 0);
   await patch({ response, responses: [response], generatedBy: null }, sideId);
   await patch({ isLoading: true, restreaming: true, agentActivity: [], reasoning: '核对配图\n\n![](#tdag-figure-1)',
-    liveResponseMedia: { reasoningFigures: [dot] } }, sideId);
-  await side.locator('[data-live-reasoning] img').waitFor();
+    liveResponseMedia: { reasoningFigures: [viewed] } }, sideId);
+  await checkLiveFigure(side.locator('[data-live-reasoning] img'));
   assert.equal(await side.locator('img[alt="章节示例"], [data-activity-history]').count(), 0);
   const activity = await page.evaluate(() => window.sample.agentActivities[0]);
   await patch({ restreaming: false, agentActivity: activity, liveResponseMedia: { figures: [png] } }, sideId);
