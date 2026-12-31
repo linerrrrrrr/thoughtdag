@@ -6,7 +6,7 @@ Open **Settings** in the upper-right toolbar. For a model endpoint, choose **Ans
 
 For local agents, open **Settings → Agent execution**. Check the active canvas at the top. Open **Local connection** to see detected agents, inspect their model counts, or run discovery again.
 
-- **Working directory** lists the folders shared by local agents on this canvas. The first entry is the fixed canvas folder. Agents use its `.thoughtdag/work/` subfolder for intermediate files. Choose **Add folder** and select a folder, or paste its absolute path in a regular browser. Hover over a shortened path to see the full path. Removing a folder ends sharing and keeps the files on disk.
+- **Working directory** lists the folders shared by local agents on this canvas. The first entry is the fixed canvas folder. Agents start in `.thoughtdag/work/` and organize deliverables, drafts and scripts by node number in the [AI workspace](canvas-projects.md#folder-nodes-and-the-file-explorer). Choose **Add folder** and select a folder, or paste its absolute path in a regular browser. Hover over a shortened path to see the full path. Removing a folder ends sharing and keeps the files on disk.
 - **Canvas rules** creates or locates this canvas’s `AGENTS.md` node. You can also use the left toolbar. An existing file needs confirmation before it becomes active. Write your goals, constraints and acceptance criteria, then choose **Save**. Starting with the next turn, agents on this canvas receive the saved text each turn. No wire or copy in an additional folder is needed. API chats do not receive the rules automatically.
 - **Agent permissions** apply to one agent on this canvas. Expand its row to choose how it handles approvals. Choose **Use local settings** to clear an override. An agent’s actual permissions still apply to shared directories.
 - **Default agent reasoning effort** applies to every canvas on this device. Choose from the levels each agent reports. If an agent has multiple model sources, expand its row to set a source’s own level or follow the agent. You can override that choice for one turn before sending. Models fall back to their own defaults if they do not support a level.
@@ -31,11 +31,34 @@ In a browser, go to **Settings → Agent execution → Background alerts** and s
 
 ## Edit canvas nodes with an agent
 
+Choose **Agent execution** on the canvas or in a side chat. Canvas-enabled Codex, Claude Code, Copilot and Pi turns can use the built-in `thoughtdag-canvas` skill. Plain Chat and explicit-context-only turns have no canvas controls.
+
+Describe the result you want on the canvas.
+
+- “Add a Chat and an Agent to the right of #6. Set the Agent to a model that supports high reasoning effort and use high. Reference #6 from both. Leave them unsent.” The new nodes appear on the main canvas even when requested from a side chat. The links determine what context will be sent.
+- “Move #7 below #6, make it 560 units wide and align #8 with its top edge.” You can also specify canvas coordinates, offsets, gaps and stacking order.
+- “Send #7 and #8. After both reply, send a new Chat comparing their conclusions.” Review the questions, model selections and inputs. Dependent steps wait for their inputs. A follow-up creates a new connected node and preserves the original answer.
+- “In paragraph 3 of #12, change ‘pilot’ to ‘trial’ only there.” Review the exact replacement. An open Word document receives an undoable ONLYOFFICE draft edit. Save it to update the original. A closed document is updated after review. Markdown and text files also support paragraph edits.
+
+Review the prompt when the agent needs broader access, sends requests, overwrites content or deletes nodes. If a save fails, keep the canvas open and retry saving. There is no need to resend the question.
+
 Select **Agent execution** in the question composer. Connect a code node to the question or refer to its number. For example, “Change #6 to differentiate x³ with SymPy, then create a Markdown node explaining the result.” Codex can create and edit Python scripts, notebook cells, shell commands and Markdown nodes. Each saved edit appears on the canvas. Expand the changes on a code card to see the added and removed lines, or use canvas Undo to restore a previous version.
 
 Existing output belongs to the last run. Select **Run** on the code node to execute the new source.
 
-You can also ask Codex to place document files on the canvas. For example, “Split this .docx by chapter and add each chapter as a file node.” It saves the chapter files in the canvas folder and creates a native file node for each one. The nodes retain the original files and use the same reading and editing controls as files added through **Canvas files**. Refer to a file node's number when requesting later changes to its document.
+### Manage files with an agent
+
+Try “Read the attachment on #12, write a report and put it on the canvas.” Local agents share `canvas_files`. The app supplies a short rule and attachment labels for this turn. Paths are available on demand.
+
+| Action | Purpose |
+|---|---|
+| `roots` | Show the canvas folder and shared folders available to this turn |
+| `list` | Page through one authorized root or subfolder |
+| `resolve` | Locate a current input by node number and attachment index |
+| `prepare` | Get a new path for a deliverable, draft or script for this node. Existing names are rejected |
+| `publish` | Bind the requested deliverable to a file node, reusing the saved file |
+
+The app checks grants and paths at operation time. Removing a folder invalidates its handle. During Office review this tool can only locate other non-Office inputs. Chat and explicit-context-only turns omit the tool. Native shell and file tools retain their own permission controls.
 
 ### Turn material into a Q&A
 

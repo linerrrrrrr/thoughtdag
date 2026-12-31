@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { checkFolderRoots } from './test-folder-roots.mjs';
 
 const require = createRequire(import.meta.url);
 const { createBrowserStorage } = require('../runtime/browser-storage.cjs');
@@ -102,13 +103,19 @@ if (worker) {
     const scope = opened.data.namespace;
     assert.equal((await call(vaultHandler, { method: 'GET' })).data.capabilities.vaultFileEnsure, true);
     const vaultDocument = request => invoke({ op: 'document', namespace: scope, origin: local, request });
+    await checkFolderRoots({
+      dataRoot, namespace: scope, document: vaultDocument,
+      save: value => invoke({ op: 'set', namespace: scope, space: 'kv', key: metaKey, value: encode(value) }),
+    });
     for (const [index, prefix] of ['att-content:', 'att-pdf-revision:', 'att-docx-revision:'].entries()) {
       const vaultKey = prefix + 'source';
       const bytes = `stored document ${index}`;
       await invoke({ op: 'set', namespace: scope, space: 'kv', key: vaultKey, value: encode(encoded(bytes)) });
-      const request = { canvasId: 'vault-canvas', nodeId: `node-${index}`, attachmentId: 'file', name: `sample-${index}.bin`, op: 'ensureVault', vaultKey };
+      const request = { canvasId: 'vault-canvas', nodeId: `node-${index}`, nodeNumber: index + 1,
+        attachmentId: 'file', name: `sample-${index}.bin`, op: 'ensureVault', vaultKey };
       const saved = await vaultDocument(request);
       assert.equal(saved.status, 200);
+      assert.equal(saved.data.relativePath, 'Attachments/#' + (index + 1) + '/' + request.name);
       assert.equal(saved.data.base64, undefined, 'new managed files do not return the stored bytes to the renderer');
       assert.equal(await readFile(saved.data.path, 'utf8'), bytes);
       await writeFile(saved.data.path, 'external edit');

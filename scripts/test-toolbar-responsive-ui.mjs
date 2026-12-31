@@ -98,8 +98,10 @@ try {
       data: { stepKind: 'frame', question: '研究区域', response: '', responses: [] } });
     const edges = [{ id: 'ab', source: 'a', target: 'b', type: 'thought', data: {} }];
     window.__store.setState({ nodes, edges, selectedNodeIds: [], selectedNodeId: null, history: [{ nodes, edges }], historyIndex: 0 });
-    const { useProjects } = await window.__importLive('/src/store/projects.ts');
-    useProjects.setState(state => ({ projects: state.projects.map(project => ({ ...project, name: 'Long research canvas / 很长的研究项目名称，用于验证省略显示' })) }));
+    // Persist the fixture name in the catalog so focus and deferred index
+    // updates cannot resize the toolbar mid-measurement.
+    const { useProjects, renameProject } = await window.__importLive('/src/store/projects.ts');
+    await renameProject(useProjects.getState().activeId, 'Long research canvas / 很长的研究项目名称，用于验证省略显示');
   });
   await page.waitForTimeout(500);
   assert.equal(await page.locator('[data-layout-quick], [data-canvas-layout-entry]').count(), 0);
@@ -110,6 +112,7 @@ try {
   await item('toolbar-more').click();
   await item('menu-diagnose').click();
   await item('diagnostics-panel').waitFor();
+  assert.match(await page.locator('.canvas-project-button').getAttribute('data-tooltip'), /Long research canvas/);
   assert.deepEqual(await toolbarRows(), beforeDiagnostics, 'diagnostics must not occupy a toolbar slot');
   await page.keyboard.press('Escape');
   await item('diagnostics-panel').waitFor({ state: 'hidden' });

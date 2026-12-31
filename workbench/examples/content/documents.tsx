@@ -15,6 +15,8 @@ import DocumentRichBody from '../../../src/components/DocumentRichBody';
 import FileIdentity from '../../../src/components/FileIdentity';
 import FileAttachmentHeader from '../../../src/components/FileAttachmentHeader';
 import { StructureEntry, StructureHost } from '../../../src/components/StructureEntry';
+import { ChapterRequests, LiveChatAnswer } from '../../../src/components/structure/ChapterRequests';
+import { RecognitionLog } from '../../../src/lib/structure/recognition-log';
 import { useUiStore } from '../../../src/lib/ui-store';
 import MaterialReader from '../../../src/components/MaterialReader';
 import AgentRulesFile from '../../../src/components/AgentRulesFile';
@@ -78,6 +80,25 @@ function ConversationStructureExample() {
   return data?.response.startsWith('## 河岸路线') ? <OpenChild selector="[data-structure-open][aria-expanded=false]">
     <StructureEntry nodeId={nodeId} data={data} label /><StructureHost />
   </OpenChild> : null;
+}
+
+const chapterLog = new RecognitionLog([{
+  messages: [{ role: 'user', content: '按时间和地点划分章节。' }], requested: 'example-chat',
+  startedAt: 1000, dispatchedAt: 1100, endedAt: 5200, state: 'complete', updates: 3,
+  text: '## 步行记录\n\n保留**原编号**。\n\n| 编号 | 时段 | 地点 |\n| --- | --- | --- |\n| `01` | 清晨 | 东岸 |\n| `02` | 傍晚 | 桥下 |',
+}]);
+function RequestExample() {
+  return <Again>{close => <div className="st-layer"><div className="st-dialog">
+    <ChapterRequests log={chapterLog} close={close} />
+  </div></div>}</Again>;
+}
+function ChapterResponseExample() {
+  return <div className="st-chat side-chat-window" data-type-surface="conversation"
+    style={{ position: 'relative', width: 'min(100%, 22rem)', height: 'min(80vh, 26rem)' }}>
+    <div className="side-chat-body conversation-node"><div className="branch-log st-chat-log">
+      <article className="side-chat-turn st-chat-turn"><LiveChatAnswer log={chapterLog} /></article>
+    </div></div>
+  </div>;
 }
 
 function StructureExample({ mode = 'open' }: { mode?: string }) {
@@ -183,6 +204,12 @@ export const documentExamples = {
   RulerOptions: entry('标尺层级', group, '分别勾选一级和二级标题，确认刻度数量变化。', () => <StructureExample mode="visibility" />),
   RulerCard: entry('概览标尺', group, '切换开关和各级标题，检查小书预览。', () => <StructureExample mode="visibility" />),
   ChapterLabelPreview: entry('章节标尺标签预览', group, '在章节对话中预览标签建议，核对对应章节后再决定是否采用。', () => <StructureExample mode="chat-toggle" />),
+  ChapterStream: entry('章节对话正文', group, '缩窄侧栏，检查标题、加粗文字和表格编号。', ChapterResponseExample),
+  LiveChatAnswer: entry('章节识别回答', group, '核对模型、请求进度和同一条回答的排版。', ChapterResponseExample),
+  ChapterRequests: entry('章节请求记录', group, '展开输入消息，对照原始回答。', RequestExample),
+  RequestState: entry('章节请求状态', group, '核对状态、用时和已接收的字符数。', RequestExample),
+  ChapterElapsed: entry('章节请求用时', group, '请求结束后，用时停在完成时刻。', RequestExample),
+  ChapterRawText: entry('章节原始响应', group, '对照章节对话正文，检查表格分隔符和原始换行。', RequestExample),
   ChapterFlowLayer: entry('章节流带', group, '查看章节与子项怎样同时覆盖右侧原文。', StructureExample),
   ChapterSelectionTools: entry('章节操作', group, '选中节点，从底部工具栏转到相邻章节或调整范围。', () => <StructureExample mode="select" />),
   ChapterTree: entry('章节树', group, '展开或收起一章，检查其余节点的位置。', StructureExample),

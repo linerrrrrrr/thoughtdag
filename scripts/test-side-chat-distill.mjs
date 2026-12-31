@@ -78,6 +78,14 @@ assert.deepEqual(input.turns[0], { id: 'T1', question: 'Which room?', guidance: 
   answer: 'The blue room is available for 6.' });
 assert.deepEqual(input.materials, [{ id: 'M1', name: 'doc.txt', text: 'up to 8' }]);
 assert.ok(!JSON.stringify(input).includes('private'));
+const embeddedImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB';
+const imageText = 'The layout ![preview](' + embeddedImage + ') is accessible.';
+const imageThread = { ...thread, edge: { data: { sideOrigin: { ...origin, quote: imageText } } },
+  turns: [turn('with-picture', 'Which room?', imageText)] };
+const imageInput = sideDistillInput(imageThread, owner);
+assert.doesNotMatch(JSON.stringify(sideDistillMessages(imageInput)), /base64|iVBOR/);
+assert.match(imageInput.turns[0].answer, /is accessible/);
+assert.equal(imageThread.turns[0].node.data.response, imageText);
 assert.deepEqual(sideDistillInput(thread, owner).materials, []);
 assert.equal(sideDistillInput({ ...thread, edge: {} }, owner).origin.quote, thread.mark.text);
 assert.equal(sideDistillInput({ ...thread, edge: {} }, { ...owner, data: {

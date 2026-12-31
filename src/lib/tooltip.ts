@@ -192,6 +192,10 @@ export function bindTooltips(tipId: string, setTip: (tip: Tip | null) => void) {
     window.clearTimeout(timer);
     anchorObserver.disconnect();
     document.removeEventListener('mousemove', followPointer, true);
+    if (current?.hasAttribute('data-tooltip-revealed')) {
+      current.removeAttribute('data-tooltip-revealed');
+      current.style.removeProperty('--tooltip-room');
+    }
     bounds = null;
     clearDescription();
     help?.button.setAttribute('aria-expanded', 'false');
@@ -211,6 +215,17 @@ export function bindTooltips(tipId: string, setTip: (tip: Tip | null) => void) {
     if (canvas) anchorObserver.observe(canvas, { attributes: true, attributeFilter: ['style'] });
     const reveal = () => {
       if (current !== el) return;
+      // An expanding button shows its own caption with the same delay and dismissal as a hint.
+      if (el.isConnected && el.hasAttribute('data-tooltip-reveal')) {
+        const box = el.getBoundingClientRect();
+        if (!box.width) return clear();
+        const right = Math.min(innerWidth, canvas?.closest('.react-flow')?.getBoundingClientRect().right ?? innerWidth);
+        const room = (right - box.left - 8) * el.offsetWidth / box.width;
+        el.style.setProperty('--tooltip-room', Math.max(el.offsetWidth, room) + 'px');
+        el.setAttribute('data-tooltip-revealed', '');
+        document.addEventListener('mousemove', followPointer, true);
+        return;
+      }
       const text = el.isConnected && hintText(el);
       if (!text) return clear();
       if (el.getAttribute('aria-haspopup') === 'menu') {
@@ -274,6 +289,9 @@ export function bindTooltips(tipId: string, setTip: (tip: Tip | null) => void) {
   const down = (e: Event) => {
     keyboardNavigation = false;
     if (e.target instanceof Element && e.target.id === tipId) return;
+    // Keep the expanded hit target under the pointer until the click lands.
+    if (e.type === 'pointerdown' && current?.hasAttribute('data-tooltip-revealed')
+      && e.target instanceof Node && current.contains(e.target)) return;
     // The help layer owns outside presses for both the trigger and its portal.
     if (help && e.type === 'pointerdown') return;
     clear();
@@ -286,6 +304,7 @@ export function bindTooltips(tipId: string, setTip: (tip: Tip | null) => void) {
       || (e.target instanceof Element && (e.target.contains(current) || current.contains(e.target)))) clear();
   };
   const toggle = (e: MouseEvent) => {
+    if (current?.hasAttribute('data-tooltip-revealed')) clear();
     const button = e.target instanceof Element && e.target.closest('button[data-tooltip-toggle]');
     if (!button) return;
     if (help?.pinned && button === help.button) clear();

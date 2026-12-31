@@ -34,7 +34,7 @@ async function openAgentFile(canvasId: string, nodeId: string, att: Attachment, 
 /** References are resolved from the person's current question, never from
  * quoted materials, an agent's output, or an earlier canvas's file paths. */
 export async function agentFileContext(nodeId: string | undefined, question: string, attachmentIds: ReadonlySet<string>, includeOwn: boolean, cwd?: string,
-  canvasId = useProjects.getState().activeId, inlineImages?: ReadonlySet<string>): Promise<AgentFileContext> {
+  canvasId = useProjects.getState().activeId, inlineImages?: ReadonlySet<string>, deferText = false): Promise<AgentFileContext> {
   const targets: Target[] = [];
   const htmlFiles: string[] = [];
   let office = false;
@@ -51,12 +51,14 @@ export async function agentFileContext(nodeId: string | undefined, question: str
   for (const n of nodes) {
     if (n.data.mindMap) continue;
     const attachments = (n.data.attachments ?? []).filter(isFileMaterial);
-    if (explicit.has(n.id) && !attachments.length) notes.push(`Canvas node #${n.data.nodeNumber} has no file attachment. Node text: ${JSON.stringify(n.data.question)}`);
+    if (explicit.has(n.id) && !attachments.length) notes.push(deferText
+      ? `Canvas node #${n.data.nodeNumber} has no file attachment. Use canvas_call with canvas_read_node and questionOnly:true for the question.`
+      : `Canvas node #${n.data.nodeNumber} has no file attachment. Node text: ${JSON.stringify(n.data.question)}`);
     for (const [index, att] of attachments.entries()) {
       if (!explicit.has(n.id) && !attachmentIds.has(att.id) && !(includeOwn && n.id === nodeId && !n.data.excludedAttachmentIds?.includes(att.id))) continue;
       if (hasNativeOfficeSource(att)) {
         office = true;
-        notes.push(`Office document #${n.data.nodeNumber} ${JSON.stringify(att.name)}. Inspect with canvas_read_office and submit edits only through canvas_propose_office for user review. If these tools are unavailable, do not write the file.`);
+        notes.push(`Office #${n.data.nodeNumber} ${JSON.stringify(att.name)}`);
         continue;
       }
       const inheritedImage = n.id !== nodeId && !explicit.has(n.id) && !!inlineImages?.has(att.id) && att.type.startsWith('image/');
@@ -79,16 +81,16 @@ export async function agentFileContext(nodeId: string | undefined, question: str
         supportsPreview: !att.opaqueFile && !html && !isNotebook(att) && !att.type.startsWith('image/') && att.type !== 'application/pdf' });
     }
   }
-  if (targets.length) notes.push(
-    'Canvas file addresses for this turn. Relative paths start from the turn working directory. Save edits at the path for the requested node.',
-    ...targets.map(f => `${f.label} ${JSON.stringify(f.name)} → ${JSON.stringify(f.pathFromCwd ?? f.path)}${f.supportsPreview ? ` (previewPath ${JSON.stringify(f.previewPath)}, baseRevision ${f.revision})` : ''}`),
-  );
+  if (office) notes.push('Office only via canvas_call with canvas_read_office and canvas_propose_office, or canvas_read_paragraphs and canvas_edit_paragraph for Word. Require review. Never write directly.');
+  if (targets.length) notes.push('Attachments (#node/index): ' + targets.map(f => f.label + ' ' + JSON.stringify(f.name)).join(', '));
+  if (deferText && targets.some(f => /\.(md|markdown|txt)$/i.test(f.name))) {
+    notes.push('For a paragraph in a Markdown or text document node, use canvas_call with canvas_read_paragraphs and canvas_edit_paragraph. This submits the change for review. Do not also edit the file or stream a preview.');
+  }
   if (htmlFiles.length) notes.push(
     `HTML ${htmlFiles.join(', ')}: the supplied text is extracted Markdown. Check the native file and, when available, canvas_read_node.htmlPreview for display issues. The original view disables scripts and supports embedded styles, native MathML and local PNG/JPEG/GIF/WebP images beside or below the HTML file. Preserve working relative paths. The text view uses table headers and TeX annotations from MathML.`,
   );
   if (targets.some(t => t.supportsPreview)) notes.push(
-    'When rewriting a paragraph in a file with a previewPath, stream its preview before saving: start a separate commentary message with TD-PREVIEW, a space, the exact node label above, a space, and the JSON-quoted original paragraph or unique sentence on the first line. From the next line stream only the replacement text, without a code fence. One message per replacement. Then edit the actual file with your normal tools.',
-    'Tools without commentary can optionally write UTF-8 JSON {baseRevision,before,after} at previewPath as text is produced. Preview is transient. The native file save commits all edits including formatting and tables.',
+    'For other text edits, preview in separate commentary: TD-PREVIEW #label "unique original text" then a newline and the replacement. Save the actual file afterward.',
   );
   return { targets, office, note: notes.join('\n') };
 }

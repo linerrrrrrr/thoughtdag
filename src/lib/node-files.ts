@@ -36,9 +36,11 @@ const withFile = <T,>(key: ManagedFileKey, work: () => Promise<T>): Promise<T> =
   return task.finally(() => { if (pending.get(id) === task) pending.delete(id); });
 };
 
-function keyFor(canvasId: string, nodeId: string, att: Attachment): ManagedFileKey {
+function keyFor(canvasId: string, nodeId: string, att: Attachment, nodeNumber?: number | null): ManagedFileKey {
   const legacy = isDocxDocument(att) && !hasNativeDocxSource(att);
-  return { canvasId, nodeId, attachmentId: att.id, name: legacy ? att.name + '.txt' : att.name, treePath: att.treePath };
+  const key = { canvasId, nodeId, attachmentId: att.id, name: legacy ? att.name + '.txt' : att.name, treePath: att.treePath };
+  if (nodeNumber === undefined) nodeNumber = fileStore(key)?.getState().nodes.find(n => n.id === nodeId)?.data.nodeNumber;
+  return { ...key, nodeNumber: nodeNumber ?? null };
 }
 
 // Native saves can arrive after the requesting canvas has left the screen.
@@ -223,7 +225,8 @@ export function watchNodeFiles() {
       if (project.switching || !hasNodeFileHost()) return;
       const canvasId = project.activeId ?? 'default';
       // Chunked video is larger than the managed-file service's single-file limit.
-      const materials = useStore.getState().nodes.flatMap(n => (n.data.attachments ?? []).filter(att => isFileMaterial(att) && !att.videoChunks).map(att => ({ key: keyFor(canvasId, n.id, att), att })));
+      const materials = useStore.getState().nodes.flatMap(n => (n.data.attachments ?? []).filter(att => isFileMaterial(att) && !att.videoChunks)
+        .map(att => ({ key: keyFor(canvasId, n.id, att, n.data.nodeNumber ?? null), att })));
       const active = new Set(materials.map(({ key }) => identity(key)));
       for (const [id, entry] of tracked) if (!active.has(id)) {
         fileEditPreview(entry.key.canvasId, entry.key.nodeId, entry.key.attachmentId, null);
@@ -236,6 +239,7 @@ export function watchNodeFiles() {
         return entry ? [{ ...key, knownRevision: entry.file.revision, knownPath: entry.file.relativePath }] : [];
       });
       const changes = await probeManagedDocuments(items);
+      let added = false;
       const byNode = new Map(changes.map(x => [JSON.stringify([x.nodeId, x.attachmentId]), x]));
       for (const { key, att } of materials) {
         if (stopped || useProjects.getState().switching || (useProjects.getState().activeId ?? 'default') !== canvasId) break;
@@ -244,7 +248,8 @@ export function watchNodeFiles() {
         try {
           const prior = tracked.get(id);
           if (!prior || !sameBytes(prior.attachment, att) || change?.changed || change?.relocated) {
-            await withFile(key, () => reconcile(key, !!(change?.changed || change?.relocated)));
+            const file = await withFile(key, () => reconcile(key, !!(change?.changed || change?.relocated)));
+            if (!att.treePath && file?.relativePath) added = true;
           }
           const preview = change?.preview;
           if (preview && current(key)?.nodeFileRevision === preview.baseRevision) {
@@ -256,7 +261,7 @@ export function watchNodeFiles() {
         } catch (error) { if (current(key)) report(id, key.name, error); }
       }
       failed.delete('probe');
-      if (changes.some(change => change.relocated)) window.dispatchEvent(new Event('thoughtdag:canvas-files-changed'));
+      if (added || changes.some(change => change.relocated)) window.dispatchEvent(new Event('thoughtdag:canvas-files-changed'));
     } catch (error) { report('probe', t('document.openFailed'), error); }
     finally { if (!stopped) timer = setTimeout(() => { void poll(); }, document.hidden ? 3500 : 650); }
   }

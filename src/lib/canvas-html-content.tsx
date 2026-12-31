@@ -19,7 +19,7 @@ import { hasNativeOfficeSource } from './office-formats';
 import { loadAttachmentContent, loadDocumentContent } from './attachment-vault';
 import { rehypeUserHighlights } from './rehype-user-highlights';
 import { activeWebReferences } from './web-references';
-import { answerFigure } from './answer-assets';
+import { answerAssets, answerFigure } from './answer-assets';
 import { sanitizeDocumentHtml } from './html-material';
 import { isHtmlFile } from './html-file';
 import { findHtmlHighlight, markHtmlCopy } from './html-highlights';
@@ -268,10 +268,10 @@ function conversation(data: ThoughtData): string {
     !question && !answer && !reasoning && !guidance.length ? '' :
     '<div class="reading-turn">' + (question ? `<div class="conversation-question"><div class="conversation-user-message question-md markdown-body"${current ? ' data-reading-question' : ''}>${markdown(question, current ? questions : [], base, 'question')}</div></div>` : '') +
     guidance.map(record => record.text ? `<div class="conversation-question"><div class="conversation-user-message question-md markdown-body"${current ? ` data-reading-question data-prompt-guidance-turn="${escapeHtml(record.id)}"` : ''}>${markdown(record.text, current ? conversationHighlights(highlights, 'question', record.id) : [], base, 'question')}</div></div>` : '').join('') +
-    (reasoning ? disclosure(t('node.reasoning'), markdown(reasoning)) : '') +
-    (answer.trim() ? `<div class="conversation-answer markdown-body"${current ? ' data-reading-answer' : ''}>${markdown(answer, current ? responses : [], base, undefined, data.insertedAnswers?.[index]?.assets)}</div>` : '') + '</div>';
+    (reasoning ? disclosure(t('node.reasoning'), markdown(reasoning, [], undefined, undefined, answerAssets(data, index, 'reasoningFigures'))) : '') +
+    (answer.trim() ? `<div class="conversation-answer markdown-body"${current ? ' data-reading-answer' : ''}>${markdown(answer, current ? responses : [], base, undefined, answerAssets(data, index))}</div>` : '') + '</div>';
   const activity = activeAgentActivity(data).filter(entry => entry.kind !== 'user' || !entry.requestId);
-  const reasoning = data.reasonings?.[data.responseIndex] ?? (data.isLoading ? data.reasoning : undefined);
+  const reasoning = data.isLoading ? data.reasoning : data.reasonings?.[data.responseIndex];
   let body = pair(originalQuestionBeforeInstructions(data.question ?? '', activity), data.response ?? '', true, reasoning);
   if (activity.length) body += disclosure(fmt(t('activity.events'), { count: activity.length }), activity.map(entry => {
     const heading = entry.title || t('activity.event');

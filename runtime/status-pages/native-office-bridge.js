@@ -1,5 +1,7 @@
 // Desktop Editors 10.0.0 Windows x64. Both frames live on the isolated asset
 // origin. The application owns the session and performs authenticated x2t jobs.
+import { initializeDocxView } from './office-docx-view.js';
+
 (() => {
   'use strict';
   const types = new Map([['docx', 'word'], ['xlsx', 'cell'], ['pptx', 'slide']]);
@@ -370,10 +372,54 @@
     return false;
   }
 
-  function selection({ type, id, before, text, target }) {
+  // Resolve an approved Word paragraph against the live editor, never by a
+  // global find. Select only the changed span, leaving neighboring runs intact.
+  function paragraphRange(number, before, after) {
+    if (format !== 'docx' || topicBody || !editable || !Number.isSafeInteger(number) || number < 1 ||
+      typeof before !== 'string' || !before || !after?.trim() || after.length > 100000 || /[\t\r\n]/.test(after)) return;
+    const sdk = view().AscBuilder?.Word?.Api || view().Api;
+    const paragraph = sdk?.GetDocument?.().GetAllParagraphs?.()[number - 1];
+    if (!paragraph || paragraph.GetText({ Math: false }).replace(/\r?\n$/, '') !== before) return;
+    for (let i = 0; i < paragraph.GetElementsCount(); i++) {
+      if (paragraph.GetElement(i)?.GetClassType?.() !== 'run') return;
+    }
+    const a = Array.from(before), b = Array.from(after);
+    let start = 0, end = a.length, last = b.length;
+    while (start < end && a[start] === b[start]) start++;
+    while (end > start && last > start && a[end-1] === b[last-1]) { end--; last--; }
+    if (end === start || !b.slice(start,last).join('').trim()) {
+      if (start) start--;
+      else if (end < a.length) { end++; last++; }
+    }
+    const previous = a.slice(start,end).join(''), text = b.slice(start,last).join('');
+    if (!previous || !text.trim()) return;
+    const range = paragraph.GetRange(start, end);
+    if (range?.GetText() !== previous || paragraph.GetRange(0,end)?.GetText() !== a.slice(0,end).join('')) return;
+    cancelReading?.();
+    range.Select();
+    if (readSelection().text !== previous) return;
+    return { text, paragraph };
+  }
+
+  function selection({ type, id, before, text, target, paragraph }) {
     const respond = value => port.postMessage({ type: 'selection', id, value });
     if (!ready || composing) return respond();
     if (type === 'navigate') return respond(navigate(target) ? { text: '' } : undefined);
+    if (type === 'paragraph') {
+      try {
+        const editor = api();
+        if (typeof editor.asc_AddText !== 'function') return respond();
+        const replacement = paragraphRange(paragraph, before?.text, text);
+        if (!replacement) return respond();
+        // An HTML paste may insert an extra paragraph break in Word.
+        // Use native inline insertion and retain the editor's undo step.
+        invalidate();
+        editor.asc_AddText(replacement.text);
+        changed();
+        if (replacement.paragraph.GetText({ Math: false }).replace(/\r?\n$/, '') !== text) return respond();
+        return respond({ text });
+      } catch { return respond(); }
+    }
     const current = readSelection();
     if (type === 'selection') {
       anchor ||= crypto.randomUUID();
@@ -386,8 +432,17 @@
       || typeof text !== 'string' || !text.trim() || text.length > 100_000
       || (format === 'xlsx' && (!/^[A-Z]+\d+$/.test(current.range) || /[\t\r\n]/.test(text)
         || editingCell || !api().asc_getCellInfo().asc_getText()))) return respond();
+    pasteSelection(text, respond);
+  }
+
+  function pasteSelection(text, respond) {
     cancelReading?.();
     invalidate();
+    if (format === 'docx' && !/[\r\n\t]/.test(text) && typeof api().asc_AddText === 'function') {
+      api().asc_AddText(text);
+      changed();
+      return respond({ text });
+    }
     const safe = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replace(/\r?\n/g, '<br>');
     api().asc_PasteHtmlAsText('<span>' + safe + '</span>', () => {
       changed();
@@ -959,7 +1014,7 @@
           }
           return;
         }
-        if (['selection', 'replace', 'navigate'].includes(request?.type)) return selection(request);
+        if (['selection', 'replace', 'navigate', 'paragraph'].includes(request?.type)) return selection(request);
         if (!editable || !ready || request?.type !== 'export' || request.format !== format) return send('error');
         if (composing || (editingCell && request.purpose !== 'commit')) {
           return port.postMessage({ type: 'busy', id: request.id });
@@ -1001,6 +1056,7 @@
           const loaded = () => port.postMessage({ type: 'ready', resizeEscape: true, readerWidth: format === 'docx' && !topicBody });
           if (!topicBody) {
             syncDocumentTheme(data.dark);
+            if (editable && format === 'docx') return initializeDocxView(view().document).then(loaded, loaded);
             return loaded();
           }
           bindTopic(data);

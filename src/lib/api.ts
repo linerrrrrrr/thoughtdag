@@ -1,4 +1,6 @@
 import { API_BASE } from './constants';
+import { chatStream } from './chat-stream';
+import { withoutInlineImageData } from './answer-assets';
 import { isLocalChat, planAccountLabel, planModelId } from '../../runtime/api-model-sources.mjs';
 import { planFailure } from './plan-chat';
 import { isAgentModel, agentCallStream, localChatStream } from './agents/agent-runtime';
@@ -63,6 +65,10 @@ export interface ContextMessage {
   content: string;
   /** Internal canvas provenance; removed before ordinary API dispatch. */
   canvasSource?: import('../store/context-builder').MessageSource;
+}
+
+function apiMessage({ role, content }: ContextMessage): ContextMessage {
+  return { role, content: role === 'assistant' ? withoutInlineImageData(content) : content };
 }
 
 export interface ImageAttachment {
@@ -183,7 +189,7 @@ export async function llmCallAnswered(contextMessages: ContextMessage[], images?
   opts?.signal?.throwIfAborted();
   const selected = modelOverride || useUiStore.getState().selectedModel || undefined;
   const modelId = planModelId(selected, 'api') ?? selected;
-  contextMessages = contextMessages.map(({ role, content }) => ({ role, content }));
+  contextMessages = contextMessages.map(apiMessage);
   images = await imagesForModel(modelId, images?.map(({ data, mimeType, hasCompanion }) => ({ data, mimeType, hasCompanion })));
   opts?.signal?.throwIfAborted();
   // The deadline cancels the request itself, on the proxy lane and the direct one alike (the proxy then stops the
@@ -258,6 +264,10 @@ export interface StreamCallbacks {
   onSources?: (sources: import('../types').Reference[]) => void;
   /** Live thinking stays out of context. Only saved versions can be shared. */
   onReasoning?: (chunk: string, fullSoFar: string) => void;
+  /** Opt in to bounded, passive images, independent of input attachments. */
+  onMedia?: (media: import('../types').ResponseMedia) => void;
+  /** Machine-readable responses must keep their original text intact. */
+  separateFigures?: boolean;
   /** An agent runtime's tool call starting or ending, for the node's live trace. */
   onAgentTool?: (call: { id: string; name: string; query: string; phase: 'start' | 'end'; isError?: boolean }) => void;
   /** An agent runtime in the desktop app: what changed on disk during the turn. */
@@ -339,7 +349,7 @@ export async function llmCallStream(
       throw error;
     }
   }
-  contextMessages = contextMessages.map(({ role, content }) => ({ role, content }));
+  contextMessages = contextMessages.map(apiMessage);
   images = await imagesForModel(modelId, images?.map(({ data, mimeType, hasCompanion }) => ({ data, mimeType, hasCompanion })));
 
   if (modelId && isLocalChat(modelId)) {
@@ -350,8 +360,13 @@ export async function llmCallStream(
   // The proxy substituting a vision stand-in is a verdict on the model's
   // OWN eyes — a run that got rerouted must not teach vision:true below.
   let rerouted = false;
+  let emittedImage = false;
   const cbs: StreamCallbacks = {
     ...callbacks,
+    onMedia: callbacks?.onMedia && (media => {
+      if (media.figures?.length) emittedImage = true;
+      callbacks.onMedia?.(media);
+    }),
     onRerouted: (from, to) => { rerouted = true; callbacks?.onRerouted?.(from, to); },
   };
 
@@ -391,7 +406,7 @@ export async function llmCallStream(
       return text;
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') throw err;
-      if (emitted || rerouted) throw err; // mid-stream failures are not capability verdicts
+      if (emitted || emittedImage || rerouted) throw err; // mid-stream failures are not capability verdicts
       if (declared === true) {
         // a hand-declared vision mark failed on images: keep the failure,
         // point at the switch that can fix it
@@ -440,8 +455,7 @@ export async function llmCallStream(
     const reader = res.body!.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
-    let full = '';
-    let reasoningFull = '';
+    const stream = chatStream(chunkCb, cbs);
     // Older bridges send only [DONE]. Newer ones also report whether the
     // last pass actually completed or was cut short by a provider limit.
     let finishReason: string | undefined;
@@ -469,14 +483,8 @@ export async function llmCallStream(
           if (typeof parsed.finishReason === 'string') finishReason = parsed.finishReason;
           if (typeof parsed.model === 'string') cbs.onModelResolved?.(parsed.model);
           if (typeof parsed.effort === 'string') cbs.onEffortResolved?.(parsed.effort);
-          if (parsed.text) {
-            full += parsed.text;
-            chunkCb(parsed.text, full);
-          }
-          if (parsed.reasoning) {
-            reasoningFull += parsed.reasoning;
-            cbs.onReasoning?.(parsed.reasoning, reasoningFull);
-          }
+          stream.push(parsed);
+          if (harness && parsed.toolImages) stream.toolImages(parsed.toolImages);
           if (typeof parsed.tool?.name === 'string' || typeof parsed.tool?.query === 'string') {
             const { name, query } = parsed.tool;
             cbs.onToolCall?.(typeof name === 'string' ? name : '', typeof query === 'string' ? query : '');
@@ -525,7 +533,7 @@ export async function llmCallStream(
     // An empty stream returns empty — the caller turns it into a retryable
     // failure. (This used to return a literal 'No response' string, which
     // masqueraded as a real answer and bypassed the empty-output handling.)
-    return full;
+    return stream.text;
   } catch (err: unknown) {
     // AbortError passes through untouched for stop-generation handling
     throw wrapError(err);

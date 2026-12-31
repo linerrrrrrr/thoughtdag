@@ -774,6 +774,10 @@
         "displayName": "Small inline action",
         "purpose": "12px/18px at weight 500 for the small actions below the name and summary fields at every width."
       },
+      "compact-action": {
+        "displayName": "Compact action label",
+        "purpose": "10px/15px at weight 500 for short labels beside recognizable icons in persistent toolbars. The side chat dock and popup are the reference. Keep the full button height."
+      },
       "control": {
         "displayName": "Control",
         "purpose": "14px/21px buttons, menus, labels, short fields, explanatory text, and overview summary previews. The same role is used across surfaces."

@@ -13,7 +13,8 @@ import { Check, Code2, ClipboardCopy, FileImage, Workflow } from 'lucide-react';
 import { rehypeUserHighlights } from '../lib/rehype-user-highlights';
 import { rehypeWebCitations } from '../lib/rehype-web-citations';
 import { activeWebReferences } from '../lib/web-references';
-import { answerFigure } from '../lib/answer-assets';
+import { answerAssets, answerFigure, rasterData, readableChatText } from '../lib/answer-assets';
+import { isActivityImageUrl } from '../../runtime/chat-media.mjs';
 import { useT, fmt } from '../i18n';
 import { localPathOf, basenameOf } from '../lib/local-path';
 import { foldToolCalls } from '../lib/tool-markup';
@@ -23,7 +24,9 @@ import { renderMarkdownDiagram } from '../lib/markdown-diagram';
 import { useAppearance } from '../lib/appearance';
 import { localFileHref, rehypeLocalFiles, safeMarkdownUrl } from '../lib/local-target';
 import { ConversationLink } from './ConversationLink';
-import { AttachmentImage } from './AttachmentMenu';
+import { AttachmentButton, AttachmentImage } from './AttachmentMenu';
+import { ImageDialog } from './QuestionAttachmentDialog';
+import { ChatHtmlBlock } from './ChatHtmlBlock';
 import { remarkFileCitations } from '../lib/remark-file-citations';
 import { remarkSourceListNumbers } from '../lib/remark-source-list-numbers';
 import { rehypeQuestionLines } from '../lib/rehype-question-lines';
@@ -57,6 +60,18 @@ const SANITIZE_SCHEMA: Schema = {
   },
 };
 
+// Allow an inline raster only as the src of an image. In particular, do
+// not broaden link protocols or accept a data URI for an SVG or document.
+const CHAT_SCHEMA: Schema = {
+  ...SANITIZE_SCHEMA,
+  protocols: { ...defaultSchema.protocols, src: [...(defaultSchema.protocols?.src ?? []), 'data'] },
+  attributes: { ...SANITIZE_SCHEMA.attributes, source: [] },
+};
+function chatUrl(url: string, key: string, node: Element) {
+  if (key === 'src' && node.tagName === 'img' && isActivityImageUrl(url) && rasterData(url)) return url;
+  return safeMarkdownUrl(url);
+}
+
 // Code blocks get a hover copy button (no toast: too frequent an action —
 // the icon flashes a check instead).
 function CodePre(props: React.HTMLAttributes<HTMLPreElement>) {
@@ -88,13 +103,16 @@ function CodePre(props: React.HTMLAttributes<HTMLPreElement>) {
 // diagram arriving after the first paint would grow the card into them.
 type DiagramMode = 'render' | 'placeholder' | 'deferred';
 const DiagramContext = createContext<DiagramMode>('render');
+const ChatSource = createContext<string | null | undefined>(undefined);
+const EmbeddedOnly = createContext(false);
+const InsideLink = createContext(false);
 
 const textOf = (n: ElementContent): string => (n.type === 'text' ? n.value : 'children' in n ? n.children.map(textOf).join('') : '');
 
-function mermaidSource(pre: Element | undefined): string | null {
+function codeSource(pre: Element | undefined, language: string): string | null {
   const code = pre?.children.find((c): c is Element => c.type === 'element' && c.tagName === 'code');
   const cls = code?.properties?.className;
-  if (!code || !Array.isArray(cls) || !cls.includes('language-mermaid')) return null;
+  if (!code || !Array.isArray(cls) || !cls.includes('language-' + language)) return null;
   return textOf(code);
 }
 
@@ -151,7 +169,18 @@ function sourceBounds(node?: Element) {
 
 function Pre({ node, ...props }: React.HTMLAttributes<HTMLPreElement> & ExtraProps) {
   const mode = useContext(DiagramContext);
-  const code = mermaidSource(node);
+  const stream = useContext(ChatSource);
+  const html = stream !== undefined ? codeSource(node, 'html') ?? codeSource(node, 'htm') : null;
+  if (html !== null) {
+    // A Markdown parser also returns a code node before the closing fence
+    // arrives. Only mount the frame once the complete block is available.
+    const block = stream?.slice(node?.position?.start.offset, node?.position?.end.offset);
+    const fence = block && /^(`{3,}|~{3,})/.exec(block)?.[1];
+    const close = block && /\n {0,3}(`{3,}|~{3,})[ \t\r\n]*$/.exec(block)?.[1];
+    const pending = !!fence && !close?.startsWith(fence);
+    return <ChatHtmlBlock code={html} pending={pending} source={<CodePre {...props} />} sourceBounds={sourceBounds(node)} />;
+  }
+  const code = codeSource(node, 'mermaid');
   if (code === null) return <CodePre {...props} />;
   return mode !== 'render' ? <DiagramPlaceholder sourceBounds={sourceBounds(node)} pending={mode === 'deferred'} />
     : <MermaidBlock code={code} source={<CodePre {...props} />} sourceBounds={sourceBounds(node)} />;
@@ -177,7 +206,7 @@ const BaseContext = createContext<string | undefined>(undefined);
 const AnswerAssetsContext = createContext<AnswerAssets | undefined>(undefined);
 
 function Anchor({ node, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & ExtraProps) {
-  return <ConversationLink {...props} base={useContext(BaseContext)} labelText={props.title && node ? textOf(node).trim() : undefined} />;
+  return <InsideLink.Provider value><ConversationLink {...props} base={useContext(BaseContext)} labelText={props.title && node ? textOf(node).trim() : undefined} /></InsideLink.Provider>;
 }
 
 // An image the agent produced shows inline, read from disk through the
@@ -208,13 +237,32 @@ function LocalImage({ path, alt, title }: { path: string; alt?: string; title?: 
   );
 }
 
-function Img({ title, ...props }: React.ImgHTMLAttributes<HTMLImageElement>) {
-  const local = localPathOf(props.src, useContext(BaseContext));
-  const figure = answerFigure(props.src, useContext(AnswerAssetsContext));
-  if (figure !== undefined) return figure ? <AttachmentImage {...props} src={figure} data-cursor="native" data-tooltip={title} /> : <>{props.alt}</>;
-  if (local) return <LocalImage path={local} alt={props.alt} title={title} />;
-  // The browser owns remote images. Keep its image actions above the node menu.
-  return <img {...props} data-cursor="native" data-tooltip={title} onContextMenu={event => event.stopPropagation()} />;
+function Img({ title, node, ...props }: React.ImgHTMLAttributes<HTMLImageElement> & ExtraProps) {
+  const base = useContext(BaseContext);
+  const assets = useContext(AnswerAssetsContext);
+  const figure = useMemo(() => answerFigure(props.src, assets), [props.src, assets]);
+  const embeddedOnly = useContext(EmbeddedOnly);
+  const linked = useContext(InsideLink);
+  const chat = useContext(ChatSource) !== undefined;
+  const t = useT();
+  const [failed, setFailed] = useState<string>();
+  const [opened, setOpened] = useState<string>();
+  const src = figure === undefined ? props.src : figure;
+  const inline = src && isActivityImageUrl(src);
+  const name = props.alt || title || t('md.image');
+  if (!src || src === failed || (embeddedOnly && !inline)) return <>{props.alt || t('attach.imageUnavailable')}</>;
+  const local = !inline && localPathOf(src, base);
+  if (local && !linked) return <LocalImage key={local} path={local} alt={props.alt} title={title} />;
+  if (linked || !chat) return <AttachmentImage {...props} src={src} data-cursor="native" data-tooltip={title} referrerPolicy="no-referrer" />;
+  const file = inline ? { name, imageUrl: src } : undefined;
+  return <>
+    <AttachmentButton type="button" file={file} inlineImage aria-haspopup="dialog" data-cursor="zoom-in" data-md-source={sourceBounds(node)} className="max-w-full align-middle nodrag nopan"
+      aria-label={name} data-tooltip={title} onClick={event => { event.stopPropagation(); setOpened(src); }}>
+      <img {...props} src={src} alt={props.alt || name} data-cursor="inherit" referrerPolicy="no-referrer"
+        className="max-w-full h-auto" onError={() => setFailed(src)} onContextMenu={inline ? undefined : event => event.stopPropagation()} />
+    </AttachmentButton>
+    {opened === src && <ImageDialog name={name} imageUrl={src} onClose={() => setOpened(undefined)} />}
+  </>;
 }
 
 type Visuals = ReturnType<typeof activeCodexVisuals> | 'pending';
@@ -254,8 +302,10 @@ const VISUAL_COMPONENTS = { ...COMPONENTS, p: Paragraph };
 // memo: the unified parse + KaTeX layout is the most expensive render on a
 // card, and cards re-render far more often than their text changes (every
 // streamed chunk anywhere re-renders every card). Same string → skip.
-export const Markdown = memo(function Markdown({ children, base, diagrams = 'render', highlights, preserveQuestionLayout, preserveLineBreaks, visuals, references, image }: {
+export const Markdown = memo(function Markdown({ children, base, diagrams = 'render', highlights, preserveQuestionLayout, preserveLineBreaks, visuals, references, image, chat = preserveQuestionLayout, embeddedOnly }: {
   image?: typeof Img;
+  chat?: boolean;
+  embeddedOnly?: boolean;
   preserveLineBreaks?: boolean;
   children: string; base?: string; diagrams?: DiagramMode; highlights?: Highlight[]; preserveQuestionLayout?: boolean; visuals?: Visuals; references?: Reference[];
 }) {
@@ -263,33 +313,48 @@ export const Markdown = memo(function Markdown({ children, base, diagrams = 'ren
   const prepared = useMemo(() => {
     const passes: SourceChange[][] = [];
     const record = (changes: SourceChange[]) => passes.push(changes);
-    const text = foldToolCalls(normalizeMath(children, record), names => `\n\n> ⚙ ${fmt(t('md.toolCallFolded'), { names: names.map((n) => `\`${n}\``).join(', ') || '?' })}\n\n`, record);
+    // Keep a leading document stable if a later delta appends Markdown,
+    // citations or figures. Preserve the original offsets of that tail.
+    const documentStart = chat && /^\s*(?:<!doctype\s+html\b|<html[\s>])/i.test(children);
+    const close = documentStart && /<\/html\s*>/i.exec(children);
+    const document = documentStart ? children.slice(0, close ? close.index + close[0].length : undefined) : '';
+    if (document) record([{ from: 0, to: document.length, length: 0 }]);
+    const source = chat ? readableChatText(children.slice(document.length)) : children;
+    const text = foldToolCalls(normalizeMath(source, record), names => `\n\n> ⚙ ${fmt(t('md.toolCallFolded'), { names: names.map((n) => `\`${n}\``).join(', ') || '?' })}\n\n`, record);
     const visualsChanged: SourceChange[] = [];
     const prepared = prepareVisualBlocks(text, visuals, visualsChanged);
     if (visualsChanged.length) record(visualsChanged);
-    return { ...prepared, passes };
-  }, [children, t, visuals]);
+    return { ...prepared, passes, document, closed: !!close };
+  }, [children, t, visuals, chat]);
   // Notes share authored line spacing, but only questions override Markdown list numbering.
   const keepLines = (preserveQuestionLayout || preserveLineBreaks) && /[\r\n]/.test(prepared.text);
   const plugins = useMemo<PluggableList>(() => {
-    const list: PluggableList = [rehypeRaw, rehypeLocalFiles, [rehypeSanitize, SANITIZE_SCHEMA], [rehypeSourcePositions, prepared.passes]];
+    const list: PluggableList = [rehypeRaw, rehypeLocalFiles, [rehypeSanitize, chat ? CHAT_SCHEMA : SANITIZE_SCHEMA], [rehypeSourcePositions, prepared.passes]];
     if (keepLines) list.push(rehypeQuestionLines);
     if (references?.length) list.push([rehypeWebCitations, references]);
     list.push(rehypeHighlight, rehypeKatex);
     if (highlights?.length) list.push([rehypeUserHighlights, highlights]);
     return list;
-  }, [highlights, references, prepared.passes, keepLines]);
+  }, [highlights, references, prepared.passes, keepLines, chat]);
+  const streaming = diagrams === 'deferred';
+  const doc = prepared.document;
   return (
-    <BaseContext.Provider value={base}>
-      <DiagramContext.Provider value={diagrams}>
-        <VisualBlocks.Provider value={prepared.blocks}>
-          <ReactMarkdown remarkPlugins={preserveQuestionLayout ? QUESTION_REMARK_PLUGINS : REMARK_PLUGINS} rehypePlugins={plugins}
-            components={image ? { ...COMPONENTS, img: image } : prepared.blocks ? VISUAL_COMPONENTS : COMPONENTS} urlTransform={safeMarkdownUrl}>
-            {prepared.text}
-          </ReactMarkdown>
-        </VisualBlocks.Provider>
-      </DiagramContext.Provider>
-    </BaseContext.Provider>
+    <ChatSource.Provider value={chat ? (streaming ? prepared.text : null) : undefined}>
+      {doc && <ChatHtmlBlock code={doc} pending={streaming && !prepared.closed}
+        source={<CodePre><code className="language-html">{doc}</code></CodePre>} sourceBounds={'0 ' + doc.length} />}
+      <EmbeddedOnly.Provider value={!!embeddedOnly}>
+        <BaseContext.Provider value={base}>
+          <DiagramContext.Provider value={diagrams}>
+            <VisualBlocks.Provider value={prepared.blocks}>
+              <ReactMarkdown remarkPlugins={preserveQuestionLayout ? QUESTION_REMARK_PLUGINS : REMARK_PLUGINS} rehypePlugins={plugins}
+                components={image ? { ...COMPONENTS, img: image } : prepared.blocks ? VISUAL_COMPONENTS : COMPONENTS} urlTransform={chat ? chatUrl : safeMarkdownUrl}>
+                {prepared.text}
+              </ReactMarkdown>
+            </VisualBlocks.Provider>
+          </DiagramContext.Provider>
+        </BaseContext.Provider>
+      </EmbeddedOnly.Provider>
+    </ChatSource.Provider>
   );
 });
 
@@ -306,21 +371,27 @@ function areMarkPropsEqual(prev: HMProps, next: HMProps): boolean {
     mark.id === next.highlights[i].id && mark.text === next.highlights[i].text && mark.codeBlock === next.highlights[i].codeBlock);
 }
 
-/** Node answers share one semantic pipeline in every phase. A live answer
- * keeps its complete source; only asynchronous diagram drawing is deferred. */
-export function AnswerMarkdown({ data, text = data.response, highlights, diagrams }: {
-  data: ThoughtData; text?: string; highlights?: Highlight[]; diagrams?: DiagramMode;
+// A standalone turn has no node version to borrow citations, files or visuals from.
+type AnswerSource = { data: ThoughtData; text?: string; streaming?: never; figures?: never }
+  | { data?: never; text: string; streaming?: boolean; figures?: AnswerAssets['figures'] };
+
+/** Keep the complete Markdown source in every phase. Only asynchronous
+ * diagram drawing waits for the end of the stream. */
+export function AnswerMarkdown({ data, text, streaming, highlights, diagrams, figures, embeddedOnly, preserveLineBreaks }: AnswerSource & {
+  highlights?: Highlight[]; diagrams?: DiagramMode; embeddedOnly?: boolean; preserveLineBreaks?: boolean;
 }) {
-  const inserted = data.isLoading ? undefined : data.insertedAnswers?.[data.responseIndex];
-  const assets = inserted?.assets;
-  const base = inserted ? assets?.linkBase : data.agentSession?.cwd ?? data.importSource?.cwd;
+  const loading = data ? data.isLoading : streaming;
+  const inserted = !data || loading ? undefined : data.insertedAnswers?.[data.responseIndex];
+  const images = data ? answerAssets(data)?.figures : figures;
+  const assets = useMemo(() => images && { figures: images }, [images]);
+  const base = inserted ? inserted.assets?.linkBase : data?.agentSession?.cwd ?? data?.importSource?.cwd;
   // The host captures the recorded answer before settling this version.
   // A previous version may reference a different snapshot at the same path.
-  const visuals = isCodexVisualAnswer(data) ? (data.isLoading ? 'pending' : activeCodexVisuals(data)) : undefined;
-  const references = activeWebReferences(data);
-  const diagramMode = data.isLoading ? 'deferred' : diagrams;
+  const visuals = data && isCodexVisualAnswer(data) ? (loading ? 'pending' : activeCodexVisuals(data)) : undefined;
+  const references = data && activeWebReferences(data);
+  const diagramMode = loading ? 'deferred' : diagrams;
   // Keep the same subtree (and horizontal code scroll) across the first and last mark.
-  const body = <Markdown base={base} diagrams={diagramMode} highlights={highlights?.length ? highlights : undefined}
-    visuals={visuals} references={references}>{text}</Markdown>;
-  return assets ? <AnswerAssetsContext.Provider value={assets}>{body}</AnswerAssetsContext.Provider> : body;
+  const body = <Markdown chat embeddedOnly={embeddedOnly} preserveLineBreaks={preserveLineBreaks} base={base} diagrams={diagramMode} highlights={highlights?.length ? highlights : undefined}
+    visuals={visuals} references={references}>{data ? text ?? data.response : text}</Markdown>;
+  return <AnswerAssetsContext.Provider value={assets}>{body}</AnswerAssetsContext.Provider>;
 }

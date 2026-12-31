@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
   <title id="title">ThoughtDAG</title>
-  <style>@media (prefers-color-scheme: dark) { .type { fill: #A2B8FF } }</style>
-  <g class="type" fill="#5071E1">
+  <style>@media (prefers-color-scheme: dark) { .type { fill: #A79FF4 } }</style>
+  <g class="type" fill="#6B5CE7">
     <path d="M2 8h36l-6 12h-8v36H12V20H2Z"/>
     <path d="M42 8.5c12.7 1.8 20 10.6 20 23.5 0 14.2-10.2 24-26 24h-8V44h8c8.5 0 14-4.8 14-12 0-6.8-5.4-11.4-13.9-11.9Z"/>
   </g>

@@ -22,6 +22,7 @@ interface GeometryFields {
 
 // Placing two portrait golden rectangles side by side doubles their width.
 export const nodeAspectRatios = { goldenRatio, pairedGoldenRatio: 2 / goldenRatio };
+export const defaultFolderHeight = DEFAULT_NODE_WIDTH / goldenRatio;
 type RatioPreset = keyof typeof nodeAspectRatios;
 type Orientation = 'portrait' | 'landscape';
 

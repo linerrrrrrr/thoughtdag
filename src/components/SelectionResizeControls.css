@@ -9,7 +9,11 @@
 .selection-resizer { z-index: calc(var(--selection-above-graph) + 1); }
 [data-drawing-marquee] :is(.selection-region, .selection-region-grips, .selection-resizer, [data-selection-target-control]) { visibility: hidden; }
 .react-flow__edge[data-selection-preview] .react-flow__edge-path { stroke: var(--color-accent) !important; opacity: 1 !important; stroke-width: var(--canvas-selection-preview-stroke, 2px) !important; }
-[data-selection-region-surface] { box-shadow: inset 0 0 0 var(--selection-pixel) var(--color-accent); background: var(--xy-selection-background-color, var(--xy-selection-background-color-default)); }
+[data-selection-region-surface] {
+  --range-stroke: calc(var(--selection-stroke-width) * var(--selection-pixel));
+  box-shadow: inset 0 0 0 var(--range-stroke) var(--color-accent);
+  background: var(--xy-selection-background-color, var(--xy-selection-background-color-default));
+}
 .selection-region[data-selection-region-mode="editing"] { z-index: var(--selection-below-graph); }
 .selection-resizer:not([data-selection-region-surface]) { z-index: auto; }
 .selection-resizer:not([data-selection-region-surface], [data-single-selection-move]) > .selection-move-surface { z-index: var(--selection-above-graph); }
@@ -34,7 +38,7 @@
 .selection-move-surface:focus-visible { outline: calc(2 * var(--selection-pixel)) solid var(--color-accent); outline-offset: calc(2 * var(--selection-pixel)); }
 [data-selection-region-surface]:is([data-zero-width], [data-zero-height])::before {
   content: ''; position: absolute; left: 0; top: 0;
-  width: max(var(--selection-pixel), 100%); height: max(var(--selection-pixel), 100%); background: var(--color-accent);
+  width: max(var(--range-stroke), 100%); height: max(var(--range-stroke), 100%); background: var(--color-accent);
 }
 /* The visible range boundary owns the drag even where a member edge coincides with it. */
 .selection-region-grips { position: absolute; z-index: calc(var(--selection-above-graph) + 2); pointer-events: none; }

@@ -73,7 +73,20 @@ export function storeVaultFile(key: string, file: File, progress?: (done: number
 }
 let storedSettings: Map<string, string> | null = null;
 const pending = new Map<string, Promise<unknown>>();
-const failed = new Map<string, boolean>();
+export type DiskWriteIssue = 'conflict' | 'offline' | 'busy' | 'access' | 'full' | 'unknown';
+class StorageUnavailable extends Error {
+  readonly issue: DiskWriteIssue;
+  constructor(issue: DiskWriteIssue, status?: number) {
+    super('Local storage is unavailable' + (status ? ' (' + status + ')' : ''));
+    this.issue = issue;
+  }
+}
+const failed = new Map<string, DiskWriteIssue>();
+export function diskWriteIssue(): DiskWriteIssue | undefined {
+  if (!failed.size) return;
+  const issues = [...failed.values()];
+  return issues.includes('conflict') ? 'conflict' : issues.at(-1);
+}
 const writeListeners = new Set<() => void>();
 let diskWriteVersion = 0;
 const editRevisions = new Map<string, string | null>();
@@ -82,7 +95,7 @@ export type LocalSaveStatus = 'saved' | 'saving' | 'failed' | 'conflict';
 
 export function getDiskWriteStatus(): LocalSaveStatus {
   if (pending.size) return 'saving';
-  if (failed.size) return [...failed.values()].includes(true) ? 'conflict' : 'failed';
+  if (failed.size) return diskWriteIssue() === 'conflict' ? 'conflict' : 'failed';
   return 'saved';
 }
 
@@ -184,9 +197,17 @@ async function request(payload: Record<string, unknown>): Promise<Record<string,
     method: 'POST', credentials: 'same-origin', cache: 'no-store',
     headers: { 'content-type': 'application/json', 'x-thoughtdag-storage': '1' },
     body: JSON.stringify({ ...payload, protocol: 3 }),
-  });
-  if (!response.ok) throw new Error(`Local storage is unavailable (${response.status})`);
-  return await response.json() as Record<string, unknown>;
+  }).catch(() => { throw new StorageUnavailable('offline'); });
+  if (!response.ok) {
+    const issue = (await response.json().catch(() => null))?.issue;
+    throw new StorageUnavailable(issue === 'busy' || issue === 'full' || issue === 'access' ? issue : 'unknown', response.status);
+  }
+  return await response.json().catch(error => {
+    // fetch resolves at the headers. A dropped socket can also interrupt
+    // the response body after a successful commit.
+    if (error instanceof TypeError) throw new StorageUnavailable('offline');
+    throw error;
+  }) as Record<string, unknown>;
 }
 
 export async function diskCanvasWorkspace(canvasId: string, purpose?: 'agent' | 'rename', canvasName?: string): Promise<string | null> {
@@ -209,12 +230,13 @@ async function hostVersion(): Promise<number | null> {
   } catch { return null; }
 }
 
-function reportFailure(key?: string, conflict = false): void {
+function reportFailure(key?: string, error?: unknown): void {
+  const issue = error instanceof CanvasWriteConflict ? 'conflict' : error instanceof StorageUnavailable ? error.issue : 'unknown';
   if (key) {
-    if (failed.get(key) === conflict) return;
-    failed.set(key, conflict);
+    if (failed.get(key) === issue) return;
+    failed.set(key, issue);
   }
-  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(ERROR_EVENT, { detail: { conflict } }));
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(ERROR_EVENT, { detail: { conflict: issue === 'conflict', retained: !!key } }));
 }
 
 function queueOperation<T>(space: Space, key: string, operation: () => Promise<T>, retainFailure = false): Promise<T> {
@@ -231,7 +253,7 @@ function queueOperation<T>(space: Space, key: string, operation: () => Promise<T
     // Canvas edits and optimistic settings remain unsaved in memory. A
     // rejected transaction (e.g. writing a new attachment revision) never
     // committed its change; retaining its unique key would block exit forever.
-    reportFailure(retainFailure ? id : undefined, error instanceof CanvasWriteConflict);
+    reportFailure(retainFailure ? id : undefined, error);
     if (pending.get(id) === next) pending.delete(id);
     notifyDiskWrites();
   });
@@ -271,8 +293,15 @@ export async function saveEditedCanvas(key: string, value: unknown): Promise<voi
   const namespace = locator.namespace;
   return queueOperation('kv', key, async () => {
     if (!editRevisions.has(key)) throw new Error('Canvas must be opened before saving');
-    const result = await request({ op: 'compareSet', namespace, space: 'kv', key,
-      expectedRevision: editRevisions.get(key), value: encodeStoredValue(value) });
+    const payload = { op: 'compareSet', namespace, space: 'kv', key,
+      expectedRevision: editRevisions.get(key), value: encodeStoredValue(value) };
+    // Only the exact same revision-checked snapshot may be replayed after
+    // network loss. The host acknowledges an already committed identical value.
+    const result = await request(payload).catch(async error => {
+      if (!(error instanceof StorageUnavailable) || error.issue !== 'offline') throw error;
+      await new Promise(resolve => setTimeout(resolve, 220));
+      return request(payload);
+    });
     if (result.applied === false) throw new CanvasWriteConflict('Canvas was saved in another window');
     if (result.applied !== true || typeof result.revision !== 'string') throw new Error('Invalid canvas save response');
     editRevisions.set(key, result.revision);
@@ -489,10 +518,13 @@ export async function initializeDiskStorage(onProgress?: (message: string) => vo
   return initialize();
 }
 
-export function onDiskStorageError(listener: (conflict: boolean) => void): () => void {
-  const handler = (event: Event) => listener((event as CustomEvent).detail?.conflict === true);
+export function onDiskStorageError(listener: (conflict: boolean, retained: boolean) => void): () => void {
+  const handler = (event: Event) => {
+    const detail = (event as CustomEvent).detail;
+    listener(detail?.conflict === true, detail?.retained === true);
+  };
   window.addEventListener(ERROR_EVENT, handler);
-  if (failed.size) listener([...failed.values()].includes(true));
+  if (failed.size) listener(diskWriteIssue() === 'conflict', true);
   return () => window.removeEventListener(ERROR_EVENT, handler);
 }
 

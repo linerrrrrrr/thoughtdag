@@ -1,6 +1,6 @@
 import type { OfficeChange } from './office-package';
 
-export type ReviewRow = OfficeChange & { nodeNumber: number; name: string; draft: boolean; location: string; result?: string };
+export type ReviewRow = OfficeChange & { nodeNumber: number; name: string; draft: boolean; card?: boolean; location: string; result?: string };
 type Review = { rows: ReviewRow[]; resolve: (selected: number[]) => void };
 let pending: Review | undefined;
 const listeners = new Set<() => void>();

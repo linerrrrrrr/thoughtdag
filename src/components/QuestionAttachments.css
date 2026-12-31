@@ -14,9 +14,6 @@
   width: 100%;
   justify-content: flex-end;
 }
-.conversation-question-body > .conversation-question:has(> .question-attachments--sent) { overflow-y: auto; }
-.conversation-question-body .question-attachments--sent { flex-shrink: 0; }
-.conversation-question-body .question-attachments--sent + .conversation-user-message { flex-shrink: 0; }
 
 .question-attachment {
   display: flex;

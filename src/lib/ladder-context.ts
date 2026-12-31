@@ -9,6 +9,7 @@ import { isStructuralEdge, partitionContext, type ContextReference } from './gra
 import { referenceExcerpt } from './overview-ruler';
 import { levelText } from './ladder-core';
 import { requestLocalLadder } from './local-ladder-cache';
+import { withoutInlineImageData } from './answer-assets';
 import { activeSummary, activeTopic, countTokens } from '../utils';
 
 export interface LadderContext { thread: string; parentAnswer?: string }
@@ -19,7 +20,7 @@ const tidy = (s: string) => s.replace(/\s+/g, ' ').trim();
 function stepLine(n: ThoughtNode, full: boolean): string | null {
   const d = n.data;
   if (d.stepKind) return null; // materials and notes are context, not steps
-  const response = d.responses?.[d.responseIndex] ?? d.response;
+  const response = withoutInlineImageData(d.responses?.[d.responseIndex] ?? d.response);
   if (!response) return null;
   const ladder = d.summaryLadders?.[d.responseIndex] ?? requestLocalLadder(n.id, d.question, response, activeSummary(d), activeTopic(d));
   const text = ladder ? levelText(ladder, full ? 3 : 2) : (activeSummary(d) ?? tidy(response).slice(0, full ? 600 : 160));
@@ -41,9 +42,9 @@ export function ladderContextFor(nodeId: string, nodes: ThoughtNode[], edges: Th
     const n = entry.source;
     if (n.id === nodeId || n.data.archived) continue;
     const line = 'rangeHandle' in entry && entry.rangeHandle
-      ? referenceExcerpt(entry)?.slice(0, 600) : stepLine(n, n.id === parentId);
+      ? withoutInlineImageData(referenceExcerpt(entry) ?? '').slice(0, 600) : stepLine(n, n.id === parentId);
     if (line) lines.push(line);
   }
   while (lines.length > 1 && countTokens(lines.join('\n')) > budgetTokens) lines.shift();
-  return { thread: lines.join('\n'), parentAnswer };
+  return { thread: lines.join('\n'), parentAnswer: parentAnswer && withoutInlineImageData(parentAnswer) };
 }

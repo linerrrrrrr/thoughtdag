@@ -21,6 +21,9 @@ const { randomUUID } = require('node:crypto');
 
 const fsp = fs.promises;
 const { openAgentConnection } = require('./api-connection.cjs');
+const { fileChannel, piFileRequest } = require('./canvas-files.cjs');
+const { createCanvasHost, fileOnly } = require('./canvas-host.cjs');
+const { canvasToolInstructions } = require('./canvas-tools.cjs');
 const GUARD = path.join(__dirname, 'pi-guard.mjs');
 const IDLE_MS = Number(process.env.TD_AGENT_IDLE_MS) || 10 * 60 * 1000; // a Pi process (session or catalog) retires after this long without a listener
 const RESPONSE_MS = 30 * 1000;
@@ -62,6 +65,8 @@ class PiProcess {
     this.nextId = 1;
     this.buf = '';
     this.dead = false;
+    this.workspaceInstructions = opts.workspaceInstructions;
+    this.reservations = 0;
     this.busy = Promise.resolve();
     this.listener = null;       // the run currently receiving events
     this.openDialogs = new Set(); // confirm questions forwarded to the canvas, not yet answered
@@ -69,10 +74,16 @@ class PiProcess {
     // extra extensions for development and tests (colon-separated paths)
     const extra = (process.env.TD_PI_EXTRA_EXTENSIONS || '').split(':').filter(Boolean).flatMap((e) => ['-e', e]);
     const args = ['--mode', 'rpc', ...(opts.noSession ? ['--no-session'] : [...(opts.mode === 'native' ? [] : ['-e', GUARD]), ...extra])];
-    if (opts.workspaces?.length) {
-      args.push('--append-system-prompt', 'Canvas working directories (JSON paths only, subject to the current permissions): ' + JSON.stringify(opts.workspaces));
-    }
+    if (opts.canvasFiles && !opts.endpoint) args.push('-e', path.join(__dirname, 'pi-files.mjs'));
+    if (opts.endpoint) args.push('-e', path.join(__dirname, 'pi-canvas.mjs'));
+    const instructions = [
+      opts.endpoint && canvasToolInstructions,
+      !opts.canvasFiles && opts.workspaces?.length && 'Canvas working directories (JSON paths only, subject to the current permissions): ' + JSON.stringify(opts.workspaces),
+      opts.workspaceInstructions,
+    ].filter(Boolean).join('\n\n');
+    if (instructions) args.push('--append-system-prompt', instructions);
     const env = { ...childEnv(), TD_CANVAS_FILE_DIRS: JSON.stringify(opts.fileDirs ?? []), TD_CANVAS_PERMISSION_MODE: opts.mode ?? '' };
+    if (opts.endpoint) env.THOUGHTDAG_CANVAS_TURN = opts.endpoint;
     if (opts.relay) {
       args.push('-e', path.join(__dirname, 'pi-connection.mjs'));
       env.THOUGHTDAG_TURN_CONNECTION = JSON.stringify(opts.relay);
@@ -110,6 +121,15 @@ class PiProcess {
       return;
     }
     if (msg.type === 'extension_ui_request') {
+      if (msg.method === 'input' && msg.title === piFileRequest) {
+        const reply = { type: 'extension_ui_response', id: msg.id };
+        let args;
+        try { args = JSON.parse(msg.placeholder); } catch { /* cancelled below */ }
+        if (this.files && args) {
+          void this.files.call(args).then(result => this.write({ ...reply, value: JSON.stringify(result) }));
+        } else this.write({ ...reply, cancelled: true });
+        return;
+      }
       // a question for the person — confirm, select, input, editor — goes to
       // the run as one `question` event; the canvas shows it on the node and
       // answers through `answer`. Fire-and-forget notices (notify, status,
@@ -139,7 +159,7 @@ class PiProcess {
       }
       return;
     }
-    this.listener?.(msg);
+    if (msg.type !== 'canvas_tool_call') this.listener?.(msg);
   }
 
   write(obj) {
@@ -215,20 +235,26 @@ function createPiRuntime({ log } = {}) {
     return levelsPromise;
   };
 
-  async function processFor(cwd, req, relay) {
+  async function processFor(cwd, req, relay, endpoint) {
     const mode = req.permissionMode ?? (req.nativePermissions === true ? 'native' : null);
     const extra = req.additionalDirectories ?? [];
     const fileDirs = mode === 'native' ? [] : [...new Set([...(req.managedFileDirs ?? []), ...extra])];
     const canvas = path.resolve(cwd, '../..');
     const workspaces = req.additionalDirectories !== undefined && req.managedFileDirs?.includes(canvas) ? [canvas, ...extra] : extra;
-    const key = relay ? randomUUID() : JSON.stringify([cwd, mode, fileDirs, workspaces]);
-    const live = procs.get(key);
-    if (live && !live.dead) return live;
-    const found = await findPi();
-    const b = found.path;
-    if (!b) throw new Error(found.error || 'The local agent executable was not found on PATH or in the usual installation directories.');
-    const p = new PiProcess(b, cwd, { mode, fileDirs, workspaces, relay, log: relay ? undefined : say, onExit: (dead) => { relay?.close(); if (procs.get(key) === dead) procs.delete(key); } });
-    procs.set(key, p);
+    const { workspaceInstructions } = req;
+    const canvasFiles = fileOnly(req) || (!!endpoint && req.canvasFiles === true);
+    const key = relay || endpoint ? randomUUID() : JSON.stringify([cwd, mode, fileDirs, workspaces, workspaceInstructions, canvasFiles,
+      canvasFiles && req.canvasFileScope?.nodeNumber]);
+    if (!procs.has(key)) {
+      const found = await findPi();
+      if (!found.path) throw new Error(found.error || 'The local agent executable was not found on PATH or in the usual installation directories.');
+      if (!procs.has(key)) procs.set(key, new PiProcess(found.path, cwd, {
+        mode, fileDirs, workspaces, workspaceInstructions, canvasFiles, relay, endpoint, log: relay || endpoint ? undefined : say,
+        onExit: (dead) => { relay?.close(); if (procs.get(key) === dead) procs.delete(key); },
+      }));
+    }
+    const p = procs.get(key);
+    p.reservations++;
     return p;
   }
 
@@ -272,14 +298,24 @@ function createPiRuntime({ log } = {}) {
       await fsp.mkdir(cwd, { recursive: true });
       const runId = randomUUID();
       const relay = await openAgentConnection(req, 'pi');
-      let proc;
-      try { proc = await processFor(cwd, req, relay); }
-      catch (error) { relay?.close(); throw error; }
       const emit = (event) => { try { onEvent({ runId, event }); } catch { /* renderer gone */ } };
+      const canvas = createCanvasHost(req, emit);
+      let proc;
+      try { proc = await processFor(cwd, req, relay, await canvas?.connect()); }
+      catch (error) { canvas?.close(); relay?.close(); throw error; }
       const aborter = { aborted: false };
-      runs.set(runId, { proc, abort: () => { aborter.aborted = true; proc.withdrawDialogs(); proc.send({ type: 'abort' }).catch(() => {}); } });
+      const files = fileOnly(req) ? fileChannel(emit) : null;
+      runs.set(runId, { proc, files, canvas, abort: () => {
+        aborter.aborted = true;
+        files?.close();
+        canvas?.close();
+        if (files && proc.files !== files) return;
+        proc.withdrawDialogs();
+        proc.send({ type: 'abort' }).catch(() => {});
+      } });
 
       void proc.exclusive(async () => {
+        proc.files = files;
         let text = '';
         let ended;
         const finished = new Promise((resolve) => { ended = resolve; });
@@ -290,7 +326,7 @@ function createPiRuntime({ log } = {}) {
         let lastEvent = Date.now();
         let waitingOnPerson = false;
         const watchdog = setInterval(() => {
-          if (waitingOnPerson || Date.now() - lastEvent < IDLE) return;
+          if (waitingOnPerson || canvas?.waiting || Date.now() - lastEvent < IDLE) return;
           emit({ type: 'run_error', message: `no activity for ${IDLE >= 60000 ? Math.round(IDLE / 60000) + ' min' : Math.round(IDLE / 1000) + ' s'}; the turn was stopped` });
           proc.withdrawDialogs();
           proc.send({ type: 'abort' }).catch(() => {});
@@ -310,7 +346,7 @@ function createPiRuntime({ log } = {}) {
           if (req.forkEntryId) await proc.send({ type: 'fork', entryId: String(req.forkEntryId) });
           // A relay gets a new process. Recreating the session would reload the
           // extension after it removed the one-time credential from the environment.
-          else if (!req.sessionPath && !relay) await proc.send({ type: 'new_session' });
+          else if (!req.sessionPath && !relay && !canvas) await proc.send({ type: 'new_session' });
           if (req.model && typeof req.model === 'object' && req.model.provider && req.model.id) await proc.send({ type: 'set_model', provider: req.model.provider, modelId: req.model.id });
           // only a level Pi itself lists; an explicit thinkingLevel still wins
           const requested = relay ? relay.effort : req.effort;
@@ -345,10 +381,24 @@ function createPiRuntime({ log } = {}) {
           emit({ type: 'run_end', text, how: 'error' });
         } finally {
           clearInterval(watchdog);
+          files?.close();
+          proc.files = null;
           proc.withdrawDialogs();
           proc.listener = null;
-          if (relay) { relay.close(); proc.close(); }
-          else proc.touch();
+          proc.reservations--;
+          if (relay || canvas) { relay?.close(); canvas?.close(); proc.close(); }
+          else if (!proc.dead) {
+            proc.touch();
+            // Pi fixes the system prompt at launch. Keep just one idle node
+            // per canvas without interrupting running or queued turns.
+            if (proc.workspaceInstructions && !proc.reservations) {
+              for (const [key, idle] of procs) {
+                if (idle === proc || idle.cwd !== cwd || !idle.workspaceInstructions || idle.reservations) continue;
+                procs.delete(key);
+                idle.close();
+              }
+            }
+          }
           runs.delete(runId);
         }
       });
@@ -371,6 +421,8 @@ function createPiRuntime({ log } = {}) {
       const r = runs.get(runId);
       if (!r) return false;
       const id = String(requestId);
+      if (id.startsWith('files-')) return r.files?.answer(id, response) ?? false;
+      if (id.startsWith('canvas-')) return r.canvas?.answer(id, response) ?? false;
       const a = response && typeof response === 'object' ? response : { confirmed: !!response };
       const wire = a.cancelled ? { type: 'extension_ui_response', id, cancelled: true }
         : typeof a.value === 'string' ? { type: 'extension_ui_response', id, value: a.value }
@@ -382,6 +434,7 @@ function createPiRuntime({ log } = {}) {
     },
 
     shutdown() {
+      for (const run of runs.values()) { run.files?.close(); run.canvas?.close(); }
       for (const p of procs.values()) p.close();
       procs.clear();
     },

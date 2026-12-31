@@ -1,3 +1,4 @@
+import { sessionMedia, type TurnMedia } from './turn-media';
 import type { ThoughtNode, ThoughtEdge } from '../../types';
 import { makeNode, type ImportableConversation } from '../import-chat';
 import { autoLayout } from '../layout';
@@ -43,6 +44,7 @@ interface PiEntry {
     role?: string;
     content?: PiBlock[] | string;
     toolCallId?: string;
+    isError?: boolean;
     toolName?: string;
     timestamp?: number;
     usage?: { reasoning?: number };
@@ -89,7 +91,7 @@ function renderCall(name: string, args: unknown): { text: string; truncated: boo
   return { ...c, paths, ...(locator ? { locator } : {}) };
 }
 
-interface PiTurn {
+interface PiTurn extends TurnMedia {
   question: string;
   response: string;
   itemIds: string[];
@@ -125,6 +127,12 @@ function subagentRuns(args: unknown, content: PiBlock[] | string | undefined, de
 
 /** Streaming turn collector — one line in at a time. */
 export class PiSessionCollector {
+  private readonly media;
+
+  constructor(captureMedia = true) {
+    this.media = sessionMedia(captureMedia);
+  }
+
   private turns: PiTurn[] = [];
   private pending = new Map<string, { name: string; call: string; truncated: boolean; op: RunnerTool['op']; paths: string[]; locator?: RunnerTool['locator']; args?: unknown }>();
   private current: PiTurn | null = null;
@@ -179,7 +187,7 @@ export class PiSessionCollector {
     if (m.role === 'assistant') {
       const cur = this.current ?? (this.current = { question: '', response: '', itemIds: [], tools: [] });
       if (typeof e.id === 'string') cur.itemIds.push(e.id);
-      const text = textOf(m.content).trim();
+      const text = textOf(this.media.answer(cur, m.content)).trim();
       if (text) cur.response = cur.response ? `${cur.response}\n\n${text}` : text;
       // the provider's own reasoning count where Pi recorded one, else the thinking text
       const counted = typeof m.usage?.reasoning === 'number' && m.usage.reasoning > 0 ? m.usage.reasoning
@@ -201,6 +209,7 @@ export class PiSessionCollector {
       if (!reg) return;
       const cur = this.current ?? (this.current = { question: '', response: '', itemIds: [], tools: [] });
       if (typeof e.id === 'string') cur.itemIds.push(e.id);
+      if (!m.isError) this.media.tool(cur, id, reg.name, m.content, m.timestamp);
       const res = clipText(textOf(m.content), TOOL_RESULT_LIMIT);
       cur.tools.push({
         name: reg.name, call: reg.call, result: res.text, truncated: reg.truncated || res.truncated,

@@ -1,4 +1,4 @@
-import type { Attachment, ThoughtData } from '../types';
+import type { Attachment, ResponseMedia, ThoughtData } from '../types';
 import { videoType } from './video';
 import { generateId } from '../utils';
 
@@ -41,10 +41,11 @@ export interface TodoDraft {
   groups: TodoGroup[];
   base: number;
 }
-export interface TodoAnswer {
+export interface TodoAnswer extends ResponseMedia {
   id: string;
   question: string;
   answer: string;
+  reasoning?: string;
   model?: string;
   edited?: boolean;
   files: string[];

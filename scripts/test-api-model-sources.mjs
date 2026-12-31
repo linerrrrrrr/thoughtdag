@@ -8,6 +8,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadPackagedHarness } from './fixtures/packaged-harness.mjs';
+import { generatedImageEvents, pixel } from './fixtures/chat-media.mjs';
 import { apiConnectionModelId, parseApiConnectionModelId } from '../runtime/api-model-sources.mjs';
 
 const sharedId = 'vendor/shared:beta';
@@ -35,6 +36,19 @@ function streamResponse(body) {
     id: 'fixture', object: 'chat.completion.chunk', created: 1, model: body.model,
     choices: [{ index: 0, delta, finish_reason }],
   }) + '\n\n';
+  if (['pictured', 'image-only', 'same-frame', 'ordered-parts'].includes(finish)) {
+    const picture = { type: 'image_url', image_url: { url: pixel } };
+    const end = frame({}, 'stop') + 'data: [DONE]\n\n';
+    if (finish === 'same-frame') return frame({ content: 'first', images: [picture] }, null) + frame({ content: 'last' }, null) + end;
+    if (finish === 'ordered-parts') return frame({ content: [
+      { type: 'text', text: 'first' }, picture, { type: 'text', text: 'last' },
+    ] }, null) + end;
+    const output = frame({ images: [picture, { image_url: { url: 'https://private.invalid/secret' } }] }, null);
+    return (finish === 'image-only' ? output :
+      frame({ content: 'before' }, null) + frame({ content: ' the picture' }, null)
+      + frame({ reasoningImage: picture }, null) + output + frame({ content: 'after' }, null))
+      + end;
+  }
   return frame({ role: 'assistant', content: 'test answer' }, null)
     + (finish === 'cut' ? '' : frame({}, finish) + 'data: [DONE]\n\n');
 }
@@ -47,6 +61,14 @@ function responseBody(body, stream) {
   const response = { ...base, status: 'completed', output: [item], usage: { input_tokens: 10, output_tokens: 3, total_tokens: 13 } };
   if (!stream) return JSON.stringify(response);
   const indexes = { output_index: 0, item_id: msg.id, content_index: 0 };
+  if (JSON.stringify(body.input.at(-1)).includes('image-only')) {
+    const events = generatedImageEvents();
+    return [
+      { type: 'response.created', response: { ...base, status: 'in_progress', output: [] } },
+      ...events,
+      { type: 'response.completed', response: { ...response, output: [events.at(-1).item] } },
+    ].map((entry, i) => 'data: ' + JSON.stringify({ ...entry, sequence_number: i }) + '\n\n').join('');
+  }
   return [
     { type: 'response.created', response: { ...base, status: 'in_progress', output: [] } },
     { type: 'response.output_item.added', output_index: 0, item: msg },
@@ -57,6 +79,24 @@ function responseBody(body, stream) {
     { type: 'response.output_item.done', output_index: 0, item },
     { type: 'response.completed', response },
   ].map((entry, i) => 'data: ' + JSON.stringify({ ...entry, sequence_number: i }) + '\n\n').join('');
+}
+
+async function checkImages(post, providers, model = alphaId) {
+  const cases = [['chat', 'pictured'], ['chat', 'image-only']];
+  if (providers.length) cases.push(['responses', 'image-only'], ['chat', 'same-frame'], ['chat', 'ordered-parts']);
+  for (const [protocol, content] of cases) {
+    const response = await post('stream', { model, providers: providers.map(p => ({ ...p, protocol })),
+      explicitContextOnly: true, messages: [{ role: 'user', content }] });
+    const raw = await response.text();
+    assert.match(raw, /data: \[DONE\]/);
+    assert.doesNotMatch(raw, /private\.invalid|"error"/);
+    const frames = raw.split('\n').filter(line => line.startsWith('data: {')).map(line => JSON.parse(line.slice(6)));
+    assert.equal(frames.find(f => f.finishReason)?.finishReason, 'stop', raw);
+    assert.deepEqual(frames.filter(f => f.image).map(f => f.image), [pixel], raw);
+    assert.deepEqual(frames.filter(f => f.reasoningImage).map(f => f.reasoningImage), content === 'pictured' ? [pixel] : []);
+    const expected = content === 'pictured' ? 'before the picture*after' : content === 'image-only' ? '*' : 'first*last';
+    assert.equal(frames.map(f => f.text ?? (f.image && '*') ?? '').join(''), expected, protocol + ' ' + content + ': ' + raw);
+  }
 }
 
 async function checkEffort(post, providers, seen) {
@@ -154,6 +194,7 @@ async function checkConnectionRoutes(post, providers, seen, hasEnv = false) {
   assert.equal(missing.status, 503);
   assert.equal(seen.length, count);
   await checkStream(post, providers);
+  await checkImages(post, providers);
   await checkExplicitContext(post, providers, seen);
   await checkEffort(post, providers, seen);
 }
@@ -200,13 +241,45 @@ const loopback = await (async () => {
     let handler;
     const noop = () => {};
     const { apply: mountHarness } = await loadPackagedHarness(lib);
+    const hooks = new Map();
+    const session = { id: 'synthetic' };
+    const agent = { session, inject: noop, whenIdle: async () => {} };
+    async function prompt({ requestId }) {
+      const log = (type, data) => hooks.get('session/event')(session, { type, data: { turn: 4, ...data } });
+      const image = { type: 'image', mediaType: 'image/png', data: pixel.split(',')[1] };
+      log('turn/start');
+      log('user/message', { id: 'question', source: { kind: 'user', rpcId: requestId } });
+      log('assistant/chunk', { chunk: { type: 'text-delta', text: 'before' } });
+      log('assistant/chunk', { chunk: { type: 'block-end', block: image } });
+      log('assistant/message', { message: { content: [{ type: 'text', text: 'before' }, image] } });
+      log('assistant/message', { message: { content: [{ type: 'text', text: 'next' }, image, { type: 'text', text: 'after' }] } });
+      for (const [callId, turn, isError] of [['view', 4, false], ['failed', 4, true], ['other-turn', 7, false]]) {
+        log('tool/call', { callId, name: 'view_image', arguments: '{}' });
+        log('tool/result', { turn, message: { source: { callId }, content: [
+          { type: 'tool-result', isError, content: [{ type: 'text', text: 'PRIVATE_TOOL_TEXT' }, image] },
+        ] } });
+      }
+      log('turn/end');
+    }
     await mountHarness({
-      effect: fn => fn(), inject: noop, on: noop, logger: { info: noop, warn: noop, error: noop },
-      sessionController: { modelCatalog: async () => ({ groups: [{ id: 'host', models: [{ id: 'local' }] }] }) },
+      effect: fn => fn(), inject: noop, on(key, fn) { hooks.set(key, fn); return () => hooks.delete(key); },
+      logger: { info: noop, warn: noop, error: noop }, agents: new Map([[session.id, agent]]),
+      sessionController: { create: async () => ({ sessionId: session.id }), prompt,
+        modelCatalog: async () => ({ groups: [{ id: 'host', models: [{ id: 'local' }] }] }) },
       webServer: { register: ({ path, handler: api }) => { if (path.endsWith('/api')) handler = api; return noop; } },
       llm: { listModels: async () => [], async *stream({ messages }) {
-        yield { type: 'text-delta', index: 0, text: 'test answer' };
         const kind = messages.at(-1).content[0].text;
+        if (kind === 'pictured' || kind === 'image-only') {
+          if (kind === 'pictured') {
+            yield { type: 'text-delta', index: 0, text: 'before the picture' };
+            yield { type: 'block-end', index: 1, block: { type: 'reasoning-image', mediaType: 'image/png', data: pixel.split(',')[1] } };
+          }
+          yield { type: 'block-end', index: 2, block: { type: 'image', mediaType: 'image/png', data: pixel.split(',')[1] } };
+          if (kind === 'pictured') yield { type: 'text-delta', index: 3, text: 'after' };
+          yield { type: 'finish', reason: { kind: 'stop' } };
+          return;
+        }
+        yield { type: 'text-delta', index: 0, text: 'test answer' };
         if (kind !== 'cut') yield { type: 'finish', reason: { kind } };
       } },
     }, { whyTools: false, whyPrompt: false });
@@ -217,6 +290,14 @@ const loopback = await (async () => {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
       });
       await checkStream(send, providersFor(base));
+      await checkImages(send, providersFor(base));
+      await checkImages(send, [], 'host/local');
+      const raw = await (await send('stream', { model: 'harness/agent', messages })).text();
+      const frames = raw.split('\n').filter(line => line.startsWith('data: {')).map(line => JSON.parse(line.slice(6)));
+      assert.doesNotMatch(raw, /PRIVATE_TOOL_TEXT|"error"/);
+      assert.equal(frames.map(f => f.text ?? (f.image && '*') ?? '').join(''), 'before*next*after', raw);
+      assert.deepEqual(frames.filter(f => f.toolImages).map(f => f.toolImages),
+        [{ id: 'view', name: 'view_image', images: [pixel] }]);
       await checkExplicitContext(send, providersFor(base), seen);
       await checkEffort(send, providersFor(base), seen);
       await checkStream(send, [], 'host/local', ['stop', 'max-tokens', 'aborted', 'cut']);

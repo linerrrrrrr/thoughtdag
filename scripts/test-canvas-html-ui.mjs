@@ -167,9 +167,12 @@ try {
       };
       const flow = group.closest('.react-flow'), style = getComputedStyle(flow);
       const compact = flow.querySelector('[data-id="compact-display"] .node-overview-name');
+      // Restoring the legacy multi-file fixture moves the PDF to its own
+      // node. The passage ID remains stable in both the app and the export.
+      const passage = flow.querySelector('[data-overview-ruler-mark="ruler/mark/pdf/passage"][data-ruler-kind="highlight"]');
       const weight = Number(style.getPropertyValue('--reading-divider-width'));
       return { stroke: screen(path), hit: screen(group.querySelector('.react-flow__edge-interaction')),
-        ruler: flow.querySelector('[data-id="docs"] [data-ruler-kind=highlight]').getBoundingClientRect().height,
+        ruler: passage.getBoundingClientRect().height,
         reading: Number(style.getPropertyValue('--canvas-conversation-scale')) * scale * 16,
         divider: weight * Number(style.getPropertyValue('--canvas-conversation-divider')),
         summaryRule: weight * Number(style.getPropertyValue('--canvas-summary-divider')),

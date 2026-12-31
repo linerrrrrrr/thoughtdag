@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Brain, Check, ChevronDown, ChevronRight, CirclePause, FileDiff, Globe, Images, ListTodo, Loader2, MessageSquare, SquareTerminal, Users, Wrench, X } from 'lucide-react';
 import type { AgentActivityEntry, Highlight, ThoughtData } from '../../types';
 import { fmt, useT } from '../../i18n';
@@ -6,6 +6,7 @@ import { AnswerMarkdown, Markdown } from '../Markdown';
 import { ConversationLink } from '../ConversationLink';
 import { localPathHref } from '../../lib/local-target';
 import { activeAgentActivity } from '../../lib/agent-activity';
+import { withoutInlineImageData } from '../../lib/answer-assets';
 import { activityRows, mediaRole } from '../../lib/activity-media';
 import { activitySummary } from '../../lib/activity-summary';
 import { NodePulseIcon } from '../../lib/ui-icons';
@@ -14,15 +15,16 @@ import { canonicalQuestionPassages, instructionId } from '../../lib/question-pas
 import { conversationHighlights, visibleHighlights } from '../../lib/highlight-match';
 import { formatAnswerDuration, recordedTurnDurationMs, validDurationMs } from '../../lib/answer-duration';
 import ReasoningDisclosure from './ReasoningDisclosure';
+import AnswerProgress from './AnswerProgress';
+import { AgentTrace } from './AgentTrace';
 import './AgentActivityView.css';
 
 /** The first line of a completed answer belongs to the selected version. */
-export function AnswerWorkSummary({ data, compact, editing, penActive, disclosure }: {
+export function AnswerWorkSummary({ data, compact, editing, penActive, disclosure, entries = activeAgentActivity(data) }: {
   disclosure?: { open: boolean; toggle: () => void };
-  data: ThoughtData; compact?: boolean; editing?: boolean; penActive?: boolean;
+  data: ThoughtData; compact?: boolean; editing?: boolean; penActive?: boolean; entries?: AgentActivityEntry[];
 }) {
   const t = useT();
-  const entries = activeAgentActivity(data);
   const duration = validDurationMs(data.responseDurationsMs?.[data.responseIndex]) ?? recordedTurnDurationMs(entries);
   const durationLabel = duration === undefined ? undefined : formatAnswerDuration(duration, t);
   if (entries.some(entry => entry.kind !== 'message')) {
@@ -31,13 +33,31 @@ export function AnswerWorkSummary({ data, compact, editing, penActive, disclosur
   }
   if (editing) return null;
   const reasoning = data.reasonings?.[data.responseIndex];
-  if (reasoning) return <ReasoningDisclosure text={reasoning} durationLabel={durationLabel} disclosure={disclosure} />;
+  if (reasoning) return <ReasoningDisclosure text={reasoning} figures={data.responseMedia?.[data.responseIndex]?.reasoningFigures}
+    durationLabel={durationLabel} disclosure={disclosure} />;
   return durationLabel ? <p className="answer-duration" data-answer-duration>{durationLabel}</p> : null;
+}
+
+/** A runtime transcript may already contain the live message. Keep that
+ * choice here while each host owns its selection and scrolling elements. */
+export function StreamingAnswer({ data, compact, entries = data.agentActivity ?? [], timelineRef, streamRef, children }: {
+  data: ThoughtData; compact?: boolean; entries?: AgentActivityEntry[]; timelineRef?: Ref<HTMLDivElement>;
+  streamRef?: Ref<HTMLDivElement>; children: ReactNode;
+}) {
+  if (!data.isLoading) return children;
+  if (entries.length) return <AgentActivityView entries={entries} running compact={compact} timelineRef={timelineRef}
+    base={data.agentSession?.cwd ?? data.importSource?.cwd} answerData={data} />;
+  if (!data.response || data.restreaming) return <AnswerProgress data={data} compact={compact} streamRef={streamRef} />;
+  return <>
+    {data.reasoning && <ReasoningDisclosure text={data.reasoning} figures={data.liveResponseMedia?.reasoningFigures} />}
+    {children}
+  </>;
 }
 
 // The ordered runtime transcript is a reading surface, separate from the
 // answer used as context. Finished runs keep their process behind a disclosure.
-export function AgentActivityView({ entries, running = false, compact = false, base, failed: runFailed = false, penActive, answerData, durationLabel, disclosure }: {
+export function AgentActivityView({ entries, running = false, compact = false, base, failed: runFailed = false, penActive, answerData, durationLabel, disclosure, timelineRef }: {
+  timelineRef?: Ref<HTMLDivElement>;
   disclosure?: { open: boolean; toggle: () => void };
   entries: AgentActivityEntry[]; running?: boolean; compact?: boolean; base?: string; failed?: boolean;
   penActive?: boolean; answerData?: ThoughtData; durationLabel?: string;
@@ -47,6 +67,8 @@ export function AgentActivityView({ entries, running = false, compact = false, b
   const [following, setFollowing] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
   const followRef = useRef(true);
+  const lastExtent = useRef(0);
+  const opening = useRef<HTMLElement | null>(null);
   const open = disclosure?.open ?? expanded ?? running;
   const rows = useMemo(() => activityRows(entries, running), [entries, running]);
   const shown = rows.map(row => row.entry);
@@ -58,6 +80,8 @@ export function AgentActivityView({ entries, running = false, compact = false, b
   const current = [...entries].reverse().find((entry) => entry.status === 'running');
   const latestNote = [...entries].reverse().find((entry) => (entry.kind === 'commentary' || entry.kind === 'reasoning') && entry.text);
   const hasVisibleMessage = open && shown.some(entry => entry.kind === 'message' && entry.text);
+  const reasoning = answerData && !entries.some(entry => entry.kind === 'reasoning')
+    ? running ? answerData.reasoning : answerData.reasonings?.[answerData.responseIndex] : undefined;
   const liveAnswer = running && answerData?.response && !answerData.restreaming && !hasVisibleMessage ? (
     <div className="activity-answer markdown-body text-body break-words" data-live-agent-answer>
       <AnswerMarkdown data={answerData} diagrams={compact ? 'placeholder' : undefined} />
@@ -80,9 +104,42 @@ export function AgentActivityView({ entries, running = false, compact = false, b
     if (el && running && open && followRef.current) el.scrollTop = el.scrollHeight;
   }, [entries, running, open]);
 
+  // Resizing a dock or loading an image can move the tail between events.
+  const liveTimeline = running && open && shown.length > 0;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!liveTimeline || !el) return;
+    const pinTail = () => {
+      lastExtent.current = el.scrollHeight - el.clientHeight;
+      const toggle = opening.current;
+      opening.current = null;
+      // Opening a long transcript should reveal the output without scrolling
+      // its command off the top. Compare in local units at any canvas zoom.
+      if (toggle?.isConnected && followRef.current && lastExtent.current > 0) {
+        const view = el.getBoundingClientRect();
+        const top = el.scrollTop + (toggle.getBoundingClientRect().top - view.top) * el.offsetHeight / view.height;
+        if (lastExtent.current > top + 1) {
+          el.scrollTop = top;
+          followRef.current = false;
+          setFollowing(false);
+        }
+      }
+      if (lastExtent.current === 0 && !followRef.current) {
+        followRef.current = true;
+        setFollowing(true);
+      }
+      if (followRef.current) el.scrollTop = lastExtent.current;
+    };
+    const resize = new ResizeObserver(pinTail);
+    resize.observe(el);
+    if (el.firstElementChild) resize.observe(el.firstElementChild);
+    return () => resize.disconnect();
+  }, [liveTimeline]);
+
   if (!shown.length) return liveAnswer;
   return (
     <section className="agent-activity nopan nodrag nowheel min-w-0" data-agent-activity data-timed-answer={durationLabel ? true : undefined}
+      data-compact-activity={compact || undefined}
       data-running={running || undefined} data-ends-with-instruction={endsWithInstruction || undefined}>
       <button type="button" className={durationLabel ? 'answer-duration' : 'activity-heading'} aria-expanded={open} data-activity-history
         onClick={event => { event.stopPropagation(); if (disclosure) disclosure.toggle(); else setExpanded(value => !(value ?? running)); }}>
@@ -97,6 +154,9 @@ export function AgentActivityView({ entries, running = false, compact = false, b
         </>}
         <ChevronRight size={13} aria-hidden data-disclosure-indicator />
       </button>
+      {open && reasoning && <ReasoningDisclosure text={reasoning} figures={running
+        ? answerData?.liveResponseMedia?.reasoningFigures : answerData?.responseMedia?.[answerData.responseIndex]?.reasoningFigures} />}
+      {open && running && !!answerData?.agentTrace?.length && <AgentTrace entries={answerData.agentTrace} compact={compact} />}
       {!open && running && latestNote?.text && <p className="activity-preview">{preview(latestNote.text)}</p>}
       {!open && visibleRows.length > 0 &&
         <ol className="activity-list" role="log" aria-live="off" data-activity-user-summary={instructions.length > 0 || undefined}>
@@ -105,10 +165,17 @@ export function AgentActivityView({ entries, running = false, compact = false, b
           : <ActivityRow key={entry.id} entry={entry} compact={compact} base={base}
             questionHighlights={questionHighlights} penActive={penActive} />)}
       </ol>}
-      {open && <div className={`activity-timeline ${compact ? 'activity-timeline-compact' : ''}`}>
-        <div ref={scrollRef} className="activity-scroll" onScroll={event => {
+      {open && <div ref={timelineRef} className={`activity-timeline ${compact ? 'activity-timeline-compact' : ''}`}>
+        <div ref={scrollRef} className="activity-scroll" onClickCapture={event => {
+          if (!compact || !running || !(event.target instanceof Element) || event.target.closest('a')) return;
+          opening.current = event.target.closest<HTMLElement>('.activity-item-heading[aria-expanded="false"], .activity-files details:not([open]) > summary');
+        }} onScroll={event => {
           const el = event.currentTarget;
-          const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+          const extent = el.scrollHeight - el.clientHeight;
+          // An earlier automatic scroll can arrive after a paste resizes the
+          // list but before ResizeObserver pins its new tail.
+          if (liveTimeline && followRef.current && extent !== lastExtent.current) return;
+          const atBottom = extent - el.scrollTop < 48;
           followRef.current = atBottom;
           setFollowing(atBottom);
         }}>
@@ -135,7 +202,7 @@ export function AgentActivityView({ entries, running = false, compact = false, b
 }
 
 function preview(value: string): string {
-  const line = value.replace(/^#+\s*/gm, '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
+  const line = withoutInlineImageData(value).replace(/^#+\s*/gm, '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
   return line.length > 180 ? `${line.slice(0, 180)}…` : line;
 }
 
@@ -176,16 +243,19 @@ const ActivityRow = memo(function ActivityRow({ entry, compact, base, questionHi
           data-highlight-turn={isInstruction ? 'question' : undefined} data-prompt-guidance-turn={guidanceId}
           data-highlighter-active={(isInstruction && penActive) || undefined}>
           {answerData && entry.text ? <AnswerMarkdown data={answerData} text={entry.text} diagrams={compact ? 'placeholder' : undefined} /> :
-          <Markdown base={base} diagrams={compact ? 'placeholder' : undefined}
+          <Markdown chat base={entry.cwd ?? base} preserveQuestionLayout={entry.kind === 'user'} diagrams={isRunning ? 'deferred' : compact ? 'placeholder' : undefined}
             highlights={isInstruction ? conversationHighlights(questionHighlights, 'question', guidanceId) : undefined}>
             {entry.text || (isRunning ? t('activity.working') : '')}
           </Markdown>}
         </div> : <>
           <button type="button" className="activity-item-heading" aria-expanded={open} disabled={!hasBody}
             onClick={(event) => { event.stopPropagation(); setExpanded(value => !(value ?? (isRunning && entry.kind !== 'reasoning'))); }}>
-            <span className="activity-item-title">{label}</span>
+            <span className="activity-item-title">
+              {label}
+              {compact && <span className={entry.status === 'failed' ? 'text-danger' : entry.status === 'interrupted' ? 'text-ink-faint' : 'sr-only'}> · {status}</span>}
+            </span>
             {ran && entry.command ? <code className="activity-command-preview">{entry.command.length > 512 ? entry.command.slice(0, 512) + '…' : entry.command}</code> :
-            <span className={`activity-status ${entry.status === 'failed' ? 'text-danger' : 'text-ink-faint'}`}>
+            !compact && <span className={`activity-status ${entry.status === 'failed' ? 'text-danger' : 'text-ink-faint'}`}>
               {isRunning ? <Loader2 size={12} className="activity-spinner" /> : entry.status === 'completed' ? <Check size={12} /> : entry.status === 'interrupted' ? <CirclePause size={12} /> : <X size={12} />}
               <span>{status}</span>
             </span>}
@@ -194,7 +264,10 @@ const ActivityRow = memo(function ActivityRow({ entry, compact, base, questionHi
           {!open && note && <p className="activity-preview">{preview(note)}</p>}
           {!open && !ran && !summary?.subject && entry.command && <code className="activity-command-preview">{entry.command.length > 512 ? entry.command.slice(0, 512) + '…' : entry.command}</code>}
           {open && <div className="activity-body">
-            {entry.text && !(entry.sourceType === 'webSearch' && summary?.facts?.length) && <div className="activity-text markdown-body"><Markdown base={base} diagrams={compact ? 'placeholder' : undefined}>{entry.text}</Markdown></div>}
+            {entry.text && !(entry.sourceType === 'webSearch' && summary?.facts?.length) && <div className="activity-text markdown-body">
+              <Markdown chat embeddedOnly={entry.kind === 'reasoning'} base={entry.cwd ?? base}
+                diagrams={isRunning ? 'deferred' : compact ? 'placeholder' : undefined}>{entry.text}</Markdown>
+            </div>}
             {!!summary?.facts?.length && <ul className="activity-facts">
               {summary.facts.map((fact, index) => <li key={index}>
                 {fact.label && <span className="text-ink-muted">{t(fact.label)} · </span>}
@@ -209,7 +282,7 @@ const ActivityRow = memo(function ActivityRow({ entry, compact, base, questionHi
               {entry.exitCode != null && <span>{t('activity.exitCode')} {entry.exitCode}</span>}
               {entry.durationMs != null && <span>{(entry.durationMs / 1000).toFixed(1)} s</span>}
             </div>}
-            <StructuredDetails entry={entry} base={base} />
+            <StructuredDetails entry={entry} base={base} compact={compact} />
             {hasDetails && <details className="activity-details"><summary>{t('activity.details')}</summary><pre tabIndex={0}>{formatDetails(entry.details)}</pre></details>}
           </div>}
         </>}
@@ -219,14 +292,15 @@ const ActivityRow = memo(function ActivityRow({ entry, compact, base, questionHi
   );
 });
 
-function StructuredDetails({ entry, base }: { entry: AgentActivityEntry; base?: string }) {
+function StructuredDetails({ entry, base, compact }: { entry: AgentActivityEntry; base?: string; compact: boolean }) {
   const t = useT();
   if (!entry.details || typeof entry.details !== 'object') return null;
   const detail = entry.details as { plan?: { step?: string; status?: string }[]; changes?: { path?: string; diff?: string; kind?: { type?: string } | string }[] };
   if (entry.kind === 'plan' && Array.isArray(detail.plan)) return <ol className="activity-plan">
     {detail.plan.map((step, index) => <li key={index}>
       {step.status === 'completed' ? <Check size={13} /> : step.status === 'inProgress' || step.status === 'in_progress' ? <Loader2 size={13} className="activity-spinner" /> : <span className="activity-plan-pending" />}
-      <span className="text-body">{step.step}</span><span className="text-ink-faint text-meta">{step.status === 'completed' ? t('activity.done') : step.status === 'inProgress' || step.status === 'in_progress' ? t('activity.running') : t('activity.pending')}</span>
+      <span className="text-body">{step.step}</span>
+      <span className={compact ? 'sr-only' : 'text-ink-faint text-meta'}>{step.status === 'completed' ? t('activity.done') : step.status === 'inProgress' || step.status === 'in_progress' ? t('activity.running') : t('activity.pending')}</span>
     </li>)}
   </ol>;
   if (entry.kind === 'file' && Array.isArray(detail.changes)) return <div className="activity-files">

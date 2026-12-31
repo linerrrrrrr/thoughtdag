@@ -51,6 +51,7 @@ try {
           emit({ type: 'run_error', message: 'chat:restricted' });
           return runId;
         }
+        emit({ type: 'message_update', assistantMessageEvent: { type: 'thinking_replace', text: 'Public **summary**' } });
         emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'Chat' } });
         emit({ type: 'run_end', how: 'end', text: 'Chat reply' });
         return runId;
@@ -69,7 +70,7 @@ try {
     }
     return route.continue();
   });
-  await page.goto(origin);
+  await page.goto(origin, { timeout: 90000 });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__projects?.getState().activeId);
   await page.evaluate(() => window.__ui.getState().setReleaseNotesOpen(false));
   const landing = page.locator('[data-landing-page]');
@@ -117,9 +118,10 @@ try {
   await page.waitForFunction(() => window.__store.getState().nodes[0]?.data.response === 'Chat reply');
   const result = await page.evaluate(() => {
     const data = window.__store.getState().nodes[0].data;
-    return { kind: data.executionKind, model: data.generatedBy[0], agent: data.agentSession, effort: data.generatedEfforts?.[0], request: window.sent[0] };
+    return { kind: data.executionKind, model: data.generatedBy[0], agent: data.agentSession, effort: data.generatedEfforts?.[0], request: window.sent[0], summary: data.reasonings?.[0] };
   });
   assert.equal(result.kind, 'api');
+  assert.equal(result.summary, 'Public **summary**');
   assert.equal(result.model, local);
   assert.equal(result.agent, undefined);
   assert.equal(result.request.model.provider, 'codex-chat');

@@ -7,7 +7,7 @@
   color: var(--color-ink);
 }
 .side-chat-head .side-chat-destinations button { gap: var(--spacing-control-gap); }
-.side-chat-destinations svg { color: var(--color-accent-strong); stroke-width: 1.75; }
+.side-chat-destinations svg { color: var(--color-accent-strong); }
 .side-chat-destinations button + button::before {
   content: '';
   position: absolute;
@@ -45,15 +45,14 @@
   .side-chat-head[data-has-goals]:lang(en) .side-chat-destinations button { padding-inline: var(--spacing-control-gap); }
 }
 @container side-chat (width < 24rem) {
-  .side-chat-head:lang(en) .side-chat-destinations button:has(> span:not(.sr-only)) svg { display: none; }
+  .side-chat-head:lang(en) .side-chat-destinations :where([data-open-card], [data-side-organize]) svg { display: none; }
 }
 @container side-chat (width < 21rem) {
   .side-chat-head:lang(en) .side-chat-destinations [data-open-card] span { display: none; }
   .side-chat-head:lang(en) .side-chat-destinations button[data-open-card] svg { display: block; }
 }
 @container side-chat (width < 19.75rem) {
-  .side-chat-head .side-chat-destinations button:has(> span:not(.sr-only)) svg { display: none; }
-  .side-chat-head:lang(en) .side-chat-destinations button[data-open-card] svg { display: block; }
+  .side-chat-head .side-chat-destinations :where([data-open-card], [data-side-organize]) svg { display: none; }
 }
 @container side-chat (width < 17rem) {
   .side-chat-head:lang(en) .side-chat-destinations [data-side-organize] span { display: none; }

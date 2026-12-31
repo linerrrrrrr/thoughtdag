@@ -30,6 +30,19 @@ export interface PromptQueueRowProps<A extends AttachmentRef = AttachmentRef> {
   onDelete?: (id: string) => void;
 }
 
+/** Both the canvas editor and compact queues display the current mode. */
+export function PromptQueueMode({ mode, disabled, unavailable, onChange }: {
+  mode: PromptMode; disabled?: boolean; unavailable?: string; onChange: (mode: PromptMode) => void;
+}) {
+  const t = useT();
+  const next = mode === 'queue' ? 'guide' : 'queue';
+  const label = t(`promptQueue.${mode}`);
+  const hint = unavailable || t(next === 'queue' ? 'promptQueue.switchToQueue' : 'promptQueue.switchToGuide');
+  return <button type="button" className="prompt-queue-mode" disabled={disabled} aria-disabled={!!unavailable || undefined}
+    aria-label={`${label} · ${hint}`} data-tooltip={hint} data-alternate-label={t(`promptQueue.${next}`)}
+    onClick={() => { if (!unavailable) onChange(next); }}><span>{label}</span></button>;
+}
+
 /** A controlled editor. Callbacks update the cached draft; no blur/Enter submission. */
 export function PromptQueueRow<A extends AttachmentRef = AttachmentRef>({
   item, readOnly = false, placementLocked = false, presentation = 'row', modeSurface = false, dragHandleProps, registerRow, fileAccept,
@@ -89,10 +102,6 @@ export function PromptQueueRow<A extends AttachmentRef = AttachmentRef>({
     if (locked || !incoming.length || !onImportFiles) return;
     onEditStart?.(item.id); onImportFiles(item.id, incoming);
   };
-  const nextMode: PromptMode = item.mode === 'queue' ? 'guide' : 'queue';
-  const modeLabel = t(`promptQueue.${item.mode}`);
-  const alternateModeLabel = t(`promptQueue.${nextMode}`);
-  const switchLabel = t(nextMode === 'queue' ? 'promptQueue.switchToQueue' : 'promptQueue.switchToGuide');
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // Native editing (including Enter and IME) remains local to this row.
     if (!isImeComposing(event) && event.key === 'Escape') handleDismissableLayerKeyDown(event.nativeEvent);
@@ -179,9 +188,7 @@ export function PromptQueueRow<A extends AttachmentRef = AttachmentRef>({
           aria-label={t('promptQueue.attach')} data-tooltip-icon-only onClick={() => { onEditStart?.(item.id); picker.current?.click(); }}><Paperclip size={16} strokeWidth={1.75} aria-hidden /></button>
         <input ref={picker} type="file" hidden multiple accept={fileAccept} aria-label={t('promptQueue.attach')}
           onChange={event => { addFiles(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ''; }} />
-        <button type="button" className="prompt-queue-mode" disabled={locked || !onModeChange}
-          aria-label={`${modeLabel} · ${switchLabel}`} data-tooltip={switchLabel} data-alternate-label={alternateModeLabel}
-          onClick={() => onModeChange?.(item.id, nextMode)}><span>{modeLabel}</span></button>
+        <PromptQueueMode mode={item.mode} disabled={locked || !onModeChange} onChange={mode => onModeChange?.(item.id, mode)} />
         <button type="button" className="prompt-queue-delete object-action-danger" disabled={!canDelete}
           aria-label={t('promptQueue.delete')} data-tooltip-icon-only data-icon-only onClick={remove}>
           <Trash2 size={16} strokeWidth={1.75} aria-hidden />

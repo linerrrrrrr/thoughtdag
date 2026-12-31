@@ -81,7 +81,11 @@ function specification(input, values) {
   const spec = preset(input);
   spec.followScene = !values.canvas && !values.scene && !spec.scene;
   delete spec.savedScene;
-  spec.scene = values.scene ?? spec.scene ?? 'wetlands';
+  delete spec.source;
+  if (!spec.followScene && (values['source-project'] !== undefined || values['require-saved'] || values.fallback)) {
+    throw new Error('指定演示画布来源时，请省略 --canvas、--scene 和方案文件中的 scene。');
+  }
+  spec.scene = values.scene ?? spec.scene ?? values.fallback ?? 'wetlands';
   spec.start = values.start ?? spec.start;
   if (values.canvas) {
     // Only the graph is needed. Leave project identifiers, logs and prompt queues out.
@@ -89,9 +93,9 @@ function specification(input, values) {
     spec.scene = { nodes, edges };
     spec.canvasName = name || basename(values.canvas, '.thoughtdag.json');
   }
-  if (!['wetlands', 'gallery'].includes(spec.scene) &&
+  if (!['wetlands', 'gallery', 'conversation'].includes(spec.scene) &&
       !(Array.isArray(spec.scene?.nodes) && spec.scene.nodes.length && Array.isArray(spec.scene.edges))) {
-    throw new Error('scene 需要是 wetlands、gallery 或带 nodes 和 edges 的画布对象。');
+    throw new Error('scene 需要是 wetlands、gallery、conversation 或带 nodes 和 edges 的画布对象。');
   }
   spec.canvasName ??= spec.followScene ? '演示画布' : spec.scene === 'gallery' ? '节点组合全景' : spec.scene === 'wetlands' ? '东岸观鸟路线' : '示例画布';
   spec.title ??= spec.canvasName;
@@ -99,8 +103,9 @@ function specification(input, values) {
   spec.initial ??= 0;
   if (!Array.isArray(spec.variants) || !spec.variants[spec.initial] || !spec.variants.every(v =>
     typeof v?.name === 'string' && (v.css == null || typeof v.css === 'string') &&
+    (v.scrollbarEdge == null || (Number.isFinite(v.scrollbarEdge) && v.scrollbarEdge > 0)) &&
     (v.shadow == null || v.shadow === 'auto' || (Array.isArray(v.shadow) && v.shadow.length === 4 && v.shadow.every(Number.isFinite))))) {
-    throw new Error('variants 中每项需要 name，可附加 css 字符串或四个阴影数值。initial 从 0 开始。');
+    throw new Error('variants 中每项需要 name，可附加 css 字符串、正数 scrollbarEdge 或四个阴影数值。initial 从 0 开始。');
   }
   return spec;
 }
@@ -120,16 +125,28 @@ async function render() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
     out: { type: 'string' }, scene: { type: 'string' }, canvas: { type: 'string' }, start: { type: 'string' },
     live: { type: 'boolean' }, replay: { type: 'boolean' }, list: { type: 'boolean' }, help: { type: 'boolean' },
+    inspect: { type: 'boolean' }, verify: { type: 'string' }, 'source-project': { type: 'string' },
+    'require-saved': { type: 'boolean' }, fallback: { type: 'string' },
   } });
   if (values.list || values.help) {
     console.log('npm run -s demo -- [saved|wetlands|gallery|shadows|chapters|改动.css|方案.json] [--live | --out 文件.html] [--scene gallery | --canvas 画布.thoughtdag.json] [--start 文档组]\n' +
       '默认使用概览画布清单首项。wetlands 内置文档   gallery 工作台选例   shadows 阴影对比   --live 跟随源码和清单首项，否则生成离线 HTML\n' +
+      '--inspect 检查配置与来源   --verify 实时地址 核对已挂载的画布与尺寸   --source-project 项目目录 从指定项目只读加载\n' +
+      '--require-saved 只允许本机保存的画布   --fallback conversation|wetlands 在没有记录时使用指定样例\n' +
       'chapters --live 用两本样书比较非数字章节标尺，地址加 #compare 查看并排方案\n' +
       '--live --replay 仅在本机实时预览中回放本机项目历史回答');
     return;
   }
-  if (positionals.length > 1 || (values.canvas && values.scene) || (values.live && values.out)) throw new Error('请用 --help 查看参数。');
+  if (positionals.length > 1 || (values.canvas && values.scene) ||
+      [values.live, values.out, values.inspect, values.verify].filter(Boolean).length > 1 ||
+      (values.fallback !== undefined && (!['wetlands', 'conversation'].includes(values.fallback) || values['require-saved']))) {
+    throw new Error('请用 --help 查看参数。');
+  }
   const [input = 'saved'] = positionals;
+  if ((input === 'chapters' || values.replay) && (values.inspect || values.verify ||
+      values['source-project'] !== undefined || values['require-saved'] || values.fallback)) {
+    throw new Error('画布来源参数不适用于章节样例或本机回放。');
+  }
   if (values.replay && (!values.live || !['saved', 'wetlands'].includes(input) || values.canvas || values.scene)) {
     throw new Error('本机回放仅用于独立实时演示，请运行 npm run -s demo -- --live --replay');
   }
@@ -142,9 +159,29 @@ async function render() {
     return serve(() => page(spec, true), [], { chapters: true });
   }
   const spec = specification(input, values);
-  const scenes = spec.followScene ? createSceneStore(demoStorage() ?? {}) : undefined;
-  mkdirSync(cache, { recursive: true });
+  const storage = spec.followScene && demoStorage(values['source-project']);
+  const requireSaved = values['require-saved'] || (values['source-project'] !== undefined && !values.inspect && !values.fallback);
+  const scenes = storage && createSceneStore({ ...storage, requireSaved });
+  if (values.inspect || values.verify) {
+    const selected = scenes && await scenes.read();
+    const report = {
+      ...(storage && { project: storage.project, dataRoot: storage.dataRoot,
+        storage: !storage.dataRoot ? 'disabled' : storage.database ? 'sqlite' : 'files' }),
+      source: selected?.source ?? 'explicit', reason: selected?.reason,
+      sample: !selected?.scene && typeof spec.scene === 'string' ? spec.scene : undefined,
+      view: spec.start ? 'requested' : selected?.scene?.center ? 'saved'
+        : !selected?.scene && spec.scene === 'conversation' ? 'group' : 'fit',
+      nodes: selected?.scene?.graph.nodes.length ?? spec.scene?.nodes?.length,
+    };
+    if (values.verify) {
+      const { verifyDemo } = await import('./verify.mjs');
+      report.rendered = await verifyDemo(values.verify, spec, selected);
+    }
+    console.log(JSON.stringify(report));
+    return;
+  }
   if (values.live) {
+    if (requireSaved) await scenes.read();
     const { serve } = await import('./live.mjs');
     if (values.replay) {
       const { recordings } = await import('./local-recordings.mjs');
@@ -160,7 +197,12 @@ async function render() {
       return page(current, true);
     }, watch.filter(Boolean), { scenes });
   }
-  if (scenes) spec.savedScene = (await scenes.read()).scene;
+  if (scenes) {
+    const { scene, source } = await scenes.read();
+    spec.savedScene = scene;
+    spec.source = source;
+  }
+  mkdirSync(cache, { recursive: true });
   const suffix = values.canvas ? '-' + basename(values.canvas, '.thoughtdag.json') : values.scene ? '-' + values.scene : '';
   const output = resolve(values.out ?? join('local-tests/canvas-demos', basename(input, extname(input)) + suffix + '.html'));
   if (!/\.html?$/i.test(output)) throw new Error('--out 需要使用 .html 文件名。');

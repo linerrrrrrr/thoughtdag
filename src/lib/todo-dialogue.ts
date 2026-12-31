@@ -1,6 +1,7 @@
 import type { Attachment, ThoughtData } from '../types';
 import type { ContextMessage } from './api';
 import { generateId } from '../utils';
+import { withoutInlineImageData } from './answer-assets';
 import { useI18n } from '../i18n';
 import { canReviseTodo, draftState, earlierAnswers, listAnswers, todoOperation, todoTargetRow,
   type TodoAnswer, type TodoDocument, type TodoGroup, type TodoItem, type TodoReference, type TodoTarget } from './todo';
@@ -117,7 +118,9 @@ export function todoMessages(id: string, data: ThoughtData, doc: TodoDocument, r
   });
   const system = [...instructions, format].join('\n');
   const messages: ContextMessage[] = [{ role: 'system', content: system }];
-  const { turns, shortened } = dialogueContext(prior);
+  // Strip before clipping so a long data URL cannot crowd out decisions
+  // or leave a detached base64 tail in the context.
+  const { turns, shortened } = dialogueContext(prior.map(turn => ({ ...turn, answer: withoutInlineImageData(turn.answer) })));
   for (const turn of turns) {
     const wording = turn.commandLabel ? '[' + turn.commandLabel + '] ' + turn.question : turn.question;
     messages.push({ role: 'user', content: wording }, { role: 'assistant', content: turn.answer });

@@ -1,10 +1,10 @@
 import { isRunnableKind, type Attachment, type RunnableKind, type ThoughtData, type ThoughtNode } from '../types';
 import { generateId, countTokens } from '../utils';
 import { useStore } from '../store';
-import { placeNewNodes } from './layout';
 import type { InsertionTarget } from './canvas-insertion';
+import { insertionSelectionKey } from './canvas-selection';
 import { DEFAULT_NODE_WIDTH } from './constants';
-import { initialFileHeight, workingCardWidth } from './node-geometry';
+import { defaultFolderHeight, initialFileHeight, workingCardWidth } from './node-geometry';
 import { pruneHighlights } from './highlight-match';
 import { openPdf, processFile, readFileToAttachment, renderPdfRecognitionPage } from './attachments';
 import { internAttachment, loadNodePdfFile } from './attachment-vault';
@@ -37,9 +37,9 @@ const runnableExamples: Record<RunnableKind, string> = {
 };
 
 export function buildContentNode(
-  kind: 'markdown' | 'file' | 'link' | 'todo' | RunnableKind,
+  kind: 'markdown' | 'file' | 'folder' | 'link' | 'todo' | RunnableKind,
   position: { x: number; y: number },
-  init?: { question?: string; linkUrl?: string; displayName?: string },
+  init?: { question?: string; linkUrl?: string; displayName?: string; folderRootId?: string },
 ): ThoughtNode & { width: number } {
   const id = generateId();
   const question = init?.question ?? (isRunnableKind(kind) ? runnableExamples[kind] : '');
@@ -49,12 +49,14 @@ export function buildContentNode(
     type: 'thought',
     position,
     width: DEFAULT_NODE_WIDTH,
-    // big pastes start capped (body scrolls); short documents grow naturally
-    ...(isRunnableKind(kind) || init?.question && init.question.length > 1200 ? { height: 480 } : {}),
+    // Big pastes start capped (body scrolls), short documents grow naturally.
+    ...(kind === 'folder' ? { connectable: false, height: defaultFolderHeight }
+      : isRunnableKind(kind) || question.length > 1200 ? { height: 480 } : {}),
     dragHandle: '.drag-handle',
     data: {
       question,
       stepKind: kind,
+      ...(kind === 'folder' && { folderRootId: init?.folderRootId }),
       ...(pythonPath && { runnableEnvironment: { type: 'local' as const, pythonPath } }),
       ...(init?.displayName && { displayName: init.displayName }),
       linkUrl: init?.linkUrl,
@@ -69,9 +71,10 @@ export function buildContentNode(
 }
 
 export function spawnContentNode(
-  kind: 'markdown' | 'file' | 'link' | RunnableKind,
+  kind: 'markdown' | 'file' | 'folder' | 'link' | RunnableKind,
   position: InsertionTarget,
-  init?: { question?: string; linkUrl?: string; displayName?: string; findRoom?: boolean; attachment?: Attachment; anchor?: ThoughtData['anchor'] },
+  init?: { question?: string; linkUrl?: string; displayName?: string; folderRootId?: string; findRoom?: boolean; attachment?: Attachment;
+    anchor?: ThoughtData['anchor']; initialSelection?: string | null },
   getState = useStore.getState,
 ): string {
   const st = getState();
@@ -83,8 +86,7 @@ export function spawnContentNode(
   if (init?.anchor) node.data.anchor = init.anchor;
   if (typeof position === 'function') node.position = position(node, st.nodes);
   st.pushHistory();
-  const nodes = [...getState().nodes, node];
-  st.setNodes(init?.findRoom ? placeNewNodes(nodes, st.edges, [node.id], node.position) : nodes);
+  st.insertNode(node, { findRoom: init?.findRoom, initialSelection: init?.initialSelection });
   if (kind === 'file' && init?.attachment) st.logEvent('material-add', node.id, { type: init.attachment.type });
   st.pushHistory();
   return node.id;
@@ -100,6 +102,7 @@ export async function createBlankOffice(position: InsertionTarget, format: Offic
   const project = useProjects.getState().activeId;
   const current = () => !useProjects.getState().switching && useProjects.getState().activeId === project;
   if (isViewerMode || !current() || condenseGuard()) return;
+  const initialSelection = insertionSelectionKey(useStore.getState());
   try {
     const blob = await blankOfficeBlob(format);
     if (!current()) return;
@@ -110,7 +113,7 @@ export async function createBlankOffice(position: InsertionTarget, format: Offic
     if (!current() || condenseGuard()) return;
     const existing = new Set(useStore.getState().nodes.flatMap(node => node.data.attachments?.map(item => item.name) ?? []));
     for (let i = 2; existing.has(attachment.name); i++) attachment.name = `${name} ${i}.${format}`;
-    return spawnContentNode('file', position, { attachment, findRoom });
+    return spawnContentNode('file', position, { attachment, findRoom, initialSelection });
   } catch {
     if (current()) toast('error', t('document.createFailed'));
   }
@@ -194,6 +197,7 @@ export function generateMaterialSummary(nodeId: string, name: string, text: stri
 export async function ingestFiles(nodeId: string, files: FileList | File[], onAttached?: (id: string) => void): Promise<void> {
   // An asynchronous file read must never land in a different project.
   const projectKey = useStore.persist.getOptions().name;
+  let selection = insertionSelectionKey(useStore.getState());
   const { useProjects } = await import('../store/projects');
   if (useStore.persist.getOptions().name !== projectKey || useProjects.getState().switching) return;
   let notified = false;
@@ -223,10 +227,9 @@ export async function ingestFiles(nodeId: string, files: FileList | File[], onAt
             ...edge, id: `edge-${next.id}-${generateId()}`, source: next.id, selected: false,
           }));
           state.pushHistory();
-          useStore.setState(current => ({
-            nodes: [...current.nodes, { ...next, data: { ...next.data, attachments: [att] } }],
-            edges: [...current.edges, ...outgoing],
-          }));
+          next.data.attachments = [att];
+          state.insertNode(next, { edges: [...state.edges, ...outgoing], initialSelection: selection });
+          if (useStore.getState().selectedNodeId === next.id) selection = insertionSelectionKey(useStore.getState());
           state.logEvent('material-add', next.id, { type: att.type });
           for (const edge of outgoing) state.logEvent('connect', edge.id);
           state.pushHistory();
@@ -503,8 +506,8 @@ export async function recognizePdfPages(
 /** A link card still waiting for its page: no text yet and no error title. */
 const linkPending = (d: ThoughtData) => !d.question && !d.linkTitle;
 
-export async function fetchLinkIntoNode(nodeId: string, url: string): Promise<void> {
-  const patch = (p: Partial<ThoughtData>) => useStore.setState((s) => ({
+export async function fetchLinkIntoNode(nodeId: string, url: string, store: Pick<import('../store/canvas-sessions').CanvasStore, 'getState' | 'setState'> = useStore): Promise<void> {
+  const patch = (p: Partial<ThoughtData>) => store.setState((s) => ({
     nodes: s.nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, ...p } } : n)),
   }));
   patch({ linkTitle: undefined }); // retry path: back to the loading state
@@ -531,9 +534,9 @@ export async function fetchLinkIntoNode(nodeId: string, url: string): Promise<vo
       linkFetchedAt: snap.fetchedAt,
       tokenCount: countTokens(text),
     });
-    useStore.getState().settleNode(nodeId, linkPending);
+    store.getState().settleNode(nodeId, linkPending);
   } catch (err) {
     patch({ linkTitle: `⚠ ${err instanceof Error ? err.message : 'fetch failed'}` });
-    useStore.getState().settleNode(nodeId, linkPending);
+    store.getState().settleNode(nodeId, linkPending);
   }
 }

@@ -81,7 +81,8 @@ async function start() {
   initAppZoom();
   bindDocumentLanguage();
   const restored = savedScene && await restoreVisualScene(savedScene, files);
-  const graph = restored?.state ?? (scene === 'gallery'
+  const conversation = !restored && scene === 'conversation' ? await import('./conversation') : null;
+  const graph = restored?.state ?? conversation?.conversationGraph() ?? (scene === 'gallery'
     ? makeDemoGallery(files.research)
     : scene === 'wetlands' ? await makeWetlands(files) : scene);
 
@@ -94,6 +95,7 @@ async function start() {
     ...numberCanvasNodes(graph.nodes), edges: graph.edges, events: [],
   } });
   await bootProjects();
+  const conversationControls = conversation?.openConversationSide();
   const ui = useUiStore.getState();
   ui.setTutorialOpen(false);
   ui.setReleaseNotesOpen(false);
@@ -110,12 +112,15 @@ async function start() {
   if (web.length) views['网页快照'] ??= web.map(n => n.id);
   const ready = (focus, flow) => window.demoReady({
     focus, light: value => useAppearance.getState().setLighting(value, { persist: false }),
+    visible: id => { const node = flow.getNode(id); return node && !node.hidden; },
     ruler: previewRulerAppearance,
+    ...conversationControls?.(focus, flow),
     ...guide?.controls(focus, flow),
   }, views);
+  const initialViewport = conversation && window.demoInput.sideChats ? { x: 0, y: 0, zoom: 1 } : restored?.viewport;
   createRoot(document.getElementById('root'), { onUncaughtError: window.demoError }).render(
-    <ReactFlowProvider fitView={!restored?.viewport}>
-      <App initialViewport={restored?.viewport} />
+    <ReactFlowProvider fitView={!initialViewport}>
+      <App initialViewport={initialViewport} />
       <VisualCamera ready={ready} />
       {guide && <guide.View />}
     </ReactFlowProvider>,

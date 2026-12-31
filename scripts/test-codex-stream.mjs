@@ -224,7 +224,8 @@ async function runWithMode(mode, additionalDirectories = []) {
   const captured = [];
   await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('mock runtime did not complete')), 3000);
-    runtime.run({ cwd: fixtureDir, prompt: 'transport test', codexWorkspace: { permissionMode: mode }, managedFileDirs: [internalRoot], additionalDirectories, model: { id: 'fixture-model' } }, ({ event }) => {
+    runtime.run({ cwd: fixtureDir, prompt: 'transport test', codexWorkspace: { permissionMode: mode }, workspaceInstructions: 'Use AI/#17/Deliverables/',
+      managedFileDirs: [internalRoot], additionalDirectories, model: { id: 'fixture-model' } }, ({ event }) => {
       captured.push(event);
       if (event.type === 'run_end') { clearTimeout(timeout); resolve(); }
     }).catch(reject);
@@ -237,6 +238,8 @@ try {
   assert.equal(requestedThread.approvalsReviewer, 'auto_review');
   assert.equal(requestedThread.sandbox, 'workspace-write');
   assert.ok(requestedThread.developerInstructions.includes(JSON.stringify(sharedRoot)));
+  assert.ok(requestedThread.developerInstructions.includes('AI/#17/Deliverables/'));
+  assert.doesNotMatch(requestedThread.developerInstructions, /Save requested deliverables there/);
   assert.deepEqual(requestedSandbox, { ...reportedSandbox, writableRoots: [existingRoot, internalRoot, sharedRoot] });
   const writable = reportedSandbox;
   reportedSandbox = { type: 'readOnly' };

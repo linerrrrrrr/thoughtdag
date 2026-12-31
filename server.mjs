@@ -1,10 +1,11 @@
 import express from 'express';
 import { toSdkPrompt } from './runtime/api-prompt.mjs';
+import { chatStreamForwarder } from './runtime/chat-media.mjs';
 import { mountPlanChat } from './runtime/plan-chat.mjs';
-import { isOpenRouter, providerEntries, turnOptions } from './runtime/api-model-adapter.mjs';
+import { isOpenRouter, providerEntries, streamChat, turnOptions } from './runtime/api-model-adapter.mjs';
 import { apiCatalogModel, apiReasoning, parseApiConnectionModelId } from './runtime/api-model-sources.mjs';
 import cors from 'cors';
-import { streamText, generateText, tool, stepCountIs, smoothStream } from 'ai';
+import { generateText, tool, stepCountIs, smoothStream } from 'ai';
 import { z } from 'zod';
 import { createMCPClient } from '@ai-sdk/mcp';
 import { Experimental_StdioMCPTransport as StdioMCPTransport } from '@ai-sdk/mcp/mcp-stdio';
@@ -32,6 +33,7 @@ for (const envFile of ['.env.local', '.env']) {
 const ZHIPU_KEY = process.env.ZHIPU_API_KEY;
 const PORT = Number(process.env.PORT) || 3001;
 const HOST = process.env.HOST || '127.0.0.1';
+const devPort = Number(process.env.VITE_PORT) || 5173;
 
 const pdfExtract = createPdfExtractHandler();
 
@@ -403,7 +405,7 @@ const officeData = storage?.dataRoot ?? process.env.THOUGHTDAG_HOME ?? path.join
 const deployment = createOfficeDeployment({
   dataRoot: officeData,
   bundleDir: path.join(projectRoot, packaged ? 'office-server' : '.office-runtime/office-server'),
-  allowedOrigins: packaged ? [] : ['http://localhost:5173', 'http://127.0.0.1:5173'],
+  allowedOrigins: packaged ? [] : [`http://localhost:${devPort}`, `http://127.0.0.1:${devPort}`],
 });
 const officeHost = createOfficeRuntime({
   getServerEnv: deployment.environment,
@@ -824,6 +826,15 @@ app.post('/api/stream', async (req, res) => {
   // must not count as "the answer".)
   let emittedChars = 0;
   let charsAtLastSearch = 0;
+  let emittedImage = false;
+  const forward = chatStreamForwarder(frame => {
+    if (frame.image) emittedImage = true;
+    res.write(`data: ${JSON.stringify(frame)}\n\n`);
+  });
+  const emitText = text => {
+    emittedChars += text.length;
+    res.write(`data: ${JSON.stringify({ text })}\n\n`);
+  };
 
   // No local search key but an OpenRouter model: the gateway's :online
   // variant searches instead — and the web TOOL stands down (never both,
@@ -866,7 +877,7 @@ app.post('/api/stream', async (req, res) => {
   }
 
   try {
-    const result = streamText({
+    const result = streamChat({
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       model: gatewayOnline ? entry.online() : entry.model(),
       abortSignal,
@@ -924,54 +935,40 @@ app.post('/api/stream', async (req, res) => {
         }
       }
       if (buf) {
-        emittedChars += buf.length;
-        res.write(`data: ${JSON.stringify({ text: buf })}\n\n`);
+        emitText(buf);
       }
     };
 
     // fullStream so reasoning models (DeepSeek, Claude thinking, GLM) get
     // their thinking forwarded on its own channel; text keeps the filter.
     let finalPass = result;
-    for await (const part of result.fullStream) {
-      if (part.type === 'text-delta') {
-        emitFiltered(part.text);
-      } else if (part.type === 'reasoning-delta' && part.text) {
-        res.write(`data: ${JSON.stringify({ reasoning: part.text })}\n\n`);
-      } else if (part.type === 'error') {
-        throw part.error instanceof Error ? part.error : new Error(String(part.errorText ?? part.error));
-      }
-    }
+    await forward(result.fullStream, emitFiltered);
     if (abortSignal.aborted) return;
     if (holdback && !holdback.startsWith('<tool_call')) {
-      emittedChars += holdback.length;
-      res.write(`data: ${JSON.stringify({ text: holdback })}\n\n`);
+      emitText(holdback);
     }
 
     // :online closed with zero text (thinking models most of all): retry
     // once with the plain model so the user always gets an answer.
-    if (gatewayOnline && emittedChars === 0) {
-      const retry = streamText({
+    if (gatewayOnline && !emittedImage && emittedChars === 0) {
+      const retry = streamChat({
         model: entry.model(), system: prompt.system, messages: prompt.messages,
         providerOptions: options, abortSignal,
       });
       finalPass = retry;
-      for await (const part of retry.fullStream) {
-        if (part.type === 'text-delta') { emittedChars += part.text.length; res.write(`data: ${JSON.stringify({ text: part.text })}\n\n`); }
-        else if (part.type === 'reasoning-delta' && part.text) res.write(`data: ${JSON.stringify({ reasoning: part.text })}\n\n`);
-        else if (part.type === 'error') throw part.error instanceof Error ? part.error : new Error(String(part.errorText ?? part.error));
-      }
+      await forward(retry.fullStream, emitText);
     }
 
     // Deterministic synthesis fallback: if the model searched but wrote
     // almost nothing AFTER its last search (an opening "I'll look that up"
     // before the search doesn't count), run one tool-free pass that can
     // only answer.
-    if (sources.length > 0 && emittedChars - charsAtLastSearch < 200) {
+    if (sources.length > 0 && !emittedImage && emittedChars - charsAtLastSearch < 200) {
       const numbered = sources
         .map((r, i) => `[${i + 1}] ${r.title}${r.authors ? ` — ${r.authors}` : ''}${r.date ? ` (${r.date})` : ''}\n${r.url ?? ''}\n${r.content}`)
         .join('\n\n');
       const lastUser = [...messages].reverse().find((m) => m.role === 'user');
-      const synth = streamText({
+      const synth = streamChat({
         maxOutputTokens: MAX_OUTPUT_TOKENS,
         model: entry.model(),
         abortSignal,
@@ -990,16 +987,12 @@ app.post('/api/stream', async (req, res) => {
         providerOptions: options,
       });
       finalPass = synth;
-      for await (const part of synth.fullStream) {
-        if (part.type === 'text-delta') { emittedChars += part.text.length; res.write(`data: ${JSON.stringify({ text: part.text })}\n\n`); }
-        else if (part.type === 'reasoning-delta' && part.text) res.write(`data: ${JSON.stringify({ reasoning: part.text })}\n\n`);
-        else if (part.type === 'error') throw part.error instanceof Error ? part.error : new Error(String(part.errorText ?? part.error));
-      }
+      await forward(synth.fullStream, emitText);
     }
 
     if (abortSignal.aborted) return;
     const finishReason = await finalPass.finishReason.catch(() => 'unknown');
-    if (emittedChars === 0) {
+    if (!emittedImage && emittedChars === 0) {
       res.write(`data: ${JSON.stringify({ error: `Model produced no text (finish: ${finishReason}, model: ${entry.modelId ?? actualModelId}${gatewayOnline ? ' via :online' : ''})` })}\n\n`);
     }
     if (sources.length > 0) {
@@ -1017,13 +1010,13 @@ app.post('/api/stream', async (req, res) => {
     // The vision stand-in failed (its window is usually far smaller than
     // the chosen model's): retry ONCE with the original model, images
     // replaced by their companion text — which is already in the context.
-    if (reroutedFrom && emittedChars === 0) {
+    if (reroutedFrom && !emittedImage && emittedChars === 0) {
       try {
         const original = resolveModel(reroutedFrom, false, providers);
         if (original) {
           res.write(`data: ${JSON.stringify({ imageFallback: { model: reroutedFrom } })}\n\n`);
           const plainPrompt = toSdkPrompt(messages, undefined, explicitContextOnly);
-          const rescue = streamText({
+          const rescue = streamChat({
             maxOutputTokens: MAX_OUTPUT_TOKENS,
             model: original.entry.model(),
             abortSignal,
@@ -1031,11 +1024,7 @@ app.post('/api/stream', async (req, res) => {
             messages: plainPrompt.messages,
             providerOptions: turnOptions(original.entry, req.body.effort),
           });
-          for await (const part of rescue.fullStream) {
-            if (part.type === 'text-delta') res.write(`data: ${JSON.stringify({ text: part.text })}\n\n`);
-            else if (part.type === 'reasoning-delta' && part.text) res.write(`data: ${JSON.stringify({ reasoning: part.text })}\n\n`);
-            else if (part.type === 'error') throw part.error instanceof Error ? part.error : new Error(String(part.errorText ?? part.error));
-          }
+          await forward(rescue.fullStream, emitText);
           if (abortSignal.aborted) return;
           const usage = await rescue.totalUsage.catch(() => null);
           const finishReason = await rescue.finishReason.catch(() => 'unknown');

@@ -25,6 +25,7 @@ type WaitingAction = { token: string } & (
 
 interface DesktopBridge {
   offlineEvaluation?: boolean;
+  initializeDocxView?: (id: string, origin: string) => Promise<void>;
   startupLighting?: 'light' | 'dark' | 'system';
   onStartupStage?: (callback: (stage: 'check' | 'build' | 'server' | 'load') => void) => void;
   setStartupLighting?: (lighting: 'light' | 'dark' | 'system') => Promise<void>;
@@ -35,6 +36,7 @@ interface DesktopBridge {
   setWaiting?: (notice: WaitingNotice | null) => void;
   onWaitingAction?: (cb: (action: WaitingAction) => void) => () => void;
   getPathForFile?: (file: File) => string;
+  fileClipboard?: (paste?: boolean) => Promise<boolean>;
   checkForUpdates: () => Promise<void>;
   downloadUpdate?: () => Promise<void>;
   installUpdate?: () => Promise<void>;
@@ -133,10 +135,11 @@ interface DesktopAgentRunRequest {
   codexWorkspace?: { permissionMode: import('./types').AgentPermissionMode; explicitContextOnly?: boolean };
   /** This run has a live canvas that can handle native node tool calls. */
   canvasTools?: boolean;
+  canvasFiles?: boolean;
   reviewOffice?: boolean;
   /** Per-attachment directories; the host validates them under its own managed storage root. */
   managedFileDirs?: string[];
-  canvasFileScope?: { canvasId: string; namespace: string };
+  canvasFileScope?: { canvasId: string; namespace: string; nodeNumber?: number };
   /** which runtime runs the turn (default: pi) */
   runtime?: 'pi' | 'codex' | 'claude-code' | 'copilot';
   /** absolute working directory the agent runs in */

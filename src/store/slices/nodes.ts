@@ -2,7 +2,7 @@ import type { StateCreator } from 'zustand';
 import { mindMapLinkRule } from '../../lib/mind-map-context';
 import { addTodoFiles } from '../../lib/todo';
 import { visualsAfterResponseEdit } from '../../lib/codex-visuals';
-import { insertedAfterResponseEdit } from '../../lib/answer-assets';
+import { insertedAfterResponseEdit, mediaAfterResponseEdit } from '../../lib/answer-assets';
 import { webReferenceVersions } from '../../lib/web-references';
 import type { ThoughtNode, ThoughtEdge } from '../../types';
 import { generateId, countTokens } from '../../utils';
@@ -29,7 +29,7 @@ import { appendRulerLinks } from '../../lib/ruler-branches';
 import { liveDocxRulerData } from '../../lib/docx-ruler-data';
 import { isChapterRulerHandle, isHighlightRulerHandle, overviewRulerMarks, resolveRulerHandle } from '../../lib/overview-ruler';
 import { canvasLayoutInputKey, planCanvasLayout } from '../../lib/canvas-layout';
-import { canvasSelectionFragment } from '../../lib/canvas-selection';
+import { canvasSelectionFragment, graphAfterInsertion } from '../../lib/canvas-selection';
 import { questionHeightRatio } from '../../lib/conversation-split';
 import { getCachedModels } from '../../lib/use-models';
 import { modelMatchesExecution, nodeExecutionKind, withQuestionExecution } from '../../lib/node-execution';
@@ -56,6 +56,13 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
   selectedNodeIds: [],
 
   setNodes: (nodes) => set({ nodes }),
+  insertNode: (node, options = {}) => {
+    const state = get();
+    const { findRoom, initialSelection, edges = state.edges } = options;
+    const nodes = [...state.nodes, node];
+    const placed = findRoom ? placeNewNodes(nodes, edges, [node.id], node.position) : nodes;
+    set(graphAfterInsertion(state, node.id, placed, edges, { initialSelection }));
+  },
   setEdges: (edges) => set({ edges }),
   setSelectedNodeId: (id) => {
     if (deferTopicSelection(canvasIdFor(get), id, () => get().setSelectedNodeId(id))) return;
@@ -134,6 +141,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
                 responses: n.data.responses.map((r, i) => (i === n.data.responseIndex ? response : r)),
                 codexVisuals: visualsAfterResponseEdit(n.data, response),
                 insertedAnswers: insertedAfterResponseEdit(n.data, response),
+                responseMedia: mediaAfterResponseEdit(n.data, response),
                 // a hand-edited answer invalidates its auto summary
                 ...summariesForVersions(n.data, n.data.responses.map((_, i) => i === n.data.responseIndex ? undefined : i)),
                 // timeline: the human revised this version (generation stamp stays)
@@ -152,21 +160,12 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
   toggleCollapse: (nodeId, options) => {
     const { nodes, pushHistory } = get();
     const node = nodes.find(n => n.id === nodeId);
-    if (!node || node.data.mindMap || (node.data.stepKind && node.data.stepKind !== 'todo')) return;
-    const { data } = node;
-    if (data.isLoading && data.pendingApprovals?.some(item => !item.answered)) return;
-    // Automatic work cards can fold without opting out of semantic zoom.
-    // At lower tiers or under a lock, only a detail override can change the view.
-    const level = data.detailLevel ?? useUiStore.getState().canvasDetail ?? 'auto';
-    const automaticWork = level === 'auto' && (options?.tier ?? 'work') === 'work';
-    const current = automaticWork ? !!data.isCollapsed : level !== 'full';
-    const collapsed = options?.collapsed ?? !current;
-    if (collapsed === current) return;
-    const next: ThoughtNode['data'] = automaticWork ? { ...data, isCollapsed: collapsed }
-      : { ...data, detailLevel: collapsed ? 'summary' : 'full' };
+    if (!node) return;
+    const updated = withNodeCollapse(node, options);
+    if (node === updated) return;
     // The card owns its footprint. A fold is never a request to lay out descendants.
     pushHistory();
-    set({ nodes: nodes.map(n => n === node ? { ...node, data: next } : n) });
+    set({ nodes: nodes.map(n => n === node ? updated : n) });
     pushHistory();
   },
 
@@ -212,7 +211,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     };
     const newEdges = newEdge ? [...get().edges, newEdge] : get().edges;
     const newNodes = placeNewNodes([...get().nodes, newNode], newEdges, [id]);
-    set({ nodes: newNodes, edges: newEdges, selectedNodeId: id });
+    set(graphAfterInsertion(get(), id, newNodes, newEdges, { activate: true }));
     get().pushHistory();
   },
 
@@ -490,6 +489,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
             codexThreadIds: codexVersionThreadIds(n.data)?.filter((_, i) => i !== versionIndex),
             codexVisuals: n.data.codexVisuals?.filter((_, i) => i !== versionIndex),
             insertedAnswers: n.data.insertedAnswers?.filter((_, i) => i !== versionIndex),
+            responseMedia: n.data.responseMedia?.filter((_, i) => i !== versionIndex),
             agentActivity: undefined,
             generatedAts: n.data.generatedAts?.filter((_, i) => i !== versionIndex),
             promptVersions,
@@ -767,7 +767,7 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     const newIds = copies.map((c) => c.id);
     set((state) => ({
       nodes: [...state.nodes.map((n) => (n.selected ? { ...n, selected: false } : n)), ...copies],
-      edges: [...state.edges.map(edge => position && edge.selected ? { ...edge, selected: false } : edge), ...innerEdges],
+      edges: [...state.edges.map(edge => edge.selected ? { ...edge, selected: false } : edge), ...innerEdges],
       selectedNodeId: newIds.length === 1 ? newIds[0] : null,
       selectedNodeIds: newIds,
     }));
@@ -775,3 +775,19 @@ export const createNodeSlice: StateCreator<StoreState, [], [], NodeSlice> = (set
     return true;
   },
 });
+
+export function withNodeCollapse(node: ThoughtNode, options?: Parameters<NodeSlice['toggleCollapse']>[1]): ThoughtNode {
+  if (node.data.mindMap || (node.data.stepKind && node.data.stepKind !== 'todo')) return node;
+  const { data } = node;
+  if (data.isLoading && data.pendingApprovals?.some(item => !item.answered)) return node;
+  // Automatic work cards can fold without opting out of semantic zoom.
+  // At lower tiers or under a lock, only a detail override can change the view.
+  const level = data.detailLevel ?? useUiStore.getState().canvasDetail ?? 'auto';
+  const automaticWork = level === 'auto' && (options?.tier ?? 'work') === 'work';
+  const current = automaticWork ? !!data.isCollapsed : level !== 'full';
+  const collapsed = options?.collapsed ?? !current;
+  if (collapsed === current) return node;
+  const next: ThoughtNode['data'] = automaticWork ? { ...data, isCollapsed: collapsed }
+    : { ...data, detailLevel: collapsed ? 'summary' : 'full' };
+  return { ...node, data: next };
+}

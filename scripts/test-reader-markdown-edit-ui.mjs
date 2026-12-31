@@ -322,6 +322,10 @@ try {
   await page.keyboard.insertText('新增文字 ');
   await markdownInput.press('Control+Enter');
   assert.ok((await current('note-test')).question.includes('新增文字 **' + marker + '**'));
+  // Let focus return to the port and its own scrollend fire before closing.
+  // Saving must not recapture a wrapped link above the edited paragraph.
+  await page.waitForFunction(() => document.activeElement?.matches('[data-reader-body]'));
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const readBack = await readerMark.evaluate(markInset);
   assert.ok(Math.abs(readBack.y - dockLine.y) * readBack.height < 18, 'Saving the reader source restores the original line');
   await reader.locator('[data-material-reader-close]').click();

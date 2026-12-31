@@ -18,7 +18,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { snapshotDir, diffSnapshots } = require('./fs-diff.cjs');
 const { validateHistory, readRollout, captureNativeTurn } = require('./codex-history.cjs');
 const { mediaBudget, projectCodexTool, splitToolOutput } = require('./codex-tool-activity.mjs');
-const { canvasTools, canvasToolInstructions } = require('./canvas-tools.cjs');
+const { canvasTools, toolsWithFiles, allowsCanvasTools, canvasToolInstructions, resolveCanvasCall } = require('./canvas-tools.cjs');
 const { chatLaunch, chatSettings, checkChatThread } = require('./codex-chat.cjs');
 
 const fsp = fs.promises;
@@ -26,9 +26,8 @@ const RESPONSE_MS = 30 * 1000;
 const { createCodexLaunchResolver } = require('./codex-launch.cjs');
 const EXTRA_HOMES = [path.join(os.homedir(), '.codex', 'bin')];
 const CANVAS_VISUAL_INSTRUCTIONS = [
-  'Keep drafts, intermediate files and helper scripts in the current working directory. When it is the canvas .thoughtdag/work directory, the reader-facing canvas folder is two levels up. Save requested deliverables there, and edit explicitly addressed files at their supplied paths.',
   'This canvas can show interactive previews inside an answer. When the user requests an inline interactive preview, use the visualize skill if available.',
-  'Otherwise save a self-contained HTML fragment with local interaction to a new .html file in a writable task output folder under the current workspace.',
+  'Otherwise save a self-contained HTML fragment with local interaction to a new .html file in the assigned Deliverables folder, or in the working directory if no output folder is assigned.',
   'Place \uE200visualize\uE202{"path":"<absolute path to that file>"}\uE201 on its own line in the final answer. Use a distinct filename for each revision.',
 ].join(' ');
 
@@ -464,8 +463,15 @@ function createCodexRuntime({ log, plan, chat } = {}) {
     if (msg.method === 'item/tool/call') {
       const result = (success, text) => reply({ success, contentItems: [{ type: 'inputText', text }] });
       if (!run?.canvasTools || run.ended || run.abortRequested || params.turnId !== run.turnId
-          || params.namespace || !canvasTools.some(tool => tool.name === params.tool)) {
+          || params.namespace || !run.canvasTools.some(tool => tool.name === params.tool)) {
         return result(false, 'This tool is unavailable for the active canvas turn.');
+      }
+      let call;
+      try {
+        call = resolveCanvasCall(params.tool, params.arguments, run.canvasTools === toolsWithFiles);
+        if (call.help) return result(true, typeof call.help === 'string' ? call.help : JSON.stringify(call.help));
+      } catch (error) {
+        return result(false, error.message);
       }
       const id = `tool-${msg.id}`;
       // A canvas operation is answered by the live graph owner via the same
@@ -474,7 +480,7 @@ function createCodexRuntime({ log, plan, chat } = {}) {
         typeof response?.success === 'boolean' && typeof response.text === 'string'
           ? result(response.success, response.text)
           : result(false, 'The canvas tool call was cancelled.') });
-      run.emit({ type: 'canvas_tool_call', id, callId: params.callId || id, tool: params.tool, arguments: params.arguments });
+      run.emit({ type: 'canvas_tool_call', id, callId: params.callId || id, ...call });
       return;
     }
     if (!run) {
@@ -617,7 +623,7 @@ function createCodexRuntime({ log, plan, chat } = {}) {
       if ((plan || req.model?.provider?.startsWith?.('plan_')) && plan?.id !== req.model?.provider) throw new Error('plan:reauthorize');
       const cwd = String(req.cwd || '');
       if (!cwd || !path.isAbsolute(cwd)) throw new Error('run needs an absolute cwd');
-      const explicitOnly = !!chat || req.codexWorkspace?.explicitContextOnly === true;
+      const explicitOnly = !!chat || !allowsCanvasTools(req);
       const nativeInput = chat ? { items: chat.items } : validateHistory(req.codexHistory);
       await fsp.mkdir(cwd, { recursive: true });
       if (!chat) await ensureServer();
@@ -626,7 +632,7 @@ function createCodexRuntime({ log, plan, chat } = {}) {
       const emit = (event) => { try { onEvent({ runId, event }); } catch { /* renderer gone */ } };
       const state = { runId, threadId: null, turnId: null, text: '', final: null, waiting: false, emit, end: null, done: null,
         guidanceTarget: req.queueRun, canvasFileScope: req.canvasFileScope,
-        canvasTools: !explicitOnly && req.canvasTools === true,
+        canvasTools: !explicitOnly && req.canvasTools === true && (req.canvasFiles === true ? toolsWithFiles : canvasTools),
         reservedThreads: new Set(), userTexts: [String(req.prompt ?? '')],
         // what this conversation already allowed for good (see README: `rule`)
         allowRules: new Set(Array.isArray(req.allowRules) ? req.allowRules.filter((s) => typeof s === 'string' && s.startsWith('codex:')) : []) };
@@ -661,16 +667,18 @@ function createCodexRuntime({ log, plan, chat } = {}) {
           const instructions = typeof req.instructions === 'string' ? req.instructions : '';
           const extra = explicitOnly ? [] : req.additionalDirectories ?? [];
           const roots = [...(req.managedFileDirs ?? []), ...extra];
-          const directoryInfo = extra.length ? 'Additional working directories (JSON paths only, subject to the current permissions): ' + JSON.stringify(extra) : '';
+          const directoryInfo = extra.length && !req.canvasFiles ? 'Additional working directories (JSON paths only, subject to the current permissions): ' + JSON.stringify(extra) : '';
           const settings = { cwd, ...policy, ...(model ? { model } : {}), ...(plan && { modelProvider: planProvider }),
             ...(explicitOnly ? (instructions ? { developerInstructions: instructions } : {})
-              : req.codexWorkspace || state.canvasTools || directoryInfo ? { developerInstructions: [instructions, req.codexWorkspace && CANVAS_VISUAL_INSTRUCTIONS, state.canvasTools && canvasToolInstructions, directoryInfo].filter(Boolean).join('\n\n') }
+              : req.codexWorkspace || state.canvasTools || directoryInfo || req.workspaceInstructions
+                ? { developerInstructions: [instructions, req.codexWorkspace && CANVAS_VISUAL_INSTRUCTIONS,
+                  state.canvasTools && canvasToolInstructions, directoryInfo, req.workspaceInstructions].filter(Boolean).join('\n\n') }
               : typeof req.instructions === 'string' ? { developerInstructions: instructions } : {}) };
           let sandboxPolicy;
           const openThread = async (method, params) => {
             // Codex persists dynamic tools at thread creation. Resume and
             // fork do not accept a tool specification.
-            const response = await send(method, state.canvasTools && method === 'thread/start' ? { ...params, dynamicTools: canvasTools } : params);
+            const response = await send(method, state.canvasTools && method === 'thread/start' ? { ...params, dynamicTools: state.canvasTools } : params);
             if (plan && response.modelProvider !== planProvider) throw new Error(plan.relay ? 'connection:invalid' : 'plan:unavailable');
             if (plan?.relay && response.model && response.model !== model) throw new Error('connection:invalid');
             const base = response.sandbox;
@@ -698,7 +706,7 @@ function createCodexRuntime({ log, plan, chat } = {}) {
               const file = stored?.path;
               const beforeResume = await readRollout(file);
               const idle = !['active', 'systemError'].includes(stored?.status?.type);
-              const toolsReady = !state.canvasTools || isDeepStrictEqual(beforeResume.dynamicTools, canvasTools);
+              const toolsReady = !state.canvasTools || isDeepStrictEqual(beforeResume.dynamicTools, state.canvasTools);
               if (toolsReady && idle && beforeResume.sessionId === base.threadId && beforeResume.checkpoint === base.checkpoint && beforeResume.lastTurnId === base.turnId) {
                 const resumed = await openThread('thread/resume', { threadId: base.threadId, excludeTurns: true, ...settings });
                 const afterResume = await readRollout(resumed.path ?? file);

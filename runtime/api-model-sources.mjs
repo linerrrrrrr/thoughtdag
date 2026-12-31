@@ -48,6 +48,7 @@ export function apiReasoning(model, baseURL) {
 // Local chat has its own identity. Never interpret it as an API provider
 // slug, a subscription registration, or an executable agent session.
 export const LOCAL_CHAT_PREFIX = 'codex-chat/';
+export const LOCAL_CHAT_INSTRUCTIONS = 'Answer the user directly using the supplied conversation and images. Do not use tools. Ask any clarifying question in your reply.';
 export function isLocalChat(id) {
   return typeof id === 'string' && id.startsWith(LOCAL_CHAT_PREFIX);
 }

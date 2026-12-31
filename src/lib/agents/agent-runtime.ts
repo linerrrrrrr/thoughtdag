@@ -26,6 +26,8 @@ import { toast, useUiStore } from '../ui-store';
 import { preferredAgentEffort } from '../agent-effort';
 import { getCanvasStore } from '../../store';
 import { isAgentActivity } from '../agent-activity';
+import { imageToolActivity } from '../activity-media';
+import { isImageView, mediaBudget, splitToolOutput } from '../../../runtime/agents/codex-tool-activity.mjs';
 import { isInterruptedResponse } from '../node-execution';
 import { sha256Hex } from '../context-bundle';
 import type { AppServerThread } from '../adapters/codex-appserver';
@@ -487,6 +489,7 @@ export async function sendPromptGuidance(lookup: GuidanceLookup, prompt: string,
       const revision = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
       if (!admissible()) return rejected('run-unavailable');
       const file = await managedDocumentFile({ canvasId: lookup.target.projectId, nodeId: lookup.target.nodeId,
+        nodeNumber: getCanvasStore(lookup.target.projectId)?.getState().nodes.find(n => n.id === lookup.target.nodeId)?.data.nodeNumber ?? null,
         attachmentId: resourceRevision, name: ref.name }, { op: 'ensure', base64 });
       if (file?.revision !== revision) return rejected('attachment-unavailable');
       refs.push({ resourceRevision, name: ref.name, revision });
@@ -525,13 +528,14 @@ export async function steerAgentNode(nodeId: string, text: string, projectId?: s
   if (!active || active.runtime !== 'codex' || !window.desktopAgents?.steer) throw new Error('This agent run is not ready to receive additional instructions.');
   const explicitOnly = active.explicitOnly || useUiStore.getState().explicitContextOnly;
   const files: AgentFileContext = explicitOnly ? { note: '', targets: [] }
-    : await agentFileContext(nodeId, prompt, new Set(), false, active.cwd, active.canvasId);
+    : await agentFileContext(nodeId, prompt, new Set(), false, active.cwd, active.canvasId, undefined, !!active.canvasTools);
   const graphs = additionalGraphInputs(active.canvasId, nodeId, prompt);
   const input = [files.note, ...graphs.map(block => block.content), prompt].filter(Boolean).join('\n\n');
   if (nodeRuns.get(key) !== active || !await window.desktopAgents.steer(active.runId, input)) throw new Error('The agent did not accept these instructions. Keep the draft and retry.');
   const store = getCanvasStore(active.canvasId);
   if (!store || !store.getState().nodes.some(n => n.id === nodeId)) return;
   if (!explicitOnly && nodeRuns.get(key) === active) active.canvasTools?.grantReferences(prompt, graphs);
+  if (files.office) active.files.office = true;
   for (const f of files.targets) {
     const index = active.files.targets.findIndex(x => x.nodeId === f.nodeId && x.attachmentId === f.attachmentId);
     if (index < 0) active.files.targets.push(f);
@@ -640,6 +644,7 @@ export async function localChatStream(
           const change = event.assistantMessageEvent as { type?: string; delta?: string; text?: string } | undefined;
           if (change?.type === 'text_delta' && change.delta) { text += change.delta; onChunk(change.delta, text); }
           else if (change?.type === 'text_replace' && typeof change.text === 'string') { text = change.text; onChunk('', text); }
+          else if (change?.type === 'thinking_replace' && typeof change.text === 'string') callbacks?.onReasoning?.('', change.text);
         } else if (event.type === 'run_error') {
           const message = String(event.message ?? '');
           finish(new Error(message === 'chat:unavailable' ? t('model.localChatUnavailable')
@@ -685,8 +690,8 @@ function canvasToolResponder(tools: CanvasTools | undefined, isCurrent: () => bo
     try {
       const name = event.tool;
       if (!tools || typeof name !== 'string' || !isCurrent()) throw new Error('Canvas tools are unavailable for this turn.');
-      const write = name === 'canvas_create_node' || name === 'canvas_edit_node' || name === 'canvas_propose_office'
-        || name === 'canvas_edit_mindmap'
+      const write = tools.isWrite(name)
+        || (name === 'canvas_files' && (event.arguments as { action?: unknown } | undefined)?.action === 'publish')
         || (name === 'canvas_research' && (event.arguments as { action?: unknown } | undefined)?.action === 'locate');
       if (write) await flushPendingWrites();
       if (!isCurrent()) throw new Error('The canvas turn has ended.');
@@ -828,9 +833,12 @@ export async function agentCallStream(
     ...inlineImages]);
   const canvasQuestion = store.getState().nodes.find(n => n.id === nodeId)?.data.question ?? question;
   const files: AgentFileContext = explicitOnly ? { note: '', targets: [] }
-    : await agentFileContext(nodeId, canvasQuestion, materialIds, true, cwd, canvasId, inlineImages);
-  const canvasTools = !explicitOnly && native && canvasId && nodeId
-    ? (await import('./canvas-node-tools')).createCanvasNodeTools(canvasId, nodeId, canvasQuestion, messages, signal, queueRun ? store : undefined)
+    : await agentFileContext(nodeId, canvasQuestion, materialIds, true, cwd, canvasId, inlineImages, !!canvasId && !!nodeId);
+  const turnFiles = !explicitOnly && turn?.nodeNumber ? { nodeNumber: turn.nodeNumber, files, directories: additionalDirectories } : undefined;
+  const toolLifetime = new AbortController();
+  const canvasTools = !explicitOnly && canvasId && nodeId
+    ? (await import('./canvas-node-tools')).createCanvasNodeTools(canvasId, nodeId, canvasQuestion, messages,
+      signal ? AbortSignal.any([signal, toolLifetime.signal]) : toolLifetime.signal, queueRun ? store : undefined, turnFiles)
     : undefined;
   const materials = explicitOnly ? '' : [files.note, runningTurnNote(canvasId, nodeId, canvasQuestion, messages, store.getState().nodes)].filter(Boolean).join('\n\n');
   signal?.throwIfAborted();
@@ -866,13 +874,15 @@ export async function agentCallStream(
       runtime: target.runtime, cwd, prompt,
       ...(target.runtime === 'codex' && queueRun && { queueRun }),
       ...(canvasTools && { canvasTools: true }),
+      ...(canvasTools && turnFiles && { canvasFiles: true }),
       ...(files.office && { reviewOffice: true }),
       nativePermissions: permissionMode === 'native',
       permissionMode, additionalDirectories,
       ...(target.runtime === 'codex' && { codexWorkspace: { permissionMode, ...(explicitOnly && { explicitContextOnly: true }) } }),
-      canvasFileScope: { canvasId, namespace: diskStorageNamespace() === 'browser' ? browserNamespace() : diskStorageNamespace() },
+      canvasFileScope: { canvasId, namespace: diskStorageNamespace() === 'browser' ? browserNamespace() : diskStorageNamespace(),
+        ...(!explicitOnly && turn?.nodeNumber && { nodeNumber: turn.nodeNumber }) },
       ...(files.targets.length > 0 && canvasId && {
-        managedFileDirs: [...new Set(files.targets.flatMap(f => [f.path, f.previewPath]).map(p => p.replace(/[\\/][^\\/]+$/, '')))],
+        managedFileDirs: [...new Set(files.targets.map(f => f.path.replace(/[\\/][^\\/]+$/, '')))],
       }),
       ...(native ? { codexHistory: native.history, instructions: native.instructions } : {
         ...(route?.sessionPath ? { sessionPath: route.sessionPath } : {}),
@@ -912,6 +922,8 @@ export async function agentCallStream(
       const respondToTool = canvasToolResponder(canvasTools, () =>
         !ended && !signal?.aborted && !!key && nodeRuns.get(key)?.runId === runId);
       const answeredRequests = new Set<string>();
+      const tools = new Map<string, { name: string; path?: string; startedAt: number }>();
+      const media = mediaBudget();
       handlers.set(runId, (event) => {
         switch (event.type) {
           case 'canvas_tool_call': {
@@ -966,15 +978,34 @@ export async function agentCallStream(
           case 'tool_execution_start': {
             if (target.runtime === 'codex') break;
             const name = String(event.toolName ?? 'tool');
+            const id = String(event.toolCallId ?? '');
+            const args = event.args as { path?: unknown; file_path?: unknown } | undefined;
+            const path = args?.path ?? args?.file_path;
+            if (id) tools.set(id, { name, startedAt: Date.now(), path: typeof path === 'string' ? path : undefined });
             // the trace, not the one-line placeholder: the node shows every call
             const query = toolQuery(name, event.args);
-            callbacks?.onAgentTool?.({ id: String(event.toolCallId ?? ''), name, query, phase: 'start' });
+            callbacks?.onAgentTool?.({ id, name, query, phase: 'start' });
             break;
           }
-          case 'tool_execution_end':
+          case 'tool_execution_end': {
             if (target.runtime === 'codex') break;
-            callbacks?.onAgentTool?.({ id: String(event.toolCallId ?? ''), name: String(event.toolName ?? 'tool'), query: '', phase: 'end', isError: !!event.isError });
+            const id = String(event.toolCallId ?? '');
+            const call = tools.get(id);
+            tools.delete(id);
+            const name = call?.name || String(event.toolName || 'tool');
+            callbacks?.onAgentTool?.({ id, name, query: '', phase: 'end', isError: !!event.isError });
+            // Some runtimes return typed tool parts, others extract the
+            // pictures before shortening terminal output. Never infer a
+            // file read from a command, a filename in prose, or an error.
+            if (!id || event.isError || !callbacks?.onAgentActivity) break;
+            const parts = Array.isArray(event.images)
+              ? event.images.map(item => ({ type: 'image', data: item?.dataUrl })) : event.result;
+            const { images } = splitToolOutput(parts, media);
+            if (!images.length && !isImageView(name)) break;
+            if (isImageView(name) && call?.path) images[0] = { ...images[0], path: call.path };
+            callbacks.onAgentActivity(imageToolActivity(id, name, images, cwd, call?.startedAt));
             break;
+          }
           case 'extension_ui_cancelled': {
             // an extension's own question, withdrawn: the run goes on with the
             // dialog's default; the trace says so, the terminal is where to answer
@@ -1023,7 +1054,11 @@ export async function agentCallStream(
       .finally(finishStarting);
   });
   const r = await done;
+  toolLifetime.abort();
   const syncFailure = await finishAgentFileEdits(files);
+  if (!explicitOnly && turn?.nodeNumber && useProjects.getState().activeId === canvasId) {
+    window.dispatchEvent?.(new Event('thoughtdag:canvas-files-changed'));
+  }
   if (r.how === 'error') throw new Error(r.error ?? 'agent run failed');
   if ((signal?.aborted && !stopRejected) || r.how === 'aborted' || r.how === 'interrupted') throw new DOMException('The operation was aborted.', 'AbortError');
   if (syncFailure) throw syncFailure.reason;

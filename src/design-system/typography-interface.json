@@ -46,6 +46,9 @@
     "src/components/CanvasToolbarOverflowAction.tsx": {
       "[data-overflow-menu-action]": "portal"
     },
+    "src/components/ChatHtmlBlock.tsx": {
+      "iframe": "native-document"
+    },
     "src/components/CodexVisual.tsx": {
       "html": "document-frame",
       "iframe": "native-document"
@@ -154,9 +157,6 @@
     },
     "src/components/ZoomText.tsx": {
       "[data-zoom-text]": "timeline-ladder"
-    },
-    "src/components/focus-panel/AgentInstructionInput.tsx": {
-      "[data-agent-instruction]": "portal"
     },
     "src/components/focus-panel/ReadingPanelShell.tsx": {
       "[data-focus-panel]": "reading"

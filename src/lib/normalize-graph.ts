@@ -16,7 +16,7 @@ const RETIRED_NODE_FIELDS = [
 const RETIRED_EDGE_FIELDS = [
   'isBranchFromSelection', 'branchYRatio', 'isWatch', 'followsTip', 'contextDepth',
 ] as const;
-const CURRENT_KINDS = new Set(['markdown', 'file', 'link', 'frame', 'todo', ...RUNNABLE_KINDS]);
+const CURRENT_KINDS = new Set(['markdown', 'file', 'folder', 'link', 'frame', 'todo', ...RUNNABLE_KINDS]);
 
 // Persistence also normalizes on unrelated graph edits. Scan each immutable
 // raster once instead of re-reading its full base64 string on every write.
@@ -86,6 +86,10 @@ export function normalizeConversationNode(node: ThoughtNode): ThoughtNode {
   const storedKind: string | undefined = original.stepKind;
   const legacyMarkdown = storedKind === 'note';
   const retiredKind = storedKind !== undefined && !legacyMarkdown && !CURRENT_KINDS.has(storedKind);
+  const root = original.folderRootId;
+  const invalidRoot = root !== undefined && (storedKind !== 'folder' || typeof root !== 'string'
+    || (root !== 'canvas' && !/^[a-f0-9]{64}$/.test(root)));
+  if (storedKind === 'folder' && node.connectable !== false) node = { ...node, connectable: false };
   const hasRetiredAttachmentFields = original.attachments?.some(att => 'sourcePath' in att || 'studyReview' in att);
   const topic = normalizedTopic(original);
   // Older topics inherited a material card's fixed 120px height on resize.
@@ -96,9 +100,10 @@ export function normalizeConversationNode(node: ThoughtNode): ThoughtNode {
       width: Number.isFinite(node.width) ? Math.max(topicMinWidth, node.width!) : 120,
       style: node.style ? { ...node.style, height: undefined } : undefined };
   }
-  if (!invalidRefs && !invalidVersions && !legacyMarkdown && !retiredKind && !hasRetiredAttachmentFields && topic === original.mindMap
+  if (!invalidRoot && !invalidRefs && !invalidVersions && !legacyMarkdown && !retiredKind && !hasRetiredAttachmentFields && topic === original.mindMap
     && !RETIRED_NODE_FIELDS.some(key => key in original)) return node;
   const data: ThoughtData = { ...original };
+  if (invalidRoot) delete data.folderRootId;
   if (invalidRefs) delete data.graphReferenceIds;
   if (invalidVersions) delete data.graphReferenceVersions;
   if (topic) data.mindMap = topic;

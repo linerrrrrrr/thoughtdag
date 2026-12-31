@@ -39,24 +39,35 @@ export async function assertDocumentOutline(page, id) {
   await page.evaluate(id => window.__store.getState().setSelectedNodeId(id), id);
   await page.locator(`${selector}.node-selected [data-page-surface]`).waitFor();
   assert.deepEqual(await card.boundingBox(), bounds, 'Selection preserves document geometry');
-  const accent = await card.evaluate(async el => {
+  const { accent, lineWidth } = await card.evaluate(async el => {
     // Capture the settled color in both normal and reduced-motion profiles.
     await Promise.all(el.getAnimations().filter(animation => animation instanceof CSSTransition).map(animation => animation.finished));
-    return getComputedStyle(el).outlineColor.match(/\d+/g).map(Number);
+    const style = getComputedStyle(el);
+    return { accent: style.outlineColor.match(/\d+/g).map(Number), lineWidth: style.outlineWidth };
   });
+  // At 50% zoom Chromium snaps the 0.75 screen pixel target down to one
+  // local pixel. Compare its coverage over the actual page and iframe.
+  assert.equal(lineWidth, '1px', 'Document selection at 50% zoom');
   const { x, y, width, height } = bounds;
-  const image = pngPixels(await page.screenshot({ scale: 'css', clip: { x: x - 2, y: y - 2, width: width + 4, height: height + 4 } }));
-  const stroke = (u, v) => {
-    const pixel = image.color(Math.floor(u + 2), Math.floor(v + 2));
-    assert.ok(pixel.every((value, i) => Math.abs(value - accent[i]) < 65),
-      `${id} selection missing at ${u},${v}: ${pixel} vs ${accent}`);
+  const clip = { x: x - 2, y: y - 2, width: width + 4, height: height + 4 };
+  const image = pngPixels(await page.screenshot({ scale: 'css', clip }));
+  const backdrop = pngPixels(await page.screenshot({ scale: 'css', clip,
+    style: `${selector} { outline-color: transparent !important; transition: none !important; }` }));
+  const stroke = (u, v, coverage = .5) => {
+    const col = Math.floor(u + 2), row = Math.floor(v + 2);
+    const pixel = image.color(col, row), base = backdrop.color(col, row);
+    const expected = base.map((value, i) => Math.round(value + coverage * (accent[i] - value)));
+    assert.ok(pixel.some((value, i) => Math.abs(value - base[i]) > 20)
+      && pixel.every((value, i) => Math.abs(value - expected[i]) < 12),
+      `${id} selection at ${u},${v}: ${pixel} vs ${expected} over ${base}`);
   };
-  // Sample away from the ports, including the 45-degree point of each arc.
+  // Straight edges cover half a pixel. The outer sample at 45 degrees
+  // covers about a quarter of a pixel on both lower corners.
   const radius = await card.evaluate(el => parseFloat(getComputedStyle(el).borderBottomLeftRadius) * .5);
-  const diagonal = radius - (radius + .75) * Math.SQRT1_2;
+  const diagonal = radius - (radius + .25) * Math.SQRT1_2;
   for (const u of [-.5, width + .5]) stroke(u, height * .7);
   for (const v of [-.5, height + .5]) stroke(width * .3, v);
-  for (const u of [diagonal, width - diagonal]) stroke(u, height - diagonal);
+  for (const u of [diagonal, width - diagonal]) stroke(u, height - diagonal, .25);
   await page.evaluate(ids => window.__store.getState().setSelectedNodeIds(ids), selection);
   await move(viewport);
 }

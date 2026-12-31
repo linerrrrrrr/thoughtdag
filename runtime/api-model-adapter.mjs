@@ -1,8 +1,16 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOpenAI } from '@ai-sdk/openai';
+import { streamText } from 'ai';
+import { imageEvents } from './chat-media.mjs';
 import { apiProviderCatalog, apiReasoning } from './api-model-sources.mjs';
 
 export const isOpenRouter = baseURL => /^https:\/\/openrouter\.ai(?:\/|$)/i.test(String(baseURL));
+
+/** Both proxy deployments use the same projection for every pass. */
+export function streamChat({ experimental_transform: transform, ...options }) {
+  return streamText({ ...options, include: { rawChunks: true },
+    experimental_transform: transform ? [imageEvents, transform] : imageEvents });
+}
 
 /** Build a per-request registry overlay from browser-supplied providers. */
 export function providerEntries(providers, openRouterCaps) {

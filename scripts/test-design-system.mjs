@@ -98,8 +98,8 @@ assert.throws(() => synchronizeDesign(design, invalid), /design reference/, 'Syn
 const crlf = design.replace(/\r?\n/g, '\r\n');
 const weight = await designBindings({ 'src/index.css': css.replace('--font-weight-medium: 500;', '--font-weight-medium: 550;') });
 const changedWeight = synchronizeDesign(crlf, weight);
-assert.deepEqual(changedWeight.changes.map(item => item.path), ['typography.inline-action.fontWeight']);
-assert.equal(changedWeight.markdown, crlf.replace('fontWeight: 500', 'fontWeight: 550'));
+assert.deepEqual(changedWeight.changes.map(item => item.path), ['typography.inline-action.fontWeight', 'typography.compact-action.fontWeight']);
+assert.equal(changedWeight.markdown, crlf.replaceAll('fontWeight: 500', 'fontWeight: 550'));
 // The external preview renders stand-alone CSS. Verify its fallbacks even
 // when the product variables are unavailable in that host.
 const preview = JSON.parse(await readFile(new URL('../.impeccable/design.json', import.meta.url), 'utf8'));

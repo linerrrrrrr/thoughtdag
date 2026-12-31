@@ -36,7 +36,7 @@ async function run(frontPort, backPort, extraArgs, extraEnv) {
     throw new Error(`Service did not start at ${url}\n${log}`)
   }
   try {
-    assert.equal(await ready(api(backPort)), 'ready')
+    assert.equal(await ready(api(backPort)), 'ready:' + frontPort, 'The proxy must trust the selected frontend port')
     const module = await ready(api(frontPort) + '/app.js')
     const expectedBase = extraEnv.VITE_API_BASE || `http://localhost:${backPort}`
     assert.ok(module.includes(JSON.stringify(expectedBase)), 'Vite must receive the intended API base')
@@ -62,7 +62,7 @@ try {
   await writeFile(path.join(fixture, 'server.mjs'), `
     import { createServer } from 'node:http'
     const server = createServer((req, res) => {
-      res.end('ready')
+      res.end('ready:' + process.env.VITE_PORT)
       if (req.method === 'POST' && req.url === '/stop') server.close(() => process.exit(7))
     })
     server.listen(Number(process.env.PORT), '127.0.0.1')

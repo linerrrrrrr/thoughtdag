@@ -525,20 +525,25 @@ try {
     await settle();
     await format({ width: 600, height: 240 });
     await frame(.65);
-    const questionSize = () => node().evaluate(el => {
+    const questionSize = (edge = 'start') => node().evaluate((el, edge) => {
       const card = el.querySelector('.conversation-node');
-      const bubble = card.querySelector('[data-conversation-user-message]');
-      const actions = card.querySelector('.conversation-question-actions').getBoundingClientRect();
+      const pane = card.querySelector('[data-conversation-split-question]');
+      pane.scrollTop = edge === 'end' ? pane.scrollHeight : 0;
+      const bubble = pane.querySelector('[data-conversation-user-message]');
+      const actions = pane.querySelector('.conversation-question-actions').getBoundingClientRect();
       const text = bubble.getBoundingClientRect();
-      return { card: card.offsetHeight, visible: bubble.clientHeight, full: bubble.scrollHeight,
-        actionsFit: text.bottom <= actions.top + 1 && actions.bottom <= card.getBoundingClientRect().bottom + 1 };
-    });
+      const view = pane.getBoundingClientRect();
+      return { card: card.offsetHeight, visible: pane.clientHeight, full: pane.scrollHeight,
+        bubbleOverflow: bubble.scrollHeight - bubble.clientHeight, belowFold: actions.top >= view.bottom,
+        actionsFit: text.bottom <= actions.top + 1 && actions.top >= view.top - 1 && actions.bottom <= view.bottom + 1 };
+    }, edge);
     const small = await questionSize();
-    assert.ok(small.visible >= 28 && small.actionsFit, label + ': a line and its actions fit at minimum height');
+    assert.ok(small.visible >= 28 && small.bubbleOverflow <= 1 && small.belowFold, label + ': only the full turn scrolls at minimum height');
+    assert.ok((await questionSize('end')).actionsFit, label + ': scrolling to the end reveals the entire action row');
     await fitHeight();
     await settle();
     const fit = await questionSize();
-    assert.ok(fit.visible > 300 && fit.visible >= fit.full - 1);
+    assert.ok(fit.visible > 300 && fit.visible >= fit.full - 1 && fit.actionsFit);
     await startDrag('height', 0, -65);
     const preview = await questionSize();
     near(preview.visible, fit.visible - 100, label + ': resizing preserves the available reading space');

@@ -35,11 +35,23 @@
 .side-chat-turn + .side-chat-turn { margin-block-start: var(--spacing-surface-inset); }
 .side-chat-turn .conversation-question:not(:empty) { margin-block-end: var(--spacing-section-gap); }
 .side-chat-turn .conversation-answer { user-select: text; }
+/* Leave room for a two-character label and cell padding. Wider tables
+   scroll inside Markdown's table wrapper instead of widening the log. */
+.side-chat-body .markdown-body :is(th, td) { min-inline-size: 4em; }
 .side-chat-body .branch-messages:last-child { margin-block-end: 0; }
-.side-chat-stop {
-  align-self: flex-end;
-  flex: none;
-  margin: var(--spacing-related) var(--spacing-section-gap) var(--spacing-section-gap);
+/* Keep the composer and the log padding outside the activity budget. The
+   short-window layout scrolls the whole body and has no fixed log height. */
+@container side-chat (height >= 180px) {
+  [data-side-placement='left'] .branch-log:has(.agent-activity[data-running]) {
+    container-type: size;
+  }
+  [data-side-placement='left'] .agent-activity[data-running] {
+    margin-block-end: 0;
+  }
+  [data-side-placement='left'] .agent-activity[data-running] > .activity-timeline {
+    /* A long question scrolls away before the list becomes unusable. */
+    max-height: max(3lh, min(65cqh, 8lh), 100cqh - var(--side-turn-inset, 0px));
+  }
 }
 
 /* Keep the same editor frame, colours and native hit areas as a node. Only
@@ -50,9 +62,20 @@
   max-height: max(90px, 50%);
   margin: var(--spacing-control-gap) var(--spacing-section-gap) var(--spacing-section-gap);
 }
+.side-compose-editor {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: var(--spacing-control-gap);
+}
+.side-compose-editor [data-side-composer-size] {
+  align-self: flex-start;
+  margin: calc(-1 * var(--spacing-tight)) calc(-1 * var(--spacing-control-gap)) 0 0;
+}
 .side-chat-compose .question-composer-content {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 .side-chat-compose .question-attachments {
   flex: none;
@@ -60,19 +83,33 @@
 }
 .side-chat-compose .question-composer-input {
   flex: 0 1 auto;
-  max-height: 3lh;
+  max-height: 8lh;
   overflow-y: auto;
   user-select: text;
 }
-[data-side-placement='passage'] .side-chat-compose .question-composer-input { max-height: 2lh; }
-[data-side-placement='passage']:not([data-answered]) .side-chat-compose {
+[data-side-placement='passage']:not([data-answered]) .side-chat-compose:not([data-expanded]) {
   max-height: calc(2lh + var(--spacing-control-size) + var(--spacing-control-gap) + 2 * var(--spacing-related) + 2px);
+}
+/* Enlarge the same editor, retaining its selection, pending files and focus.
+   Reserve part of the log and the queue even when the dock is very short. */
+.side-chat-body .side-chat-compose[data-expanded] {
+  height: max(65%, 100% - 5lh);
+  min-height: 90px;
+  max-height: none;
+}
+.side-chat-queue + .side-chat-compose[data-expanded] {
+  /* Leave enough space to inspect and cancel items above an enlarged draft. */
+  height: max(90px, min(60%, 100% - 120px));
+}
+.side-chat-compose[data-expanded] .question-composer-input {
+  max-height: none;
+  flex: 1 1 auto;
 }
 [data-side-placement='passage']:not([data-answered]) .branch-log { padding-block-end: var(--spacing-control-gap); }
 /* Short windows need a full text line below a file. Preserve the thumbnail,
    file status and remove action on a single horizontally scrollable strip. */
 @container side-chat (height < 405px) {
-  .side-chat-body .side-chat-compose:has(.question-attachments) { max-height: max(110px, 50%); }
+  .side-chat-body .side-chat-compose:not([data-expanded]):has(.question-attachments) { max-height: max(110px, 50%); }
   .side-chat-compose .question-attachments {
     --attachment-height: 24px;
     --attachment-art: 18px;

@@ -36,6 +36,19 @@ try {
   const built = await loadConfigFromFile({ command: 'build', mode: 'production' }, configFile);
   assert.equal(built.config.define.__THOUGHTDAG_DISK_STORAGE_REQUIRED__, 'false');
 
+  // A workstation can enable disk storage globally and select the live
+  // checkout in .env. Only an explicit test home may enable the test host.
+  await writeFile(path.join(fixture, '.env.test'), 'THOUGHTDAG_HOME=' + normalizePath(projectHome));
+  process.env.THOUGHTDAG_DISK_STORAGE = '1';
+  const testConfig = async () => (await loadConfigFromFile({ command: 'serve', mode: 'test' }, configFile)).config;
+  assert.equal((await testConfig()).define.__THOUGHTDAG_DISK_STORAGE_REQUIRED__, 'false');
+  process.env.THOUGHTDAG_HOME = projectHome;
+  assert.equal((await testConfig()).define.__THOUGHTDAG_DISK_STORAGE_REQUIRED__, 'false');
+  process.env.THOUGHTDAG_HOME = path.join(fixture, 'test-home');
+  assert.equal((await testConfig()).define.__THOUGHTDAG_DISK_STORAGE_REQUIRED__, 'true');
+  delete process.env.THOUGHTDAG_DISK_STORAGE;
+  delete process.env.THOUGHTDAG_HOME;
+
   const isolated = projectHome;
   const assets = path.join(fixture, 'public');
   await mkdir(isolated, { recursive: true });

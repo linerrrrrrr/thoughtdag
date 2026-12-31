@@ -12,7 +12,8 @@ import RecallResults, { HitCards } from '../../../src/components/ui/RecallResult
 import { ApprovalCard, ApprovalRecords, DecisionsDisclosure } from '../../../src/components/ui/ApprovalCard';
 import { CodexApprovalCard } from '../../../src/components/ui/CodexApprovalCard';
 import { AgentTrace } from '../../../src/components/ui/AgentTrace';
-import { AgentActivityView } from '../../../src/components/ui/AgentActivityView';
+import { AgentActivityView, StreamingAnswer } from '../../../src/components/ui/AgentActivityView';
+import { AnswerMarkdown } from '../../../src/components/Markdown';
 import { AgentRerunButton } from '../../../src/components/ui/AgentRerunButton';
 import { MessageCopyButton, ResponseVersions } from '../../../src/components/ui/ResponseActions';
 import WaitingPill from '../../../src/components/ui/WaitingPill';
@@ -69,6 +70,11 @@ export function Activity() {
     { id: 'read', kind: 'command', title: '检查文件列表', command: 'ls notes', output: 'reading.md', status: 'completed', startedAt: 1200, endedAt: 1600 },
     { id: 'done', kind: 'commentary', text: '已找到两组重复出现的观点。', status: 'completed', startedAt: 1600, endedAt: 3100 },
   ]} />;
+}
+export function LiveReply() {
+  const data = { ...sampleNode.data, isLoading: true, response: '## 章节划分\n\n保留 **原编号**，再补充分节。',
+    reasoning: '核对 **目录** 和正文。', agentActivity: [] };
+  return <StreamingAnswer data={data}><div className="markdown-body text-body"><AnswerMarkdown data={data} /></div></StreamingAnswer>;
 }
 export function Rerun() {
   const data = useStore(s => s.nodes.find(n => n.id === sampleId)?.data) ?? sampleNode.data;

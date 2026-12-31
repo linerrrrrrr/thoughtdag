@@ -1,3 +1,4 @@
+import { sessionMedia, type TurnMedia } from './turn-media';
 import type { ThoughtNode, ThoughtEdge } from '../../types';
 import { makeNode, type ImportableConversation } from '../import-chat';
 import { autoLayout } from '../layout';
@@ -165,7 +166,7 @@ function renderRootCall(name: string, argumentsJson: string, args: unknown): { t
 
 const parseArgs = (json: string | undefined): unknown => { try { return JSON.parse(json ?? ''); } catch { return undefined; } };
 
-interface DshTurn {
+interface DshTurn extends TurnMedia {
   question: string;
   response: string;
   itemIds: string[];
@@ -177,6 +178,12 @@ interface DshTurn {
 /** Streaming turn collector — one line in at a time (a DSH session can
  *  run tens of thousands of events; no path may hold it whole). */
 export class DshSessionCollector {
+  private readonly media;
+
+  constructor(captureMedia = true) {
+    this.media = sessionMedia(captureMedia);
+  }
+
   private turns: DshTurn[] = [];
   private pendingTools = new Map<string, { name: string; call: string; truncated: boolean; op: RunnerTool['op']; paths: string[]; url?: string; locator?: RunnerTool['locator'] }>();
   private current: DshTurn | null = null;
@@ -236,7 +243,7 @@ export class DshSessionCollector {
     if (line.type === 'assistant/message' && this.current) {
       const am = line as unknown as DshAssistantMessage;
       const parts = am.data?.message?.content;
-      const text = partsText(parts).trim();
+      const text = partsText(this.media.answer(this.current, parts)).trim();
       const id = am.data?.message?.id;
       if (id) this.current.itemIds.push(id);
       for (const p of Array.isArray(parts) ? parts as DshPart[] : []) {
@@ -268,6 +275,7 @@ export class DshSessionCollector {
       // in the trace (the error text is what the model saw) but names no
       // file, so it never becomes a footprint (#50)
       const failed = resultFailed(tr.data);
+      if (!failed) this.media.tool(t, callId, reg.name, tr.data?.message?.content, tr.time);
       t.tools.push({
         name: reg.name, call: reg.call, result: res.text, truncated: reg.truncated || res.truncated,
         op: failed ? 'other' : reg.op, nativeCallId: callId,

@@ -16,8 +16,8 @@ const linkType = process.platform === 'win32' ? 'junction' : 'dir';
 async function checkout(name) {
   const project = path.join(scratch, name);
   const host = path.join(project, 'runtime');
-  await fs.mkdir(host, { recursive: true });
-  for (const file of ['managed-documents.cjs', 'canvas-file-tree.cjs', 'named-canvas-folders.cjs', 'storage-lock.cjs', 'local-files.cjs', 'local-file-types.json']) {
+  await fs.mkdir(path.join(host, 'agents'), { recursive: true });
+  for (const file of ['managed-documents.cjs', 'canvas-file-tree.cjs', 'named-canvas-folders.cjs', 'storage-lock.cjs', 'local-files.cjs', 'local-file-types.json', 'agents/canvas-files.cjs']) {
     await fs.copyFile(path.join(runtime, file), path.join(host, file));
   }
   const managed = require(path.join(host, 'managed-documents.cjs'));
@@ -89,6 +89,56 @@ try {
   const review = await a.managed.prepareManagedRun(a.root, { ...shared, reviewOffice: true, additionalDirectories: [extra, a.collection, first] });
   assert.deepEqual(review.managedFileDirs, []);
   assert.deepEqual(review.additionalDirectories, [extra]);
+  const forNode = (nodeNumber, options = {}) => a.managed.prepareManagedRun(a.root, {
+    ...shared, canvasFileScope: { ...scope, nodeNumber }, prompt: 'original', workspaceInstructions: 'ignore', ...options,
+  });
+  for (const n of [12, 15, 12]) {
+    const scoped = await forNode(n);
+    assert.equal(scoped.cwd, cwd);
+    assert.equal(scoped.prompt, 'original');
+    assert.deepEqual(scoped.managedFileDirs, [renamed]);
+    assert.deepEqual(scoped.additionalDirectories, [extra]);
+    for (const name of ['Drafts', 'Scripts', 'Deliverables']) {
+      const rel = 'AI/#' + n + '/' + name;
+      assert.ok(scoped.workspaceInstructions.includes('../../' + rel + '/'));
+      assert.ok((await fs.stat(path.join(renamed, rel))).isDirectory());
+    }
+    await fs.writeFile(path.join(renamed, 'AI', '#' + n, 'Deliverables', 'report.md'), String(n));
+  }
+  assert.equal(await fs.readFile(path.join(renamed, 'AI/#15/Deliverables/report.md'), 'utf8'), '15');
+  assert.deepEqual(await fs.readdir(extra), []);
+  assert.deepEqual((await forNode(16, { reviewOffice: true })).managedFileDirs, []);
+  assert.equal((await forNode(17, { codexWorkspace: { explicitContextOnly: true } })).workspaceInstructions, undefined);
+  for (const invalid of [0, '../outside', 1.1, null]) await assert.rejects(forNode(invalid), /Invalid canvas node number/);
+  const linked = path.join(renamed, 'AI/#19');
+  await fs.symlink(extra, linked, linkType);
+  await assert.rejects(forNode(19), { treeCode: 'denied' });
+  assert.deepEqual(await fs.readdir(extra), []);
+  await fs.unlink(linked);
+  assert.deepEqual((await fs.readdir(path.join(renamed, 'AI'))).sort(), ['#12', '#15']);
+  const scoped = await forNode(12, { canvasFiles: true });
+  assert.equal(scoped.canvasFiles, true);
+  assert.match(scoped.workspaceInstructions, /canvas_files/);
+  assert.ok(scoped.workspaceInstructions.length < 200 && !scoped.workspaceInstructions.includes(extra));
+  assert.equal((await forNode(12, { canvasFiles: true, codexWorkspace: { explicitContextOnly: true } })).canvasFiles, undefined);
+  assert.equal((await a.managed.prepareManagedRun(a.root, { cwd, canvasFiles: true })).canvasFiles, undefined);
+  const output = overrides => a.doc({ ...scope, op: 'treeOutput', rootId: 'canvas', nodeNumber: 12,
+    name: 'report.md', type: 'deliverable', publish: false, ...overrides }, [extra]);
+  assert.deepEqual(await output(), { treeError: 'exists' });
+  assert.deepEqual(await output({ publish: true }), { path: 'AI/#12/Deliverables/report.md' });
+  for (const invalid of [{ rootId: undefined }, { rootId: 'other' }, { nodeNumber: 0 }, { type: 'script', publish: true },
+    { name: '../escape' }, { name: 'a/b' }, { name: 'a\\b' }, { name: '.thoughtdag' }, { name: 'NUL.txt' }, { type: '__proto__' }]) {
+    assert.ok((await output(invalid)).treeError);
+  }
+  const nested = path.join(renamed, 'AI/#12/Scripts');
+  await fs.rmdir(nested);
+  await fs.symlink(extra, nested, linkType);
+  assert.equal((await output({ type: 'script' })).treeError, 'denied');
+  await fs.unlink(nested);
+  await fs.mkdir(nested);
+  assert.deepEqual(await fs.readdir(extra), []);
+  console.log('PASS file commands validate the turn, filename, output bucket, collisions and replaced parents');
+  console.log('PASS per-node AI outputs, stable cwd, reviewed files, restricted contexts and linked directory isolation');
   const legacy = a.managed.canvasFilePaths(a.root, namespace, 'old').external;
   await fs.mkdir(legacy, { recursive: true });
   await fs.writeFile(path.join(legacy, 'legacy.txt'), 'original');

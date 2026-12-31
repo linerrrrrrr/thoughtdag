@@ -55,7 +55,13 @@ iframe { display: block; width: 100%; height: 100%; border: 0 }
 #status { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: var(--muted); background: var(--wash); padding: 24px }
 #show { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); color: var(--ink); background: var(--paper); border: 1px solid var(--line); box-shadow: 0 2px 6px #14213d17 }
 [hidden], .canvas-only :is(header, section, nav), body:not(.canvas-only) #show { display: none !important }
-@media (max-width: 1050px) { small { display: none } header, nav, section { padding-inline: 10px } header { gap: 7px } }
+@media (max-width: 1050px) {
+  small:not([data-source]) { display: none }
+  header, nav, section { padding-inline: 10px }
+  header { gap: 7px }
+  header:has([data-source]) .row { justify-content: flex-end; min-width: max-content; display: grid; grid-template-columns: auto auto }
+  [data-source] { grid-column: span 2; text-align: center; margin: 0 }
+}
 @media (max-width: 765px) { h1 { display: none } section { gap: 10px } button { padding-inline: 8px } }
 </style>
 <body data-type-surface="screen">
@@ -69,7 +75,7 @@ iframe { display: block; width: 100%; height: 100%; border: 0 }
   <div id="options" role="group" aria-label="方案"></div>
   <button id="tune" aria-pressed="false" aria-controls="sliders" hidden>调参数</button>
   <div class="row">
-    <small>@@MODE@@ · 刷新复原</small>
+    <small id="source">@@MODE@@ · 刷新复原</small>
     <button id="theme">深色</button>
     <button id="hide">只看画布</button>
   </div>

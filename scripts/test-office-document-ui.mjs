@@ -330,7 +330,7 @@ try {
     return element.contains(target) ? getComputedStyle(target).cursor : 'obscured';
   });
   assert.equal(await nodeHeader.locator('[data-office-save]').count(), 0, 'Reading has no inactive save command');
-  await nodeHeader.locator('[data-document-reader-open]').click();
+  await nodeHeader.locator('.material-file-name').dblclick();
   const firstReader = page.locator('[data-reader-body] [data-office-document="office-file"]');
   await firstReader.locator('.tdag-textlayer').first().waitFor();
   const heading = page.locator('[data-reader-heading]');
@@ -639,7 +639,8 @@ try {
   await input.press('End');
   await page.keyboard.type(' UNDO-PROBE');
   await page.evaluate(() => window.__officeMock.emit('onDocumentStateChange', false));
-  await nodeHeader.locator('[data-document-reader-open]').click();
+  const draftMenu = await openDocumentMenu(nodeHeader);
+  await draftMenu.getByRole('menuitem', { name: 'View details', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('[data-office-document="office-file"]').length >= 2);
   await page.waitForFunction(() => {
     const host = document.querySelector('[data-reader-body] [data-office-host]');

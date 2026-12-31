@@ -269,6 +269,7 @@ export interface NativeOfficeEditor {
   navigate?(target: { page?: number; sheet?: string; range?: string }): Promise<void>;
   getSelection?(): Promise<OfficeEditorSelection>;
   replaceSelection?(before: OfficeEditorSelection, text: string): Promise<void>;
+  replaceParagraph?(paragraph: number, before: string, after: string): Promise<void>;
   flushDraft?(purpose?: 'reading' | 'commit'): Promise<string>;
   exportLocalCopy?(): Promise<string>;
   destroyEditor(): void;

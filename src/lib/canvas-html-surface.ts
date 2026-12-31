@@ -10,6 +10,7 @@ const omitted = [
   'animate', 'animateMotion', 'animateTransform', 'set', 'audio', 'video',
   '[data-toolbar-more-panel]', '[data-project-menu]', '[data-model-picker-panel]',
   '[data-agent-connection-page]', '[data-agent-cwd]', '[data-agent-permission-menu]',
+  '[data-canvas-files-panel]', '.canvas-file-properties-backdrop', '[data-canvas-file-menu]', '[data-canvas-file-apps]',
   '[data-provider-key]', '[data-settings-section]', '[role="tooltip"]',
   '.react-flow__a11y-descriptions', '.react-flow__aria-live',
 ].join(',');

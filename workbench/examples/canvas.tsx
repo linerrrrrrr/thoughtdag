@@ -12,6 +12,11 @@ import * as part from './canvas-parts';
 
 const FileCanvas = lazy(() => import('../page-inspector/ProductPage').then(module => ({ default: module.ProductPage })));
 function FilesExample() { return <FileCanvas scene="canvas" openFiles />; }
+function TreeLevelsExample() {
+  return <OpenChild selector='[data-tree-depth="expand"]' contextMenu>
+    <FilesExample />
+  </OpenChild>;
+}
 function FileMenuExample() {
   return <OpenChild selector='[data-tree-path]:not([data-tree-path=""]):not([aria-expanded])' contextMenu>
     <FilesExample />
@@ -36,6 +41,8 @@ const library = '画布库';
 
 export const canvasExamples: Record<string, Example> = {
   CanvasFilesPanel: entry(controls, '画布文件', '在样例画布中整理 PDF 和文档，或打开它们在磁盘上的文件夹。', FilesExample),
+  CanvasFilesResize: entry(controls, '调整画布文件窗口', '拖动右下角调整窗口大小，双击可最大化或还原。', FilesExample),
+  CanvasFileTreeControls: entry(controls, '目录树层级', '悬停在全部展开或全部收起上，选择层级或逐层调整目录树。', TreeLevelsExample),
   CanvasFileMenu: entry(controls, '画布文件右键菜单', '右键单击文件或文件夹，选择打开方式、剪切、复制、重命名或删除。', FileMenuExample),
   CanvasFileProperties: entry(controls, '画布文件属性', '在文件树里右键选择属性，查看路径、大小、日期和关联节点。', FilePropertiesExample),
   CanvasChat: example(controls, '画布问答', '阅读已有的画布问答、编辑新问题，或将回答放回样例画布。', tool.ChatExample),
@@ -85,7 +92,13 @@ export const canvasExamples: Record<string, Example> = {
   SideChatWidth: example(nodes, '侧聊宽度', '拖动侧聊左边缘调整宽度，双击恢复自动宽度。', side.DockExample, 'side-chat/SideChatWidth'),
   SideChatBody: example(nodes, '侧聊正文', '在上方阅读引用和回答，在下方继续提问。', side.DockExample, 'side-chat/SideChatBody'),
   SideChatTurn: example(nodes, '侧聊问答', '阅读已有问答，复制回答或在回答中划词。', side.DockExample, 'side-chat/SideChatBody'),
+  SideChatQuestion: example(nodes, '侧聊问题', '查看提问气泡与上方引用的排列。', side.DockExample, 'side-chat/SideChatMessage'),
+  SideChatAnswer: example(nodes, '侧聊回答', '缩窄侧聊，查看回答换行并选中文字。', side.DockExample, 'side-chat/SideChatMessage'),
   SideChatComposer: example(nodes, '侧聊输入框', '输入草稿，切换对话后返回，或打开模型菜单。', side.DockExample, 'side-chat/SideChatBody'),
+  SideChatInput: example(nodes, '侧聊追问', '点击发送，将消息加到输入框上方的队列末尾。', side.QueueExample, 'side-chat/SideChatBody'),
+  SideChatQueue: example(nodes, '侧聊消息队列', '拖动手柄调整顺序，或移除单条消息。此示例未连接模型。', side.QueueExample, 'side-chat/SideChatQueue'),
+  SideChatStop: example(nodes, '停止回答', '查看侧聊顶栏里的停止入口。此示例未连接模型。', side.QueueExample, 'side-chat/SideChatQueue'),
+  PromptQueueMode: example(nodes, '消息发送方式', '消息入队后，点击排队切换为引导，再次点击可切回。', side.ModeExample, 'prompt-queue/PromptQueueRow'),
   ThoughtNodeHeader: example(nodes, '问答节点顶栏', '左侧显示来源、模型与推理强度。点击箭头收展正文，双击顶栏打开或收起右侧详情。', node.ThoughtHeaderExample, 'ThoughtNode'),
   NodeHeaderActions: example(nodes, '顶栏操作区', '点击清单按钮查看详情或打开概览标尺。点击删除按钮后可确认或取消。', node.ThoughtHeaderExample, 'NodeHeaderControls'),
   ContentNode: example(nodes, '材料节点', '在画布上拖动 Markdown 节点，或双击内容进入编辑。', node.ContentExample),

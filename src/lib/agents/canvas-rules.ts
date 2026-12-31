@@ -3,6 +3,7 @@ import { getCanvasStore, useStore } from '../../store';
 import { editProjectAgentSettings, useProjects, type ProjectMeta } from '../../store/projects';
 import { hasCanvasFileHost } from '../canvas-file-layout';
 import { placeTreeFile } from '../canvas-files';
+import { insertionSelectionKey } from '../canvas-selection';
 import { condenseGuard } from '../condense-guard';
 import { canvasFiles } from '../managed-document-file';
 import { openNodeFile } from '../node-files';
@@ -72,6 +73,7 @@ export async function openCanvasRules(canvasId: string, position?: { x: number; 
     const nodes = () => useStore.getState().nodes;
     let node = rulesNode(project, nodes());
     if (!node) {
+      const initialSelection = insertionSelectionKey(useStore.getState());
       const matches = (name?: string) => name?.trim().toLowerCase() === AGENT_RULES_FILE.toLowerCase();
       const host = hasCanvasFileHost();
       const tree = host ? await canvasFiles(canvasId, { op: 'treeList', folders: [] }) : undefined;
@@ -93,11 +95,11 @@ export async function openCanvasRules(canvasId: string, position?: { x: number; 
         if (host) {
           // treeUpload creates exclusively. Never overwrite an existing rules file.
           if (!path) await canvasFiles(canvasId, { op: 'treeUpload', path: AGENT_RULES_FILE, base64: '' });
-          node = await placeTreeFile(canvasId, path ?? AGENT_RULES_FILE, at, { findRoom: true });
+          node = await placeTreeFile(canvasId, path ?? AGENT_RULES_FILE, at, { findRoom: true, initialSelection });
         } else {
           const { spawnContentNode } = await import('../content');
           activeProject(canvasId);
-          const id = spawnContentNode('markdown', at, { displayName: AGENT_RULES_FILE, findRoom: true });
+          const id = spawnContentNode('markdown', at, { displayName: AGENT_RULES_FILE, findRoom: true, initialSelection });
           node = nodes().find(n => n.id === id);
         }
       }

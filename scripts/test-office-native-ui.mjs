@@ -123,6 +123,13 @@ try {
   browser = await chromium.launch({ executablePath, headless: true });
   report.browser = browser.version();
   page = await browser.newPage({ viewport: { width: 1220, height: 920 }, serviceWorkers: 'block' });
+  // An existing profile can remember both View panels as open. The SDK's
+  // layout defaults alone do not cover this case.
+  await page.addInitScript(() => {
+    if (!location.pathname.endsWith('/documenteditor/main/index.html')) return;
+    localStorage.setItem('de-hidden-leftmenu', '0');
+    localStorage.setItem('de-hidden-rightmenu', '0');
+  });
   page.on('pageerror', err => { report.errors.push(err.message); console.error(err.stack); });
   page.on('response', r => {
     if (process.env.OFFICE_UI_DEBUG && !r.ok()) console.log('HTTP', r.status(), r.url().slice(0, 180));
@@ -159,6 +166,8 @@ try {
     assert.ok(await ribbon.isVisible(), format + ' editing ribbon starts expanded');
     assert.equal(await toolbar.locator('#left-menu:visible, #right-menu:visible').count(), 0, format + ' panels hidden by default');
     if (format === 'docx') {
+      assert.deepEqual(await toolbar.locator('body').evaluate(() => ['left', 'right'].map(side =>
+        localStorage.getItem('de-hidden-' + side + 'menu'))), ['0', '0'], 'Startup preserves existing View preferences');
       const picker = toolbar.locator('#slot-field-fontname');
       await picker.locator('button').first().click({ timeout: 3000 });
       await picker.locator('.font-item canvas').first().waitFor({ timeout: 3000 });
@@ -325,6 +334,9 @@ try {
     // Opening a ribbon tab can itself notify a change in the slide editor.
     // Check the native View controls only after input and save assertions.
     const toolbar = page.frameLocator('#' + format + ' > iframe').frameLocator('iframe').first();
+    if (format === 'docx') {
+      assert.equal(await toolbar.locator('#left-menu:visible, #right-menu:visible').count(), 0, 'Reopened DOCX starts with both panels hidden');
+    }
     await toolbar.locator('#view').click({ timeout: 3000 });
     for (const side of ['left', 'right']) {
       const panel = toolbar.locator('#' + side + '-menu');

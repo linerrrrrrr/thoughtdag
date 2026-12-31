@@ -17,7 +17,7 @@ async function withRecords(action) {
     const state = await library.active();
     if (state.namespace !== namespace) throw failure(409, 'Reconnect to the shared project storage');
     return action(database?.records ?? fileRecords(io, namespace));
-  });
+  }, true);
 }
 
 async function writeVaultFile() {

@@ -1,8 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useReactFlow } from '@xyflow/react';
 import { diffLines } from 'diff';
-import { ArrowLeft, GitBranch, Loader2, MessagesSquare, RefreshCw, SlidersHorizontal, Undo2 } from 'lucide-react';
+import { ArrowLeft, Loader2, MessagesSquare, RefreshCw, SlidersHorizontal, Undo2 } from 'lucide-react';
 import { fmt, useI18n, useT, type Lang } from '../../i18n';
+import { SideBranchIcon, sideChatIconProps } from '../../lib/ui-icons';
 import { useStore } from '../../store';
 import { useProjects } from '../../store/projects';
 import { hashContext } from '../../store/context-builder';
@@ -21,6 +22,7 @@ import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { closeSide, showSide, useSideView } from './side-chat-view';
 import { SideStudio, StudioTools } from './SideStudio';
 import SideChatBody from './SideChatBody';
+import { SideChatStop } from './SideChatQueue';
 import './SideDiscussionEditor.css';
 
 interface Draft {
@@ -287,7 +289,7 @@ export function SideDiscussionEditor({ thread, children }: {
   const editor = <section ref={panel} data-side-discussion-editor="" data-type-surface="conversation" aria-label={title}
     className="discussion-editor text-control" onKeyDown={handleCanvasPanelKeyDown}>
     <div className={branching ? 'side-chat-head card-heading branch-heading' : 'side-chat-head'}>
-      {branching && !(adjust && draft.stamp) ? <GitBranch size={16} aria-hidden />
+      {branching && !(adjust && draft.stamp) ? <SideBranchIcon {...sideChatIconProps} size={16} />
         : <button type="button" data-discussion-back={branching ? undefined : ''}
           aria-label={t(branching ? 'discussion.showDraft' : 'discussion.back')} data-tooltip={t(branching ? 'discussion.showDraft' : 'discussion.back')}
           onClick={() => back()}><ArrowLeft size={16} aria-hidden /></button>}
@@ -399,6 +401,7 @@ export function SideDiscussionEditor({ thread, children }: {
     <header className="card-heading card-chat-heading branch-chat-heading">
       <MessagesSquare size={16} aria-hidden />{t('cards.sideChat')}
       <span className="card-turn-count">{count}</span>
+      <SideChatStop thread={thread} />
     </header>
     <SideChatBody thread={thread} near={false} onUse={id => begin('turn', id)} />
   </>}>{editor}</SideStudio>;

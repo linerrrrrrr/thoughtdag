@@ -483,8 +483,11 @@ await withInteractionApp(async (page, settle) => {
     assert.equal(await switches.count(), 2);
     await page.mouse.move(0, 0);
     const spacing = { scale: 1, minChannelDelta: 5 };
-    assertVisualGap('Reading to chat', await visualGap(reading, switches.first(), spacing), 5, 1);
-    assertVisualGap('Chat to new chat', await visualGap(switches.last(), add, spacing), 5, 1);
+    assertVisualGap('Reading to chat', await visualGap(reading, switches.first(), spacing), 12, 1);
+    assertVisualGap('Chat to new chat', await visualGap(switches.last(), add, spacing), 12, 1);
+    const targets = await rail.locator('.side-chat-switches button').evaluateAll(items =>
+      items.map(el => [el.offsetWidth, el.offsetHeight]));
+    assert.deepEqual(targets, [[44, 40], [44, 40], [44, 40], [44, 40]], 'Reading, chats and New share the same hit area');
     await snapshot('shared');
     await rail.locator('[data-open-side="' + second + '"]').click();
     await checkChat(second, secondDraft);
@@ -588,7 +591,8 @@ await withInteractionApp(async (page, settle) => {
     await heat.waitFor({ state: 'detached' });
     await node.locator('[data-flow-resume]').click();
     await checkChat(second, secondDraft);
-    assert.equal(await rail.locator('[data-rail-reading],[data-rail-new]').count(), 0);
+    assert.equal(await rail.locator('[data-rail-reading]').count(), 0);
+    assert.equal(await add.count(), 1, 'The regular rail keeps its New side chat action');
     assert.equal(await branches(), 2);
     console.log('PASS freezing a PDF restores the regular side chat rail and keeps drafts');
   } catch (error) {

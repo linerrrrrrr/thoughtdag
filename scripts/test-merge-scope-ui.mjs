@@ -58,7 +58,8 @@ await withInteractionApp(async (page, settle) => {
       const edges = [['P', 'A'], ['A', 'B'], ['B', 'C'], ['other', 'C']].map(([source, target]) => ({
         id: source + '-' + target, source, target, type: 'smoothstep', data: {},
       }));
-      window.__store.setState({ nodes, edges, selectedNodeIds: ['A', 'B'], selectedNodeId: null, history: [{ nodes, edges }], historyIndex: 0 });
+      window.__store.setState({ nodes, edges, history: [{ nodes, edges }], historyIndex: 0 });
+      window.__store.getState().setSelectedNodeIds(['A', 'B']);
       window.__canvasEditing.getState().requestProperties();
     }, catalog);
     await merge.waitFor();
@@ -71,8 +72,11 @@ await withInteractionApp(async (page, settle) => {
     const deadline = Date.now() + 8000;
     while (requests.length === before && Date.now() < deadline) await page.waitForTimeout(20);
     assert.equal(requests.length, before + 1, 'One confirmed request');
-    const summary = (await snapshot()).ids.find(id => !['P', 'A', 'B', 'C', 'other'].includes(id));
+    const inserted = await snapshot();
+    const summary = inserted.ids.find(id => !['P', 'A', 'B', 'C', 'other'].includes(id));
     assert.ok(summary);
+    assert.deepEqual(inserted.selected, [summary]);
+    assert.equal(inserted.active, summary);
     return { summary, finish: async (body = ok) => {
       requests[before].resolve(body);
       await page.waitForFunction(id => !window.__store.getState().nodes.find(n => n.id === id)?.data.isLoading, summary);
@@ -106,7 +110,8 @@ await withInteractionApp(async (page, settle) => {
     state.pushHistory();
     const extra = { ...state.nodes.find(n => n.id === 'C'), id: 'late', position: { x: 200, y: 1100 } };
     window.__store.setState({ nodes: [...state.nodes, extra], edges: [...state.edges,
-      { id: 'late-edge', source: 'B', target: 'late', data: {} }], selectedNodeId: 'C', selectedNodeIds: ['C', 'late'] });
+      { id: 'late-edge', source: 'B', target: 'late', data: {} }] });
+    state.setSelectedNodeIds(['C', 'late']);
     state.pushHistory();
   });
   const waiting = await snapshot();

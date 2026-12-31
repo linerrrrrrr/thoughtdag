@@ -2,11 +2,11 @@
 const fs = require('node:fs/promises');
 const { constants, watch } = require('node:fs');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { withStorageLock } = require('./storage-lock.cjs');
 
-const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
-const internal = name => name.toLowerCase() === '.thoughtdag' || name.startsWith('.write-') || name.startsWith('~$');
+const reserved = /^(con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i;
+const internal = name => /^(?:\.thoughtdag$|\.write-|~\$)/i.test(name);
 const keyOf = key => JSON.stringify([key.nodeId, key.attachmentId]);
 const identity = stat => stat.ino ? [stat.dev, stat.ino, stat.birthtimeNs].join(':') : '';
 const itemStamp = stat => [identity(stat), stat.mode, stat.size, stat.ctimeNs, stat.mtimeNs].join('/');
@@ -31,6 +31,19 @@ function relative(value, allowRoot = false) {
 function singleName(name) {
   if (relative(name).includes('/')) fail('invalid');
   return name;
+}
+
+function contains(root, file) {
+  const rel = path.relative(root, file);
+  return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
+}
+
+// An NTFS short name must not serve as an alternate spelling for a private
+// path. Compare against the physical root, not its managed display link.
+async function checkAlias(root, rel) {
+  if (process.platform !== 'win32' || !rel.includes('~')) return;
+  const actual = await fs.realpath(path.join(root, rel));
+  if (path.relative(path.join(await fs.realpath(root), rel), actual)) fail('denied');
 }
 
 // Preview only raster files. An HTML document cannot opt into a broader
@@ -121,11 +134,14 @@ class CanvasFiles {
     this.meta = paths.documents;
     this.checkParents = checkParents;
     this.records = records;
-    this.view = diskView(this.root);
+    this.protectedRoot = paths.protectedRoot;
+    // A single directory request needs neither a recursive filesystem watcher
+    // nor a cache that could outlive a revoked grant.
+    this.view = this.meta ? diskView(this.root) : { folders: new Map(), invalidate() {} };
     this.dirty = false;
     // Some network volumes silently lose notifications. Periodically recheck
     // opened branches even if the native watcher still appears healthy.
-    if (Date.now() >= this.view.expires) {
+    if (this.meta && Date.now() >= this.view.expires) {
       this.view.invalidate();
       this.view.expires = Date.now() + (this.view.watcher ? 60000 : 1500);
     }
@@ -143,14 +159,18 @@ class CanvasFiles {
   }
   async directory(rel, create = false) {
     const dir = path.join(this.root, relative(rel, true));
+    if (this.protectedRoot && contains(this.protectedRoot, dir)) fail('denied');
     await this.checkParents(this.root, dir, create);
+    await checkAlias(this.root, rel);
     return dir;
   }
   async inspect(rel) {
     relative(rel);
     try { await this.directory(parentOf(rel)); }
     catch (error) { if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null; throw error; }
-    return statOrNull(path.join(this.root, rel));
+    const stat = await statOrNull(path.join(this.root, rel));
+    if (stat && !stat.isSymbolicLink()) await checkAlias(this.root, rel);
+    return stat;
   }
   async children(rel) {
     const cached = this.view.folders.get(rel);
@@ -256,10 +276,34 @@ class CanvasFiles {
     for (let i = 2; claimed.has(rel.toLowerCase()) || await this.inspect(rel); i++) rel = stem + ' (' + i + ')' + ext;
     return rel;
   }
+  async attachmentFolder({ nodeId, nodeNumber }) {
+    // Keep the original allocation across renumbering and manual file moves.
+    // The display number is readable, but only the node ID establishes ownership.
+    const rows = [...this.records.values()];
+    const saved = rows.find(row => row.nodeId === nodeId && row.attachmentFolder);
+    if (saved) return singleName(saved.attachmentFolder);
+    const id = createHash('sha256').update(nodeId).digest('hex').slice(0, 12);
+    const numbered = Number.isSafeInteger(nodeNumber) && nodeNumber > 0;
+    const primary = numbered ? '#' + nodeNumber : 'Node-' + id;
+    const fallback = numbered ? primary + '-' + id : primary + '-files';
+    for (const name of [primary, fallback]) {
+      const rel = join('Attachments', name);
+      const occupied = await this.inspect(rel);
+      if (occupied?.isSymbolicLink()) fail('denied');
+      if (rows.some(row => row.attachmentFolder === name)) continue;
+      // Imported layouts preserve paths but have no local allocation record.
+      // Do not adopt an unrelated existing folder with the same display number.
+      const bound = rows.filter(row => parentOf(row.path) === rel);
+      if (!occupied && !bound.length) return name;
+      if (occupied?.isDirectory() && bound.length && bound.every(row => row.nodeId === nodeId)) return name;
+    }
+    fail('exists');
+  }
   async locate(key, legacy, initialize, matchesContent) {
     const id = keyOf(key);
     let row = this.records.get(id);
     if (!row) {
+      let attachmentFolder;
       if (!await statOrNull(legacy.file)) {
         if (!initialize) return null;
         if (key.treePath && matchesContent) {
@@ -271,19 +315,27 @@ class CanvasFiles {
           if (shared && await this.follow(shared) && shared.path === preferred &&
               await matchesContent(path.join(this.root, preferred))) {
             row = { ...shared, nodeId: key.nodeId, attachmentId: key.attachmentId };
+            if (key.nodeId !== shared.nodeId) delete row.attachmentFolder;
             this.records.set(id, row);
             this.dirty = true;
             return { ...legacy, file: path.join(this.root, preferred), relativePath: preferred, row };
           }
         }
+        // Old hosts omitted nodeNumber. New hosts send null for an unnumbered
+        // node. Existing bindings, legacy files and explicitly chosen paths win.
+        if (!key.treePath && key.nodeNumber !== undefined) {
+          attachmentFolder = await this.attachmentFolder(key);
+          await this.directory(join('Attachments', attachmentFolder), true);
+        }
         await initialize();
       }
       const stat = await fs.lstat(legacy.file, { bigint: true });
       if (!stat.isFile() || stat.nlink !== 1n) fail('invalid');
-      const preferred = key.treePath ? relative(key.treePath) : relative(path.basename(legacy.file));
-      await this.directory(parentOf(preferred), true);
+      const preferred = key.treePath ? relative(key.treePath)
+        : join(attachmentFolder ? join('Attachments', attachmentFolder) : '', relative(path.basename(legacy.file)));
+      if (!attachmentFolder) await this.directory(parentOf(preferred), true);
       row = { nodeId: key.nodeId, attachmentId: key.attachmentId, path: await this.available(preferred),
-        identity: identity(stat), pending: true };
+        identity: identity(stat), pending: true, ...(attachmentFolder && { attachmentFolder }) };
       this.records.set(id, row); this.dirty = true;
       // Persist the intent before the move. The file number identifies either
       // side after a process exit between the rename and the final commit.
@@ -303,7 +355,14 @@ class CanvasFiles {
     if (!await this.follow(row)) return { missing: true, registered: true };
     return { ...legacy, file: path.join(this.root, row.path), relativePath: row.path, row };
   }
-  async item(rel, expected) {
+  async item(rel, expected, properties = false) {
+    // A shared repository may contain this installation's private library.
+    // Navigation can reach its ancestors, but moving or trashing them would
+    // also move the library and its authorization records.
+    if (rel && this.protectedRoot) {
+      const file = path.join(this.root, rel);
+      if (contains(this.protectedRoot, file) || (!properties && contains(file, this.protectedRoot))) fail('denied');
+    }
     const stat = rel === '' ? await statOrNull(await this.directory('')) : await this.inspect(rel);
     if (!stat || (expected !== undefined && (!expected || identity(stat) !== expected))) fail('changed');
     if (!stat.isDirectory() && (!stat.isFile() || stat.nlink !== 1n)) fail('invalid');
@@ -371,6 +430,30 @@ class CanvasFiles {
     }
     return { entries, bindings, root: this.display, version: revision, canChooseApp: process.platform === 'win32' };
   }
+  async browse(rel) {
+    const dir = await this.directory(rel);
+    const items = await fs.readdir(dir, { withFileTypes: true });
+    const entries = [];
+    // Keep concurrent stat calls bounded even for large source directories.
+    for (let i = 0; i < items.length; i += 32) {
+      await Promise.all(items.slice(i, i + 32).map(async item => {
+        if (!item.isDirectory() && !item.isFile()) return;
+        const file = path.join(dir, item.name);
+        if (this.protectedRoot && contains(this.protectedRoot, file)) return;
+        const child = join(rel, item.name);
+        try {
+          relative(child);
+          const stat = await statOrNull(file);
+          if (!stat || !(stat.isDirectory() || (stat.isFile() && stat.nlink === 1n))) return;
+          entries.push({ path: child, folder: stat.isDirectory(), identity: identity(stat),
+            modified: Number(stat.mtimeMs), ...(stat.isFile() && { size: Number(stat.size) }) });
+        } catch (error) {
+          if (!error.treeCode && !['EPERM', 'EACCES'].includes(error.code)) throw error;
+        }
+      }));
+    }
+    return { root: this.display, entries };
+  }
   // Resolve all figures in one host call, anchored to the current binding,
   // never to a document-supplied base URL or an imported absolute path.
   async htmlImages(request, io) {
@@ -403,13 +486,31 @@ class CanvasFiles {
   }
   async command(request, io) {
     const { op } = request;
+    if (op === 'treeBrowse') return this.browse(request.path);
+    if (op === 'treeOutput') {
+      const { nodeNumber, type, publish } = request;
+      if (request.rootId !== 'canvas' || !Number.isSafeInteger(nodeNumber) || nodeNumber < 1) fail('denied');
+      const bucket = type === 'deliverable' ? 'Deliverables' : type === 'draft' ? 'Drafts' : type === 'script' ? 'Scripts' : null;
+      if (!bucket || (publish && type !== 'deliverable')) fail('invalid');
+      const folder = 'AI/#' + nodeNumber + '/' + bucket;
+      const rel = join(folder, singleName(request.name));
+      // Check the physical parents again, even when this workspace was
+      // valid at launch. Never create a placeholder or rename on collision.
+      await this.directory(folder);
+      if (publish) {
+        if (!(await this.item(rel)).isFile()) fail('invalid');
+      } else if (await this.inspect(rel)) fail('exists');
+      return { path: rel };
+    }
     if (op === 'treeHtmlImages') return this.htmlImages(request, io);
     if (op === 'treeList') return this.snapshot(request);
     if (op === 'treeInfo') {
-      const rel = relative(request.path, true), stat = await this.item(rel);
+      const rel = relative(request.path, true), stat = await this.item(rel, undefined, true);
+      const children = stat.isDirectory() && request.details
+        ? (request.rootId === undefined ? await this.children(rel) : (await this.browse(rel)).entries) : null;
       return { path: path.join(this.display, rel), identity: identity(stat), stamp: itemStamp(stat),
         folder: stat.isDirectory(), created: Number(stat.birthtimeMs), modified: Number(stat.mtimeMs),
-        ...(stat.isDirectory() ? (request.details ? { count: (await this.children(rel)).length } : {}) : { size: Number(stat.size) }) };
+        ...(children && { count: children.length }), ...(stat.isFile() && { size: Number(stat.size) }) };
     }
     if (op === 'treeOpen') {
       const rel = relative(request.path);
@@ -520,6 +621,12 @@ class CanvasFiles {
   }
 }
 
+async function runFolderCommand(request, paths, checkParents, io) {
+  const { external, display, protectedRoot } = paths;
+  if (protectedRoot && contains(protectedRoot, external)) fail('denied');
+  return new CanvasFiles({ external, display, protectedRoot }, checkParents, new Map()).command(request, io);
+}
+
 async function withCanvasFiles(workspaceRoot, paths, checkParents, action, knownVersion) {
   const manifest = path.join(paths.documents, 'file-tree.json');
   const cached = views.get(paths.external);
@@ -548,4 +655,4 @@ async function withCanvasFiles(workspaceRoot, paths, checkParents, action, known
   });
 }
 
-module.exports = { withCanvasFiles, relative, parentOf, identity, keyOf, fail };
+module.exports = { withCanvasFiles, runFolderCommand, relative, parentOf, identity, keyOf, fail };

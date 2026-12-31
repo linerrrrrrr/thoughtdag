@@ -80,17 +80,19 @@ export async function buildViewerLink(nodes: ThoughtNode[], edges: ThoughtEdge[]
       data: {
         ...n.data,
         mindMap: n.data.mindMap && { ...n.data.mindMap, figures: undefined, bodyDocument: undefined },
-        isLoading: false, isEditing: false, isEditingResponse: false, reasoning: undefined,
+        isLoading: false, isEditing: false, isEditingResponse: false,
         codexVisuals: undefined,
+        // Public display projections are sufficient for reading. Native
+        // replay items can also contain the original tool and image bytes.
+        codexHistories: undefined,
+        agentSession: n.data.agentSession && { ...n.data.agentSession, nativeHistory: undefined },
         previousAgentSessions: undefined,
         recallItems: n.data.recallItems?.map(item => item.dossier
           ? { ...item, dossier: { ...item.dossier, sourceSessions: undefined } } : item),
-        ...activityWithoutMediaData(n.data),
+        ...activityWithoutMediaData(n.data, viewerAttachment),
+        reasoning: undefined,
         insertedAnswers: insertedOrigins(n.data),
         attachments: (n.data.attachments ?? []).map(viewerAttachment),
-        promptGuidance: n.data.promptGuidance?.map(record => ({
-          ...record, attachments: (record.attachments ?? []).map(viewerAttachment),
-        })),
       },
     })),
     edges: edges.map((e) => (e.selected ? { ...e, selected: false } : e)),

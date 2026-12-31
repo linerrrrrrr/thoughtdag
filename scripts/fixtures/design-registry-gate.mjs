@@ -38,7 +38,8 @@ export async function testRegistrationGate({ name, sourceFile, marker, replaceme
   const fixture = await fs.mkdtemp(path.join(scratch, name + '-gate-'));
   let server;
   process.env.THOUGHTDAG_DISK_STORAGE = '1';
-  process.env.THOUGHTDAG_HOME = path.join(fixture, 'local-data', 'data');
+  // Test mode never opens a checkout's live library, even in a copied project.
+  process.env.THOUGHTDAG_HOME = path.join(fixture, 'test-home');
   function rejectedBuild() {
     const build = spawnSync('npm run build', { cwd: fixture, shell: true, encoding: 'utf8', timeout: 180000 });
     assert.ifError(build.error);

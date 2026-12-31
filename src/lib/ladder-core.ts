@@ -6,6 +6,7 @@
 // in darker ink inside the longer one. Selection by a model lives in
 // ladder.ts; the local ladder of an older node (no model) is built here.
 import type { Ladder, LadderItem, LadderToken } from '../types';
+import { withoutInlineImageData } from '../../runtime/chat-media.mjs';
 
 export const LADDER_LEVELS = ['topic', 'takeaway', 'brief', 'abstract'] as const;
 export type LadderLevel = 0 | 1 | 2 | 3;
@@ -25,6 +26,7 @@ export const LOCAL_LADDER_MIN_CHARS = 1;
 export const isCJK = (s: string): boolean => /[぀-ヿ㐀-鿿]/.test(s);
 /** markdown markers off, line structure kept (one pass over the whole answer, not one per sentence) */
 const cleanMd = (s: string): string => s
+  .replace(/!\[([^\]\n]*)\]\([^)\n]*\)/g, '$1').replace(/<img\b[^<>]*>/gi, '')
   .replace(/\[([^\]]+)\]\((?:https?:)?[^)]*\)/g, '$1').replace(/\(?https?:\/\/\S+\)?/g, '')
   .replace(/\*\*|__|`|^#+[ \t]*|^[ \t]*[-*•][ \t]+|^[ \t]*\d+[.)][ \t]+/gm, '')
   // single-marker emphasis (*word*, _word_) at word edges; a lone leading asterisk was showing on plaques
@@ -33,7 +35,7 @@ const cleanMd = (s: string): string => s
 /** the answer as sentences, markdown stripped */
 export function sentencesOf(response: string): string[] {
   const split = (s: string) => cleanMd(s).split(/\n+|(?<=[。！？；])|(?<=[.!?])\s+(?=[A-Z"“])/).map((x) => x.trim()).filter((x) => x.length >= 4);
-  const text = response.replace(/\r/g, '');
+  const text = withoutInlineImageData(response).replace(/\r/g, '');
   const prose = split(proseLines(text));
   // an answer that is all headings and tables still has to say something
   return prose.length >= 2 ? prose : split(text);

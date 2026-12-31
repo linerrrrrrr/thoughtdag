@@ -16,7 +16,7 @@ const capture = process.argv.includes('--report');
 const keys = process.argv.slice(2).filter(key => key !== '--report');
 const requested = keys.length ? keys : Object.keys(samples);
 const selectors = {
-  StartupFailure: '#root main section',
+  StartupFailure: '#root main section:has([role="alert"])',
   CanvasControls: '[data-canvas-controls] .react-flow__controls',
   AnswerMarkdown: '.markdown-body:has(p)',
   NodeMention: '[data-mention-picker]:has(button)',
@@ -177,6 +177,8 @@ async function sample(page, key, url) {
   const selector = selectors[key] ?? '[data-wb-path^="' + key + '@"], [data-wb-path*=" ' + key + '@"]';
   const frame = page.frames().find(f => f.parentFrame() === page.mainFrame());
   await frame.goto(url + '?wb-example=' + key + '&group=' + entry.group, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  // The cold workspace import precedes the startup fixture's own UI.
+  if (key === 'StartupFailure') await frame.locator('#root').waitFor({ state: 'attached', timeout: 60000 });
   await frame.locator(selector).filter({ visible: true }).first().waitFor({ timeout: 10000 });
   if (key === 'DocumentAttachmentCard' || key === 'PdfDocumentView') {
     await frame.locator('[data-pdf-page][data-page="2"]').waitFor({ state: 'attached', timeout: 15000 });

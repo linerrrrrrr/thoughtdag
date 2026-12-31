@@ -1014,10 +1014,13 @@ try {
       await page.keyboard.press('Escape');
     } finally { await page.mouse.up(); }
     assert.deepEqual(await paint(), active, 'Escape restores both rings');
-    await page.evaluate(() => window.__rf.setViewport({ x: 80, y: 70, zoom: .5 }, { duration: 0 }));
-    for (const id of ['a', 'b']) {
-      const width = await node(id).locator('[data-mindmap-topic]').evaluate(el => getComputedStyle(el).outlineWidth);
-      assert.equal(width, '3px', 'Root and branch selection rings measure 1.5 screen pixels at 50%');
+    // At 25% the 0.75px target is exact. At 50% Chromium snaps 1.5px down to 1px.
+    for (const [zoom, expected] of [[.25, '3px'], [.5, '1px']]) {
+      await page.evaluate(zoom => window.__rf.setViewport({ x: 80, y: 70, zoom }, { duration: 0 }), zoom);
+      for (const id of ['a', 'b']) {
+        const width = await node(id).locator('[data-mindmap-topic]').evaluate(el => getComputedStyle(el).outlineWidth);
+        assert.equal(width, expected, `${id} topic selection outline at ${zoom}x`);
+      }
     }
   });
   await probe('all four marquee sides and corners resize the drawn boundary at canvas zoom', async () => {

@@ -5,10 +5,14 @@ import type { Attachment, ThoughtNode } from '../../types';
 import { decodeBytes, loadDocumentContent } from '../attachment-vault';
 import { condenseGuard } from '../condense-guard';
 import { hasNodeFileHost, openNodeFile, saveNodeFile } from '../node-files';
+import { managedDocumentFile } from '../managed-document-file';
 import { officeRevisionPatch } from '../node-file-edits';
 import { attachmentOfficeFormat, hasNativeOfficeSource, officeMime, type OfficeFormat } from '../office-formats';
 import { findOfficeSession, refreshOfficeDocumentSnapshot, type OfficeDocumentSession } from '../office-document-session';
 import type { OfficeEditorSelection } from '../office-document-client';
+import { readDocxStory } from '../office-document-highlights';
+import { sideGraph } from '../side-chat-graph';
+import { queryDocx } from './office-reading-query';
 import { inspectOfficePackage, patchOfficePackage, type OfficeChange, type OfficeInspection } from './office-package';
 import { reviewOfficeEdits, type ReviewRow } from './office-review';
 
@@ -47,7 +51,7 @@ function describe(input: OfficeChange, basis: Inspection) {
 
 /** Private to one running Agent turn. The tool receives opaque inspection IDs
  * and field values, never the host capability or a path for writing a draft. */
-export function officeTools(canvasId: string, resolve: (n: number) => ThoughtNode, signal?: AbortSignal) {
+export function officeTools(canvasId: string, resolve: (n: number) => ThoughtNode, turnId: string, signal?: AbortSignal) {
   const inspections = new Map<number, Inspection>();
   const current = (n: number) => {
     const node = resolve(n);
@@ -57,7 +61,7 @@ export function officeTools(canvasId: string, resolve: (n: number) => ThoughtNod
     }
     return { file: files[0], nodeId: node.id };
   };
-  const fresh = (n: number, basis: Inspection, write: boolean) => {
+  const fresh = (n: number, basis: Pick<Inspection, 'file' | 'nodeId' | 'session' | 'generation' | 'epoch'>, write: boolean) => {
     signal?.throwIfAborted();
     const { file, nodeId } = current(n);
     const session = editableSession(canvasId, file);
@@ -65,13 +69,60 @@ export function officeTools(canvasId: string, resolve: (n: number) => ThoughtNod
     if (nodeId !== basis.nodeId || file.id !== previous.id || file.name !== previous.name
       || file.nodeFileRevision !== previous.nodeFileRevision || file.editedDocxRevision !== previous.editedDocxRevision
       || file.editedDocxContent !== previous.editedDocxContent || file.content !== previous.content
-      || file.contentVaultId !== previous.contentVaultId || file.treePath !== previous.treePath
+      || file.contentVaultId !== previous.contentVaultId || file.contentInVault !== previous.contentInVault
+      || file.treePath !== previous.treePath || file.officeFileId !== previous.officeFileId
       || (write && (file.documentFrozen || condenseGuard())) || session !== basis.session
       || basis.generation !== session?.generation || basis.epoch !== session?.epoch) throw conflict();
     return file;
   };
 
+  // Discussion never synchronizes a working file, creates a review, or polls for an editable selection.
+  async function passage(n: number, args: Record<string, unknown>, assertTurn: () => void) {
+    const { nodeId, file } = current(n);
+    if (attachmentOfficeFormat(file) !== 'docx') throw new Error('Passage queries require DOCX.');
+    const live = findOfficeSession(canvasId, file);
+    if (live?.pendingInput || live?.sourceCheck) throw new Error('Draft pending. No saved text substituted.');
+    const session = editableSession(canvasId, file);
+    const basis = { nodeId, file, session, epoch: session?.epoch, generation: session?.generation };
+    const draft = session?.dirty ? await refreshOfficeDocumentSnapshot(session) : undefined;
+    if (session?.dirty && (!draft || session.readingEpoch !== basis.epoch)) throw conflict();
+    if (hasNodeFileHost() && file.nodeFileRevision) {
+      const disk = await managedDocumentFile({ canvasId, nodeId, nodeNumber: n, attachmentId: file.id,
+        name: file.name, treePath: file.treePath }, { op: 'read', knownRevision: file.nodeFileRevision });
+      if (!disk || disk.revision !== file.nodeFileRevision) throw conflict();
+    }
+    const story = (draft && session?.highlightIndex?.story(draft))
+      ?? await readDocxStory(draft?.content ?? await loadDocumentContent(file), file.documentHighlights);
+    let selected: OfficeEditorSelection | undefined;
+    if (args.scope === 'selection') {
+      if (!session?.instance?.getSelection) return { status: 'selection unavailable' };
+      try { selected = await session.instance.getSelection(); }
+      catch (error) {
+        return { status: (error as { code?: string })?.code === 'selection-timeout' ? 'selection timed out' : 'selection changed' };
+      }
+    }
+    assertTurn();
+    fresh(n, basis, false);
+    if (session?.sourceCheck || !!session?.dirty !== !!draft || (draft && session?.readingSnapshot !== draft)) throw conflict();
+    const canvas = getCanvasStore(canvasId)!;
+    const { nodes, edges } = canvas.getState();
+    const branch = sideGraph(nodes, edges).containing.get(turnId);
+    const key = JSON.stringify([canvasId, branch?.id ?? turnId, nodeId, file.id, file.officeFileId]);
+    const handle = branch?.owner === nodeId && (branch.edge.data?.highlightHandle ?? branch.edge.sourceHandle);
+    const prefix = 'ruler/mark/' + encodeURIComponent(file.id) + '/';
+    const linked = handle && handle.startsWith(prefix) ? handle.slice(prefix.length) : undefined;
+    return queryDocx(story, args, draft ? 'draft' : 'saved', canvas, key, linked, selected?.text);
+  }
+
   async function read(n: number, args: Record<string, unknown>, assertTurn: () => void) {
+    if (args.scope !== undefined || args.color !== undefined || args.move !== undefined || args.context !== undefined) {
+      return passage(n, args, assertTurn);
+    }
+    return readFields(n, args, assertTurn);
+  }
+
+  // Only a field inspection creates the revision required for a proposal.
+  async function readFields(n: number, args: { search?: unknown; offset?: unknown }, assertTurn: () => void) {
     const initial = current(n);
     if (hasNodeFileHost()) await openNodeFile(canvasId, initial.nodeId, initial.file);
     assertTurn();
@@ -100,6 +151,7 @@ export function officeTools(canvasId: string, resolve: (n: number) => ThoughtNod
     return { nodeNumber: n, name: file.name, format, revision, frozen: !!file.documentFrozen, editing: !!session,
       unsaved: !!session?.dirty, destination: session ? 'draft' : 'canvas-file',
       selection: selected, editableSelection: !!(selected && session?.instance?.replaceSelection),
+      editableParagraph: format === 'docx' && (!session || !!session.instance?.replaceParagraph) && !file.documentFrozen,
       overview: index.overview, fields: values, nextOffset: fields.length > offset + values.length ? offset + values.length : undefined };
   }
 
@@ -117,9 +169,11 @@ export function officeTools(canvasId: string, resolve: (n: number) => ThoughtNod
       const file = fresh(n, basis, true);
       const field = basis.index.fields.find(f => f.target === item.target);
       if (basis.session) {
-        if (!basis.session.instance?.replaceSelection || item.target !== 'selection'
-          || item.before !== basis.selection?.text || !item.before || !item.after.trim()) {
-          throw new Error('An open document requires its exact current native selection. No changes made.');
+        const paragraph = basis.format === 'docx' && basis.session.instance?.replaceParagraph && field?.editable
+          && item.before === field.value && (!item.type || item.type === 'text') && !/[\t\r\n]/.test(item.after);
+        const selected = basis.session.instance?.replaceSelection && item.target === 'selection' && item.before === basis.selection?.text;
+        if ((!paragraph && !selected) || !item.before || !item.after.trim() || groups.has(n)) {
+          throw new Error('An open document requires one exact live paragraph or the current native selection. No changes made.');
         }
       } else if (!field?.editable || field.value !== item.before) throw conflict();
       const group = groups.get(n) ?? { basis, indices: [] as number[] };
@@ -147,7 +201,9 @@ export function officeTools(canvasId: string, resolve: (n: number) => ThoughtNod
         const file = guard();
         if (basis.session) {
           const editor = basis.session.instance!;
-          await editor.replaceSelection!(basis.selection!, changes[0].after);
+          const [change] = changes;
+          if (change.target === 'selection') await editor.replaceSelection!(basis.selection!, change.after);
+          else await editor.replaceParagraph!(Number(change.target.slice(2)), change.before, change.after);
         } else {
           const content = await patchOfficePackage(basis.format, basis.content, basis.index, changes);
           guard();
@@ -169,5 +225,11 @@ export function officeTools(canvasId: string, resolve: (n: number) => ThoughtNod
     }
     return { results };
   }
-  return { read, propose };
+  function inspect(n: number, revision: string) {
+    const basis = inspections.get(n);
+    if (!basis || basis.revision !== revision || basis.format !== 'docx') throw conflict();
+    fresh(n, basis, false);
+    return basis;
+  }
+  return { read, readFields, propose, inspect };
 }

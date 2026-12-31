@@ -46,6 +46,10 @@ function spawn(command, args, { cwd }) {
         event('item/commandExecution/requestApproval', {}, 'command');
         event('item/permissions/requestApproval', {}, 'permissions');
         event('item/tool/call', { tool: 'canvas_read' }, 'tool');
+        event('item/reasoning/textDelta', { itemId: 'thought', delta: 'private raw block' });
+        event('item/reasoning/summaryTextDelta', { itemId: 'thought', summaryIndex: 0, delta: 'Checking the figure' });
+        event('item/completed', { item: { id: 'thought', type: 'reasoning', summary: ['Checking the figure'],
+          content: ['private raw block'], encryptedContent: 'opaque block' } });
         const item = { id: 'reply', type: 'agentMessage', phase: 'final_answer', text: '' };
         event('item/started', { item });
         event('item/agentMessage/delta', { itemId: item.id, delta: '回答' });
@@ -134,6 +138,8 @@ try {
   assert.equal(reply('command').decision, 'decline');
   assert.equal(reply('tool').success, false);
   assert.ok(a.events.some(e => e.assistantMessageEvent?.delta === '回答'));
+  assert.deepEqual(a.events.filter(e => e.assistantMessageEvent?.type === 'thinking_replace').map(e => e.assistantMessageEvent.text), ['Checking the figure']);
+  assert.doesNotMatch(JSON.stringify(a.events), /private raw block|opaque block/);
   assert.ok(a.events.every(e => ['message_update', 'run_end'].includes(e.type)));
   assert.equal(a.events.at(-1).text, '回答');
   assert.equal(a.events.at(-1).how, 'end');

@@ -12,6 +12,24 @@ Use the paperclip or paste files into the question input on the start page, canv
 
 Drag a connection from a node to empty canvas to create an empty child. Enter the next question in that new node and explicitly send it. See [Interface overview](/guides/interface-overview) for where each area sits.
 
+### Add a message while an answer is running
+
+In a side chat or the details panel, type your next message and click **Send** or press **Enter**. It appears above the input and waits for the current answer to finish. Drag a message by its handle to change the order. Press **Esc** to cancel a drag. After reordering, click **Resume**.
+
+If the running task accepts guidance, move the message to the top of the queue. Click **Queue** on that row to switch to **Guide**, then click **Send guidance**. If the task declines the message, it stays in the queue.
+
+### View images and HTML in an answer
+
+Conversation nodes, the details panel, side chats, and the reader show images as they arrive with the answer. Click an image to enlarge it and press **Esc** to return to the conversation. When you switch answer versions, the images and activity history switch with them.
+
+Canvas chat, chapter recognition, to-do conversations, and card side chats also support images. Chapter and to-do proposals appear after the full reply passes validation. Images sent separately with a proposal appear below the explanation and stay out of chapter labels, list items, and card content.
+
+When you export Markdown from the details panel, the file embeds the pictures referenced by the current answer. Pictures from other versions and the activity history stay out of the export.
+
+Expand the activity history above an answer to see which images the model viewed. Consecutive views appear together. When the model supplies a public reasoning summary with images, expand **Reasoning** to read it. Opening these sections leaves your [context settings](/guides/context-control) unchanged.
+
+In sent questions and answers, full HTML pages and code blocks labeled `html` or `htm` appear as static previews once received. Choose **Show source** to copy the code and **Show HTML preview** to return. Static previews run no scripts and load no external resources. A script-only example with no visible content stays in source view.
+
 ## Understand a conversation node
 
 The header shows **Chat** or **Agent**, the model that produced the displayed answer and its recorded reasoning effort, when available. Switching versions updates this information. Hover over the header text for details.

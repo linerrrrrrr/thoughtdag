@@ -1,4 +1,5 @@
 import type { ContextMessage, ImageAttachment, StreamCallbacks } from './api';
+import { chatStream, type ChatDelta } from './chat-stream';
 import type { Reference } from '../types';
 import { API_BASE } from './constants';
 import { storedProviderForModel, type RuntimeProvider } from './runtime-providers';
@@ -101,19 +102,18 @@ function friendlyNetworkError(err: unknown): Error {
 
 interface UrlCitation { url?: string; title?: string }
 interface SseChoice {
-  delta?: { content?: string; reasoning?: string; reasoning_content?: string; annotations?: { type?: string; url_citation?: UrlCitation }[] };
+  delta?: ChatDelta & { annotations?: { type?: string; url_citation?: UrlCitation }[] };
   finish_reason?: string | null;
 }
 interface SseChunk { choices?: SseChoice[]; error?: { message?: string } | string }
 
-interface StreamPassResult { text: string; finishReason: string }
+interface StreamPassResult { finishReason: string }
 
 async function streamOnePass(
   provider: RuntimeProvider,
   model: string,
   body: OpenAiMessage[],
-  onText: (chunk: string) => void,
-  onReasoning: (chunk: string) => void,
+  onDelta: (delta: ChatDelta) => void,
   citations: Map<string, Reference>,
   signal?: AbortSignal,
   onStarted?: () => void,
@@ -149,7 +149,6 @@ async function streamOnePass(
   const reader = res.body!.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
-  let text = '';
   let finishReason = 'unknown';
 
   while (true) {
@@ -172,9 +171,7 @@ async function streamOnePass(
       const choice = chunk.choices?.[0];
       if (!choice) continue;
       const delta = choice.delta;
-      if (delta?.content) { text += delta.content; onText(delta.content); }
-      const reasoning = delta?.reasoning ?? delta?.reasoning_content;
-      if (reasoning) onReasoning(reasoning);
+      if (delta) onDelta(delta);
       for (const a of delta?.annotations ?? []) {
         const c = a.url_citation;
         if (c?.url && !citations.has(c.url)) {
@@ -184,7 +181,7 @@ async function streamOnePass(
       if (choice.finish_reason) finishReason = choice.finish_reason;
     }
   }
-  return { text, finishReason };
+  return { finishReason };
 }
 
 /**
@@ -212,31 +209,25 @@ export async function directLlmStream(
   // `:online` is an OpenRouter model-id suffix; other gateways 404 on it.
   const useOnline = !explicitContextOnly && isOpenRouterURL(provider.baseURL) && webSearch !== false;
   const citations = new Map<string, Reference>();
-  let full = '';
-  let reasoningFull = '';
-  const onText = (chunk: string) => { full += chunk; onChunk(chunk, full); };
-  const onReasoning = (chunk: string) => {
-    reasoningFull += chunk;
-    callbacks?.onReasoning?.(chunk, reasoningFull);
-  };
+  const stream = chatStream(onChunk, callbacks);
 
   try {
     let pass = await streamOnePass(
-      provider, useOnline ? `${upstreamId}:online` : upstreamId, body, onText, onReasoning, citations, signal, callbacks?.onRunStarted, effort);
+      provider, useOnline ? `${upstreamId}:online` : upstreamId, body, stream.push, citations, signal, callbacks?.onRunStarted, effort);
 
     // :online sometimes closes with zero text (thinking models most of all):
     // retry once with the plain model so the user always gets an answer.
-    if (useOnline && full.length === 0) {
-      pass = await streamOnePass(provider, upstreamId, body, onText, onReasoning, citations, signal, callbacks?.onRunStarted, effort);
+    if (useOnline && !stream.answered) {
+      pass = await streamOnePass(provider, upstreamId, body, stream.push, citations, signal, callbacks?.onRunStarted, effort);
     }
 
-    if (full.length === 0) {
+    if (!stream.answered) {
       throw new Error(`Model produced no text (finish: ${pass.finishReason}, model: ${upstreamId}${useOnline ? ' via :online' : ''})`);
     }
     if (effort) callbacks?.onEffortResolved?.(effort);
     if (citations.size > 0) callbacks?.onSources?.([...citations.values()]);
     if (pass.finishReason === 'stop') callbacks?.onRunCompleted?.();
-    return full;
+    return stream.text;
   } catch (err: unknown) {
     throw friendlyNetworkError(err);
   }

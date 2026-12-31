@@ -1,9 +1,11 @@
-import { create } from 'zustand';
+import { create, createStore, type StoreApi } from 'zustand';
+import { planModelId } from '../../runtime/api-model-sources.mjs';
 import { generateId } from '../utils';
 import { t } from '../i18n';
 import { useStore } from '../store';
 import { useProjects } from '../store/projects';
-import { llmCallAnswered, type ContextMessage } from './api';
+import { llmCallAnswered, llmCallStream, type ContextMessage } from './api';
+import { answerWithFigures, updateStructuredReply, type StructuredReply } from './answer-assets';
 import type { Attachment } from '../types';
 import { toast, useUiStore } from './ui-store';
 import { changeTodo } from './todo-canvas';
@@ -20,6 +22,7 @@ interface Pending {
   question: string;
   turnId?: string;
   controller: AbortController;
+  progress?: StoreApi<StructuredReply>;
 }
 export const useTodoRequests = create<Record<string, Pending | undefined>>(() => ({}));
 export const todoKey = (project: string | null, nodeId: string) => 'todo/' + JSON.stringify([project, nodeId]);
@@ -65,6 +68,29 @@ export function generateTodoList(id: string, model: string, options: Omit<TodoLi
   return executeTodo(id, model, { mode: 'list', ...options });
 }
 
+/** Only a turn that will appear in the dialogue needs a live presentation.
+ * Keep the structured output outside the document until final validation. */
+async function streamTodoReply(messages: ContextMessage[], selected: string, signal: AbortSignal, progress: StoreApi<StructuredReply>) {
+  const id = planModelId(selected, 'api') ?? selected;
+  let model = id, complete = false;
+  const update = (change: Partial<StructuredReply>) => {
+    if (!signal.aborted) progress.setState(value => updateStructuredReply(value, change));
+  };
+  const text = await llmCallStream(messages, (_, full) => {
+    // Never display a partial object or fenced proposal as chat text.
+    const visible = /^\s*(?:\{|`{1,3}(?:json\b|\s*(?:\{|$)))/i.test(full) ? '' : full;
+    if (visible !== progress.getState().text) update({ text: visible });
+  }, signal, undefined, {
+    separateFigures: true, onMedia: update,
+    onReasoning: (_, reasoning) => update({ reasoning }),
+    onModelResolved: name => { model = name; },
+    onRunCompleted: () => { complete = true; },
+  }, { explicitContextOnly: true, web: false, scholar: false, mcp: false }, id);
+  signal.throwIfAborted();
+  if (!complete) throw Error('Incomplete conversation');
+  return { text, model };
+}
+
 /** No model side effects on mount, file selection, preview, undo, or dismissal. */
 async function executeTodo(id: string, model: string, request: TodoRequest, draftKey?: string) {
   const { turnId, question, scope } = request.mode === 'chat' ? request : { question: '', turnId: undefined, scope: undefined };
@@ -93,7 +119,10 @@ async function executeTodo(id: string, model: string, request: TodoRequest, draf
     return false;
   }
   const controller = new AbortController();
-  useTodoRequests.setState({ [key]: { mode: request.mode, operation: todoOperation(request.target), question, turnId, controller } });
+  const instruction = request.mode === 'list' ? request.instruction?.trim() : question.trim();
+  const logTurn = request.mode === 'chat' || (!!request.target && !!instruction);
+  const progress = logTurn ? createStore<StructuredReply>(() => ({ text: '' })) : undefined;
+  useTodoRequests.setState({ [key]: { mode: request.mode, operation: todoOperation(request.target), question, turnId, controller, progress } });
   const sameProject = () => useProjects.getState().activeId === project && !useProjects.getState().switching;
   const unsubscribe = useProjects.subscribe(() => { if (!sameProject()) controller.abort(); });
   const unwatch = useStore.subscribe(state => {
@@ -101,7 +130,9 @@ async function executeTodo(id: string, model: string, request: TodoRequest, draf
   });
   try {
     const { messages, parents } = todoMessages(id, initial, doc, request);
-    const result = await llmCallAnswered(messages, undefined, model, { signal: controller.signal });
+    const result = progress
+      ? await streamTodoReply(messages, model, controller.signal, progress)
+      : await llmCallAnswered(messages, undefined, model, { signal: controller.signal });
     controller.signal.throwIfAborted();
     const data = current()?.data;
     if (!data || !sameProject()) return false;
@@ -115,10 +146,10 @@ async function executeTodo(id: string, model: string, request: TodoRequest, draf
       toast('info', t('todo.changed'));
       return false;
     }
-    const reply = readTodoAnswer(result.text, initial.attachments, doc, request);
+    const media = progress?.getState();
+    const reply = !result.text.trim() && media?.figures?.length
+      ? { answer: '' } : readTodoAnswer(result.text, initial.attachments, doc, request);
     const proposal = reply.proposal;
-    const instruction = request.mode === 'list' ? request.instruction?.trim() : question.trim();
-    const logTurn = request.mode === 'chat' || (!!request.target && !!instruction);
     if (reply.invalid || (!proposal && !logTurn)) {
       toast('info', t(reply.outOfScope ? 'todo.outOfScope' : reply.invalid ? 'todo.unknown' : 'todo.noPlan'));
       return false;
@@ -134,7 +165,9 @@ async function executeTodo(id: string, model: string, request: TodoRequest, draf
     const answerId = generateId();
     const saved = changeTodo(id, value => {
       const next = logTurn ? recordAnswer(value, {
-        id: answerId, question: instruction || question.trim(), answer: reply.answer, model: result.model ?? model,
+        id: answerId, question: instruction || question.trim(), model: result.model ?? model,
+        answer: media ? answerWithFigures({ ...media, text: result.text }, reply.answer).trim() : reply.answer,
+        figures: media?.figures, reasoning: media?.reasoning, reasoningFigures: media?.reasoningFigures,
         files, parents, scope, command, commandLabel,
       }, turnId) : value;
       if (!proposal) return next;

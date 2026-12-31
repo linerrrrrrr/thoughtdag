@@ -306,7 +306,7 @@ export function OfficeDocumentView({ projectId, nodeId, attachment, compact = fa
       {primaryActions}
       {!renderNodeTools && <>{readingMarks}{fileActions}</>}
     </div>
-    {renderNodeTools?.(fileActions, <>{readingMarks}
+    {renderNodeTools?.(fileActions, <>{!compact && readingMarks}
       {overview && <OfficeNavigationMenu overview={overview} disabled={session.dirty} onSelect={navigate} />}</>)}
   </div>;
   return <div className={`office-document-workspace nodrag nopan nowheel${compact ? ' office-document-workspace--compact' : ''}`}

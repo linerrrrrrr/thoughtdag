@@ -16,6 +16,7 @@ ipcRenderer.on('shell:unload-blocked', (_event, intent) => {
 
 contextBridge.exposeInMainWorld('desktop', {
   offlineEvaluation: process.argv.includes('--thoughtdag-offline-evaluation'),
+  initializeDocxView: (id, origin) => ipcRenderer.invoke('office:initialize-docx-view', id, origin),
   startupLighting: ipcRenderer.sendSync('shell:get-startup-lighting'),
   onStartupStage: callback => {
     ipcRenderer.on('shell:startup-stage', (_event, stage) => callback(stage));
@@ -32,6 +33,11 @@ contextBridge.exposeInMainWorld('desktop', {
   // Only File objects selected or dropped by the user can provide a path.
   getPathForFile: (file) => {
     try { return webUtils.getPathForFile(file); } catch { return ''; }
+  },
+  fileClipboard: (paste = false) => {
+    if (paste && (!navigator.userActivation.isActive ||
+      !document.activeElement?.matches('.canvas-files-tree, .folder-list'))) return Promise.resolve(false);
+    return ipcRenderer.invoke('shell:file-clipboard', paste === true);
   },
   // Update flow: the shell checks/downloads/installs, the PAGE renders every
   // prompt as in-app toasts (same look and language as the rest of the UI).
@@ -68,6 +74,36 @@ contextBridge.exposeInMainWorld('desktopNavigation', {
   pending: () => ipcRenderer.invoke('navigation:pending'),
 });
 
+// In an IndexedDB profile the isolated preload owns the catalog lookup.
+// Read the same idb-keyval record as the canvas, never a folder list from
+// the bridge caller. Abort opening an absent store instead of creating one.
+async function managedDocument(request) {
+  if (request?.op !== 'treeRoots' && request?.rootId === undefined) {
+    return ipcRenderer.invoke('agents:document', request);
+  }
+  const denied = { treeError: 'denied' };
+  if (!request.namespace || request.namespace !== localStorage.getItem('thoughtdag:managed-document-namespace')) return denied;
+  const project = await new Promise(resolve => {
+    const open = indexedDB.open('keyval-store');
+    open.onupgradeneeded = () => open.transaction.abort();
+    open.onerror = () => resolve(null);
+    open.onsuccess = () => {
+      const db = open.result;
+      try {
+        const read = db.transaction('keyval', 'readonly').objectStore('keyval').get('thoughtdag:projects');
+        read.onerror = () => resolve(null);
+        read.onsuccess = () => {
+          const projects = read.result?.projects;
+          resolve(Array.isArray(projects) && projects.find(p => p?.id === request.canvasId));
+        };
+      } catch { resolve(null); }
+      finally { db.close(); }
+    };
+  });
+  if (!project) return denied;
+  return ipcRenderer.invoke('agents:document', { ...request, canvasName: project.name }, project.agentDirectories);
+}
+
 // Local paths mentioned in responses: open here, on this machine (folder
 // or file in Finder, image/PDF in its viewer), and images inline as data
 // URLs. Nothing executable is ever launched.
@@ -91,7 +127,7 @@ contextBridge.exposeInMainWorld('desktopAgents', {
   guardWrite: (cwd, config) => ipcRenderer.invoke('agents:guard-write', cwd, config),
   pickCwd: () => ipcRenderer.invoke('agents:pick-cwd'),
   writeMaterials: (cwd, files) => ipcRenderer.invoke('agents:write-materials', cwd, files),
-  managedDocument: (request) => ipcRenderer.invoke('agents:document', request),
+  managedDocument,
   onEvent: (cb) => { ipcRenderer.on('agents:event', (_e, payload) => cb(payload)); },
 });
 

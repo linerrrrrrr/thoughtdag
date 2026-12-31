@@ -1,3 +1,4 @@
+import { sessionMedia, type TurnMedia } from './turn-media';
 import type { ThoughtNode, ThoughtEdge } from '../../types';
 import { makeBaseNode, makeNode, type ImportableConversation } from '../import-chat';
 import { autoLayout } from '../layout';
@@ -54,6 +55,7 @@ interface ContentPart {
   name?: string;
   input?: unknown;
   tool_use_id?: string;
+  is_error?: boolean;
   content?: string | Array<{ type?: string; text?: string }>;
 }
 
@@ -79,7 +81,7 @@ interface SessionLine {
   };
 }
 
-interface Turn {
+interface Turn extends TurnMedia {
   question: string;
   response: string;
   itemIds: string[];
@@ -119,6 +121,12 @@ const clip = clipText;
  *  time (no path may hold a whole multi-hundred-MB session as text),
  *  turns accumulate small. String entry points below are thin wrappers. */
 export class ClaudeSessionCollector {
+  private readonly media;
+
+  constructor(captureMedia = true) {
+    this.media = sessionMedia(captureMedia);
+  }
+
   private turns: Turn[] = [];
   // tool_use id → registration, so results pair up even across lines
   private pendingTools = new Map<string, { name: string; call: string; paths: string[]; op: RunnerTool['op']; url?: string; locator?: RunnerTool['locator']; spawn?: { agent: string; task: string; prompt: string } }>();
@@ -185,6 +193,7 @@ export class ClaudeSessionCollector {
           if (p.type === 'tool_result' && p.tool_use_id) {
             const reg = this.pendingTools.get(p.tool_use_id);
             if (reg && this.current) {
+              if (!p.is_error) this.media.tool(this.current, p.tool_use_id, reg.name, p.content, Date.parse(line.timestamp ?? '') || 0);
               const res = clip(resultText(p.content), TOOL_RESULT_LIMIT);
               this.current.tools.push({
                 name: reg.name, call: reg.call, result: res.text, truncated: res.truncated,
@@ -232,7 +241,7 @@ export class ClaudeSessionCollector {
     if (line.type === 'assistant' && this.current) {
       if (line.uuid) this.current.itemIds.push(line.uuid);
       const content = line.message?.content;
-      const text = textParts(content);
+      const text = textParts(this.media.answer(this.current, content));
       if (text.trim()) this.current.response = this.current.response ? `${this.current.response}\n\n${text}` : text;
       // one message arrives over several lines, each repeating its usage
       const msgId = line.message?.id ?? line.uuid;

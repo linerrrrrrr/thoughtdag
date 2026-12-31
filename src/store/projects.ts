@@ -6,6 +6,7 @@ import type { StoreState } from './types';
 import { abortCanvasRuns } from './running-tasks';
 import { discardCanvas, getCanvasStore, onBackgroundCanvasIdle } from './canvas-sessions';
 import { flushPendingWrites } from '../lib/persistence';
+import { clearCanvasChat } from '../lib/canvas-chat-history';
 import { finishActiveTopic } from '../lib/mind-map-editing';
 import { finishCanvasGeometry } from '../lib/canvas-geometry-session';
 import { resetMemoryWriteCaps } from '../lib/memory';
@@ -396,6 +397,7 @@ export async function deleteProject(id: string): Promise<void> {
       ...(index.projectOrder && { projectOrder: index.projectOrder.filter(projectId => projectId !== id) }),
     };
   });
+  await clearCanvasChat(id).catch(() => toast('error', t('chat.storageError')));
   // the why layer's copy goes with it (desktop only; a no-op elsewhere)
   void import('../lib/canvas-record').then((m) => m.removeCanvasRecord(id)).catch(() => undefined);
 }

@@ -1,5 +1,6 @@
 import type { Attachment, HighlightPrompt, HighlightPromptSnapshot, ThoughtNode } from '../types';
 import { isRunnableKind } from '../types';
+import { withoutInlineImageData } from '../lib/answer-assets';
 import { runnableRecord } from '../lib/runnable-record';
 import { documentCopyText, isEditableDocument } from '../lib/document-copy';
 import type { ThoughtEdge } from '../types';
@@ -82,7 +83,8 @@ function branchFocus(node: ThoughtNode, mark: OverviewRulerMark, prompt: Highlig
 /** Apply the node's highlight mode to the marked speaker's own text. */
 function renderTurnPart(node: ThoughtNode, part: 'question' | 'response', guidance?: PromptGuidance): string {
   const mode = node.data.highlightMode || 'off';
-  const original = guidance?.text ?? node.data[part];
+  const source = guidance?.text ?? node.data[part];
+  const original = part === 'response' && source ? withoutInlineImageData(source) : source;
   if (!original || mode === 'off') return original;
   const highlights = visibleHighlights(node.data);
   if (!highlights.length) return original;

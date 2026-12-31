@@ -1,14 +1,11 @@
 import { useRef, useState } from 'react';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
-import { Archive, ArchiveRestore, ClipboardCopy, ExternalLink, Files, Ellipsis, FileDown, GitFork, MessageSquarePlus, RefreshCw, Square, Trash2, Undo2 } from 'lucide-react';
+import { Archive, ArchiveRestore, ClipboardCopy, ExternalLink, Files, Ellipsis, FileDown, GitFork, RefreshCw, Square, Trash2, Undo2 } from 'lucide-react';
 import { useStore } from '../../store';
 import { contextChainMarkdown, downloadMarkdown, copyText } from '../../lib/export';
 import { NodeExecutionBadge } from '../ui/NodeExecutionPicker';
 import { toast } from '../../lib/ui-store';
 import { useT } from '../../i18n';
-import { canSteerAgentNode } from '../../lib/agents/agent-runtime';
-import AgentInstructionInput from './AgentInstructionInput';
-import { uiRect, uiViewport } from '../../lib/ui-scale';
 import { displayedCodexThreadId } from '../../lib/codex-thread-link';
 import { openOriginalCodexThread } from '../../lib/source-navigation';
 import { confirmNodeDeletion } from '../../lib/node-deletion';
@@ -46,24 +43,9 @@ export default function HeaderActions({ nodeId, isLoading }: { nodeId: string; i
   };
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const [instructionOpen, setInstructionOpen] = useState(false);
-  const [instructionPosition, setInstructionPosition] = useState({ right: 16, top: 80 });
-  const [previousLoading, setPreviousLoading] = useState(isLoading);
-  if (previousLoading !== isLoading) {
-    setPreviousLoading(isLoading);
-    if (!isLoading) setInstructionOpen(false);
-  }
   const menuRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const canSteer = isLoading && canSteerAgentNode(nodeId);
   const threadId = nodeData && displayedCodexThreadId(nodeData);
-
-  const openInstructions = () => {
-    const rect = menuButtonRef.current ? uiRect(menuButtonRef.current) : null;
-    if (rect) setInstructionPosition({ right: Math.max(16, uiViewport().width - rect.right), top: rect.bottom + 8 });
-    setMenuOpen(false);
-    setInstructionOpen(true);
-  };
 
   useDismissableLayer({ dismissOnFocusOutside: true, open: menuOpen, refs: [menuRef], onDismiss: () => setMenuOpen(false) });
 
@@ -95,9 +77,6 @@ export default function HeaderActions({ nodeId, isLoading }: { nodeId: string; i
               restoreFocusRef={menuButtonRef} onOpen={() => setMenuOpen(false)} />
             {threadId && <button type="button" className={menuItem} onClick={() => { setMenuOpen(false); void openOriginalCodexThread(threadId); }}>
               <ExternalLink size={15} strokeWidth={1.75} /> {t('ctx.openCodexThread')}
-            </button>}
-            {canSteer && <button className={menuItem} data-agent-instruction-trigger onClick={openInstructions}>
-              <MessageSquarePlus size={15} strokeWidth={1.75} /> {t('agent.addInstructions')}
             </button>}
             <button className={menuItem} disabled={isLoading} onClick={() => { setMenuOpen(false); void rerunNode(nodeId); }}>
               <RefreshCw size={15} strokeWidth={1.75} /> {t('common.regenerate')}
@@ -134,8 +113,6 @@ export default function HeaderActions({ nodeId, isLoading }: { nodeId: string; i
         )}
       </div>
 
-      <AgentInstructionInput nodeId={nodeId} open={instructionOpen && canSteer} position={instructionPosition}
-        triggerRef={menuButtonRef} onClose={() => setInstructionOpen(false)} />
     </div>
   );
 }

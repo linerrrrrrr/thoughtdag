@@ -20,6 +20,8 @@ type Action<Id = FileCommand> = { id: Id; label: string; icon: LucideIcon; short
 const externalTypes = new Set([...viewableExtensions, ...canvasTextExtensions]);
 
 interface MenuProps {
+  explorer?: boolean;
+  multiple?: boolean;
   target: FileMenuTarget;
   expanded: boolean;
   linked: boolean;
@@ -30,7 +32,7 @@ interface MenuProps {
   onClose: () => void;
 }
 
-export function CanvasFileMenu({ target, expanded, linked, canPaste, canChooseApp, tree, onAction, onClose }: MenuProps) {
+export function CanvasFileMenu({ target, expanded, linked, canPaste, canChooseApp, tree, onAction, onClose, explorer, multiple }: MenuProps) {
   const t = useT();
   const menu = useRef<HTMLDivElement>(null), choices = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -42,27 +44,30 @@ export function CanvasFileMenu({ target, expanded, linked, canPaste, canChooseAp
   useDismissableLayer({ open: true, refs: [menu, choices], restoreFocusRef: tree, dismissOnFocusOutside: true, onDismiss: onClose });
   useDismissableLayer({ open: !!submenu, refs: [choices, trigger], restoreFocusRef: trigger,
     dismissOnFocusOutside: true, onDismiss: () => setSubmenu(undefined) });
-  useContextMenuPosition(menu, target, { reserveSide: !folder, submenu: submenu ? choices : undefined, trigger });
+  useContextMenuPosition(menu, target, { reserveSide: !folder && !explorer, submenu: submenu ? choices : undefined, trigger });
   useLayoutEffect(() => { menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true }); }, [target]);
   useLayoutEffect(() => {
     if (submenu === 'focus') choices.current?.querySelector('button')?.focus({ preventScroll: true });
   }, [submenu]);
 
   const items: Action<FileCommand | 'openWith'>[] = [];
-  if (!folder) {
-    items.push({ id: 'open', label: t('canvasFiles.open'), icon: fileIconFor(path), shortcut: 'Enter' },
-      { id: 'openWith', label: t('canvasFiles.openWith'), icon: AppWindow });
-  } else {
-    if (!blank) items.push({ id: 'open', label: t(expanded ? 'canvasFiles.collapse' : 'canvasFiles.expand'),
+  if (!folder && !multiple) {
+    items.push({ id: 'open', label: t(explorer ? 'folder.openFile' : 'canvasFiles.open'), icon: fileIconFor(path), shortcut: 'Enter',
+      disabled: explorer && (!systemOpen || /\.zip$/i.test(path)) });
+    if (!explorer) items.push({ id: 'openWith', label: t('canvasFiles.openWith'), icon: AppWindow });
+  } else if (!multiple) {
+    if (!blank) items.push({ id: 'open', label: t(explorer ? 'canvasFiles.open' : expanded ? 'canvasFiles.collapse' : 'canvasFiles.expand'),
       icon: expanded ? Folder : FolderOpen, shortcut: 'Enter' });
-    items.push({ id: 'newFolder', label: t('canvasFiles.newFolder'), icon: FolderPlus });
+    if (!explorer || blank) items.push({ id: 'newFolder', label: t('canvasFiles.newFolder'), icon: FolderPlus });
   }
-  if (path) items.push({ id: 'cut', label: t('canvasFiles.cut'), icon: Scissors, shortcut: 'Ctrl+X', divider: true },
+  if (path && !blank) items.push({ id: 'cut', label: t('canvasFiles.cut'), icon: Scissors, shortcut: 'Ctrl+X', divider: true },
     { id: 'copy', label: t('actions.copy'), icon: Copy, shortcut: 'Ctrl+C' });
-  if (folder || canPaste) items.push({ id: 'paste', label: t('canvasFiles.paste'), icon: ClipboardPaste, shortcut: 'Ctrl+V', disabled: !canPaste });
-  if (path) items.push({ id: 'rename', label: t('canvasFiles.rename'), icon: Pencil, shortcut: 'F2' },
-    { id: 'delete', label: t('common.delete'), icon: Trash2, shortcut: 'Del' });
-  items.push({ id: 'properties', label: t('canvasFiles.properties'), icon: Info, shortcut: 'Alt+Enter', divider: true });
+  if (!multiple && (folder || canPaste)) items.push({ id: 'paste', label: t('canvasFiles.paste'), icon: ClipboardPaste, shortcut: 'Ctrl+V', disabled: !canPaste });
+  if (path && !blank) {
+    if (!multiple) items.push({ id: 'rename', label: t('canvasFiles.rename'), icon: Pencil, shortcut: 'F2' });
+    items.push({ id: 'delete', label: t('common.delete'), icon: Trash2, shortcut: 'Del' });
+  }
+  if (!multiple) items.push({ id: 'properties', label: t('canvasFiles.properties'), icon: Info, shortcut: 'Alt+Enter', divider: true });
   const apps: Action[] = [
     { id: 'open', label: t('canvasFiles.onCanvas'), icon: LayoutGrid },
     { id: 'reader', label: t(linked ? 'attach.openReader' : 'canvasFiles.addAndRead'), icon: BookOpen },

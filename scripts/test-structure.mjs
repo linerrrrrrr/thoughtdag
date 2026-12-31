@@ -12,9 +12,11 @@ const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
   export * from './src/lib/structure/ribbons';
   export * from './src/lib/structure/ruler';
   export * from './src/lib/structure/conversation';
-  export { recognitionChunks, parseProposal } from './src/lib/structure/recognize';
+  export { recognitionChunks, recognitionMessages, parseProposal } from './src/lib/structure/recognize';
   export { chapterLabels } from './src/lib/ruler-glyph';
-  export { chapterDiscussion, parseDiscussion, resolveTargets, targetOf } from './src/lib/structure/chapter-chat';
+  export { chapterDiscussion, parseDiscussion, streamingAnswer, resolveTargets, targetOf } from './src/lib/structure/chapter-chat';
+  export { RecognitionLog } from './src/lib/structure/recognition-log';
+  export { answerWithFigures } from './src/lib/answer-assets';
   export { rulerDisplay, overviewRulerMarks, rulerChapterExcerpt, overviewRulerTicks } from './src/lib/overview-ruler';
 ` }, bundle: true, platform: 'node', format: 'esm', loader: { '.css': 'text' }, write: false,
   plugins: [{ name: 'local-only', setup(b) {
@@ -23,11 +25,12 @@ const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
   } }] });
 const { structureRevision, structureProblem, paragraphs, boundaries, spans, mergeHeadings, relocate, previewCut, editChapter,
   cachedBitmap, pageBitmapKey, requestBitmap,
-  chapterLabels, chapterDiscussion, parseDiscussion, resolveTargets, targetOf, rulerLabel,
+  chapterLabels, chapterDiscussion, parseDiscussion, streamingAnswer, resolveTargets, targetOf, rulerLabel,
+  RecognitionLog, answerWithFigures,
   conversationFile, readConversation, withConversationStructure, structureSource,
   project, textSurface, coveragePath, pointAt, positionAt, paperSurface, docxPaperLines, autoRange, boundary, planTree, frameBranch, ribbons, overviewRulerTicks,
   chapterTree, makeCut, removeChapter, assignPassage, suggestedParent, ownerAt,
-  foldedBranches, recognitionChunks, parseProposal, rulerDisplay, overviewRulerMarks, rulerChapterExcerpt } =
+  foldedBranches, recognitionChunks, recognitionMessages, parseProposal, rulerDisplay, overviewRulerMarks, rulerChapterExcerpt } =
   await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`);
 
 const body = '# 序章　河岸\n\n测量。过桥。\n\n## 树荫\n\n温度差异。🌳\n\n# 复测\n\n按原路线返回。';
@@ -336,6 +339,20 @@ for (const invalid of [response(found, found), response({ ...found, row: 9999 })
 console.log('PASS Unicode chunk boundaries, model address validation and review defaults');
 
 {
+  const streamLog = new RecognitionLog();
+  const update = streamLog.begin({ text: '', messages: [] });
+  update({ text: '  Intro' });
+  update({ figures: ['a'] });
+  const firstImage = streamLog.snapshot()[0];
+  update({ text: '  Intro\n\nConclusion\n\n{"labels":["01"]}' });
+  update({ figures: ['a', 'b'] });
+  const received = streamLog.snapshot()[0];
+  assert.equal(answerWithFigures(firstImage, 'Intro').trim(), 'Intro\n\n![](#tdag-figure-1)');
+  const parsedText = parseDiscussion(received.text, parts).answer;
+  assert.equal(parsedText, 'Intro\n\nConclusion');
+  assert.match(answerWithFigures(received, parsedText), /Intro\s+!\[\]\(#tdag-figure-1\)\s+Conclusion\s+!\[\]\(#tdag-figure-2\)/);
+  assert.doesNotMatch(received.text, /tdag-figure/);
+  assert.equal(answerWithFigures(firstImage, 'Decoded').trim(), 'Decoded\n\n![](#tdag-figure-1)');
   const codes = (input, targets = parts) => parseDiscussion(JSON.stringify(input), targets).plans[0].labels.map(r => r.label);
   assert.deepEqual(codes(['a', 'C01', 'Ab4Z']), ['a', 'C01', 'Ab4Z']);
   assert.deepEqual(codes({ 标签: ['A', '01', '01'] }), ['A', '01', '01']);
@@ -353,6 +370,45 @@ console.log('PASS Unicode chunk boundaries, model address validation and review 
   assert.equal(mixed.plans[0].skipped, 3);
   assert.equal(parseDiscussion('需要保留哪些字母？', parts).plans.length, 0);
   assert.equal(parseDiscussion('{"reply":"OK","instructions":"按节"}', parts).instructions, '按节');
+  const answer = '换行\n保留 "01"、\\ 和 \u{1f333}';
+  const stream = JSON.stringify({ reply: answer, plans: [{ name: 'A', labels: ['01', '01'] }] });
+  for (let i = 0; i <= stream.length; i++) {
+    const prefix = streamingAnswer(stream.slice(0, i));
+    assert.ok(answer.startsWith(prefix));
+    assert.doesNotMatch(prefix, /[\uD800-\uDBFF]$/);
+  }
+  assert.equal(streamingAnswer(stream), answer);
+  assert.equal(streamingAnswer('{"reply":"半个转义\\uD83C\\uD'), '半个转义');
+  assert.equal(streamingAnswer('{"reply":"已收到\\N'), '已收到');
+  assert.equal(streamingAnswer('普通回答'), '普通回答');
+  const prose = '[参考说明](https://example.org)\n\n## 划分规则\n\n**四级**\n\n```ts\nconst n = 4;\n```\n\n保留原编号。';
+  for (const markdown of [prose, '[1](https://example.org)', '[1] 参考章节', '`01` 对应第一部分',
+    '```text\n示例\n```\n\n下一段', '正文\n\n```json\n{"example":true}\n```\n\n继续']) {
+    assert.equal(streamingAnswer(markdown), markdown);
+    assert.equal(parseDiscussion(markdown, parts).answer, markdown);
+  }
+  const proposal = JSON.stringify({ labels: ['A', 'B'] });
+  const example = '数据示例\n\n```json\n{"example":true}\n```';
+  assert.equal(parseDiscussion(example, parts).answer, example);
+  assert.deepEqual(parseDiscussion('建议：' + proposal, parts).plans[0].labels.map(l => l.label), ['A', 'B']);
+  for (const suffix of [proposal, '```json\n' + proposal + '\n```']) {
+    const source = prose + '\n\n' + suffix;
+    assert.equal(streamingAnswer(source), prose);
+    assert.equal(parseDiscussion(source, parts).answer, prose);
+    assert.deepEqual(parseDiscussion(source, parts).plans[0].labels.map(l => l.label), ['A', 'B']);
+  }
+  assert.equal(streamingAnswer('{"plans":['), '');
+  const structured = response({ row: 0, title: '河边的清早', level: 1, label: '01' }, { row: 1, title: '岸边的黄昏', level: 1, label: '01' });
+  assert.equal(streamingAnswer(structured.slice(0, structured.indexOf('早'))), '河边的清');
+  assert.equal(streamingAnswer(structured), '河边的清早 · 01\n岸边的黄昏 · 01');
+  assert.equal(streamingAnswer('{"labels":[{"ref":2,"label":"01"'), '01');
+  assert.equal(streamingAnswer('这是分章结果。\n' + structured), '这是分章结果。');
+  const direct = parseDiscussion('这是分章结果。\n' + structured, [], rows);
+  assert.equal(direct.answer, '这是分章结果。');
+  assert.deepEqual(direct.sections.map(s => [s.start, s.rulerLabel]), [[rows[0].start, '01'], [rows[1].start, '01']]);
+  assert.equal(direct.plans.length, 0);
+  assert.equal(parseDiscussion(structured, [], [rows[0]]).invalidSections, true);
+  assert.equal(parseDiscussion('这几处 [1] 不能确定。', parts).answer, '这几处 [1] 不能确定。');
   for (const value of ['第1节', 'A_1', 'C.2', '#01', 'A/B', '2 3', '', null, -1, 1.01, false, {}, ['A']]) {
     assert.equal(rulerLabel(value), undefined);
   }
@@ -360,6 +416,24 @@ console.log('PASS Unicode chunk boundaries, model address validation and review 
   const turn = { question: 'previous', answer: 'yes', revision, plans: [] };
   const scoped = chapterDiscussion(tree, child, [turn, { ...turn, question: 'child only', scope: targetOf(child) }], 'label?');
   assert.deepEqual(scoped.rows.map(row => row.id), ['1']);
+  assert.doesNotMatch(scoped.messages[0].content, /01|C1|A B C|02|suggest 01|one or more plans/);
+  assert.equal(rulerLabel('  Ａｚ０１  '), 'Az01');
+  assert.equal(rulerLabel('Intro'.repeat(60)), 'Intro'.repeat(60));
+  for (const [lang, title, terms] of [
+    ['zh', '概览标尺标签规则', ['不能为空', '大小写', '前导零', '全角', '相邻重复', '内部空格', '固定上限', '只显示刻度']],
+    ['en', 'Overview ruler labels', ['nonempty', 'case', 'leading zeros', 'full-width', 'may repeat', 'internal spaces', 'length limit', 'ticks']],
+  ]) {
+    const chat = chapterDiscussion(tree, undefined, [], 'label?', lang).messages[0].content;
+    const batch = recognitionMessages(scoped.source, '', 1, 1, [], lang)[0].content;
+    for (const term of [title, '^[A-Za-z0-9]+$', 'NFKC', ...terms]) assert.ok(chat.includes(term), term);
+    assert.equal(chat.slice(chat.indexOf(title)), batch.slice(batch.indexOf(title)));
+  }
+  const portion = JSON.parse(scoped.messages.at(-1).content);
+  assert.equal(portion.totalRows, portion.rows.length);
+  assert.deepEqual(portion.rows.map(([n]) => n), scoped.source.map((_, i) => i));
+  const large = chapterDiscussion(chapterTree({ ...index, sections: [], body: '长文示例。'.repeat(6000) }), undefined, [], '分章');
+  const sample = JSON.parse(large.messages.at(-1).content);
+  assert.ok(sample.rows.length > 0 && sample.rows.length < sample.totalRows && large.batches > 1);
   const request = JSON.stringify(scoped.messages.slice(1));
   assert.match(request, /树荫|温度差异/);
   assert.match(request, /child only/);

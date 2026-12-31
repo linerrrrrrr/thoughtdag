@@ -32,6 +32,7 @@ try {
   await build({
     stdin: { contents: `
       export * from './lib/frames';
+      export { insertionSelectionKey } from './lib/canvas-selection';
       export { overviewRulerMarks } from './lib/overview-ruler';
       export { splitLegacyFileNodes } from './lib/single-file-nodes';
       import { create } from 'zustand';
@@ -47,7 +48,7 @@ try {
       builder.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({ contents: stubs[args.path], loader: 'js' }));
     } }],
   });
-  const { makeStore, frameMembers, resolveCarriedNodeIds, nodeRect, overviewRulerMarks, splitLegacyFileNodes } = await import(pathToFileURL(bundle).href);
+  const { makeStore, frameMembers, resolveCarriedNodeIds, nodeRect, overviewRulerMarks, splitLegacyFileNodes, insertionSelectionKey } = await import(pathToFileURL(bundle).href);
   const node = (id, x = 0, y = 0) => ({ id, type: 'thought', position: { x, y }, width: 200, height: 100, data: {
     question: id, response: 'answer', responses: ['answer'], responseIndex: 0,
     isCollapsed: false, isLoading: false, isEditing: false, isEditingResponse: false,
@@ -110,15 +111,51 @@ try {
     store.getState().setSelectedNodeId('missing');
     assert.deepEqual(store.getState().selectedNodeIds, []);
   });
+  await test('inserting a card replaces node, frame and wire picks in a single update', () => {
+    const store = start(), state = store.getState;
+    state().insertNode(node('unpicked'));
+    assert.deepEqual(state().selectedNodeIds, []);
+    assert.equal(state().selectedNodeId, null);
+    const frame = state().createFrameFromSelection(['a']);
+    for (const picks of [[], [frame], ['b', frame]]) {
+      state().setSelectedNodeIds(picks);
+      state().setEdges(state().edges.map(edge => ({ ...edge, selected: true })));
+      const before = state(), id = 'added-' + picks.length;
+      const changes = [];
+      const stop = store.subscribe(s => changes.push(s));
+      state().insertNode(node(id));
+      stop();
+      assert.equal(changes.length, 1);
+      assert.deepEqual(state().selectedNodeIds, [id]);
+      assert.equal(state().selectedNodeId, id);
+      assert.deepEqual(state().nodes.filter(n => n.selected).map(n => n.id), [id]);
+      assert.ok(state().edges.every(e => !e.selected));
+      assert.ok(before.edges[0].selected);
+      assert.equal(state().nodes[3], before.nodes[3]);
+    }
+  });
+  await test('a delayed insertion follows only its original selection and a background insertion leaves it alone', () => {
+    const state = start().getState;
+    state().setSelectedNodeId('a');
+    const initialSelection = insertionSelectionKey(state());
+    state().setSelectedNodeId('b');
+    state().insertNode(node('late'), { initialSelection });
+    state().insertNode(node('background'), { initialSelection: null });
+    assert.deepEqual(state().selectedNodeIds, ['b']);
+    state().insertNode(node('ready'), { initialSelection: insertionSelectionKey(state()) });
+    assert.deepEqual(state().selectedNodeIds, ['ready']);
+  });
   await test('selection copies retain internal edges, omit retired metadata and undo atomically', () => {
     const store = start(true), state = () => store.getState();
     const original = state().nodes;
+    state().setEdges(state().edges.map(edge => ({ ...edge, selected: true })));
     state().duplicateSelection(['a', 'b']);
     const copies = state().nodes.slice(4);
     assert.equal(copies.length, 2);
     assert.ok(copies.every(n => !Object.hasOwn(n.data, 'canvasGroupId') && !Object.hasOwn(n.data, 'previousCanvasGroupId')));
     assert.equal(state().nodes[0], original[0]); assert.equal(state().nodes[1], original[1]);
     assert.equal(state().edges.length, 2);
+    assert.ok(state().edges.every(edge => !edge.selected));
     assert.equal(state().edges[1].source, copies[0].id); assert.equal(state().edges[1].target, copies[1].id);
     assert.deepEqual(state().selectedNodeIds, copies.map(n => n.id));
     assert.equal(copies[1].position.x - copies[0].position.x, 300);
@@ -135,6 +172,8 @@ try {
     assert.equal(state().nodes.at(-1).data.previousCanvasGroupId, undefined);
     state().duplicateNode('b');
     const copy = state().nodes.at(-1);
+    assert.deepEqual(state().selectedNodeIds, [copy.id]);
+    assert.deepEqual(state().nodes.filter(n => n.selected).map(n => n.id), [copy.id]);
     assert.equal(copy.width, state().nodes.find(node => node.id === 'b').width);
     assert.equal(copy.data.canvasGroupId, undefined); assert.equal(copy.data.previousCanvasGroupId, undefined);
     assert.equal(state().edges.at(-1).target, copy.id, 'A single node duplicate retains its original parent relationship');

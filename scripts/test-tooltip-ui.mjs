@@ -521,7 +521,14 @@ try {
   await bodyTab.waitFor();
   const pdfMore = readerHeading.locator('[data-document-more]');
   const pdfMenu = page.locator('[data-document-actions-menu]');
-  assert.equal(await pdfMore.count(), 0, 'The original view keeps direct download');
+  assert.equal(await readerHeading.locator('[data-document-original]').count(), 0);
+  await pdfMore.click();
+  await pdfMenu.getByRole('menuitem', { name: '下载已保存的文件', exact: true }).waitFor();
+  assert.equal(await pdfMenu.locator('[data-pdf-recognize], [data-reader-copy-body]').count(), 0,
+    'The original view offers the saved file without body-only commands');
+  await page.keyboard.press('Escape');
+  await pdfMenu.waitFor({ state: 'detached' });
+  assert.ok(await pdfMore.evaluate(el => el === document.activeElement));
   await bodyTab.click();
   assert.equal(await readerHeading.locator('[data-pdf-recognize]').count(), 0);
   await pdfMore.click();
@@ -536,7 +543,9 @@ try {
   await page.keyboard.press('Escape');
   await recognition.waitFor({ state: 'detached' });
   assert.equal(await pdfMenu.count(), 0);
-  assert.equal(await bodyTab.getAttribute('aria-pressed'), 'true');
+  // The narrow header only shows the alternative view, hiding the pressed button.
+  const currentView = readerHeading.locator('.reader-heading-views button[aria-pressed="true"]');
+  assert.equal(await currentView.textContent(), '正文');
   const changeBody = patch => page.evaluate(data => {
     const store = window.__store.getState();
     const pdf = store.nodes.find(node => node.id === 'ex-brief').data.attachments[0];
@@ -556,7 +565,8 @@ try {
   await replaceText.waitFor();
   await page.keyboard.press('Escape');
   await pdfMenu.waitFor({ state: 'detached' });
-  assert.ok(await bodyTab.isVisible());
+  assert.equal(await currentView.textContent(), '正文');
+  assert.ok(await readerHeading.getByRole('button', { name: '原版', exact: true }).isVisible());
   const longFilename = '访谈纪要与参考材料'.repeat(8) + '.pdf';
   await page.evaluate(filename => {
     window.desktopAgents = { ...window.desktopAgents, managedDocument: async ({ op }) => op === 'treeList'

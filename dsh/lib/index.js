@@ -78,13 +78,15 @@ const APP_DIR = resolve(__dirname, '../dist-app')
 const { writeBackup, BackupRequestError } = require(resolve(__dirname, 'runtime', 'backup-write.cjs'))
 // the zstd container walk shared with the desktop shell (#80)
 const zstdFrames = require(resolve(__dirname, 'runtime', 'zstd-frames.cjs'))
-const { apiCatalogModel, apiProviderCatalog, apiReasoning, isApiConnectionId, parseApiConnectionModelId } = (() => {
-  try { return require(resolve(__dirname, 'runtime', 'api-model-sources.mjs')) }
+function sharedRuntime(file) {
+  try { return require(resolve(__dirname, 'runtime', file)) }
   catch (error) {
     if (error?.code !== 'MODULE_NOT_FOUND') throw error
-    return require(resolve(__dirname, '../../runtime/api-model-sources.mjs'))
+    return require(resolve(__dirname, '../../runtime', file))
   }
-})()
+}
+const { apiCatalogModel, apiProviderCatalog, apiReasoning, isApiConnectionId, parseApiConnectionModelId } = sharedRuntime('api-model-sources.mjs')
+const { chatImageReader, chatImageWriter, completedImage, toolResultImages, visitChatDelta } = sharedRuntime('chat-media.mjs')
 
 // The plugin's own version travels into the canvas's URL (?dv=), so the
 // update dialog and the release history know which release runs here, as
@@ -597,9 +599,12 @@ async function ownRequest(target, body, stream, left) {
   }
 }
 
-/** Stream one answer from the interface as the canvas's frames: { text }, { reasoning }, [DONE]. */
+/** Stream one answer as public text, reasoning and validated image frames. */
 async function ownStream(res, target, body, signal) {
   const upstream = await ownRequest(target, body, true, signal)
+  const write = frame => res.write('data: ' + JSON.stringify(frame) + '\n\n')
+  const image = chatImageWriter(write)
+  const text = (value, reasoning) => write(reasoning ? { reasoning: value } : { text: value })
   const decoder = new TextDecoder()
   let buffer = ''
   let finishReason = 'unknown'
@@ -616,6 +621,7 @@ async function ownStream(res, target, body, signal) {
       try { parsed = JSON.parse(data) } catch { continue }
       if (parsed?.error) { res.write(`data: ${JSON.stringify({ error: parsed.error.message ?? String(parsed.error) })}\n\n`); return }
       if (target.provider.responses) {
+        if (parsed.type === 'response.output_item.done') image(completedImage(parsed))
         if (parsed.type === 'response.completed') return 'stop'
         if (parsed.type === 'response.incomplete') return parsed.response?.incomplete_details?.reason === 'max_output_tokens' ? 'length' : 'interrupted'
         if (parsed.type === 'response.failed' || parsed.type === 'error') throw new HttpError(502, parsed.response?.error?.message || parsed.message || 'Model request failed')
@@ -625,10 +631,7 @@ async function ownStream(res, target, body, signal) {
       }
       const choice = parsed?.choices?.[0]
       if (choice?.finish_reason) finishReason = choice.finish_reason
-      const delta = choice?.delta ?? {}
-      const reasoning = delta.reasoning_content ?? delta.reasoning
-      if (typeof reasoning === 'string' && reasoning) res.write(`data: ${JSON.stringify({ reasoning })}\n\n`)
-      if (typeof delta.content === 'string' && delta.content) res.write(`data: ${JSON.stringify({ text: delta.content })}\n\n`)
+      if (choice?.delta) visitChatDelta(choice.delta, text, image)
     }
   }
 }
@@ -786,6 +789,11 @@ async function webSearchFor(ctx, call, sources, write) {
   }
 }
 
+function writeImageBlock(block, image) {
+  if (block?.type === 'image' || block?.type === 'reasoning-image') return image(block, block.type === 'reasoning-image')
+  return false
+}
+
 /** One answer from a harness model, streamed to the canvas as its frames.
  *  With search on, the model may call web_search up to SEARCH_LIMIT times:
  *  each round's blocks and results join the request (the way an agent keeps
@@ -793,6 +801,7 @@ async function webSearchFor(ctx, call, sources, write) {
  *  limit is answered with "no more searches". */
 async function harnessStream(ctx, target, options, search, write, isClosed) {
   const sources = []
+  const image = chatImageWriter(write)
   const messages = [...options.messages]
   const request = search
     ? { ...options, tools: [WEB_SEARCH_TOOL], system: options.system ? `${options.system}\n\n${SEARCH_DIRECTIVE}` : SEARCH_DIRECTIVE }
@@ -806,6 +815,7 @@ async function harnessStream(ctx, target, options, search, write, isClosed) {
       asm.push(chunk)
       if (chunk.type === 'text-delta' && chunk.text) write({ text: chunk.text })
       else if (chunk.type === 'reasoning-delta' && chunk.text) write({ reasoning: chunk.text })
+      else if (chunk.type === 'block-end') writeImageBlock(chunk.block, image)
     }
     const finish = asm.finish
     finishReason = finish.kind
@@ -1095,6 +1105,9 @@ async function runAgentTurn(ctx, body, emit, isClosed, { answerApprovals = true 
   const restorePermission = canvasPermission(ctx, agent, body?.harness?.permission, emit)
   let sawChunk = false      // text deltas reached us live
   let sawReasoning = false  // reasoning deltas reached us live
+  const image = chatImageWriter(emit)
+  const toolImage = chatImageReader()
+  let streamedFigures = 0
   let fullText = ''
   let done
   const finished = new Promise(resolve => { done = resolve })
@@ -1117,6 +1130,7 @@ async function runAgentTurn(ctx, body, emit, isClosed, { answerApprovals = true 
     if (c?.type === 'finish') finishReason = c.reason?.kind ?? 'unknown'
     if (c?.type === 'text-delta' && c.text) { sawChunk = true; fullText += c.text; emit({ text: c.text }) }
     else if (c?.type === 'reasoning-delta' && c.text) { sawReasoning = true; emit({ reasoning: c.text }) }
+    else if (c?.type === 'block-end' && writeImageBlock(c.block, image)) streamedFigures++
   }
   // Since 0.1.5-rc.3 the deltas are no longer rows of the session log: the
   // loop publishes them process-locally as agent/assistant-stream frames
@@ -1165,18 +1179,35 @@ async function runAgentTurn(ctx, body, emit, isClosed, { answerApprovals = true 
         const reasoning = blocks.filter(b => b.type === 'reasoning').map(b => (typeof b.text === 'string' ? b.text : '')).join('')
         if (reasoning) emit({ reasoning })
       }
-      if (!sawChunk) {
-        const text = blocks.filter(b => b.type === 'text').map(b => b.text).join('')
-        if (text) { fullText += text; emit({ text }) }
+      for (const block of blocks) {
+        if (!sawChunk && block.type === 'text' && typeof block.text === 'string' && block.text) {
+          fullText += block.text
+          emit({ text: block.text })
+        } else if (block.type === 'image' || block.type === 'reasoning-image') {
+          if (streamedFigures) streamedFigures--
+          else writeImageBlock(block, image)
+        }
       }
+      streamedFigures = 0
+      sawChunk = false
+      sawReasoning = false
     } else if (event.type === 'tool/call' || event.type === 'tool/code-dispatch-start' || event.type === 'tool/ptc-dispatch-start') {
       if (event.data?.callId) turnEntry.calls.set(event.data.callId, { name: event.data?.name ?? 'tool', arguments: event.data?.arguments })
       emit({ tool: { name: event.data?.name ?? 'tool', query: toolQuery(event.data?.name, event.data?.arguments) } })
+    } else if (event.type === 'tool/result') {
+      const message = event.data?.message
+      const id = message?.source?.callId
+      const call = turnEntry.calls.get(id)
+      const parts = message?.content
+      if (!call || event.data?.error) return
+      const images = toolResultImages(parts, toolImage)
+      if (images.length) emit({ toolImages: { id, name: call.name, images } })
     } else if (event.type === 'turn/end') {
       turnEnded = true
       done()
     }
   })
+  let turnTimeout
   try {
     const inheritsSessionContext = (continueId && sessionId === continueId) || forkedFrom
     const injectContext = inheritsSessionContext ? (typeof body?.harness?.extraContext === 'string' ? body.harness.extraContext : '') : context
@@ -1186,11 +1217,12 @@ async function runAgentTurn(ctx, body, emit, isClosed, { answerApprovals = true 
       if (img && typeof img.data === 'string' && IMAGE_MEDIA.has(img.mimeType)) promptContent.push({ type: 'image', mediaType: img.mimeType, data: img.data })
     }
     await ctx.sessionController.prompt({ requestId, sessionId, mode: 'queue', content: promptContent }, AbortSignal.timeout(30000))
-    const timeout = new Promise(resolve => setTimeout(resolve, 20 * 60 * 1000))
+    const timeout = new Promise(resolve => { turnTimeout = setTimeout(resolve, 20 * 60 * 1000) })
     const closed = new Promise(resolve => { const t = setInterval(() => { if (isClosed()) { clearInterval(t); resolve() } }, 500); finished.then(() => clearInterval(t)) })
     await Promise.race([finished, agent.whenIdle().then(() => finished), timeout, closed])
     if (isClosed()) { try { agent.cancel({ kind: 'user' }) } catch { /* best effort */ } }
   } finally {
+    clearTimeout(turnTimeout)
     if (typeof off === 'function') off()
     if (typeof offStream === 'function') offStream()
     if (canvasTurns.get(sessionId) === turnEntry) canvasTurns.delete(sessionId)

@@ -112,7 +112,8 @@ function harness({ failInjection = false, noFile = false, hold = false, plan, wr
     const runId = await runtime.run({ cwd: fixture, prompt: 'current question', model: { id: 'test-model' }, codexHistory: history(), ...req }, ({ event }) => { events.push(event); if (event.type === 'run_end') resolve(events); });
     return { runId, events, done };
   };
-  return { runtime, run, requests, threads, setApproval: (value) => { approvalCommand = value; }, setHold: (value) => { hold = value; }, finishPending: () => { for (const turn of queuedTurns.splice(0)) finish(turn); }, queuedTurns, record };
+  const invoke = (id, params) => client.stdout.emit('data', Buffer.from(JSON.stringify({ id, method: 'item/tool/call', params }) + '\n'));
+  return { runtime, run, invoke, requests, threads, setApproval: (value) => { approvalCommand = value; }, setHold: (value) => { hold = value; }, finishPending: () => { for (const turn of queuedTurns.splice(0)) finish(turn); }, queuedTurns, record };
 }
 
 const native = harness();
@@ -202,7 +203,7 @@ try {
   const strictStart = native.requests.length;
   const strict = await native.run({
     codexWorkspace: { permissionMode: 'native', explicitContextOnly: true },
-    canvasTools: true, additionalDirectories: [shared], instructions: '', codexHistory: history(prefix, { base }),
+    canvasTools: true, canvasFiles: true, additionalDirectories: [shared], instructions: '', codexHistory: history(prefix, { base }),
   });
   await strict.done;
   check('explicit context starts fresh without canvas instructions, tool declarations or directory hints', () => {
@@ -213,6 +214,16 @@ try {
     assert.ok(!Object.hasOwn(start, 'dynamicTools'));
     assert.equal(requests.find(r => r.method === 'turn/start').params.input[0].text, 'current question');
   });
+  for (const flags of [{ explicitContextOnly: true }, { codexChat: {} }, { canvasFiles: 'false' }]) {
+    const from = native.requests.length;
+    const restricted = await native.run({ canvasTools: true, canvasFiles: true, codexHistory: undefined, ...flags });
+    await restricted.done;
+    const { dynamicTools } = native.requests.slice(from).find(r => r.method === 'thread/start').params;
+    check('native tool grants respect ' + JSON.stringify(flags), () => {
+      if (flags.canvasFiles) assert.deepEqual(dynamicTools.map(tool => tool.name), ['canvas_help', 'canvas_call']);
+      else assert.equal(dynamicTools, undefined);
+    });
+  }
   const unsupported = await native.run({ model: { id: 'standard-model' }, codexHistory: undefined, effort: 'high', fast: true });
   await unsupported.done;
   check('unavailable reasoning and speed overrides do not cross model boundaries', () => {
@@ -221,6 +232,34 @@ try {
     assert.ok(!('serviceTierForTurn' in turn));
   });
 } finally { native.runtime.shutdown(); }
+
+const files = harness({ hold: true });
+try {
+  const { fileTool, fileRules } = runtimeRequire('./canvas-files.cjs');
+  const turn = await files.run({ canvasTools: true, canvasFiles: true, workspaceInstructions: fileRules,
+    additionalDirectories: [path.join(fixture, 'private-name')] });
+  for (let i = 0; !files.queuedTurns.length && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  const [{ thread, turnId }] = files.queuedTurns;
+  check('Codex registers one file tool and routes only the current turn without a directory dump', () => {
+    const start = files.requests.find(r => r.method === 'thread/start').params;
+    assert.deepEqual(start.dynamicTools.filter(t => t.name === fileTool.name), [{ type: 'function', ...fileTool }]);
+    assert.ok(!start.developerInstructions.includes('private-name'));
+    assert.equal(start.developerInstructions.split(fileRules).length, 2);
+    const params = { tool: fileTool.name, threadId: thread.id, turnId };
+    files.invoke('old', { ...params, turnId: 'stale' });
+    assert.equal(files.requests.at(-1).result.success, false);
+    for (const action of fileTool.inputSchema.properties.action.enum) {
+      files.invoke(action, { ...params, arguments: { action } });
+      const event = turn.events.at(-1);
+      assert.equal(event.type, 'canvas_tool_call');
+      assert.equal(event.arguments.action, action);
+      assert.ok(files.runtime.answer(turn.runId, event.id, { success: true, text: action }));
+      assert.equal(files.requests.at(-1).result.contentItems[0].text, action);
+    }
+  });
+  files.finishPending();
+  await turn.done;
+} finally { files.runtime.shutdown(); }
 
 const canvas = harness();
 try {
@@ -240,17 +279,17 @@ try {
       if (expectResume) assert.ok(!Object.hasOwn(reqs.find(r => r.method === 'thread/resume').params, 'dynamicTools'));
       else {
         const start = reqs.find(r => r.method === 'thread/start').params;
-        assert.deepEqual(start.dynamicTools.map(t => t.name), [
-          'canvas_list_nodes', 'canvas_read_mindmap', 'canvas_edit_mindmap', 'canvas_research',
-          'canvas_read_node', 'canvas_read_office', 'canvas_propose_office', 'canvas_create_node', 'canvas_edit_node',
-        ]);
-        const research = start.dynamicTools.find(tool => tool.name === 'canvas_research').inputSchema;
-        assert.deepEqual(research.required, ['action', 'rootNumber', 'revision', 'nodeNumber']);
-        assert.equal(research.additionalProperties, false);
+        assert.deepEqual(start.dynamicTools.map(t => t.name), ['canvas_help', 'canvas_call']);
+        const { resolveCanvasCall } = runtimeRequire('./canvas-tools.cjs');
+        const research = resolveCanvasCall('canvas_help', { action: 'canvas_research' }).help;
         assert.equal(research.properties.windows.maximum, 4);
         assert.equal(research.properties.rounds.maximum, 5);
         assert.equal(research.properties.question.maxLength, 1000);
-        assert.ok(['wait', 'result', 'ask', 'withdraw'].every(action => research.properties.action.enum.includes(action)));
+        for (const action of ['wait', 'result', 'ask', 'withdraw']) {
+          for (const key of ['rootNumber', 'revision', 'nodeNumber']) assert.ok(research.variants[action].split(' ').includes(key));
+        }
+        assert.throws(() => resolveCanvasCall('canvas_call', { action: 'canvas_research',
+          args: { action: 'prepare', rootNumber: 6, revision: 'r', nodeNumber: 7, goal: 'x', windows: 5 } }));
         assert.deepEqual(reqs.find(r => r.method === 'thread/inject_items').params.items, items);
       }
     });

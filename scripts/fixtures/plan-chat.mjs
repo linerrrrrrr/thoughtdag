@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { generatedImageEvents } from './chat-media.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -70,6 +71,9 @@ export async function planFixture() {
     const question = body.input.at(-1).content;
     if (question === 'wait') return new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason)));
     const events = [{ type: 'response.output_text.delta', delta: '测试' }, { type: 'response.output_text.delta', delta: '回答' }];
+    if (question === 'image-only') events.splice(0, events.length,
+      { type: 'response.reasoning_summary_text.delta', delta: 'Public summary' },
+      { type: 'response.reasoning_text.delta', delta: 'PRIVATE' }, ...generatedImageEvents());
     if (question === 'limit') events.push({ type: 'response.failed', response: { error: { code: 'subscription_sharing_usage_limit_exceeded' } } });
     else if (question !== 'cut') events.push({ type: 'response.completed', response: { usage: { total_tokens: 17 } } });
     return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\r\n\r\n').join('') + 'data: [DONE]\n\n');

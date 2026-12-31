@@ -1,5 +1,4 @@
 import type { StateCreator } from 'zustand';
-import { isRunnableKind } from '../../types';
 import { useUiStore } from '../../lib/ui-store';
 import { shownStaleIds } from '../../lib/stale-judge';
 import { buildQuestionContext } from '../context-builder';
@@ -18,12 +17,11 @@ export const createReplaySlice: StateCreator<StoreState, [], [], ReplaySlice> = 
     if (condenseGuard()) return;
     const { nodes, edges } = get();
     const node = nodes.find((n) => n.id === nodeId);
-    if (!node || node.data.isLoading || isRunnableKind(node.data.stepKind)) return;
+    if (!node || node.data.isLoading || node.data.stepKind) return;
     get().pushHistory();
     // In-place regenerate works for anything with a question — roots included
     // (their context is just the question). Material/frames never generate.
     if (!node.data.question) return;
-    if (['markdown', 'file', 'link', 'frame', 'todo'].includes(node.data.stepKind ?? '')) return;
 
     // Digest nodes regenerate through the digest prompt against the source
     // attachment's full extracted text — not the context walk (the walk

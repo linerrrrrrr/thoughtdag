@@ -9,7 +9,8 @@
     "src/components/pdf-reading/PdfActivityCard.tsx": { "[data-reading-stats]": "conversation" },
     "src/components/side-chat/SideChatSlot.tsx": {
       "[data-menu-node]": "canvas-geometry",
-      "[data-rail-chat]": "node-badge",
+      "[data-rail-row]": "node-badge",
+      "[data-rail-stack]": "node-badge",
       "[data-rail-reading]": "node-badge",
       "[data-rail-card]": "node-badge",
       "[data-side-card-host]": "conversation",
@@ -93,6 +94,11 @@
     "src/components/RunnableWorkspace.tsx": { "[data-node-control]": "material-control" },
     "src/components/VideoMaterial.tsx": { "[data-node-control]": "material-control" },
     "src/components/QuestionBubble.tsx": { "[data-conversation-user-message]": "node-prose" },
+    "src/components/FolderNode.tsx": {
+      "[data-node-detail-level]": "canvas-geometry",
+      ".folder-header": "canvas-object",
+      ".folder-content": "canvas-object"
+    },
     "src/components/FrameNode.tsx": {
       "[data-frame-node]": "canvas-geometry",
       "[data-frame-label-measure]": "canvas-object",

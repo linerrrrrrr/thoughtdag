@@ -25,7 +25,7 @@ export interface SearchHit {
 
 export function canvasNodeKind(n: ThoughtNode): SearchHit['kind'] {
   const k = n.data.stepKind;
-  if (k === 'todo') return k;
+  if (k === 'todo' || k === 'folder') return k;
   if (isRunnableKind(k) || k === 'markdown' || k === 'file' || k === 'link' || k === 'frame') return k;
   return 'qa';
 }
@@ -59,6 +59,7 @@ export function searchCanvas(nodes: ThoughtNode[], rawQuery: string): SearchHit[
     const d = n.data;
     // fields in the order a user most likely remembers them
     const fields: string[] = [
+      ...(d.stepKind === 'folder' ? [d.displayName || ''] : []),
       ...(d.stepKind === 'todo' ? [d.displayName || '', ...(d.todo?.turns ?? []).flatMap(turn => {
         const active = turn.versions[turn.index];
         return active ? [active.question, active.answer] : [];

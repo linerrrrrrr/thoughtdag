@@ -199,6 +199,11 @@ export default class MarkdownViewportAnchor extends Component<Props> {
     });
     const stop = () => { cancelAnimationFrame(frame); events.abort(); this.stop = undefined; };
     this.stop = stop;
+    // A focused action must stay visible. Returning focus to the scrollport
+    // itself after editing still needs the pending line restoration.
+    if (!this.props.editing) readingScrollport(surface).addEventListener('focusin', event => {
+      if (event.target !== event.currentTarget) stop();
+    }, { signal: events.signal });
     for (const event of ['wheel', 'pointerdown', 'keydown', 'beforeinput', 'compositionstart']) {
       document.addEventListener(event, stop, { capture: true, passive: true, signal: events.signal });
     }

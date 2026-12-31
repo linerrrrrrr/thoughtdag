@@ -83,6 +83,38 @@ const openPanel = () => page.evaluate(async id => {
 const closePanel = () => page.evaluate(async () => (await import('/src/lib/ui-store.ts')).useUiStore.getState().setPanelOpen(false));
 const resetScroll = surface => Promise.all([question(surface), answer(surface)].map(locator => locator.evaluate(el => { el.scrollTop = 0; })));
 
+async function checkQuestionActions(surface, pane) {
+  const positions = await pane.evaluate(el => {
+    const bubble = el.querySelector('[data-conversation-user-message]');
+    const buttons = [...el.querySelectorAll('.conversation-question-actions > button, .focus-question-section > [data-edit-question]')];
+    const bounds = el.getBoundingClientRect();
+    const read = () => ({
+      text: bubble.getBoundingClientRect().bottom,
+      buttons: buttons.map(button => {
+        const box = button.getBoundingClientRect();
+        return { top: box.top, bottom: box.bottom,
+          hit: button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) };
+      }),
+    });
+    el.scrollTop = 0;
+    const start = read();
+    el.scrollTop = el.scrollHeight;
+    const end = read();
+    el.scrollTop = 0;
+    return { top: bounds.top, bottom: bounds.bottom, start, end };
+  });
+  const { start, end, top, bottom } = positions;
+  assert.equal(start.buttons.length, surface === 'panel' ? 1 : 2, surface + ': question actions live inside the question pane');
+  assert.ok(start.text > bottom && end.text < bottom, surface + ': the long question scrolls to its last line');
+  for (const [i, button] of end.buttons.entries()) {
+    assert.ok(start.buttons[i].top >= bottom && !start.buttons[i].hit, surface + ': no pinned question actions');
+    near(start.buttons[i].top - button.top, start.text - end.text, 1, surface + ': each action moves with the text');
+    assert.ok(button.top >= Math.max(top, end.text) - 1 && button.bottom <= bottom + 1 && button.hit,
+      surface + ': question actions are clickable after the last line ' + JSON.stringify(positions));
+  }
+  check(surface + ': question actions scroll with the last line and remain clickable at the end');
+}
+
 try {
   await page.goto(appUrl.href, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf);
@@ -163,6 +195,18 @@ try {
   check('Pointer cancellation discards the resize preview');
 
   await resetScroll('node');
+  await checkQuestionActions('node', question('node'));
+  const editQuestion = node().locator('[data-edit-question]');
+  await editQuestion.click();
+  await node().locator('[data-canvas-question-editor]').press('Escape');
+  await editQuestion.waitFor();
+  await settle();
+  assert.ok(await editQuestion.evaluate(el => {
+    const pane = el.closest('[data-conversation-split-question]').getBoundingClientRect();
+    const button = el.getBoundingClientRect();
+    return el === document.activeElement && button.top >= pane.top - 1 && button.bottom <= pane.bottom + 1;
+  }), 'Canceling an edit keeps the focused question action fully visible');
+  await resetScroll('node');
   const scroll = await split('node').evaluate(el => {
     const q = el.querySelector('[data-conversation-split-question]');
     const a = el.querySelector('[data-conversation-split-answer]');
@@ -225,6 +269,7 @@ try {
   // Let that initial layout settle before using the divider's pointer origin.
   await page.waitForTimeout(150);
   await settle();
+  await checkQuestionActions('panel', question('panel'));
   const sharedBefore = await ratio();
   const panelBefore = await geometry('panel');
   await drag('panel', -110);
@@ -420,7 +465,17 @@ try {
   assert.ok(naturalAfter.q.height > naturalBefore.q.height + 20);
   check('A node without a custom height still reallocates a bounded reading area');
 
-  await patch({ data: { question: '简短问题。', response: '简短回答。', responses: ['简短回答。'] } });
+  await patch({ height: 340, style: { width: 620, height: 340 }, data: { questionHeightRatio: .05 } });
+  await settle();
+  assert.equal(await split('node').getAttribute('data-continuous-reading'), null);
+  await checkQuestionActions('minimum split', question('node'));
+  near(await ratio(), .05, .0001, 'Fitting a button in the viewport preserves the saved preference');
+
+  await patch({ height: undefined, style: { width: 620 }, data: { response: '', responses: [], responseIndex: -1 } });
+  await settle();
+  await checkQuestionActions('standalone', node().locator('[data-conversation-split-question]'));
+
+  await patch({ data: { question: '简短问题。', response: '简短回答。', responses: ['简短回答。'], responseIndex: 0 } });
   await settle();
   await page.waitForTimeout(150);
   const short = await geometry('node');

@@ -1,4 +1,5 @@
 import { useContext, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useStore, type StoreApi } from 'zustand';
 import { ChevronLeft, ChevronRight, ListChecks, MessageCircle, Pencil, RefreshCw, Send, Settings, Square, X } from 'lucide-react';
 import { fmt, useT } from '../i18n';
 import { generateId, isImeComposing } from '../utils';
@@ -16,7 +17,10 @@ import { isViewerMode } from '../lib/viewer-mode';
 import { generateTodoList, sendTodoMessage, type TodoExecution } from '../lib/todo-send';
 import { DraftExecutionPicker } from './ui/ModelPicker';
 import { MessageCopyButton } from './ui/ResponseActions';
-import { Markdown } from './Markdown';
+import { AnswerMarkdown } from './Markdown';
+import { answerWithFigures, retainedFigures, type StructuredReply } from '../lib/answer-assets';
+import AnswerProgress from './ui/AnswerProgress';
+import ReasoningDisclosure from './ui/ReasoningDisclosure';
 import { renderQuestionBubble } from './QuestionBubble';
 import QuestionComposerBar from './QuestionComposerBar';
 import { TodoBar, TodoIcon } from './TodoParts';
@@ -76,7 +80,8 @@ function TurnEditor({ id, turn, busy, models, loading, model, field, draftKey, c
     if (question) {
       if (!selected || !await sendTodoMessage({ id, question: text, turnId: turn.id, scope: active.scope, target: active.command, model: selected, draftKey })) return;
     } else if (text.trim() !== active.answer) {
-      changeTodo(id, doc => recordAnswer(doc, { ...active, id: generateId(), answer: text.trim(), edited: true }, turn.id));
+      changeTodo(id, doc => recordAnswer(doc, { ...active, id: generateId(), answer: text.trim(), edited: true,
+        figures: active.figures && retainedFigures(active.figures, text) }, turn.id));
     }
     forget();
     close();
@@ -136,7 +141,7 @@ function TodoEntry(props: EntryProps & { number: number; editing?: Field; setEdi
         <ListChecks size={14} />{active.commandLabel}
       </div>}
       <div data-command-bubble className="todo-question">
-        {renderQuestionBubble({ text: active.question, canvas: true, penActive: false, highlights: [],
+        {renderQuestionBubble({ text: active.question, canvas: true, diagrams: 'render',
           draft: questionDraft, onDoubleClick: () => edit('question') })}
       </div>
       <div className="todo-row todo-wrap todo-message-actions">
@@ -146,7 +151,10 @@ function TodoEntry(props: EntryProps & { number: number; editing?: Field; setEdi
       </div>
     </>}
     {editing === 'answer' ? editor('answer') : <>
-      <div data-model-answer className="todo-answer"><Markdown>{active.answer}</Markdown></div>
+      {active.reasoning && <ReasoningDisclosure text={active.reasoning} figures={active.reasoningFigures} />}
+      <div data-model-answer className="todo-answer markdown-body">
+        <AnswerMarkdown text={active.answer} figures={active.figures} />
+      </div>
       <div className="todo-row todo-wrap todo-message-actions" data-answer-actions>
         {attribution && <span className="todo-attribution text-meta text-ink-muted truncate" data-answer-model={active.model}
           data-tooltip={attribution} data-tooltip-overflow>
@@ -169,6 +177,18 @@ function TodoEntry(props: EntryProps & { number: number; editing?: Field; setEdi
       </div>
     </>}
   </article>;
+}
+
+// The rest of the list and its editors do not subscribe to token updates.
+export function TodoReplyProgress({ progress }: { progress: StoreApi<StructuredReply> }) {
+  const live = useStore(progress);
+  const body = answerWithFigures(live, live.text.trim());
+  return <>
+    {live.reasoning && <AnswerProgress compact data={{ reasoning: live.reasoning, liveResponseMedia: live }} />}
+    {body && <div className="todo-answer markdown-body" data-todo-stream>
+      <AnswerMarkdown text={body} figures={live.figures} streaming />
+    </div>}
+  </>;
 }
 
 export default function TodoDialogue({ id, doc, data, exitMode, execution, target }: ConversationProps & {
@@ -271,7 +291,8 @@ export default function TodoDialogue({ id, doc, data, exitMode, execution, targe
           {doc.turns.map((turn, i) => <TodoEntry key={turn.id} id={id} data={data} turn={turn} doc={doc} number={i + 1}
             model={model} models={models} loading={loading} busy={!!waiting} editing={edit?.id === turn.id ? edit.field : undefined}
             setEditing={field => setEdit(field ? { id: turn.id, field } : undefined)} />)}
-          {sending && <div className="todo-question">{renderQuestionBubble({ text: waiting.question, canvas: true, penActive: false, highlights: [] })}</div>}
+          {sending && <div className="todo-question">{renderQuestionBubble({ text: waiting.question, canvas: true, diagrams: 'render' })}</div>}
+          {waiting?.progress && <TodoReplyProgress progress={waiting.progress} />}
         </div>
       </div>}
       {waiting?.mode === 'chat' && <div className="todo-row todo-note" role="status">{t('todo.thinking')}

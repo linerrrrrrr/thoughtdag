@@ -26,10 +26,12 @@ export interface Section {
   hidden?: boolean;
 }
 
+export const rulerLabelPattern = /^[A-Za-z0-9]+$/;
+
 export function rulerLabel(value: unknown): string | undefined {
   const text = typeof value === 'string' ? value.trim().normalize('NFKC')
     : typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : '';
-  return /^[A-Za-z0-9]+$/.test(text) ? text : undefined;
+  return rulerLabelPattern.test(text) ? text : undefined;
 }
 
 export interface PaperLine {

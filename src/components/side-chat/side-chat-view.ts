@@ -1,6 +1,10 @@
 import { create } from 'zustand';
+import { fmt, t } from '../../i18n';
 import type { ThoughtEdge } from '../../types';
 import { useStore } from '../../store';
+import { useProjects } from '../../store/projects';
+import { confirmDeletion, toast } from '../../lib/ui-store';
+import { isViewerMode } from '../../lib/viewer-mode';
 import { createSide, sameSidePassage, sideThreads, type SideSelection } from '../../lib/side-chat';
 
 export type SideMode = 'dock' | 'passage' | 'rail';
@@ -37,6 +41,42 @@ export function showSide(owner: string, current: string, mode: 'dock' | 'passage
 export function sideList(owner: string) {
   const { nodes, edges } = useStore.getState();
   return sideThreads(nodes, edges).filter(thread => thread.surface === owner);
+}
+
+/** Only remove the reviewed thread. The graph deletion path keeps nested chats on the canvas. */
+export async function deleteSideChat(owner: string, id: string, name: string) {
+  const project = useProjects.getState();
+  if (isViewerMode || project.switching) return;
+  const before = sideList(owner);
+  const thread = before.find(item => item.id === id);
+  if (!thread || thread.turns.some(({ node }) => node.data.isLoading || node.data.archived)) {
+    toast('info', t('sideChat.unavailable'));
+    return;
+  }
+  const ids = thread.turns.map(({ node }) => node.id);
+  const nested = before.some(item => item.parent === id);
+  const ok = await confirmDeletion({
+    title: t('sideChat.delete'),
+    message: fmt(t('sideChat.deleteConfirm'), { name }) + (nested ? '\n' + t('sideChat.keepChildren') : ''),
+  });
+  if (!ok || useProjects.getState().switching || useProjects.getState().activeId !== project.activeId) return;
+  const items = sideList(owner);
+  const current = items.find(item => item.id === id);
+  if (!current || current.owner !== thread.owner || ids.length !== current.turns.length
+    || current.turns.some(({ node }, i) => node.id !== ids[i] || node.data.isLoading || node.data.archived)
+    || items.some(item => item.parent === id) !== nested) {
+    toast('info', t('confirm.deleteScopeChanged'));
+    return;
+  }
+  const view = useSideView.getState().view;
+  useStore.getState().batchDelete(ids);
+  if (useStore.getState().nodes.some(node => node.id === id) || view?.owner !== owner) return;
+  const remaining = sideList(owner);
+  if (view.current && !remaining.some(item => item.id === view.current)) {
+    const next = remaining[Math.min(items.indexOf(current), remaining.length - 1)];
+    if (next) showSide(owner, next.id);
+    else minimizeSide(owner);
+  } else if (view.child === id && view.current) showSide(owner, view.current);
 }
 
 export function askSide(owner: string, selection?: SideSelection, nested?: { source: string; parent: string }) {

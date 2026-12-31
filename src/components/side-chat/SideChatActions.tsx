@@ -33,13 +33,14 @@ function ReturnToSide({ id, item, onClose }: { id: string; item?: string; onClos
   </button>;
 }
 
-export function SideChatMenu({ id, item, onClose, canCreate, cards = 0 }: {
-  id: string; item?: string; onClose?: () => void; canCreate: boolean; cards?: number;
+export function SideChatMenu({ id, item, onClose, canCreate, canMinimize = true, cards = 0 }: {
+  id: string; item?: string; onClose?: () => void; canCreate: boolean; canMinimize?: boolean; cards?: number;
 }) {
   const t = useT();
   const { count, detached, discussions } = useSideInfo(id);
   const nodes = useStore(s => discussions.length ? s.nodes : null);
   const { fold, toggle } = useSideToggle(id);
+  const showToggle = (count > 0 || cards > 0) && (canMinimize || fold?.label !== 'sideChat.hide');
   const role = item ? undefined : 'menuitem';
   return <>
     {detached && item && <ReturnToSide id={id} item={item} onClose={onClose} />}
@@ -52,7 +53,7 @@ export function SideChatMenu({ id, item, onClose, canCreate, cards = 0 }: {
         useUiStore.getState().setArrivalFocusNodeId(target);
       }}><LocateFixed size={14} />{t('discussion.sourceLink')} #{node.data.nodeNumber}</button>;
     })}
-    {(count > 0 || cards > 0) && <button type="button" role={role} data-show-side className={item} onClick={() => { onClose?.(); toggle(); }}>
+    {showToggle && <button type="button" role={role} data-show-side className={item} onClick={() => { onClose?.(); toggle(); }}>
       <PanelLeftOpen size={14} />{t(fold?.label ?? (count ? 'sideChat.title' : 'cards.cards'))} ({count || cards})
     </button>}
     {canCreate && <button type="button" role={role} data-new-chat className={item} onClick={() => { onClose?.(); askSide(id); }}>

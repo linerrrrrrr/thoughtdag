@@ -17,7 +17,7 @@ export const samples = {
   ConnectionProperties: '连线属性与关系选项',
   NodeMetadataEditor: '名称、摘要与保存操作',
   ThoughtNode: '问答节点轮廓与标题操作',
-  AgentInstructionInput: '追加指令输入与发送',
+  AgentInstructionInput: '详情页发送与消息队列',
   AttachmentMenu: '附件菜单和文件图标',
   NodeContextSources: '节点编号、来源入口与来源列表',
   FocusPanel: '阅读栏、会话双方与工具',

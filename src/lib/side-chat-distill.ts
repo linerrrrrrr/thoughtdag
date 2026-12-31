@@ -1,6 +1,7 @@
 import { useI18n, type Lang } from '../i18n';
 import type { Attachment, ThoughtNode } from '../types';
 import { countTokens } from '../utils';
+import { withoutInlineImageData } from './answer-assets';
 import { llmCallStream, type ContextMessage } from './api';
 import { isEditableDocument } from './document-copy';
 import { isInterruptedResponse } from './node-execution';
@@ -75,14 +76,14 @@ export function sideDistillInput(
   const { sideOrigin, sidePlain, sideDiscussionRoot } = thread.edge.data ?? {};
   // Moved roots use a plain edge regardless of how the discussion started.
   const plain = sideOrigin?.plain ?? (!sideDiscussionRoot && sidePlain);
-  const quote = sideOrigin?.quote ?? (plain && !owner.data.stepKind ? owner.data.response : thread.mark?.text ?? '');
+  const quote = withoutInlineImageData(sideOrigin?.quote ?? (plain && !owner.data.stepKind ? owner.data.response : thread.mark?.text ?? ''));
   const title = owner.data.stepKind ? owner.data.displayName ?? '' : owner.data.question;
   const question = sideOrigin?.question ?? (plain || quote ? title : '');
   const completed = sideDistillTurns(thread);
   const turns = completed.map(({ node: { data } }, i) => ({
     id: 'T' + (i + 1), question: data.question,
     guidance: shownGuidance(data).map(record => record.text).filter(text => text.trim()),
-    answer: data.response,
+    answer: withoutInlineImageData(data.response),
   }));
   const task: SideDistillInput['task'] = {
     kind: 'side_chat_distill', language, focus: focus.trim(),
@@ -97,7 +98,7 @@ export function sideDistillInput(
   if (plain && owner.data.stepKind && !hasOrigin(input)) input.origin.materialOnly = true;
   if (reviseCurrent) {
     task.reviseCurrent = true;
-    if (!owner.data.stepKind) input.current = { question: owner.data.question, answer: owner.data.response };
+    if (!owner.data.stepKind) input.current = { question: owner.data.question, answer: withoutInlineImageData(owner.data.response) };
   }
   return input;
 }

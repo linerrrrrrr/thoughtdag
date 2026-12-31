@@ -331,6 +331,33 @@ async function boot() {
   }
   const port = await freePort();
   if (!active()) return;
+  // Report formats only. Chromium supplies user-granted File objects in the
+  // paste event, so neither IPC nor the document host accepts source paths.
+  w.webContents.ipc.handle('shell:file-clipboard', ({ senderFrame }, paste) => {
+    if (!active() || !w.isFocused() || senderFrame !== w.webContents.mainFrame ||
+      senderFrame.origin !== `http://127.0.0.1:${port}`) return false;
+    const { clipboard } = require('electron');
+    const files = clipboard.availableFormats().includes('text/uri-list') ||
+      (process.platform === 'win32' && clipboard.has('FileNameW'));
+    if (files && paste === true && w.webContents.focusedFrame === senderFrame) w.webContents.paste();
+    return files;
+  });
+  // A service editor runs on its own origin. Only the app can request the
+  // fixed View action, and only for the exact editor it has just opened.
+  w.webContents.ipc.handle('office:initialize-docx-view', async ({ senderFrame }, id, origin) => {
+    if (!active() || senderFrame !== w.webContents.mainFrame || senderFrame.origin !== `http://127.0.0.1:${port}`
+      || typeof id !== 'string' || !/^office-document-[a-f0-9-]{36}$/.test(id)) return;
+    const editor = senderFrame.frames.find(frame => {
+      if (frame.name !== 'frameEditor' || frame.origin !== origin) return false;
+      const url = new URL(frame.url);
+      return ['http:', 'https:'].includes(url.protocol) && url.pathname.endsWith('/documenteditor/main/index.html')
+        && url.searchParams.get('parentOrigin') === senderFrame.origin && url.searchParams.get('frameEditorId') === id
+        && url.searchParams.get('fileType') === 'docx' && url.searchParams.get('mode') !== 'view';
+    });
+    if (!editor) return;
+    const { initializeDocxView } = require(path.join(statusPages, 'office-docx-view.js'));
+    await editor.executeJavaScript(`(${initializeDocxView})(document)`);
+  });
   serverProc = utilityProcess.fork(path.join(ROOT, 'server.mjs'), [], {
     cwd: ROOT, // .env resolves from the project root, same as `npm run server`
     // HOST is forced to loopback AFTER the spread: the desktop shell only ever
@@ -709,7 +736,14 @@ function setupAgents() {
   ipcMain.handle('agents:guidance-capabilities', () => guidanceCapabilities);
   ipcMain.handle('agents:guidance-receipt', (_event, request) => guidance.query(request));
   ipcMain.handle('agents:guidance-send', (_event, request) => guidance.dispatch(request));
-  ipcMain.handle('agents:document', (_event, request) => documentFile(request));
+  ipcMain.handle('agents:document', (event, request, directories) => {
+    if (request?.op === 'treeRoots' || request?.rootId !== undefined) {
+      // Disk-backed profiles read grants inside the storage lock instead.
+      if (storage || !win || event.senderFrame !== win.webContents.mainFrame) return { treeError: 'denied' };
+      return documentFile(request, directories);
+    }
+    return documentFile(request);
+  });
   ipcMain.handle('agents:available', async () => {
     const out = {};
     for (const name of Object.keys(RUNTIME_FACTORIES)) out[name] = await agentsRuntime(name).available().catch(() => null);

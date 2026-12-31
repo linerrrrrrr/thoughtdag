@@ -49,6 +49,7 @@ export function stripTransient(nodes: ThoughtNode[]): ThoughtNode[] {
         restreaming: undefined,
         toolProgress: undefined,
         liveCodexThreadId: undefined,
+        liveResponseMedia: undefined,
         liveGeneration: undefined,
         ...(data.livePromptVersion !== undefined && { livePromptVersion: undefined }),
         ...(data.liveHighlightPrompt !== undefined && { liveHighlightPrompt: undefined }),

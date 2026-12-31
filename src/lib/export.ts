@@ -1,4 +1,5 @@
 import { appSettings } from './disk-storage';
+import { portableAnswerMarkdown } from './answer-assets';
 import { set as idbSet, del as idbDel } from './disk-storage';
 import { useStore, stripTransient } from '../store';
 import { getModelsOnce, reconcileModelId } from './use-models';
@@ -384,7 +385,7 @@ function nodeToMd(n: ThoughtNode): string {
   }
   const parts = [`## Q: ${n.data.question}`, ''];
   if (attachmentLine) parts.push(attachmentLine, '');
-  parts.push(n.data.response || '_(no response)_', '');
+  parts.push(portableAnswerMarkdown(n.data) || '_(no response)_', '');
   return parts.join('\n');
 }
 
@@ -396,7 +397,7 @@ function markdownForEntries(entries: { node: ThoughtNode; excerpt?: string }[], 
     '',
     `> ${subtitle} · exported ${new Date().toISOString().slice(0, 10)} · ${nodeCount} nodes · ~${totalTok} tokens`,
     '',
-    entries.map(({ node, excerpt }) => excerpt ?? nodeToMd(node)).join('\n\n---\n\n'),
+    entries.map(({ node, excerpt }) => excerpt === undefined ? nodeToMd(node) : portableAnswerMarkdown(node.data, excerpt)).join('\n\n---\n\n'),
   ].join('\n');
 }
 

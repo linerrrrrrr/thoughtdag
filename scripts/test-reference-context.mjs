@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, unlinkSync, rmdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pixel } from './fixtures/chat-media.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const temporary = mkdtempSync(join(tmpdir(), 'tdag-reference-context-'));
@@ -22,6 +23,7 @@ const markdownSource = readFileSync(join(root, 'src/lib/export.ts'), 'utf8');
 const markdownChainSource = markdownSource.slice(markdownSource.indexOf('function nodeToMd('), markdownSource.indexOf('// Entry ②:'));
 const scopeSource = `
 import { fence } from '../lib/notebook';
+import { portableAnswerMarkdown } from '../lib/answer-assets';
 import { getContextPath, isConversationStart } from '../lib/graph';
 import { activeSummary } from '../utils';
 export { getContextPath } from '../lib/graph';
@@ -217,6 +219,37 @@ try {
     const markdown = contextChainMarkdown('target');
     assert.ok(markdown.includes('QUESTION_source_SENTINEL') && markdown.includes('QUESTION_target_SENTINEL'));
     assert.ok(!markdown.includes('ancestor') && !markdown.includes('material'));
+  });
+
+  test('only an explicit Markdown export embeds the active answer image, never process pictures or other versions', () => {
+    const other = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+    const text = 'See ![figure](#tdag-figure-1)';
+    const source = node('source', { response: text, responses: [text, text], responseIndex: 1,
+      responseMedia: [{ figures: [other] }, { figures: [pixel, other], reasoningFigures: [other] }] });
+    const nodes = [source, node('target')], edges = [edge('source', 'target')];
+    setExportGraph({ nodes, edges });
+    assert.ok(contextChainMarkdown('target').includes('![figure](' + pixel + ')'));
+    assert.ok(!contextChainMarkdown('target').includes(other));
+    assert.doesNotMatch(textOf(buildContext('target', nodes, edges)), /data:image\/|base64/);
+    source.data.responseIndex = 0;
+    assert.ok(contextChainMarkdown('target').includes(other));
+    assert.ok(!contextChainMarkdown('target').includes(pixel));
+    assert.equal(source.data.response, text);
+  });
+
+  test('a pictured reply leaves the surrounding prose in the summary thread and revision comparison', () => {
+    const reply = 'Before ![](data:image/png;base64,' + 'A'.repeat(3000) + ') after';
+    const source = node('source', { response: reply });
+    // Model the first read before the local worker supplies a cached ladder.
+    let ladder;
+    globalThis.window = { requestIdleCallback(run) { queueMicrotask(() => run({ timeRemaining: () => 8 })); } };
+    try { ladder = ladderContextFor('target', [source, node('target')], [edge('source', 'target')]); }
+    finally { delete globalThis.window; }
+    for (const text of [ladder.thread, ladder.parentAnswer]) {
+      assert.doesNotMatch(text, /data:image|AAAA/);
+      assert.match(text, /Before .* after/);
+    }
+    assert.equal(source.data.response, reply);
   });
 
   test('material roots never become the background summary opening question', () => {

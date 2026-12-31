@@ -12,6 +12,9 @@
 @import "./design-system/scrims.css";
 @import "../runtime/design-system/cursors.css";
 
+/* Shared screen CSS pixels for selected objects and the enclosing range. */
+.react-flow { --selection-stroke-width: .75; }
+
 /* Multi-selection has one screen-space drag surface and resize boundary;
    the library's outline must not create a competing pointer target. */
 .react-flow__nodesselection-rect {
@@ -40,7 +43,7 @@
 .react-flow:not([data-previewing-selection]) .react-flow__node > :is(.node-selected, .glyph-selected, [data-topic-selected]):not(.node-drop-target, .beacon-node),
 .react-flow:not([data-previewing-selection]) .react-flow__node:is(.selected, .frame-in-marquee) > [data-frame-node] {
   --selection-pixel: var(--frame-selection-pixel, calc(1px / var(--tdag-zoom, 1)));
-  --node-selection-stroke: calc(1.5 * var(--selection-pixel));
+  --node-selection-stroke: calc(var(--selection-stroke-width) * var(--selection-pixel));
   --active-node-shadow: var(--selection-shadow, none);
   border-color: transparent;
   outline: var(--node-selection-stroke) solid var(--color-accent);
@@ -186,6 +189,9 @@
   /* Compact action groups keep full-sized hit areas. */
   --text-inline-action: 0.75rem;
   --text-inline-action--line-height: 1.5;
+  /* Short labels paired with icons in the side chat toolbar. */
+  --text-compact-action: 0.625rem;
+  --text-compact-action--line-height: 1.5;
   --text-control: 0.875rem;
   --text-control--line-height: 1.5;
   --text-body: 1rem;

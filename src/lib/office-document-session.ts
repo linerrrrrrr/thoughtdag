@@ -591,8 +591,18 @@ export function startOfficeSession(session: OfficeDocumentSession, suppliedRemot
         }
       });
     };
+    let initialized = false;
     const events: Record<string, (event: OfficeEvent) => void> = {
-      onDocumentReady: ready,
+      onDocumentReady: async () => {
+        if (!current() || initialized) return;
+        initialized = true;
+        if (api && !session.readOnly && remote.config.document.fileType === 'docx') {
+          // The native bridge initializes its own frame. Never reset the
+          // user's View choices on a second ready event or a host transfer.
+          await window.desktop?.initializeDocxView?.(mount.id, new URL(remote.apiUrl).origin).catch(() => {});
+        }
+        ready();
+      },
       onDocumentStateChange: event => {
         if (!current() || session.readOnly || typeof event.data !== 'boolean') return;
         session.pendingInput = !remote.embeddedOrigin && event.data;

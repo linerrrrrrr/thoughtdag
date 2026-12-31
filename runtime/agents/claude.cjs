@@ -15,7 +15,28 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const { randomUUID } = require('node:crypto');
+const { createCanvasHost, fileOnly } = require('./canvas-host.cjs');
 const { snapshotDir, diffSnapshots } = require('./fs-diff.cjs');
+const { fileTool, fileChannel } = require('./canvas-files.cjs');
+const { mediaBudget, splitToolOutput } = require('./codex-tool-activity.mjs');
+
+// Claude's SDK MCP transport runs over the child process's existing private
+// stdio pipes. Only this named server and its single tool are dispatched.
+async function fileMessage(files, message) {
+  const { id, method, params } = message ?? {};
+  const rpc = { jsonrpc: '2.0', id };
+  if (method === 'initialize') return { ...rpc, result: {
+    protocolVersion: params?.protocolVersion ?? '2025-03-26', capabilities: { tools: {} },
+    serverInfo: { name: 'thoughtdag', version: '1' },
+  } };
+  if (method === 'notifications/initialized' || method === 'ping') return { ...rpc, result: {} };
+  if (method === 'tools/list') return { ...rpc, result: { tools: [fileTool] } };
+  if (method === 'tools/call' && id != null && params?.name === fileTool.name) {
+    const { success, text } = await files.call(params.arguments);
+    return { ...rpc, result: { content: [{ type: 'text', text }], isError: !success } };
+  }
+  return { ...rpc, error: { code: -32601, message: 'Unknown method or tool' } };
+}
 
 const fsp = fs.promises;
 const { createLocator, childEnv: envWith } = require('./where.cjs');
@@ -182,10 +203,13 @@ function createClaudeRuntime({ log } = {}) {
       const b = found.path;
       if (!b) throw new Error(found.error || 'The local agent executable was not found on PATH or in the usual installation directories.');
       const runId = randomUUID();
+      const media = mediaBudget();
       const emit = (event) => { try { onEvent({ runId, event }); } catch { /* renderer gone */ } };
       const state = { runId, proc: null, asks: new Map(), text: '', final: null, sessionId: null, waiting: false, ended: false, aborted: false,
+        files: fileOnly(req) ? fileChannel(emit) : null,
         // what this conversation already allowed for good (see README: `rule`)
         allowRules: new Set(Array.isArray(req.allowRules) ? req.allowRules.filter((s) => typeof s === 'string' && s.startsWith('claude:')) : []) };
+      state.canvas = createCanvasHost(req, emit);
       runs.set(runId, state);
 
       void (async () => {
@@ -203,6 +227,8 @@ function createClaudeRuntime({ log } = {}) {
           // the prompt channel stays open in every mode: with nothing to
           // approve, AskUserQuestion still comes through it
           const args = ['-p', '--output-format', 'stream-json', '--input-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-prompt-tool', 'stdio'];
+          if (state.files) args.push('--mcp-config', JSON.stringify({ mcpServers: { thoughtdag: { type: 'sdk', name: 'thoughtdag' } } }));
+          if (!state.canvas && req.workspaceInstructions) args.push('--append-system-prompt', req.workspaceInstructions);
           if (mode) args.push('--permission-mode', mode);
           const roots = new Set([...(req.managedFileDirs ?? []), ...(req.additionalDirectories ?? [])]);
           for (const dir of roots) args.push('--add-dir', dir);
@@ -227,6 +253,8 @@ function createClaudeRuntime({ log } = {}) {
           } else {
             state.writingSessionId = resumeId;
           }
+          if (state.canvas) args.push(...await state.canvas.claudeOptions());
+          if (state.aborted) { emit({ type: 'run_end', text: '', how: 'aborted' }); return; }
           const proc = spawn(b, args, { cwd, env: childEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
           state.proc = proc;
           const finished = new Promise((resolve) => {
@@ -257,7 +285,7 @@ function createClaudeRuntime({ log } = {}) {
             });
           });
           watchdog = setInterval(() => {
-            if (state.waiting || Date.now() - lastEvent < IDLE) return;
+            if (state.waiting || state.canvas?.waiting || Date.now() - lastEvent < IDLE) return;
             mark({ type: 'run_error', message: `no activity for ${IDLE >= 60000 ? Math.round(IDLE / 60000) + ' min' : Math.round(IDLE / 1000) + ' s'}; the turn was stopped` });
             state.aborted = true; try { proc.kill(); } catch { /* gone */ }
           }, 15000);
@@ -290,10 +318,23 @@ function createClaudeRuntime({ log } = {}) {
                 for (const b of m.message?.content ?? []) if (b.type === 'tool_use') mark({ type: 'tool_execution_start', toolCallId: b.id, toolName: b.name, args: b.input ?? {} });
                 break;
               case 'user':
-                for (const b of m.message?.content ?? []) if (b.type === 'tool_result') mark({ type: 'tool_execution_end', toolCallId: b.tool_use_id, toolName: '', result: typeof b.content === 'string' ? b.content : JSON.stringify(b.content ?? null).slice(0, 4000), isError: !!b.is_error });
+                for (const b of m.message?.content ?? []) if (b.type === 'tool_result') {
+                  const { output, images } = splitToolOutput(b.content, media);
+                  mark({ type: 'tool_execution_end', toolCallId: b.tool_use_id, toolName: '',
+                    result: typeof output === 'string' ? output : JSON.stringify(output ?? null).slice(0, 4000),
+                    ...(images.length && { images }), isError: !!b.is_error });
+                }
                 break;
               case 'control_request': {
                 const r = m.request ?? {};
+                if (state.files && !state.aborted && !state.ended && r.subtype === 'mcp_message' && r.server_name === 'thoughtdag') {
+                  void fileMessage(state.files, r.message).then(mcp_response => {
+                    if (!state.ended) write(proc, { type: 'control_response', response: {
+                      subtype: 'success', request_id: m.request_id, response: { mcp_response },
+                    } });
+                  });
+                  break;
+                }
                 if (r.subtype !== 'can_use_tool') { write(proc, { type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'unsupported request' } }); break; }
                 const id = `q-${m.request_id}`;
                 const input = r.input ?? {};
@@ -393,6 +434,8 @@ function createClaudeRuntime({ log } = {}) {
           mark({ type: 'run_end', text: state.final ?? state.text, how: 'error' });
         } finally {
           if (watchdog) clearInterval(watchdog);
+          state.files?.close();
+          state.canvas?.close();
           runs.delete(runId);
         }
       })();
@@ -403,6 +446,8 @@ function createClaudeRuntime({ log } = {}) {
       const r = runs.get(runId);
       if (!r) return false;
       r.aborted = true;
+      r.files?.close();
+      r.canvas?.close();
       for (const [id, respond] of r.asks) { respond({ confirmed: false }); r.asks.delete(id); }
       try { r.proc?.kill(); } catch { /* gone */ }
       return true;
@@ -410,6 +455,8 @@ function createClaudeRuntime({ log } = {}) {
 
     answer(runId, requestId, response) {
       const r = runs.get(runId);
+      if (r?.files?.answer(requestId, response)) return true;
+      if (String(requestId).startsWith('canvas-')) return r?.canvas?.answer(requestId, response) ?? false;
       const respond = r?.asks.get(String(requestId));
       if (!respond) return false;
       r.asks.delete(String(requestId));
@@ -418,7 +465,7 @@ function createClaudeRuntime({ log } = {}) {
       return true;
     },
 
-    shutdown() { for (const r of runs.values()) { try { r.proc?.kill(); } catch { /* gone */ } } },
+    shutdown() { for (const r of runs.values()) { r.files?.close(); r.canvas?.close(); try { r.proc?.kill(); } catch { /* gone */ } } },
   };
 }
 

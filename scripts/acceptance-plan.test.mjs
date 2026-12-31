@@ -12,6 +12,23 @@ const enabled = plan => Object.keys(plan.jobs).filter(key => plan.jobs[key]);
 const gates = path => planChecks([path]).checks.filter(check => check.endsWith('-gate'));
 const scripts = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).scripts;
 
+test('canvas adapters, guide and paragraph tools stay on the live editor acceptance path', () => {
+  for (const file of ['.agents/skills/thoughtdag-canvas/references/conversations.md', 'runtime/agents/canvas-actions.mjs',
+    'runtime/agents/pi-canvas.mjs', 'scripts/test-agent-canvas-transport.mjs', 'src/lib/agents/canvas-dispatch.ts']) {
+    assert.ok(planChecks([file]).checks.includes('test:agent-canvas-nodes'),file);
+    assert.ok(planChecks([file],{ ci:true }).jobs.localFiles,file);
+  }
+  for (const file of ['src/lib/agents/canvas-paragraphs.ts', 'runtime/status-pages/native-office-bridge.js']) {
+    assert.ok(planChecks([file]).checks.includes('test:office-agent'),file);
+  }
+});
+
+test('the local proxy uses the selected canvas origin for model and document requests', () => {
+  for (const file of ['scripts/dev-vite-server.mjs', 'scripts/test-dev-vite-server.mjs', 'server.mjs', 'runtime/plan-chat.mjs']) {
+    assert.ok(planChecks([file]).checks.includes('test:dev-vite-server'), file);
+  }
+});
+
 test('CLI changes run targeted lint and regression checks without a browser', () => {
   for (const ci of [false, true]) {
     for (const file of ['cli/src/main.ts', 'cli/src/lib.ts', 'cli/test/why.test.mjs', 'cli/package.json']) {
@@ -69,6 +86,15 @@ test('overview copies exercise persistence and the shared magnetic gestures', ()
     assert.ok(checks.includes('test-overview-canvases-ui.mjs'), file);
   }
   assert.ok(sharedServer.has('test-overview-canvases-ui.mjs'));
+});
+
+test('demo CLI and preview changes exercise the selected checkout in a standalone browser', () => {
+  for (const path of ['scripts/canvas-demo/render.mjs', 'scripts/canvas-demo/verify.mjs',
+    'scripts/canvas-demo/conversation.js', 'scripts/canvas-demo/controls.js', 'scripts/canvas-demo/scrollbars.json',
+    'scripts/test-canvas-demo-ui.mjs']) {
+    assert.ok(planChecks([path]).checks.includes('test-canvas-demo-ui.mjs'), path);
+  }
+  assert.ok(!sharedServer.has('test-canvas-demo-ui.mjs'));
 });
 
 test('ruler styles keep settings, chapter navigation, anchors and offline output in sync', () => {
@@ -172,7 +198,7 @@ test('empty changes and prose skip application checks, design tokens keep their 
       assert.deepEqual(planChecks([name], { ci }).checks, ['test-project-readme-ui.mjs']);
     }
     assert.deepEqual(new Set(planChecks(['DESIGN.md'], { ci }).checks), new Set([
-      'test:design', 'test-component-recipes-ui.mjs', 'test-visual-spacing-ui.mjs',
+      'test:design', 'test-component-recipes-ui.mjs', 'test-visual-spacing-ui.mjs', 'test:side-cards',
     ]));
   }
 });
@@ -698,7 +724,12 @@ test('PDF extraction, compressed history and topic snapshots retain independent 
 });
 
 for (const [check, paths] of Object.entries({
+  'test-folder-node-ui.mjs': ['src/components/CanvasFilesPanel.tsx', 'src/components/CanvasFilesResize.tsx',
+    'src/components/CanvasFileTreeControls.tsx', 'src/components/FolderExplorer.tsx', 'src/components/LinkedFolderTree.tsx',
+    'src/lib/clipboard-files.ts', 'src/lib/explorer-import.ts', 'src/lib/use-explorer-paste.ts', 'scripts/test-folder-node-ui.mjs'],
   'test:side-cards': ['src/lib/side-cards/turn.ts', 'src/lib/side-cards/pptx-html.ts', 'src/lib/side-cards/pptx-merge.ts',
+    'src/lib/ui-icons.ts', 'src/components/side-chat/SideDiscussionEditor.tsx', 'src/components/side-chat/SideChat.css',
+    'scripts/design-recipes.mjs', 'scripts/fixtures/component-expectations.mjs',
     'src/components/side-chat/CardWorkspace.tsx', 'src/components/side-chat/card-actions.ts', 'src/components/side-chat/SideStudio.tsx',
     'src/lib/office-document-session.ts',
     'scripts/test-side-card-conversion.mjs', 'scripts/test-side-cards-ui.mjs'],
@@ -726,6 +757,47 @@ for (const [check, paths] of Object.entries({
     }
   });
 }
+
+test('message rendering changes exercise each chat surface locally and in CI', () => {
+  for (const ci of [false, true]) {
+    for (const component of ['Markdown', 'ChatHtmlBlock', 'QuestionBubble', 'side-chat/SideChatMessage']) {
+      const { checks } = planChecks(['src/components/' + component + '.tsx'], { ci });
+      const expected = component.startsWith('side-chat/') ? ['test:side-cards'] : ['test:todo-ui', 'test-canvas-chat-stream-ui.mjs'];
+      for (const check of [...expected, 'test:side-chat', 'test:structure', 'test-chat-media-ui.mjs']) {
+        assert.ok(checks.includes(check), component + ' needs ' + check);
+      }
+    }
+    assert.ok(planChecks(['src/components/side-chat/SideChatBody.css'], { ci }).checks.includes('test:structure'));
+    for (const file of ['runtime/chat-media.mjs', 'src/lib/chat-stream.ts', 'src/components/ui/AgentActivityView.tsx',
+      'src/lib/answer-assets.ts', 'runtime/agents/codex-tool-activity.mjs']) {
+      const { checks } = planChecks([file], { ci });
+      for (const name of ['test:agent-activity', 'test-chat-media-ui.mjs', 'test-activity-images-ui.mjs', 'test-canvas-chat-stream-ui.mjs']) {
+        assert.ok(checks.includes(name), file + ' needs ' + name);
+      }
+    }
+    for (const file of ['runtime/chat-media.mjs', 'scripts/fixtures/chat-media.mjs']) {
+      const { checks } = planChecks([file], { ci });
+      for (const name of ['test:explicit-context', 'test:plan-chat', 'test-copilot-connections.mjs']) {
+        assert.ok(checks.includes(name), file + ' needs ' + name);
+      }
+    }
+    for (const file of ['runtime/chat-media.mjs', 'scripts/fixtures/chat-media.mjs', 'src/lib/chat-stream.ts', 'src/lib/answer-assets.ts']) {
+      const { checks } = planChecks([file], { ci });
+      for (const name of ['test:structure', 'test:todo-ui', 'test:side-cards', 'test:edge-routing', 'test-chat-media-ui.mjs']) {
+        assert.ok(checks.includes(name), file + ' needs ' + name);
+      }
+    }
+    const exportChecks = planChecks(['src/lib/export.ts'], { ci }).checks;
+    assert.ok(exportChecks.includes('test-chat-media-ui.mjs') && exportChecks.includes('test:edge-routing'));
+    for (const file of ['src/lib/adapters/turn-media.ts', 'src/lib/adapters/pi-session.ts', 'scripts/test-turn-context.mjs']) {
+      const { checks } = planChecks([file], { ci });
+      assert.ok(checks.includes('test:explicit-context'), file + ' needs the turn import and explicit context suite');
+    }
+    for (const path of ['src/components/CanvasChat.tsx', 'src/lib/canvas-chat.ts', 'scripts/test-canvas-chat-stream-ui.mjs']) {
+      assert.ok(planChecks([path], { ci }).checks.includes('test-canvas-chat-stream-ui.mjs'), path);
+    }
+  }
+});
 
 test('layout and store changes run side chat logic once, with or without the UI suite', () => {
   for (const ci of [false, true]) {

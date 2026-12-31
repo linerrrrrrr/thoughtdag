@@ -14,7 +14,7 @@ import './CanvasFilesPanel.css';
 type Target = { trigger: HTMLElement; x: number; y: number };
 type Source = AttachmentSource | (() => AttachmentSource);
 
-function useAttachmentMenu(source?: Source) {
+function useAttachmentMenu(source?: Source, canOpen = false) {
   const [target, setTarget] = useState<Target>();
   const handlers = source && {
     'aria-keyshortcuts': 'Shift+F10',
@@ -32,14 +32,16 @@ function useAttachmentMenu(source?: Source) {
       setTarget({ trigger: event.currentTarget, x: left, y: bottom });
     },
   };
-  const menu = target && source && <AttachmentMenu target={target} file={typeof source === 'function' ? source() : source}
+  const menu = target && source && <AttachmentMenu target={target} canOpen={canOpen} file={typeof source === 'function' ? source() : source}
     onClose={() => setTarget(undefined)} />;
   return { handlers, menu };
 }
 
 /** Keep the normal click route, including its owner, draft mode and snapshot. */
-export function AttachmentButton({ file, ...props }: ComponentProps<'button'> & { file?: Source }) {
-  const { handlers, menu } = useAttachmentMenu(file);
+export function AttachmentButton({ file, inlineImage, ...props }: ComponentProps<'button'> & { file?: Source; inlineImage?: boolean }) {
+  // An inline image is already visible. Its zoom button still needs native
+  // keyboard activation, but its menu only offers copy and save.
+  const { handlers, menu } = useAttachmentMenu(file, !inlineImage);
   return <><button {...props} {...handlers} />{menu}</>;
 }
 
@@ -49,7 +51,7 @@ export function AttachmentImage({ file, ...props }: ComponentProps<'img'> & { fi
   return <><img data-cursor="inherit" tabIndex={source ? 0 : undefined} aria-haspopup={source ? 'menu' : undefined} {...props} {...handlers} />{menu}</>;
 }
 
-function AttachmentMenu({ target, file, onClose }: { target: Target; file: AttachmentSource; onClose: () => void }) {
+function AttachmentMenu({ target, file, canOpen, onClose }: { target: Target; file: AttachmentSource; canOpen: boolean; onClose: () => void }) {
   const t = useT();
   const menu = useRef<HTMLDivElement>(null);
   const { trigger } = target;
@@ -83,7 +85,7 @@ function AttachmentMenu({ target, file, onClose }: { target: Target; file: Attac
       navigateActionMenu(event, close);
       if (event.key !== 'Tab') event.stopPropagation();
     }}>
-    {trigger instanceof HTMLButtonElement && <button type="button" role="menuitem" onClick={() => { close(); trigger.click(); }}>
+    {canOpen && <button type="button" role="menuitem" onClick={() => { close(); trigger.click(); }}>
       <OpenIcon size={15} aria-hidden />{t('canvasFiles.open')}
     </button>}
     {image && <button type="button" role="menuitem" onClick={copy}>

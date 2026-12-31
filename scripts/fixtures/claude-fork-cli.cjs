@@ -46,7 +46,17 @@ lines.once('line', line => {
     reply({ type: 'result', subtype: 'success', result: 'done' });
     process.stdout.end(() => process.exit(0));
   };
-  if (prompt === 'check permission') {
+  if (prompt === 'follow up') {
+    const call = (id, name, input, content, error = false) => {
+      reply({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
+      reply({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content, is_error: error }] } });
+    };
+    call('plot', 'Read', { file_path: 'plot.png' }, [{ type: 'image',
+      source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB' + 'A'.repeat(6000) } }]);
+    call('command', 'Bash', { command: 'echo example.png' }, 'example.png');
+    call('missing', 'view_image', { path: 'not-read.png' }, 'missing', true);
+    finish();
+  } else if (prompt === 'check permission') {
     lines.once('line', finish);
     reply({ type: 'control_request', request_id: 'permission', request: {
       subtype: 'can_use_tool', tool_name: 'Fixture', input: {},

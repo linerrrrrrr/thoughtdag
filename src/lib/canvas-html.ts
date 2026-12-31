@@ -71,7 +71,8 @@ export async function buildCanvasHtml(name: string, nodes: ThoughtNode[], edges:
   const editingMarkdown = surface.root.querySelector<HTMLElement>('[data-reader-markdown-editor]');
   const capturedReader = editingMarkdown?.closest<HTMLElement>('[data-material-reader]');
   const readings = new Map<string, string>();
-  const readableNodes = new Map(nodes.filter(node => !node.hidden && !isFrameNode(node) && !node.data.mindMap).map(node => [node.id, node]));
+  const readableNodes = new Map(nodes.filter(node => !node.hidden && !isFrameNode(node)
+    && !node.data.mindMap && node.data.stepKind !== 'folder').map(node => [node.id, node]));
   for (const node of nodes) {
     const body = foldedTopicText(node.data.mindMap);
     if (!body || node.hidden) continue;

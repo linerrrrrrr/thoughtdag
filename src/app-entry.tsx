@@ -7,7 +7,8 @@ import { initAppearance } from './lib/appearance'
 import { initAppZoom } from './lib/app-zoom'
 import { installDshSessionsBridge } from './lib/agents/harness-bridge'
 import { ensureAgentHost } from './lib/agents/host'
-import { onDiskStorageError } from './lib/disk-storage'
+import { diskWriteIssue, onDiskStorageError } from './lib/disk-storage'
+import { flushLocalSaves, getLocalSaveStatus, subscribeLocalSaveStatus } from './lib/persistence'
 import { toast, useUiStore } from './lib/ui-store'
 import { OVERVIEW_RULER_STYLES } from './lib/ruler-design'
 import { bindDocumentLanguage, t } from './i18n'
@@ -16,13 +17,37 @@ initAppearance()
 initAppZoom()
 const stopLanguageSync = bindDocumentLanguage()
 import.meta.hot?.dispose(stopLanguageSync)
-const stopStorageAlerts = onDiskStorageError(conflict => {
-  const message = t(conflict ? 'storage.canvasConflict' : 'storage.writeFailed')
-  if (!useUiStore.getState().toasts.some(item => item.kind === 'error' && item.message === message)) {
-    toast('error', message, 0)
+let saveAlert: string | undefined
+function clearSaveAlert() {
+  if (saveAlert) useUiStore.getState().dismissToast(saveAlert)
+  saveAlert = undefined
+}
+function showSaveAlert(conflict: boolean, retained: boolean) {
+  if (!retained) {
+    const message = t('storage.operationFailed')
+    if (!useUiStore.getState().toasts.some(item => item.message === message)) toast('error', message, 8000)
+    return
+  }
+  const issue = diskWriteIssue() ?? (conflict ? 'conflict' : 'unknown')
+  const message = t(({ conflict: 'storage.canvasConflict', busy: 'storage.busy', offline: 'storage.offline',
+    access: 'storage.access', full: 'storage.full', unknown: 'storage.writeFailed' } as const)[issue])
+  if (useUiStore.getState().toasts.some(item => item.id === saveAlert && item.message === message)) return
+  clearSaveAlert()
+  saveAlert = toast('error', message, 0, issue === 'conflict' ? undefined : {
+    label: t('common.retry'),
+    run: () => { void flushLocalSaves().catch(() => showSaveAlert(getLocalSaveStatus() === 'conflict', true)) },
+  })
+}
+const stopStorageAlerts = onDiskStorageError(showSaveAlert)
+const stopSaveStatus = subscribeLocalSaveStatus(() => {
+  if (!saveAlert) return
+  const status = getLocalSaveStatus()
+  if (status === 'saved') clearSaveAlert()
+  else if ((status === 'failed' || status === 'conflict') && useUiStore.getState().toasts.some(item => item.id === saveAlert)) {
+    showSaveAlert(status === 'conflict', true)
   }
 })
-import.meta.hot?.dispose(stopStorageAlerts)
+import.meta.hot?.dispose(() => { stopStorageAlerts(); stopSaveStatus(); clearSaveAlert() })
 
 // Embedded hosts expose their own session bridge and update check.
 const dshApi = import.meta.env.VITE_DSH_BRIDGE as string | undefined

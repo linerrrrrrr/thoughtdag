@@ -1,4 +1,5 @@
 export const LOCAL_CHAT_PREFIX: string;
+export const LOCAL_CHAT_INSTRUCTIONS: string;
 export const AGENT_API_PREFIX: string;
 export function agentSourceAllowed(runtime: string, provider?: string): boolean;
 export function agentApiSource(provider?: string): string | undefined;

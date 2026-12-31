@@ -6,6 +6,7 @@ import { isInternalCodexSession } from './codex-session-kind';
 import { nativeTurnDurationMs } from '../answer-duration';
 import { adoptCodexApprovals } from './codex-approval';
 import { boundedActivity, completeRolloutActivity, publicCodexActivity, rolloutToolActivity } from './codex-activity';
+import { appendTurnFigures, sessionMedia, type TurnMedia } from './turn-media';
 import { mediaBudget, splitToolOutput } from '../../../runtime/agents/codex-tool-activity.mjs';
 import {
   turnsToBranch, seedPlaque, seatTurnWork, dropSelfCommandTurns, toolOpOf, clipText,
@@ -82,7 +83,7 @@ interface RolloutLine {
   };
 }
 
-export interface CodexTurn {
+export interface CodexTurn extends TurnMedia {
   question: string;
   response: string;
   itemIds: string[];
@@ -93,13 +94,12 @@ export interface CodexTurn {
   /** child threads adopted onto this turn (Codex names the parent in the child's header, never the child in the parent) */
   subagents?: SubagentRun[];
   reasoningTokens?: number;
-  activity?: AgentActivityEntry[];
 }
 
 const clip = clipText;
 
-const partText = (content: Array<{ type?: string; text?: string }> | undefined): string =>
-  (content ?? []).filter((p) => p.text && (p.type === 'input_text' || p.type === 'output_text' || p.type === 'text'))
+const partText = (content: Array<{ type?: string; text?: string }> | string | undefined): string =>
+  (Array.isArray(content) ? content : []).filter((p) => p.text && (p.type === 'input_text' || p.type === 'output_text' || p.type === 'text'))
     .map((p) => p.text).join('\n');
 
 // System context injected UNDER the user role (<recommended_plugins>,
@@ -128,9 +128,11 @@ const outputText = (output: unknown): string => {
  *  the string-based entry points below are thin wrappers. */
 export class CodexSessionCollector {
   private readonly mediaBudget;
+  private readonly media;
 
   constructor(captureMedia = true) {
     this.mediaBudget = mediaBudget(captureMedia ? undefined : 0);
+    this.media = sessionMedia(captureMedia, this.mediaBudget);
   }
 
   private turns: CodexTurn[] = [];
@@ -245,10 +247,10 @@ export class CodexSessionCollector {
           t.question = t.question ? `${t.question}\n\n${text}` : text;
         }
       } else if (p.role === 'assistant') {
-        const text = partText(p.content);
+        const t = this.ensure();
+        const phase = p.phase ?? p.channel;
+        const text = partText(phase === 'commentary' ? p.content : this.media.answer(t, p.content));
         if (text.trim()) {
-          const t = this.ensure();
-          const phase = p.phase ?? p.channel;
           const at = line.timestamp ? Date.parse(line.timestamp) || 0 : 0;
           (t.activity ??= []).push(boundedActivity({ id: p.id ?? `message:${++this.activitySerial}`, kind: phase === 'commentary' ? 'commentary' : 'message', sourceType: 'agentMessage', status: 'completed', text, phase, startedAt: at, endedAt: at }));
           if (phase !== 'commentary') t.response = t.response ? `${t.response}\n\n${text}` : text;
@@ -318,6 +320,7 @@ export class CodexSessionCollector {
       const prev = folded[folded.length - 1];
       if (!turn.question.trim() && prev) {
         if (turn.compactionBefore) carriedCompaction = carriedCompaction ?? turn.compactionBefore;
+        appendTurnFigures(prev, turn);
         if (turn.response) {
           prev.response = prev.response ? `${prev.response}\n\n${turn.response}` : turn.response;
           // A native segment's duration cannot describe the entire joined answer.

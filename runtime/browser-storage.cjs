@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 const { createReadStream } = require('node:fs');
 const { pipeline } = require('node:stream/promises');
 const { Worker } = require('node:worker_threads');
+const { setTimeout: delay } = require('node:timers/promises');
 const { storageLibrary, validId, failure } = require('./storage-library.cjs');
 const { fileRecords } = require('./merge-legacy-storage.cjs');
 const { withStorageLock } = require('./storage-lock.cjs');
@@ -98,12 +99,25 @@ function localStorageContext(dataRoot) {
     recordPath, listKeys, atomicWrite };
 }
 
-function withLibrary(dataRoot, io, useDatabase, action) {
-  return withStorageLock(io.root, async () => {
-    const database = useDatabase ? require('./project-database.cjs').openProjectDatabase(dataRoot) : null;
-    try { return await action(storageLibrary({ ...io, database }), database); }
-    finally { database?.close(); }
-  });
+async function withLibrary(dataRoot, io, useDatabase, action, retryRecord = false) {
+  // Replay only single-record requests, never a document edit, model turn,
+  // workspace operation or migration. Reacquire the lock and recheck the
+  // expected revision on each attempt so newer writes cannot be overwritten.
+  const pauses = [30, 60, 120, 240, 480];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await withStorageLock(io.root, async () => {
+        const database = useDatabase ? require('./project-database.cjs').openProjectDatabase(dataRoot) : null;
+        try { return await action(storageLibrary({ ...io, database }), database); }
+        finally { database?.close(); }
+      });
+    } catch (error) {
+      // SQLite result codes BUSY and LOCKED, including extended codes.
+      if (!useDatabase || !retryRecord || error.code !== 'ERR_SQLITE_ERROR' || ![5, 6].includes(error.errcode & 255)) throw error;
+      if (attempt >= pauses.length) throw Object.assign(failure(503, 'Local storage is busy. Retry after other readers or writers finish.'), { issue: 'busy' });
+      await delay(pauses[attempt]);
+    }
+  }
 }
 
 async function initializeProjectDatabase(dataRoot) {
@@ -166,17 +180,25 @@ function createBrowserStorage({ dataRoot, database: useDatabase = false, inlineV
     if (imports.includes(op)) return library.importing(state, body);
     if (namespace !== state.namespace) throw failure(409, 'Reconnect to the shared project storage');
     if (op === 'open') return { ok: true };
+    const storedProject = async id => {
+      const records = database?.records ?? fileRecords(io, namespace);
+      const raw = await records.get('kv', 'thoughtdag:projects');
+      const projects = raw && JSON.parse(raw).value?.projects;
+      return Array.isArray(projects) ? projects.find(p => p.id === id) : undefined;
+    };
     if (op === 'canvasWorkspace') {
-      let title = body.canvasName;
-      if (body.purpose === 'rename') {
-        const records = database?.records ?? fileRecords(io, namespace);
-        const raw = await records.get('kv', 'thoughtdag:projects');
-        title = raw && JSON.parse(raw).value?.projects?.find(p => p.id === body.canvasId)?.name;
-      }
+      const title = body.purpose === 'rename' ? (await storedProject(body.canvasId))?.name : body.canvasName;
       return { dir: await ensureCanvasWorkspace(workspaceRoot, namespace, body.canvasId, title, body.purpose) };
     }
     if (op === 'document') {
       if (!['read', 'probe'].includes(body.request?.op) && body.protocol !== 3) throw failure(409, 'Refresh before modifying canvas documents');
+      // Read the current grants under the same library lock as the operation.
+      // Neither a node payload nor a previous listing conveys authority.
+      if (body.request?.op === 'treeRoots' || body.request?.rootId !== undefined) {
+        const project = await storedProject(body.request.canvasId);
+        if (!project) return { treeError: 'denied' };
+        return documentFile({ ...body.request, namespace, canvasName: project.name }, project.agentDirectories);
+      }
       if (body.request?.op === 'ensureVault') {
         const { vaultKey, ...request } = body.request;
         validateKey(vaultKey);
@@ -288,12 +310,19 @@ function createBrowserStorage({ dataRoot, database: useDatabase = false, inlineV
         return res.end(result.payload);
       }
       const result = await withLibrary(dataRoot, io, useDatabase, (library, database) =>
-        operate(body, req.headers.host, library, database));
+        operate(body, req.headers.host, library, database),
+        ['keys', 'get', 'compareSet', 'set', 'delete'].includes(body.op));
       return send(res, 200, result);
     } catch (error) {
       if (res.headersSent) { res.destroy(error); return; }
       if (!error.status) console.error('[thoughtdag] local storage operation failed:', error.message);
-      return send(res, error.status ?? 500, { error: error.status ? error.message : 'Local storage operation failed' });
+      // Expose only a small recovery category. Paths and the underlying system
+      // error never belong in a browser message.
+      const code = error.code === 'ERR_SQLITE_ERROR' ? error.errcode & 255 : 0;
+      const issue = error.code === 'ENOSPC' || code === 13 ? 'full'
+        : ['EACCES', 'EPERM', 'EROFS'].includes(error.code) || code === 8 ? 'access'
+          : error.issue === 'busy' ? 'busy' : undefined;
+      return send(res, error.status ?? 500, { error: error.status ? error.message : 'Local storage operation failed', issue });
     }
   };
 }

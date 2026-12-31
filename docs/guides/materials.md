@@ -16,18 +16,20 @@ A material node shows its source name, type, and connection state. Unwired mater
 
 ## Use the document header
 
-DOCX, XLSX and PPTX files use the same controls in the node and the left reader. Click **Details** (the side panel icon) or double-click the node header to open the reader. On narrow nodes, you can also use **… → Open reader**.
+Choose **… → View details** in the document node or double-click an empty part of its header to open the document on the left. To collapse an open side chat, click the double arrow on the left.
 
 | Task | Direct controls | In the **…** menu |
 | --- | --- | --- |
 | Read a file | Click the pen labeled **Edit document** at the bottom right. You can also double-click the preview in a node. Double-clicking text in the reader selects a word. | Overview ruler, reading statistics, freeze or unfreeze, downloads and document settings |
-| Edit a file | **← Back to reading** keeps the draft without writing to the file. **Save file** writes the changes and keeps the editor open. | **Back to reading and highlights**, navigation to a sheet or slide when available, and **Close file** |
+| Edit a file | **← Back to reading** keeps the draft without writing to the file. **Save file** writes the changes and keeps the editor open. | Navigation to a sheet or slide when available, and **Close file** |
 | Resume editing | Click **Continue editing** at the bottom right. Use **Continue editing here** to take over the same draft from the other view. Unsaved drafts can also be saved from the header. | Separate downloads for the current draft and saved file |
 | Leave the reader | Use the location button to find the source node. Click **×** to close the reader and continue on the canvas. | Choose **Close file** to end the session. If there are unsaved changes, choose whether to save, discard or cancel. |
 
 Frozen and read-only files support viewing and downloads. If the editor fails to connect, you can retry or keep reading. While editing a node, the **…** menu keeps removing the file and deleting the node separate.
 
 The editing toolbar stays open by default. Double-click the **Home** tab to collapse or pin it. Both side panels start hidden. Open **View** to show either panel. In a narrow editor, use the right arrow beside the tabs to find **View**.
+
+When editing a DOCX file in the desktop app, use **View** to show the left and right panels independently. If you don’t see the options, click **More** at the right end of the ribbon. The panels stay as you left them when you move between the node and the reader, close the reader or choose **Continue editing**. After you choose **Close file**, both panels start hidden the next time you edit the file.
 
 The toolbar, menus and status bar follow the app’s light, dark or system setting. You can keep editing in place while changing the appearance. Pages, cells and slides retain their original colors. If you previously chose an editor theme on a separate document server, set the interface theme back to the system setting under **View**.
 
@@ -60,7 +62,7 @@ In the original PDF, DOCX, XLSX, or PPTX preview, a compact toolbar in the upper
 
 In a DOCX, XLSX or PPTX preview, choose **Highlighter** beside the page controls and select text. Click the swatch next to the pen to choose a color for your next mark. On pages with no selectable text, drag a rectangle. Choose **Eraser** and click a mark on the page, or click the eraser beside its entry in the list. Click the active tool again or press Esc to exit. Marks stay on the canvas and appear only on the matching file version or draft. The original file and its text formatting stay unchanged.
 
-The **Highlights** button at the upper left always shows the count. You can open the list even at zero. Click an excerpt or page number to jump to the passage in the current node or reader. The canvas eraser leaves DOCX highlights labeled **In file** intact. Click one to locate it, then open the editor to change its formatting. While editing, choose **… → Back to reading and highlights** to keep your draft and open the list.
+The **Highlights** button at the upper left always shows the count. You can open the list even at zero. Click an excerpt or page number to jump to the passage in the current node or reader. The canvas eraser leaves DOCX highlights labeled **In file** intact. Click one to locate it, then open the editor to change its formatting. While editing in a node, click **Back to reading** in the header, then **Highlights**. In the left reader, you can also choose **… → Back to reading and highlights**. Both paths keep your draft.
 
 PDF and image views also expose relevant zoom, region-clipping, and recognition controls. When a scanned PDF has no selectable text, switch to extracted text or use recognition; recognition and image understanding that call a model use your [model configuration](/guides/models-tools#connect-and-select-a-model).
 
@@ -102,13 +104,15 @@ Older versions kept only the last time you selected each passage, so the heatmap
 
 Choose **Overview ruler** from the document node’s header menu. For a single file you can also use the reader header. The first visit and **Extract headings** read saved headings locally without an AI connection.
 
-In the window with the chapter tree and Sankey diagram, select **Identify with AI**. Enter instructions or leave the box empty. The scope at the bottom left defaults to **Full document**. To work on a single chapter, first select it in the tree, then open **Full document** and choose the chapter title.
+Select **Identify with AI** in the window with the chapter tree and Sankey diagram. Type a message in the card on the left. Select Send or press Enter to ask a question. Shift + Enter inserts a line break. Opening the card sends no text. Selecting a chapter in the tree shows its title above the input. Select × beside the title to return to the whole document.
 
-Choose a connection and model next to **Preview chapters**. Enter adds a new line. Clicking **Preview chapters** sends the selected text in batches and remembers the model on this device separately for full documents and individual chapters. Closing the window or pressing Esc leaves the preference unchanged and sends no text.
+Select the **Preview prompt** icon in the card header to inspect the question, headings, numbered source text and up to six completed turns in the same scope. A long document may include only the beginning. The `rows` field shows the text included in this request and `totalRows` gives the total number of rows in scope. If the model suggests reading more, the card shows the expected request count. Select **Read source** to send all text in scope in batches.
 
-**Automatic** shows the first choice and may retry a failed API request on another connection. Selecting a specific model keeps every batch on that connection and stops on failure. The preview lists the models that responded. Add a connection under **Settings → Model sources → API connections** or sign in under **Subscriptions**. These choices are independent of the default answer model and the vision model for scanned pages.
+The model can answer directly. When it returns chapters or ruler labels, open the preview below the reply to review them. Select **Add to draft**, make any adjustments and select **Apply structure** to save.
 
-Open **Chapter chat** at the top right to discuss the outline or ruler labels. The chat opens in a separate card on the left. The chapter tree and source stay on the right. Select Send or press Enter to share headings, a text sample and recent messages for the selected scope with the chosen model. Shift + Enter inserts a line break. Ask for alternatives that preserve letters from the book or fill in missing labels. Select a proposal, review or edit individual labels, then choose **Add to draft** and **Apply structure**.
+Choose a connection and model at the bottom of the input. The app remembers the last model used on this device separately for documents and individual chapters. **Automatic** shows the first choice and may retry a failed API request on another connection if no text has arrived. Selecting a specific model stops retries on other connections. Add a connection under **Settings → Model sources → API connections** or sign in under **Subscriptions**. These choices are independent of the default answer model and the vision model for scanned pages.
+
+The card displays text as it arrives. **Waiting for first text** means the app has yet to receive any response text. Open **Prompts and responses** to inspect messages, raw responses, elapsed time and update counts, or export JSON. Interrupted replies are excluded from proposals and future context. To keep a batch run, export its log before the next run or before closing the chapter structure window. The exported file includes source text.
 
 Numbered ruler styles show Latin letters and digits only. Labels keep their case and leading zeros. Two consecutive sections can both use `01` and still link to different passages. The tree and tooltips keep the titles. Chat is saved locally for each material. Confirm **Clear chat** to remove the current input and messages while keeping the chapter draft and applied labels.
 

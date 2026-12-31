@@ -45,6 +45,8 @@ export interface NodeSlice {
   selectedNodeId: string | null;
   selectedNodeIds: string[];
   setNodes: (nodes: ThoughtNode[]) => void;
+  /** Append a visible card, following the current selection unless a delayed action has lost it. */
+  insertNode: (node: ThoughtNode, options?: { findRoom?: boolean; initialSelection?: string | null; edges?: ThoughtEdge[] }) => void;
   setEdges: (edges: ThoughtEdge[]) => void;
   setSelectedNodeId: (id: string | null, options?: { focus?: boolean }) => void;
   setSelectedNodeIds: (ids: string[]) => void;

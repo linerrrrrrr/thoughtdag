@@ -22,6 +22,7 @@ page.setDefaultNavigationTimeout(60000);
 const errors = [], writes = [];
 page.on('pageerror', error => errors.push(error.message));
 await context.routeWebSocket('**', socket => socket.close());
+await context.route('**/__thoughtdag_storage*', route => route.fulfill({ status: 404 }));
 await context.route('**/api/**', route => {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(route.request().method())) writes.push(route.request().url());
   return route.fulfill({ json: { providers: [], models: [], topics: [], sessions: [] } });

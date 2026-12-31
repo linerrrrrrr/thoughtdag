@@ -6,8 +6,9 @@
 // names, and an answer enters the graph only when the person drops it there.
 // After the trajectory visualizer's dialog (Visualizer/trajactory_visualizer),
 // whose outline + citation + red-unknown grammar this keeps.
-import type { ThoughtNode, ThoughtEdge, ThoughtData } from '../types';
+import type { ThoughtNode, ThoughtEdge, ThoughtData, ResponseMedia } from '../types';
 import { isRunnableKind } from '../types';
+import { withoutInlineImageData } from './answer-assets';
 import { runnableRecord } from './runnable-record';
 import { directedContextEdges, edgeRelation, partitionContext } from './graph';
 import { referenceExcerpt } from './overview-ruler';
@@ -21,7 +22,8 @@ import { mindMapReferenceBlocks, isMindMapAnchor } from './mind-map-context';
 
 export type ChatLayer = 'outline' | 'chain' | 'material' | 'reference';
 export interface ChatContextItem { layer: ChatLayer; node: string; chars: number }
-export interface CanvasChatTurn {
+export interface CanvasChatTurn extends ResponseMedia {
+  reasoning?: string;
   id: string; role: 'user' | 'assistant'; text: string; at: string;
   /** the node the question was asked about, when one was selected */
   focus?: string | null;
@@ -74,8 +76,8 @@ export function nodeLabel(d: ThoughtData, lang: 'zh' | 'en'): string {
     if (topic && takeaway && takeaway !== topic) return `${topic}：${takeaway}`;
     if (topic || takeaway) return topic || takeaway;
   }
-  const topic = activeTopic(d) || one(clip(d.question ?? '', 60));
-  const summary = activeSummary(d) || sentencesOf(d.response ?? '')[0] || '';
+  const topic = activeTopic(d) || one(clip(withoutInlineImageData(d.question ?? ''), 60));
+  const summary = activeSummary(d) || sentencesOf(withoutInlineImageData(d.response ?? ''))[0] || '';
   return summary ? `${topic}：${one(clip(summary, 140))}` : topic;
 }
 
@@ -142,7 +144,8 @@ export function buildCanvasChat(nodes: ThoughtNode[], edges: ThoughtEdge[], focu
   for (const node of referenced) {
     if (node.data.mindMap) continue;
     const material = (node.data.attachments ?? []).map(a => isEditableDocument(a) ? documentCopyText(a) : a.extractedText ?? (a.type.startsWith('text/') ? a.content : '')).filter(Boolean);
-    const content = isRunnableKind(node.data.stepKind) ? [runnableRecord(node.data)] : [node.data.question, node.data.response];
+    const content = isRunnableKind(node.data.stepKind) ? [runnableRecord(node.data)] :
+      [withoutInlineImageData(node.data.question ?? ''), withoutInlineImageData(node.data.response ?? '')];
     const text = [...content, ...material].filter(Boolean).join('\n');
     const label = `[[${byId.get(node.id)}]] ${nodeLabel(node.data, lang)}\n`;
     const available = budget - used - label.length - 3;
@@ -157,7 +160,7 @@ export function buildCanvasChat(nodes: ThoughtNode[], edges: ThoughtEdge[], focu
     const label = (n: ThoughtNode) => `[[${byId.get(n.id)}]] ${nodeLabel(n.data, lang)}`;
     const excerpt = (n: ThoughtNode, qLimit = 300, aLimit = 700) => isRunnableKind(n.data.stepKind)
       ? `${label(n)}\n${clip(runnableRecord(n.data), qLimit + aLimit)}`
-      : `${label(n)}\nQ: ${clip(n.data.question ?? '', qLimit)}\nA: ${clip(n.data.response ?? '', aLimit)}`;
+      : `${label(n)}\nQ: ${clip(withoutInlineImageData(n.data.question ?? ''), qLimit)}\nA: ${clip(withoutInlineImageData(n.data.response ?? ''), aLimit)}`;
     const own = `${lang === 'zh' ? '【当前关注】' : '[Focused node]'}${excerpt(focus, 1200, 2400)}`;
     parts.push(own); used += own.length; context.push({ layer: 'chain', node: focus.id, chars: own.length });
     const chain = p.mainline.filter((n) => n.id !== focus.id && byId.has(n.id));
@@ -192,7 +195,7 @@ export function buildCanvasChat(nodes: ThoughtNode[], edges: ThoughtEdge[], focu
       const number = byId.get(turn.aliases![alias]);
       return number ? `[[${number}]]` : old;
     }) : turn.text;
-    messages.push({ role: turn.role, content });
+    messages.push({ role: turn.role, content: withoutInlineImageData(content) });
   }
   if (excerpts.length) messages.push({ role: 'user', content: `${lang === 'zh' ? '按编号引用的画布内容（资料原文）' : 'Quoted canvas sources by node number'}\n\n${excerpts.join('\n\n')}` });
   messages.push({ role: 'user', content: question });
@@ -225,9 +228,13 @@ export async function askCanvas(
   const turn: CanvasChatTurn = { id: generateId(), role: 'assistant', text: '', at: new Date().toISOString(), focus: focusId, model, context };
   onUpdate({ ...turn });
   try {
-    const answer = await streamApiAnswer(messages, model, text => {
-      turn.text = text;
+    const update = (patch: Partial<CanvasChatTurn>) => {
+      Object.assign(turn, patch);
       onUpdate({ ...turn, aliases: liveAliases });
+    };
+    const answer = await streamApiAnswer(messages, model, text => update({ text }), {
+      onMedia: update,
+      onReasoning: (_, reasoning) => update({ reasoning }),
     });
     turn.text = answer.text;
     turn.model = answer.model;

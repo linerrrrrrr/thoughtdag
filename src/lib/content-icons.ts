@@ -1,6 +1,6 @@
 import { CodeXml, File, FileCode2, FileImage, FilePenLine, FileText, Frame, Link2, MessageCircleQuestion, Notebook, ScrollText, SquareTerminal, Table2 } from 'lucide-react';
 import { fileIdentity } from './file-identity';
-import { FileVideo, ListChecks } from 'lucide-react';
+import { FileVideo, Folder, ListChecks } from 'lucide-react';
 
 export const nodeKindIcons = {
   qa: MessageCircleQuestion,
@@ -8,6 +8,7 @@ export const nodeKindIcons = {
   markdown: FilePenLine,
   rules: ScrollText,
   file: FileText,
+  folder: Folder,
   link: Link2,
   frame: Frame,
   python: FileCode2,

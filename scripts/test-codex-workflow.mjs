@@ -23,6 +23,8 @@ try {
     plugins: [{ name: 'isolated-state', setup(b) {
       b.onResolve({ filter: /.*/ }, args => {
         let contents;
+        // Mirror Vite's URL imports without loading a browser-only renderer in Node.
+        if (args.path.endsWith('?url')) contents = 'export default ' + JSON.stringify(args.path.slice(0, -4));
         if (args.importer.endsWith('agent-runtime.ts') || args.importer.endsWith('canvas-settings.ts')) {
           if (args.path === '../../store') contents = storeStub;
           if (args.path === '../../store/projects') contents = projectsStub;
@@ -363,6 +365,7 @@ try {
   // Rules are scoped to an explicitly bound canvas node, even with multiple
   // shared working directories. The rule text itself grants no node access.
   project.agentRulesNodeId = 'rules';
+  graph.nodes.find(node => node.id === 'fresh').data.nodeNumber = 12;
   const rule = 'Canvas AGENTS.md\nCheck #42 before editing.';
   graph.nodes.push({ id: 'unanswered', data: { question: 'next', response: '', responses: [] } });
   const withRules = (model, route, callbacks, target = 'fresh') =>
@@ -375,6 +378,8 @@ try {
   let dispatch;
   await withRules('codex/native-model', undefined, { onDispatch: payload => { dispatch = payload; } });
   const ruled = sent.at(-1);
+  assert.equal(ruled.canvasFileScope.nodeNumber, 12);
+  assert.equal(bare.canvasFileScope.nodeNumber, undefined);
   assert.equal(ruled.instructions, rule);
   assert.deepEqual(ruled.additionalDirectories, folders);
   assert.equal(ruled.cwd, workspace);
@@ -392,6 +397,7 @@ try {
   for (const [model, runtime] of [['pi/provider/model', 'pi'], ['claude/provider/model', 'claude-code']]) {
     await withRules(model);
     const fresh = sent.at(-1);
+    assert.equal(fresh.canvasFileScope.nodeNumber, 12);
     assert.ok(fresh.prompt.includes('history should stay native'));
     assert.equal(fresh.prompt.split(rule).length, 2, 'fresh requests receive the rules once');
     assert.ok(fresh.prompt.endsWith('\n\n---\n\nnext'));

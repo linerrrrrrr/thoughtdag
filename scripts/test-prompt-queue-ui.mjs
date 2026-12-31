@@ -135,6 +135,11 @@ try {
     await reopen(() => output.dblclick(), side === 'right');
     await reopen(() => drag(output, side === 'left' ? 75 : 840, 260));
   }
+  await reopen(async () => {
+    await host.locator('.drag-handle').first().click({ position: { x: 200, y: 14 } });
+    assert.deepEqual(await page.evaluate(() => window.__store.getState().selectedNodeIds), [hostId]);
+    await page.keyboard.press('Tab');
+  });
   assert.equal(await page.evaluate(() => window.__store.getState().nodes.length), 1, 'Queue gestures keep one conversation node');
   assert.equal(apiCalls.length, 1, 'Queue gestures leave the running request alone');
   await page.evaluate(() => window.__rf.setViewport({ x: 100, y: 170, zoom: 1 }));

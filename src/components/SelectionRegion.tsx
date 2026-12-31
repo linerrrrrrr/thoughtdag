@@ -9,7 +9,7 @@ import { useT } from '../i18n';
 import { isImeComposing } from '../utils';
 import SelectionTargetControl from './SelectionTargetControl';
 import SelectionRegionResizeHandle from './SelectionRegionResizeHandle';
-import { canvasObjectTarget, hasSelectionModifier, isCanvasPanTarget, regionCandidates, selectionDisplacement, selectionMoveRoots, targetIds } from '../lib/canvas-selection';
+import { canvasObjectTarget, hasSelectionModifier, isCanvasPanTarget, isNodeCreationTarget, regionCandidates, selectionDisplacement, selectionMoveRoots, targetIds } from '../lib/canvas-selection';
 import { selectionHits } from '../lib/selection-preview';
 import type { Rect } from '../lib/frames';
 import { useCanvasStateAttribute } from '../lib/use-canvas-state-attribute';
@@ -84,7 +84,7 @@ export default function SelectionRegion({ leftDragPans = false, canResize = true
       useStore.setState(state => ({ edges: state.edges.map(edge => edge.selected ? { ...edge, selected: false } : edge) }));
     },
     ignoreOutside: event => {
-      if (hasSelectionModifier(event) || isCanvasPanTarget(event.target)) return true;
+      if (hasSelectionModifier(event) || isCanvasPanTarget(event.target) || isNodeCreationTarget(event.target)) return true;
       if (!(event.target instanceof Element)) return false;
       if (event.target.closest('[data-selection-region-grips], [data-selection-resizer], [data-selection-toolbar], [data-selection-menu], [data-selection-target-control], [data-edge-inspector], [data-batch-edge-inspector], [data-layout-quick], [data-canvas-layout-entry], [data-canvas-layout-panel], [data-node-details], [data-node-details-close]')) return true;
       // Canvas objects finish their own click or drag. Detaching on pointerdown

@@ -13,6 +13,41 @@ import { createTestServer } from './fixtures/vite-test-server.mjs';
 import codex from '../runtime/agents/codex.cjs';
 import canvasProtocol from '../runtime/agents/canvas-tools.cjs';
 
+const { canvasTools, canvasToolInstructions, resolveCanvasCall } = canvasProtocol;
+const startupChars = JSON.stringify(canvasTools).length + canvasToolInstructions.length;
+assert.ok(startupChars <= 1300, 'Keep action-specific schemas, examples and instructions out of the startup prompt.');
+const groups = resolveCanvasCall('canvas_help', {}).help;
+assert.ok(JSON.stringify(groups).length < 650);
+const lists = Object.keys(groups).map(action => resolveCanvasCall('canvas_help', { action }).help);
+assert.ok(lists.every(list => JSON.stringify(list).length < 750));
+const actions = Object.assign({}, ...lists);
+assert.ok(Object.keys(actions).length >= 59);
+for (const action of Object.keys(actions)) {
+  const help = resolveCanvasCall('canvas_help', { action }).help;
+  assert.ok(JSON.stringify(help).length < 1800, 'Oversized help: ' + action);
+  const { example } = help;
+  assert.deepEqual(resolveCanvasCall('canvas_call', example), { tool: action, arguments: example.args });
+  assert.throws(() => resolveCanvasCall('canvas_call', { action, args: { ...example.args, confirmed: true } }));
+}
+const officeAction = 'canvas_read_office';
+const officeHelp = resolveCanvasCall('canvas_help', { action: officeAction }).help;
+for (const key of ['scope', 'move', 'color', 'context']) assert.ok(officeHelp.properties[key]);
+for (const extra of [{ scope: 'selection' }, { scope: 'focus', context: 0 },
+  { scope: 'before', search: 'example' }, { move: 'previous', color: 'yellow', context: 3, offset: 2 }]) {
+  const args = { nodeNumber: 1, ...extra };
+  assert.deepEqual(resolveCanvasCall('canvas_call', { action: officeAction, args }), { tool: officeAction, arguments: args });
+}
+for (const extra of [{ scope: 'unknown' }, { context: 4 }, { context: -1 }, { move: 'other' }, { offset: -1 }]) {
+  assert.throws(() => resolveCanvasCall('canvas_call', { action: officeAction, args: { nodeNumber: 1, ...extra } }));
+}
+for (const action of ['__proto__', 'constructor', 'canvas_delete_node']) {
+  assert.throws(() => resolveCanvasCall('canvas_call', { action, args: {} }));
+}
+for (const extra of [{ inherit: 'yes' }, { send: true }, { gap: -1 }, { side: 'elsewhere' }, { canvasId: 'other' }]) {
+  assert.throws(() => resolveCanvasCall('canvas_call', { action: 'canvas_create_draft', args: { kind: 'codex-chat', ...extra } }));
+}
+console.log('PASS:', Object.keys(actions).length, 'action examples and strict inputs,', startupChars, 'startup characters.');
+
 const live = process.argv.includes('--live');
 const root = await mkdtemp(path.join(tmpdir(), 'thoughtdag-node-edit-'));
 process.env.THOUGHTDAG_HOME = root;
@@ -30,17 +65,19 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
   const receipts = new Map(), errors = [], called = [];
   const fileReceipts = [], fileBytes = new Map();
-  let request, codeExecutions = 0;
+  let request, draftNumber, codeExecutions = 0, runCount = 0;
   page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
   page.on('request', r => {
     if (r.url().endsWith('/__thoughtdag_run') && r.method() === 'POST' && r.postDataJSON()?.op === 'start') codeExecutions++;
   });
   await page.route('**/api/**', route => route.fulfill({ json: { models: [], providers: [], sessions: [], topics: [] } }));
-  const catalog = live ? await runtime.models() : { installed: true, default: 'codex/test', models: [{ provider: 'codex', id: 'test', name: 'Test' }] };
+  const catalog = live ? await runtime.models() : { installed: true, localChat: true, default: 'codex/test', models: [{ provider: 'codex', id: 'test', name: 'Test' }] };
   assert.ok(catalog.installed && catalog.default, 'A local Codex model is required for --live');
   await page.exposeFunction('runTurn', async req => {
+    runCount++;
     request = req;
     assert.equal(req.canvasTools, true);
+    assert.equal(req.canvasFiles, true);
     assert.ok(path.resolve(req.cwd).startsWith(root + path.sep));
     run = live ? await runtime.run(req, payload => {
       if (payload.event.type === 'canvas_tool_call') called.push(payload.event.tool);
@@ -114,6 +151,8 @@ try {
       return receipts.get(id);
     };
     const success = reply => { assert.equal(reply.success, true, reply.text); return JSON.parse(reply.text); };
+    assert.equal(success(await call('canvas_files', { action: 'roots' })).entries[0].root, 'canvas');
+    assert.equal((await call('canvas_files', { action: 'list', path: '../' })).success, false);
     const list = success(await call('canvas_list_nodes', {})).nodes;
     assert.ok(list.some(n => n.nodeNumber === 6));
     assert.ok(!list.some(n => n.nodeNumber === 7));
@@ -159,12 +198,96 @@ try {
     assert.ok((await diff.innerText()).includes('+import sympy'));
     assert.equal(await card.locator('[data-runnable-source-view] code').textContent(), replacement);
     assert.equal((await card.locator('[data-runnable-output]').textContent()).trim(), '15');
-    const schema = canvasProtocol.canvasTools.find(tool => tool.name === 'canvas_create_node').inputSchema;
+    const schema = canvasProtocol.resolveCanvasCall('canvas_help', { action: 'canvas_create_node' }).help;
     assert.ok(schema.properties.kind.enum.includes('qa'));
     assert.deepEqual(schema.properties.answerFrom.required, ['nodeNumber', 'revision']);
     assert.ok(schema.properties.kind.enum.includes('markdown'));
     assert.ok(schema.properties.kind.enum.includes('file'));
     assert.equal(schema.properties.filePath.type, 'string');
+    const invoke = (action, args, id) => {
+      const resolved = canvasProtocol.resolveCanvasCall('canvas_call', { action, args });
+      return call(resolved.tool, resolved.arguments, id);
+    };
+    const metadata = success(await invoke('canvas_read_node', { nodeNumber: 6, metadataOnly: true }));
+    assert.equal(metadata.sourceLength, replacement.length);
+    assert.ok(!('source' in metadata));
+    const lazy = await page.evaluate(async () => {
+      const { agentFileContext } = await import('/src/lib/agents/node-file-context.ts');
+      const { createCanvasNodeTools } = await import('/src/lib/agents/canvas-node-tools.ts');
+      const owner = window.__store.getState().nodes.find(n => n.data.isLoading);
+      const canvas = window.__projects.getState().activeId;
+      const files = await agentFileContext(owner.id, '#5', new Set(), false, undefined, canvas, undefined, true);
+      const tools = createCanvasNodeTools(canvas, owner.id, '#5', []);
+      const question = await tools.execute('canvas_read_node', { nodeNumber: 5, questionOnly: true });
+      const controller = new AbortController();
+      const cancelled = createCanvasNodeTools(canvas, owner.id, '', [], controller.signal);
+      const pending = cancelled.execute('canvas_create_draft', { kind: 'codex-chat' });
+      controller.abort();
+      return { note: files.note, question, cancelled: await pending.then(() => false, e => e.name === 'AbortError') };
+    });
+    assert.ok(!lazy.note.includes('这是什么'));
+    assert.deepEqual(lazy.question, { nodeNumber: 5, question: '这是什么？' });
+    assert.equal(lazy.cancelled, true);
+    const scene = success(await invoke('canvas_geometry', {}));
+    const owner = scene.nodes.find(n => n.nodeNumber === scene.ownerNumber);
+    assert.ok(owner && scene.nodes.some(n => n.nodeNumber === 6));
+    assert.equal(owner.center.x, owner.x + owner.width / 2);
+    assert.equal(owner.bottom, owner.y + owner.height);
+    assert.ok(!scene.nodes.some(n => n.nodeNumber === 7));
+    assert.ok(!JSON.stringify(scene).includes('sympy'));
+    const sourceX = scene.nodes.find(n => n.nodeNumber === 6).x;
+    const movePreview = success(await invoke('canvas_transform', { changes: [{ target: 6, x: sourceX + 30 }] }));
+    assert.ok(movePreview.planId && !movePreview.humanReview);
+    const receiptArgs = { planId: movePreview.planId };
+    const moved = success(await invoke('canvas_apply', receiptArgs, 'same-preview'));
+    assert.ok(moved.applied);
+    assert.deepEqual(success(await invoke('canvas_apply', receiptArgs, 'same-preview')), moved);
+    assert.equal((await invoke('canvas_apply', receiptArgs)).success, false);
+    assert.equal(success(await invoke('canvas_geometry', { nodeNumbers: [6] })).nodes[0].x, sourceX + 30);
+    assert.equal((await invoke('canvas_geometry', { nodeNumbers: [7] })).success, false);
+    const context = success(await invoke('canvas_context', {}));
+    assert.ok(context.sources.some(s => s.nodeNumber === 6 && s.estimatedTextTokens > 0));
+    assert.ok(!JSON.stringify(context).includes('print'));
+    assert.equal((await invoke('canvas_create_draft', { kind: 'codex-chat', anchorNumber: 7 })).success, false);
+    assert.equal((await invoke('canvas_create_draft', { kind: 'codex-chat', model: 'codex/codex/test' })).success, false);
+    const models = success(await invoke('canvas_models', { kind: 'codex-chat' }));
+    assert.equal(models.defaultModel, 'codex-chat/test');
+    const snapshot = () => page.evaluate(() => {
+      const { nodes, edges, selectedNodeId, selectedNodeIds } = window.__store.getState();
+      return { count: nodes.length, edges: edges.length, selectedNodeId, selectedNodeIds };
+    });
+    const beforeDraft = await snapshot();
+    const placement = { side: 'right', gap: 64, inherit: true };
+    const preview = success(await invoke('canvas_placement', placement));
+    const draft = { kind: 'codex-chat', ...placement, question: '草稿 #7' };
+    const receipt = success(await invoke('canvas_create_draft', draft, 'same-draft'));
+    assert.deepEqual(success(await invoke('canvas_create_draft', draft, 'same-draft')), receipt);
+    assert.equal(receipt.sent, false);
+    assert.equal(receipt.model, models.defaultModel);
+    assert.deepEqual(receipt.reserved, preview.reserved);
+    assert.equal(receipt.reserved.y, owner.y);
+    assert.ok(receipt.reserved.x >= owner.right + 64);
+    draftNumber = receipt.nodeNumber;
+    assert.deepEqual(await snapshot(), { ...beforeDraft, count: beforeDraft.count + 1, edges: beforeDraft.edges + 1 });
+    const links = success(await invoke('canvas_relations', { nodeNumber: draftNumber }));
+    assert.deepEqual(links.edges, [{ source: scene.ownerNumber, target: draftNumber, relation: 'continue' }]);
+    assert.equal((await invoke('canvas_read_node', { nodeNumber: draftNumber })).success, false);
+    assert.equal((await invoke('canvas_geometry', { nodeNumbers: [7] })).success, false);
+    await page.evaluate(() => window.__store.getState().undo());
+    assert.deepEqual(await snapshot(), beforeDraft);
+    await page.evaluate(() => window.__store.getState().redo());
+    const independent = success(await invoke('canvas_create_draft', { kind: 'codex-chat', anchorNumber: 6 }));
+    const blocked = await page.evaluate(() => {
+      const n = window.__store.getState().nodes.find(n => n.data.nodeNumber === 7);
+      return n.position.x + n.width;
+    });
+    assert.ok(independent.reserved.x >= blocked, 'Placement clears a card whose contents are unavailable.');
+    assert.equal(independent.questionLength, 0);
+    assert.equal(independent.inherit, false);
+    assert.equal((await snapshot()).edges, beforeDraft.edges + 1);
+    assert.deepEqual(success(await invoke('canvas_relations', { nodeNumber: independent.nodeNumber })).edges, []);
+    assert.equal(runCount, 1);
+    console.log('PASS: scoped geometry, context, preview, draft routing, replay, undo, explicit inheritance and zero extra sends.');
     const args = { kind: 'markdown', source: '3*x**2' };
     const created = success(await call('canvas_create_node', args, 'same-native-call'));
     assert.equal(created.kind, 'markdown');
@@ -579,6 +702,24 @@ try {
   assert.equal(await countMarkdownNodes(), live ? 1 : 2);
   if (!live) assert.equal(await page.evaluate(() => window.__store.getState().nodes.find(n => n.data.stepKind === 'notebook-cell').data.question), '3*x**2');
   if (!live) {
+    const draft = await page.evaluate(number => window.__store.getState().nodes.find(n => n.data.nodeNumber === number)?.data, draftNumber);
+    assert.equal(draft.initialDraftText, '草稿 #7');
+    assert.equal(draft.model, 'codex-chat/test');
+    assert.equal(draft.executionKind, 'api');
+    assert.equal(draft.question, '');
+    assert.equal(draft.agentSession, undefined);
+    assert.equal(draft.isLoading, false);
+    const draftId = await page.evaluate(async number => {
+      const n = window.__store.getState().nodes.find(n => n.data.nodeNumber === number);
+      window.__ui.getState().setCanvasDetail('full');
+      await window.__rf.setCenter(n.position.x + n.width / 2, n.position.y + 180, { zoom: 1 });
+      return n.id;
+    }, draftNumber);
+    const reopened = page.locator(`.react-flow__node[data-id="${draftId}"]`);
+    assert.equal(await reopened.locator('[data-canvas-question-editor]').inputValue(), draft.initialDraftText);
+    assert.equal(await reopened.locator('[data-node-execution-option="api"]').getAttribute('aria-pressed'), 'true');
+    if (process.env.DRAFT_SCREENSHOT_PATH) await reopened.screenshot({ path: process.env.DRAFT_SCREENSHOT_PATH });
+    assert.equal(runCount, 1);
     await assertFileBytes(page, fileBytes);
     const restoredFiles = await page.evaluate(() => window.__store.getState().nodes.filter(node => node.data.stepKind === 'file')
       .map(node => ({ nodeNumber: node.data.nodeNumber, attachmentId: node.data.attachments[0].id, filePath: node.data.attachments[0].treePath })));
@@ -664,7 +805,7 @@ async function checkTopicInputs(page) {
 
 async function checkMapToolTurn(page, receipts) {
   for (const name of ['canvas_read_mindmap', 'canvas_edit_mindmap', 'canvas_research']) {
-    assert.ok(canvasProtocol.canvasTools.find(tool => tool.name === name)?.inputSchema);
+    assert.ok(resolveCanvasCall('canvas_help', { action: name }).help.properties.rootNumber);
   }
   const rootNumber = await page.evaluate(async () => {
     const { buildContentNode } = await import('/src/lib/content.ts');
@@ -752,6 +893,7 @@ async function checkInheritedImage(page) {
 
   const during = await ask('Check the requirements', true);
   const before = await ask('Anything missing?');
+  if (during.failed || before.failed) console.error('Image fixture failures', during.toasts, before.toasts, !!during.request, !!before.request);
   assert.deepEqual([during.response, before.response], ['Completed.', 'Completed.'],
     'Moving an inherited image during a turn or before the next turn must preserve both answers: ' +
     JSON.stringify([during.toasts, before.toasts]));

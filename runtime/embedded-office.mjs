@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const pages = fileURLToPath(new URL('./status-pages/', import.meta.url));
-const bridgeFiles = new Map(['office.html', 'native-office-bridge.js', 'typography.css'].map(name => [name, path.join(pages, name)]));
+const bridgeFiles = new Map(['office.html', 'native-office-bridge.js', 'office-docx-view.js', 'typography.css'].map(name => [name, path.join(pages, name)]));
 bridgeFiles.set('design-system/cursors.css', path.join(pages, '../design-system/cursors.css'));
 const mime = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',

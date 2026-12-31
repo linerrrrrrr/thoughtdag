@@ -1,18 +1,29 @@
 'use strict';
 
 const { randomUUID } = require('node:crypto');
+const { createCanvasHost, fileOnly } = require('./canvas-host.cjs');
 const { mkdir, mkdtemp, rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { snapshotDir, diffSnapshots } = require('./fs-diff.cjs');
+const { fileTool, fileChannel } = require('./canvas-files.cjs');
 const { chatReasoning, planTool } = require('../api-model-sources.mjs');
 const { PlanError, planErrorCode } = require('../plan-chat-accounts.mjs');
+const { mediaBudget, splitToolOutput } = require('./codex-tool-activity.mjs');
 
 const deny = { kind: 'denied-interactively-by-user' };
 const mode = { native: 'manual', ask: 'manual', auto: 'assisted', allow: 'allow-all' };
 
-function agentOptions(req, ask) {
+function agentOptions(req, ask, files) {
   return {
+    ...(req.workspaceInstructions && { systemMessage: { mode: 'append', content: req.workspaceInstructions } }),
+    ...(files && { tools: { definitions: [{
+      name: fileTool.name, description: fileTool.description, parameters: fileTool.inputSchema,
+      async handler(args) {
+        const { success, text } = await files.call(args);
+        return { textResultForLlm: text, resultType: success ? 'success' : 'failure' };
+      },
+    }] } }),
     permissions: {
       mode: mode[req.permissionMode] ?? 'manual',
       async onRequest(request) {
@@ -38,7 +49,7 @@ function agentOptions(req, ask) {
 
 // A turn owns its runtime and session. The DAG supplies the context explicitly,
 // so a different node, branch or login cannot inherit unseen session state.
-async function execute(accounts, req, { signal, ask, emit, chat = false }) {
+async function execute(accounts, req, { signal, ask, emit, files, canvas, chat = false }) {
   const { provider, id } = req.model || {};
   if (planTool(provider) !== 'copilot' || !id || req.apiConnection) throw new PlanError('model');
   return accounts.withClient(provider, async (client, accountId, valid) => {
@@ -52,13 +63,14 @@ async function execute(accounts, req, { signal, ask, emit, chat = false }) {
       instructions: { skipCustomInstructions: true },
       tools: { availableTools: [] },
       permissions: { mode: 'manual', onRequest: () => deny },
-    } : agentOptions(req, ask);
+    } : agentOptions(req, ask, files);
     signal.throwIfAborted();
     const session = await client.createSession({
       model: id, workingDirectory: req.cwd, enableConfigDiscovery: false,
       state: { infiniteSessions: { enabled: false }, enableCrossSessionStore: false },
       events: { streaming: true }, ...(effort && { inference: { reasoningEffort: effort } }),
       ...filters,
+      ...(!chat && canvas?.copilotOptions()),
     });
     const abort = () => { void session.abort().catch(() => {}); };
     signal.addEventListener('abort', abort, { once: true });
@@ -71,6 +83,7 @@ async function execute(accounts, req, { signal, ask, emit, chat = false }) {
       signal.throwIfAborted();
       emit({ type: 'session', sessionId: session.sessionId, model: req.model, cwd: req.cwd, effort });
       const tools = new Map();
+      const media = mediaBudget();
       let text = '';
       let usage;
       session.on(({ type, data }) => {
@@ -86,7 +99,13 @@ async function execute(accounts, req, { signal, ask, emit, chat = false }) {
           tools.set(data.toolCallId, data.toolName);
           emit({ type: 'tool_execution_start', toolCallId: data.toolCallId, toolName: data.toolName, args: data.arguments });
         } else if (!chat && type === 'tool.execution_complete') {
-          emit({ type: 'tool_execution_end', toolCallId: data.toolCallId, toolName: tools.get(data.toolCallId), isError: !data.success });
+          // Some tools expose the same binary in both representations.
+          // Forward one image set, without the provider's full result text.
+          const parts = data.result?.contents;
+          const output = Array.isArray(parts) && parts.some(part => part?.type === 'image') ? parts : data.result?.binaryResultsForLlm;
+          const images = data.success && tools.has(data.toolCallId) && splitToolOutput(output, media).images;
+          emit({ type: 'tool_execution_end', toolCallId: data.toolCallId, toolName: tools.get(data.toolCallId),
+            isError: !data.success, ...(images?.length && { images }) });
           tools.delete(data.toolCallId);
         }
       });
@@ -128,6 +147,8 @@ function createCopilotRuntime({ accounts }) {
   function cancel(run) {
     if (!run) return false;
     run.controller.abort();
+    run.files?.close();
+    run.canvas?.close();
     for (const respond of run.pending.values()) respond(null);
     return true;
   }
@@ -153,13 +174,16 @@ function createCopilotRuntime({ accounts }) {
         });
         emit({ type: 'question', id, ...fields });
       });
-      runs.set(runId, { controller, pending, id: req.model.provider });
+      const files = fileOnly(req) ? fileChannel(emit) : null;
+      const canvas = createCanvasHost(req, emit);
+      runs.set(runId, { controller, pending, files, canvas, id: req.model.provider });
       void (async () => {
         const before = await snapshotDir(req.cwd).catch(() => null);
         let result;
         let failure;
-        try { result = await execute(accounts, req, { signal: controller.signal, ask, emit }); }
+        try { result = await execute(accounts, req, { signal: controller.signal, ask, emit, files, canvas }); }
         catch (error) { failure = planErrorCode(error); }
+        finally { files?.close(); canvas?.close(); }
         if (before) {
           const after = await snapshotDir(req.cwd).catch(() => null);
           if (after) {
@@ -175,6 +199,8 @@ function createCopilotRuntime({ accounts }) {
       return runId;
     },
     answer(runId, requestId, reply) {
+      if (runs.get(runId)?.files?.answer(requestId, reply)) return true;
+      if (String(requestId).startsWith('canvas-')) return runs.get(runId)?.canvas?.answer(requestId, reply) ?? false;
       const respond = runs.get(runId)?.pending.get(requestId);
       if (!respond) return false;
       respond(reply?.cancelled ? null : reply);

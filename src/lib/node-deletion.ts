@@ -38,6 +38,7 @@ function deletionPrompt(plan: NonNullable<ReturnType<typeof deletionPlan>>) {
     title: t('confirm.deleteNodesTitle'), message: fmt(t('confirm.deleteNodes'), { n }),
   };
   const name = getNodeDisplayName(root.data, t('ctx.unnamedNode'));
+  if (n === 1 && root.data.stepKind === 'folder') return { title: t('actions.deleteNode'), message: fmt(t('folder.remove'), { name }) };
   if (!branch) return { title: t('actions.deleteNode'), message: fmt(t('confirm.deleteNode'), { name }) };
   const message = fmt(t(n === 1 ? 'confirm.deleteBranchRoot' : 'confirm.deleteBranch'), { name, n });
   return {

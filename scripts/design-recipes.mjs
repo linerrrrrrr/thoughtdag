@@ -2,13 +2,18 @@ import postcss from 'postcss';
 
 export const typographyRoles = {
   normal: ['meta', 'metadata-value', 'control', 'body'],
-  medium: ['inline-action'],
+  medium: ['inline-action', 'compact-action'],
   semibold: ['title', 'heading', 'section', 'page'],
 };
 
 // These fields depend on inheritance, rendered corners, scale or painted
 // edges. Every key is consumed by the named browser check in both themes.
 export const renderedRecipes = {
+  'test-side-cards-ui.mjs': [
+    'compact-action-group.typography', 'compact-action-group.iconSize', 'compact-action-group.buttonHeight',
+    'compact-action-group.height', 'compact-action-group.dividerWidth', 'compact-action-group.iconColor',
+    'compact-action-group.textColor', 'compact-action-group.backgroundColor', 'compact-action-group.borderColor',
+  ],
   'test-visual-spacing-ui.mjs': [
     'inline-action-group.hoverGap', 'inline-action-group.relatedGap', 'inline-action-group.groupGap',
     'node-metadata-editor.footerClearance',

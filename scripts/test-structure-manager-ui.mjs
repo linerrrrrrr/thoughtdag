@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { Document, HeadingLevel, Packer, Paragraph, Table, TableCell, TableRow } from 'docx';
 import { PDFDocument } from 'pdf-lib';
 import { apiConnectionModelId } from '../runtime/api-model-sources.mjs';
+import { algebraDiagram, pixel } from './fixtures/chat-media.mjs';
 import { documentBrowser } from './fixtures/original-file-browser.mjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 import { clickNodeAction } from './fixtures/node-header-actions.mjs';
@@ -35,28 +37,38 @@ await page.route('**/*', async route => {
   if (url.pathname.startsWith('/__thoughtdag_storage')) return route.fulfill({ status: 404 });
   if (url.pathname === '/api/models') return route.fulfill({ json: { default: 'fixture',
     models: [{ id: 'fixture', name: 'Fixture', provider: 'Default', vision: false }, ...connections] } });
-  if (url.pathname === '/api/claude') {
+  if (url.pathname === '/api/stream') {
     const body = route.request().postDataJSON();
+    assert.equal(body.explicitContextOnly, true);
+    assert.deepEqual([body.webSearch, body.scholarSearch, body.mcpTools], [false, false, false]);
+    const respond = (reply, complete = true) => {
+      const text = typeof reply === 'string' ? reply : JSON.stringify(reply);
+      const frames = [{ model: body.model }, { text: text.slice(0, 12) }, { text: text.slice(12) }];
+      return route.fulfill({ contentType: 'text/event-stream', body: frames.map(value =>
+        'data: ' + JSON.stringify(value) + '\n\n').join('') + (complete ? 'data: [DONE]\n\n' : '') });
+    };
     const payload = JSON.parse(body.messages.at(-1).content);
-    if (payload.question) {
+    if (['这节讲什么？', '小节连续用两个 01', '中断测试'].includes(payload.question)) {
       discussions.push({ ...payload, model: body.model, messages: body.messages.length });
       const response = payload.headings.length > 1
-        ? { reply: '可以重号。', plans: [{ name: '保留字母', labels: ['C', '01', '01', 'D2'] }], instructions: '按观察地点划分' }
-        : { reply: '只讨论当前小节。' };
-      return route.fulfill({ json: { model: body.model, text: JSON.stringify(response) } });
+        ? { reply: '可以重号。', plans: [{ name: '保留字母', labels: ['C', '01', '01', 'D2'] }] }
+        : '只讨论当前小节。';
+      if (payload.question === '中断测试') return respond({ ...response, reply: '## 未完成\n\n**保留这段**' }, false);
+      return respond(response);
     }
     calls.push({ model: body.model, ...payload });
-    if (payload.instructions === '测试接口失败') return route.fulfill({ status: 503, json: { error: 'Fixture unavailable' } });
-    if (payload.instructions === '测试接口' || payload.instructions === '') {
-      const sections = payload.part === 1 ? [{ row: 1, title: '气温采样', level: 1, confidence: 0.98 }] : [];
-      return route.fulfill({ json: { model: body.model, text: JSON.stringify({ sections }) } });
+    if (payload.question === '测试接口失败') return route.fulfill({ status: 503, json: { error: 'Fixture unavailable' } });
+    if (payload.question === '测试接口') return respond({ reply: '需要读取完整原文。', instructions: payload.question });
+    if (payload.instructions === '测试接口' || payload.question === '测试本章') {
+      const sections = !payload.part || payload.part === 1 ? [{ row: 1, title: '气温采样', level: 1 }] : [];
+      return respond({ sections });
     }
-    if (payload.instructions === '测试停止') await new Promise(resolve => { pendingReply = resolve; });
-    else assert.equal(payload.instructions, '按观察地点划分');
-    return route.fulfill({ json: { model: 'fixture', text: JSON.stringify({ sections: [
-      { row: 0, title: '街道温度', level: 1, confidence: 0.98 },
+    if (payload.question === '测试停止') await new Promise(resolve => { pendingReply = resolve; });
+    else assert.equal(payload.question, '按观察地点划分');
+    return respond('可以分为两个地点。\n```json\n' + JSON.stringify({ sections: [
+      { row: 0, title: '街道温度', level: 1 },
       { row: 1, title: '河岸风速', level: 2, confidence: 0.6 },
-    ] }) } });
+    ] }) + '\n```');
   }
   if (url.pathname.startsWith('/api/')) return route.fulfill({ json: { providers: [], models: [], sessions: [], topics: [] } });
   if (url.origin !== new URL(app).origin && !['data:', 'blob:'].includes(url.protocol)) return route.abort();
@@ -156,14 +168,23 @@ try {
       }).map(el => el.className));
     assert.deepEqual(overflow, []);
   };
-  const checkComposer = async () => {
-    const editor = dialog.locator('.st-panel .question-composer[data-editor-frame="composer"]');
-    assert.ok(await editor.locator('textarea[data-editor="embedded"][data-structure-instructions]').isVisible());
-    const bar = editor.locator('.question-composer-bar');
-    for (const action of ['scope', 'model', 'recognize']) {
-      if (action === 'scope' && !await button('scope').count()) continue;
-      assert.ok(await bar.locator('[data-structure-' + action + ']').isVisible(), action);
+  const openRecognition = async () => {
+    if (!await button('chat').isVisible()) {
+      await button('ai').click();
+      await q('[data-chat-input]').waitFor();
+      assert.equal(await button('ai').getAttribute('aria-expanded'), 'true');
+      assert.equal(await dialog.locator('[data-structure-chat-toggle]').count(), 0);
     }
+    assert.equal(await dialog.locator('.st-shield').count(), 0);
+    assert.equal(await button('chat').locator('[data-ai-divide], [data-ai-discuss], [data-chat-prompt], [data-chat-scope]').count(), 0);
+  };
+  const checkComposer = async () => {
+    const editor = dialog.locator('[data-structure-chat] .question-composer[data-editor-frame="composer"]');
+    assert.ok(await editor.locator('textarea[data-editor="embedded"][data-chat-input]').isVisible());
+    const bar = editor.locator('.question-composer-bar');
+    assert.equal(await bar.locator('select').count(), 1);
+    assert.ok(await bar.locator('[data-chat-model]').isVisible());
+    assert.ok(await bar.locator('[data-chat-send]').isVisible());
     assert.ok(await bar.evaluate(el => {
       const frame = el.closest('.question-composer').getBoundingClientRect();
       return [el, ...el.querySelectorAll('select, button')].every(child => {
@@ -172,6 +193,124 @@ try {
       });
     }), 'Recognition controls stay inside the composer');
   };
+
+  {
+    const question = '按照 **原编号** 划分\n保留 `01`';
+    // Use different images in the public summary and the answer. The
+    // answer's figure is deliberately wider than the entire side panel.
+    const image = await page.evaluate(algebraDiagram);
+    const html = '\n\n~~~html\n<style>body{color:#304064;font:14px/1.7 sans-serif;padding:8px}div{border-left:2px solid #7868eb;padding-left:8px}</style>' +
+      '<b>第一部分 · 基础内容</b><div>A　解多元一次方程组</div><script>window.injected = true</script>\n~~~';
+    const first = '## 章节划分规则\n\n采用 **四级目录**，例如 $x^2$。\n\n' +
+      '| 层级 | 类型 | 标题示例 | 标签 |\n|---|---|---|---|\n| 一级 | 部分 | 基础内容 | `01` |\n| 二级 | 大章 | 解多元一次方程组 | A |' + html;
+    const rest = '\n\n```ts\nconst level = 4;\n```\n\n- 先分章\n- 再分节\n\n<script>window.injected = 1</script>';
+    const notes = '\n\n```mermaid\nflowchart TD\n A[Part] --> B[Section]\n```\n\n' + '每章保留书中的编号和标题。\n\n'.repeat(25) +
+      '| 列 '.repeat(22) + '|\n' + '|---'.repeat(22) + '|\n' + '| 10 '.repeat(22) + '|\n\n';
+    const plan = '\n\n```json\n{"labels":["01"]}\n```';
+    let stream;
+    const frame = text => 'data: ' + JSON.stringify({ text }) + '\n\n';
+    const fixture = createServer((req, res) => {
+      const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type',
+        'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+      if (req.method === 'OPTIONS') return res.writeHead(204, headers).end();
+      stream = res;
+      res.writeHead(200, { ...headers, 'Content-Type': 'text/event-stream' });
+      res.write('data: ' + JSON.stringify({ reasoning: '核对 **层级**', reasoningImage: pixel }) + '\n\n');
+    });
+    await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
+    const routeStream = route => route.continue({ url: 'http://127.0.0.1:' + fixture.address().port + '/api/stream' });
+    await page.route('**/api/stream', routeStream);
+    const chat = button('chat');
+    const preview = async body => {
+      const page = body.frameLocator('iframe[data-chat-html]');
+      await page.getByText('第一部分 · 基础内容').waitFor();
+      assert.equal(await page.locator('script').count(), 0);
+    };
+    const formatted = async body => {
+      await preview(body);
+      assert.ok(await body.evaluate(el => !!(el.querySelector('img').compareDocumentPosition(el.querySelector('pre')) &
+        Node.DOCUMENT_POSITION_FOLLOWING)), 'Keep the image between the HTML sample and the following code block');
+      assert.equal(await body.locator('h2').textContent(), '章节划分规则');
+      assert.equal(await body.locator('strong').textContent(), '四级目录');
+      assert.equal(await body.locator('.katex').count(), 1);
+      assert.equal(await body.locator('table td code').textContent(), '01');
+      assert.equal(await body.locator('table td code').evaluate(el => el.getClientRects().length), 1, 'Keep short codes on one line');
+      assert.ok(await body.locator('table').last().evaluate(table => {
+        const viewport = table.parentElement;
+        viewport.scrollLeft = 50;
+        return viewport.scrollLeft > 0;
+      }), 'A wide table scrolls independently');
+      if (await body.getAttribute('aria-busy')) assert.equal(await body.locator('[data-diagram-placeholder]').count(), 1);
+      else await body.locator('[data-diagram] svg').waitFor({ state: 'attached', timeout: 60000 });
+      assert.equal(await body.locator('pre code').count(), 1);
+      assert.equal(await body.locator('li').count(), 2);
+      assert.equal(await body.locator('script').count(), 0);
+      assert.doesNotMatch(await body.innerText(), /labels|<script>|window.injected/);
+      assert.ok(await chat.locator('[role=log]').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    };
+    try {
+      await read({ id: 'format', name: '代数.md', type: 'text/markdown', content: '# 基础内容\n\n引言。' }, 1);
+      await openRecognition();
+      await page.setViewportSize({ width: 786, height: 692 });
+      await chat.locator('[data-chat-input]').fill(question);
+      await chat.locator('[data-chat-send]').click();
+      await chat.locator('[data-live-reasoning] img').waitFor();
+      stream.write(frame(first));
+      stream.write('data: ' + JSON.stringify({ image }) + '\n\n');
+      const figure = chat.locator('[data-chat-figures] img');
+      await figure.waitFor();
+      assert.ok(await figure.evaluate(async el => {
+        await el.decode();
+        const box = el.getBoundingClientRect();
+        const viewport = el.closest('[role=log]').getBoundingClientRect();
+        return el.naturalWidth === 480 && box.width > 140 && box.left >= viewport.left && box.right <= viewport.right;
+      }), 'The live figure fits the narrow conversation without horizontal clipping');
+      const live = chat.locator('[data-chat-stream]');
+      await live.waitFor();
+      await preview(live);
+      await page.screenshot({ path: 'local-tests/chat-media/chapter-live.png' });
+      assert.equal(await live.locator('table').count(), 1, 'Render the table before the stream finishes');
+      assert.equal(await chat.locator('.question-md strong').innerText(), '原编号');
+      assert.match(await chat.locator('.question-md').innerText(), /划分\n保留/);
+      stream.write(frame(rest + notes));
+      await live.locator('li').last().waitFor();
+      await formatted(live);
+      const log = chat.locator('[role=log]');
+      await page.waitForFunction(() => {
+        const el = document.querySelector('[data-structure-chat] [role=log]');
+        return el.scrollTop > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < 16;
+      });
+      await log.evaluate(el => { el.scrollTop = 0; });
+      await page.waitForFunction(() => !document.querySelector('[data-structure-chat] [role=log]').scrollTop);
+      stream.write(frame('保留原顺序。' + plan));
+      await live.getByText('保留原顺序。').waitFor();
+      assert.equal(await log.evaluate(el => el.scrollTop), 0, 'Reading earlier text suspends automatic scrolling');
+      assert.equal(await chat.locator('[data-chat-plan]').count(), 0);
+      stream.end('data: [DONE]\n\n');
+      await chat.locator('[data-chat-plan]').waitFor();
+      await formatted(chat.locator('[data-chat-answer]'));
+      await chat.locator('[data-reasoning-toggle]').click();
+      assert.equal(await chat.locator('[data-reasoning-body] strong').innerText(), '层级');
+      await chat.locator('[data-reasoning-body] img').waitFor();
+      assert.equal(await chat.locator('[data-reasoning-body] img').getAttribute('src'), pixel);
+      await chat.locator('[data-chat-request]').click();
+      assert.equal(await q('[data-raw-response]').textContent(), first + rest + notes + '保留原顺序。' + plan);
+      await dismiss();
+      await chat.locator('[data-chat-close]').click();
+      await openRecognition();
+      await chat.locator('[data-chat-plan]').waitFor();
+      await formatted(chat.locator('[data-chat-answer]'));
+      assert.equal(await figure.getAttribute('src'), image);
+      await chat.locator('[data-chat-close]').click();
+      await closePanel();
+      console.log('PASS chapter chat renders streamed and saved Markdown, HTML and ordered figures, keeps the original request and defers structured actions');
+    } finally {
+      await page.unroute('**/api/stream', routeStream);
+      fixture.closeAllConnections();
+      await new Promise(resolve => fixture.close(resolve));
+      await page.setViewportSize({ width: 1410, height: 900 });
+    }
+  }
 
   const response = '## 清早从东岸出发\n\n清晨的树影落在另一侧。\n\n---\n\n\\[\n\\begin{aligned}x &= 1 + 2\\end{aligned}\n\\]\n\n### 阴影跟着时间移动\n\n五点半，树影移到了座位后面。';
   const prompt = '如果将观察时间提前到七点，有哪些判断可能改变？';
@@ -483,15 +622,11 @@ try {
     (await import('/src/i18n/index.ts')).useI18n.getState().setLang('en');
   });
   await layout(1180, 770, 'both');
-  await button('ai').click();
-  await layout(1180, 770, 'both');
+  await openRecognition();
   await checkComposer();
-  await layout(390, 750, 'source');
+  await page.setViewportSize({ width: 390, height: 750 });
   await checkComposer();
-  await layout(1180, 770, 'both');
-  assert.deepEqual(await button('manager').evaluate(root => [root, root.querySelector('.st-shield')]
-    .filter(el => getComputedStyle(el, '::before').content !== 'none').map(el => el.dataset.scrim)),
-  ['viewport', 'surface'], 'A child dialog shades the opaque manager while the canvas stays dimmed');
+  await page.setViewportSize({ width: 1180, height: 770 });
   await dismiss();
   await closePanel();
   await page.evaluate(async () => {
@@ -575,28 +710,48 @@ try {
   console.log('PASS manual coverage, removal, gap handling and local HTML heading recovery with preview');
 
   await read({ id: 'plain', name: '观察记录.txt', type: 'text/plain', content: '午后测量街道温度。傍晚测量河岸风速。' }, 0);
-  await button('ai').click();
-  const instructions = button('instructions'), model = button('model'), scope = button('scope');
+  await openRecognition();
+  const instructions = q('[data-chat-input]'), model = q('[data-chat-model]'), sendMessage = q('[data-chat-send]');
   const globalModel = () => page.evaluate(() => window.__ui.getState().selectedModel);
   const originalModel = await globalModel();
-  assert.ok(await instructions.evaluate(el => document.activeElement === el), 'Focus begins in the instructions');
-  await instructions.press('Enter');
-  assert.equal(await instructions.inputValue(), '\n', 'Enter adds a line without sending text');
+  assert.ok(await instructions.evaluate(el => document.activeElement === el), 'Focus begins in the message input');
+  assert.equal(await button('chat').locator('[role=log]').innerText(), '');
+  assert.ok(await sendMessage.isDisabled());
+  await instructions.press('Shift+Enter');
+  assert.equal(await instructions.inputValue(), '\n', 'Shift+Enter adds a line without sending text');
   assert.equal(calls.length, 0);
   assert.equal(await model.inputValue(), '');
   await model.selectOption(wholeId);
   await instructions.fill('按观察地点划分');
+  await q('[data-chat-preview]').click();
+  const preparedSystem = await q('[data-prepared-role=system]').textContent();
+  assert.ok(preparedSystem.includes('概览标尺标签规则') && preparedSystem.includes('^[A-Za-z0-9]+$'));
+  const preparedRequest = JSON.parse(await q('[data-prepared-role=user]').textContent());
+  assert.equal(preparedRequest.question, '按观察地点划分');
+  assert.equal(preparedRequest.rows.length, preparedRequest.totalRows);
   await dismiss();
+  assert.ok(await button('chat').isVisible());
+  await dismiss();
+  await button('chat').waitFor({ state: 'hidden' });
   assert.equal(calls.length, 0);
-  await button('ai').click();
+  await openRecognition();
   assert.equal(await model.inputValue(), '', 'Escape must not save the model preference');
   assert.equal(await instructions.inputValue(), '按观察地点划分');
-  await button('recognize').click();
+  await instructions.press('Enter');
+  await q('[data-chat-sections]').waitFor();
+  assert.equal(await q('[data-chat-answer]').innerText(), '可以分为两个地点。');
+  assert.equal(await items.count(), 0, 'A complete reply alone cannot edit the draft');
+  await q('[data-chat-sections]').click();
   await q('[data-add-proposal]').waitFor();
   assert.deepEqual(calls.map(call => call.model), ['fixture'], 'Automatic recognition keeps the default model');
+  assert.deepEqual(calls[0], { model: 'fixture', ...preparedRequest });
+  assert.ok(await button('chat').locator('[data-ai-review] [data-add-proposal]').isVisible());
   assert.match(await button('answered').innerText(), /Fixture/);
   assert.equal(await items.count(), 0);
   assert.equal(await page.locator('.st-suggestions li').count(), 2);
+  await q('[data-proposal-request]').click();
+  assert.equal(await q('[data-prompt-role=system]').textContent(), preparedSystem);
+  await dismiss();
   await q('[data-add-proposal]').click();
   await waitFor('[data-structure-item]', 2);
   await button('review').click();
@@ -606,13 +761,14 @@ try {
   await waitFor('[data-structure-review]', 0);
   await button('undo').click();
   await waitFor('[data-structure-review]', 1);
-  await button('ai').click();
+  await openRecognition();
   await instructions.fill('测试停止');
-  const request = page.waitForRequest(req => req.url().endsWith('/api/claude'));
-  await button('recognize').click();
+  const request = page.waitForRequest(req => req.url().endsWith('/api/stream'));
+  await sendMessage.click();
   await request;
-  await button('stop').click();
+  await q('[data-chat-stop]').click();
   pendingReply();
+  await q('[data-request-state=stopped]').waitFor();
   await waitFor('[data-structure-item]', 2);
   assert.equal(calls.length, 2);
   await apply();
@@ -650,40 +806,58 @@ try {
   console.log('PASS stale document boundaries are withheld until re-reading and applying');
 
   // Exceed one recognition batch and distinguish two connections serving the same model.
-  await read({ id: 'scope', name: '测点.md', type: 'text/markdown', content: md + '\n\n' + '复测记录。'.repeat(250) }, 7);
+  await read({ id: 'scope', name: '测点.md', type: 'text/markdown', content: md + '\n\n' + '复测记录。'.repeat(1800) }, 7);
   await choose('树荫与路面温度');
-  await button('ai').click();
+  await openRecognition();
   await checkComposer();
   const labels = await model.evaluate((el, ids) => ids.map(id => {
     const option = [...el.options].find(item => item.value === id);
     return [option.closest('optgroup')?.label, option.label].join(' ');
   }), [wholeId, chapterId]);
   assert.notEqual(labels[0], labels[1], 'Same-name models must be visibly distinguishable');
-  await scope.selectOption('');
+  const unselect = q('[data-chat-unselect]');
+  assert.match(await q('[data-chat-source]').innerText(), /树荫与路面温度/);
+  await unselect.click();
   await model.selectOption(wholeId);
   await instructions.fill('测试接口');
+  const beforeQuestion = calls.length;
+  await sendMessage.click();
+  await q('[data-chat-recognize]').waitFor();
+  assert.equal(calls.length, beforeQuestion + 1, 'A suggestion does not dispatch follow-up requests');
+  assert.ok(calls.at(-1).totalRows > calls.at(-1).rows.length);
   const beforeFull = calls.length;
-  await button('recognize').click();
+  await q('[data-chat-recognize]').click();
   await q('[data-add-proposal]').waitFor();
   const full = calls.slice(beforeFull);
   assert.match(await button('answered').innerText(), /甲站/);
   assert.ok(full.length > 1);
   assert.ok(full.every((call, i) => call.model === wholeId && call.part === i + 1 && call.total === full.length));
+  await q('[data-proposal-request]').click();
+  const batches = q('[data-chapter-requests] select');
+  assert.equal(await batches.locator('option').count(), full.length);
+  await batches.selectOption('0');
+  const sentSystem = await q('[data-prompt-role=system]').textContent();
+  assert.ok(sentSystem.endsWith(preparedSystem.slice(preparedSystem.indexOf('概览标尺标签规则'))));
+  assert.equal(JSON.parse(await q('[data-prompt-role=user]').textContent()).part, 1);
+  assert.equal(JSON.parse(await q('[data-raw-response]').textContent()).sections[0].title, '气温采样');
+  await page.keyboard.press('Escape');
+  await q('[data-add-proposal]').waitFor();
   const sourceText = call => call.rows.map(([, text]) => text).join('');
   assert.match(full.map(sourceText).join(''), /树荫与路面温度.*仪器与测点.*复测记录/);
   await dismiss();
-  await button('ai').click();
-  await scope.selectOption('');
+  await openRecognition();
   assert.equal(await model.inputValue(), wholeId);
-  await scope.selectOption({ index: 1 });
+  await choose('树荫与路面温度');
+  await unselect.waitFor();
   assert.equal(await model.inputValue(), '', 'The chapter preference starts independently');
   await model.selectOption(chapterId);
-  await instructions.fill('');
+  await instructions.fill('测试本章');
   const beforeChapter = calls.length;
-  await button('recognize').click();
+  await sendMessage.click();
+  await q('[data-chat-sections]').click();
   await q('[data-add-proposal]').waitFor();
   assert.deepEqual(calls.slice(beforeChapter).map(call => call.model), [chapterId]);
-  assert.equal(calls.at(-1).instructions, '', 'An explicit preview permits empty instructions');
+  assert.equal(calls.at(-1).question, '测试本章');
   assert.match(await button('answered').innerText(), /乙站/);
   const chapterText = sourceText(calls.at(-1));
   assert.match(chapterText, /午后两点/);
@@ -692,37 +866,35 @@ try {
   await closePanel();
   await open();
   await choose('树荫与路面温度');
-  await button('ai').click();
-  await scope.selectOption({ index: 1 });
+  await openRecognition();
   assert.equal(await model.inputValue(), chapterId);
   await model.selectOption(wholeId);
-  await q('.st-panel > header button').click();
-  await q('.st-panel').waitFor({ state: 'hidden' });
+  await q('[data-chat-close]').click();
+  await button('chat').waitFor({ state: 'hidden' });
   assert.equal(calls.length, beforeChapter + 1, 'Cancel must not make a request');
-  await button('ai').click();
-  await scope.selectOption('');
-  assert.equal(await model.inputValue(), wholeId);
-  await scope.selectOption({ index: 1 });
+  await openRecognition();
   assert.equal(await model.inputValue(), chapterId, 'Cancel must preserve the previously used connection');
   await instructions.fill('测试接口失败');
   const beforeFailure = calls.length;
-  await button('recognize').click();
-  await q('.st-status:not(:has([data-structure-stop]))').waitFor();
+  await sendMessage.click();
+  await q('[data-request-state=failed]').waitFor();
   assert.deepEqual(calls.slice(beforeFailure).map(call => call.model), [chapterId], 'No fallback after an explicit choice fails');
+  await button('chat').locator('[data-chat-request]').last().click();
+  await q('[data-chapter-requests] [data-request-state=failed]').waitFor();
+  assert.equal(await page.locator('[data-chapter-requests] [data-raw-response]').count(), 0);
+  await dismiss();
   assert.match(await q('.st-foot .st-count').innerText(), /7 个章节/, 'The draft still includes collapsed chapters');
   assert.equal(await globalModel(), originalModel, 'Recognition must not change the default chat model');
-  await button('ai').click();
-  await scope.selectOption({ index: 1 });
   assert.equal(await instructions.inputValue(), '测试接口失败');
   await page.evaluate(async id => {
     const { getCachedModels, setModelsCache } = await import('/src/lib/use-models.ts');
     const catalog = getCachedModels();
     setModelsCache({ ...catalog, models: catalog.models.filter(item => item.id !== id) });
   }, chapterId);
-  await q('[data-structure-recognize]:disabled').waitFor();
+  await q('[data-chat-send]:disabled').waitFor();
   assert.equal(await model.inputValue(), chapterId, 'A missing connection must not silently select the other Reader');
   await model.selectOption('');
-  await q('[data-structure-recognize]:enabled').waitFor();
+  await q('[data-chat-send]:enabled').waitFor();
   await dismiss();
   assert.equal(calls.length, beforeFailure + 1, 'Changing models or dismissing never sends source text');
   await closePanel();
@@ -734,9 +906,9 @@ try {
     await read(file, 4);
     await choose('空间的定义');
     const pane = button('chat'), input = q('[data-chat-input]'), send = q('[data-chat-send]');
-    const chatModel = q('[data-chat-model]'), chatScope = q('[data-chat-scope]');
+    const chatModel = q('[data-chat-model]');
     const clear = q('[data-chat-clear]'), plan = q('[data-chat-plan]');
-    const openChat = async () => { await button('chat-toggle').click(); await input.waitFor(); };
+    const openChat = async () => { await button('ai').click(); await input.waitFor(); };
     await openChat();
     const geometry = await dialog.evaluate(root => {
       const chat = root.querySelector('.card-chat[data-structure-chat]'), sheet = root.querySelector('.card-sheet');
@@ -748,30 +920,36 @@ try {
     assert.ok(Math.abs(geometry.gap - 4) < 0.6, 'Chapter chat is a separate card four visible pixels to the left');
     assert.ok(Math.abs(geometry.top) < 1 && Math.abs(geometry.bottom) < 1);
     assert.ok(geometry.radii[0] > 0 && geometry.radii[0] === geometry.radii[1] && geometry.hasActions);
-    await q('[data-chat-prompt]').click();
-    assert.ok((await input.inputValue()).length);
+    assert.equal(await pane.locator('[role=log]').innerText(), '');
+    assert.equal(await input.inputValue(), '');
     assert.equal(discussions.length, 0);
-    await chatScope.selectOption({ index: 1 });
+    assert.match(await q('[data-chat-source]').innerText(), /空间的定义/);
     await chatModel.selectOption(wholeId);
     await input.fill('这节讲什么？');
     await send.click();
     await pane.getByText('只讨论当前小节。').waitFor();
     assert.equal(discussions[0].headings.length, 1);
-    assert.match(discussions[0].excerpt, /定义加法/);
-    assert.doesNotMatch(discussions[0].excerpt, /多项式|引言|映射/);
-    await chatScope.selectOption('');
+    assert.match(sourceText(discussions[0]), /定义加法/);
+    assert.doesNotMatch(sourceText(discussions[0]), /多项式|引言|映射/);
+    await unselect.click();
     await chatModel.selectOption(wholeId);
+    await input.fill('中断测试');
+    await send.click();
+    await pane.locator('[data-chat-partial]').waitFor();
+    assert.equal(await pane.locator('[data-chat-partial] strong').innerText(), '保留这段');
+    assert.equal(await plan.count(), 0, 'No proposal from a stream missing its completion marker');
+    assert.equal(await input.inputValue(), '中断测试');
     await input.fill('小节连续用两个 01');
     await send.click();
     await plan.waitFor();
-    assert.equal(discussions[1].model, wholeId);
-    assert.equal(discussions[1].messages, 2, 'Full-document requests exclude the chapter conversation');
-    assert.deepEqual(await plan.locator('[data-chat-label]').allTextContents(), ['C', '01', '01', 'D2']);
-    const n = calls.length;
-    await q('[data-chat-recognize]').click();
-    assert.equal(await instructions.inputValue(), '按观察地点划分');
+    assert.equal(discussions[2].model, wholeId);
+    assert.equal(discussions[2].messages, 2, 'Do not include another scope or an interrupted reply');
+    await pane.locator('[data-chat-request]').last().click();
+    assert.equal(JSON.parse(await q('[data-raw-response]').textContent()).reply, '可以重号。');
+    assert.equal(JSON.parse(await q('[data-prompt-role=user]').textContent()).question, '小节连续用两个 01');
     await dismiss();
-    assert.equal(calls.length, n, 'Opening a suggestion must not start recognition');
+    assert.deepEqual(await plan.locator('[data-chat-label]').allTextContents(), ['C', '01', '01', 'D2']);
+    assert.equal(await pane.locator('[data-chat-recognize]').count(), 0);
     await plan.click();
     const preview = page.locator('[data-proposed-label]'), adopt = q('[data-adopt-labels]');
     await preview.first().fill('C-1');
@@ -809,12 +987,12 @@ try {
     await plan.waitFor();
     await clear.click();
     await q('[data-confirm-action]').click();
-    await q('[data-chat-prompt]').waitFor();
+    await plan.waitFor({ state: 'hidden' });
     await q('[data-chat-close]').click();
     await openChat();
-    await q('[data-chat-prompt]').waitFor();
+    assert.equal(await pane.locator('[role=log]').innerText(), '');
     assert.equal(await plan.count(), 0);
-    assert.equal(discussions.length, 2);
+    assert.equal(discussions.length, 3);
     assert.deepEqual((await saved()).sections, savedChapters);
     await q('[data-chat-close]').click();
     await closePanel();
@@ -972,8 +1150,11 @@ try {
   await read({ id: 'office', name: 'Observation.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     content, documentFrozen: true }, 2);
   assert.match(await items.first().innerText(), /Street observations/);
+  // The background vault transfer can restart a failed projection. Let it settle
+  // before intercepting exactly one coordinate lookup for the retry.
+  await page.waitForFunction(() => window.__store.getState().nodes[0].data.attachments[0].contentInVault);
   await button('retry-preview').waitFor();
-  assert.ok(await row('Sunlight and shade.').isVisible());
+  await row('Sunlight and shade.').waitFor();
   // A readable PDF with no matching text must not publish misleading coordinates.
   await page.evaluate(() => {
     const post = Worker.prototype.postMessage;
@@ -988,7 +1169,8 @@ try {
   available = true;
   await button('retry-preview').click();
   await q('[data-structure-preview="unmapped"]').waitFor();
-  assert.ok(await row('Sunlight and shade.').isVisible());
+  // The status and the lazy reading pane can commit in separate frames.
+  await row('Sunlight and shade.').waitFor({ state: 'visible' });
   assert.equal(await page.locator('.st-scroll [data-page-canvas]').count(), 0);
   const projected = requests.length;
   // Hold just the coordinate worker. Original pages must be readable while matching,
@@ -1037,7 +1219,7 @@ try {
   assert.match(await item('Summary').innerText(), /第\s*2\s*页/);
   await choose('Street observations');
   await page.waitForFunction(() => document.querySelector('.st-scroll').scrollTop < 1);
-  // The automatic vault write can also land during zoom on a short document.
+  // A repeated vault sweep must not disturb the mapped pages or the zoom controls.
   await page.evaluate(async () => (await import('/src/lib/attachment-vault-boot.ts')).migrateActiveCanvasToVault());
   await page.waitForFunction(() => window.__store.getState().nodes[0].data.attachments[0].contentInVault);
   const scaleControls = page.locator('.st-source-zoom button');

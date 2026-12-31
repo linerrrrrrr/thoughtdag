@@ -1,4 +1,5 @@
 import type { ThoughtEdge, ThoughtNode } from '../types';
+import type { NodeSlice } from '../store/types';
 import { savedDocxRulerEdges } from './docx-ruler-data';
 import { frameMembers, isFrameNode, nodeRect, nodesRect, type Rect } from './frames';
 
@@ -12,6 +13,40 @@ export function targetIds(candidates: SelectionCandidates, target: SelectionTarg
 }
 
 export type CanvasFragment = { nodes: ThoughtNode[]; edges: ThoughtEdge[] };
+
+export function withSelection<T extends { id: string; selected?: boolean }>(items: T[], selected: ReadonlySet<string> | null): T[] {
+  let result = items;
+  for (const [index, item] of items.entries()) {
+    const next = selected?.has(item.id) ?? false;
+    if (!!item.selected === next) continue;
+    if (result === items) result = items.slice();
+    result[index] = { ...item, selected: next };
+  }
+  return result;
+}
+
+type InsertionSelection = Pick<NodeSlice, 'selectedNodeId' | 'selectedNodeIds' | 'edges'>;
+
+/** A delayed file read must not take over a newer selection. */
+export function insertionSelectionKey(state: InsertionSelection) {
+  const edges = state.edges.filter(edge => edge.selected).map(edge => edge.id);
+  return state.selectedNodeId || state.selectedNodeIds?.length || edges.length
+    ? JSON.stringify([state.selectedNodeId, state.selectedNodeIds, edges]) : null;
+}
+
+/** Publish the inserted card and its selection together. A new turn or duplicate
+ * can still become active without opening selection controls on an empty pick. */
+export function graphAfterInsertion(state: InsertionSelection, id: string, nodes: ThoughtNode[], edges: ThoughtEdge[],
+  { initialSelection, activate = false }: { initialSelection?: string | null; activate?: boolean } = {}) {
+  const follow = initialSelection === undefined
+    ? state.selectedNodeId || state.selectedNodeIds?.length || state.edges.some(edge => edge.selected)
+    : initialSelection && initialSelection === insertionSelectionKey(state);
+  if (!follow) return { nodes, edges, ...(activate && { selectedNodeId: id }) };
+  return {
+    nodes: withSelection(nodes, new Set([id])), edges: withSelection(edges, null),
+    selectedNodeId: id, selectedNodeIds: [id],
+  };
+}
 
 export function hasSelectionModifier(event: Pick<MouseEvent, 'ctrlKey' | 'metaKey' | 'shiftKey'>) {
   return event.ctrlKey || event.metaKey || event.shiftKey;
@@ -36,6 +71,13 @@ export function canvasSelectionFragment(nodes: ThoughtNode[], edges: ThoughtEdge
 export function isCanvasPanTarget(target: EventTarget | null): boolean {
   return target instanceof Element && (!!target.closest('.react-flow__controls-pan')
     || target.matches('.react-flow__pane.draggable:not(.selection)'));
+}
+
+/** Keep the source selection until the creation command succeeds or is cancelled. */
+export function isNodeCreationTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && !!target.closest(
+    '[data-content-palette] button:not([data-canvas-ask], [data-creation-settings]), ' +
+    '[data-canvas-files-entry], [data-canvas-files-panel], [data-canvas-file-menu], [data-canvas-file-apps]');
 }
 
 function selectedSpatialObjects(nodes: ThoughtNode[], nodeIds: Set<string>, frameIds = nodeIds) {

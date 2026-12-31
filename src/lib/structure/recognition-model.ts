@@ -1,6 +1,7 @@
-import { planModel } from '../../../runtime/api-model-sources.mjs';
-import { llmCallAnswered, type ContextMessage } from '../api';
-import { backgroundCall, BACKGROUND_TIMEOUT_MS, isApiModel } from '../background-model';
+import { isLocalChat, LOCAL_CHAT_INSTRUCTIONS, planModel } from '../../../runtime/api-model-sources.mjs';
+import { llmCallStream, type ContextMessage } from '../api';
+import { BACKGROUND_TIMEOUT_MS, isApiModel, tryApiModels } from '../background-model';
+import type { RecognitionAttempt, RecognitionLog } from './recognition-log';
 import { appSettings } from '../disk-storage';
 import { modelName } from '../model-sources';
 import { availableExecutionModels, getModelsOnce, type ModelData, type ModelInfo } from '../use-models';
@@ -53,17 +54,58 @@ export function recognitionOptions(data: ModelData | null) {
 
 export class RecognitionConnectionError extends Error {}
 
-// A preference in backgroundCall only affects the retry order. An explicit
-// choice here must instead constrain every batch to this exact connection.
-export async function requestRecognition(messages: ContextMessage[], model: string, signal: AbortSignal) {
-  try {
-    if (!model) return await backgroundCall(messages, { signal });
-    const catalog = await getModelsOnce();
+// Track dispatch separately from the first response. A started local run
+// gives no evidence about what the upstream model has seen.
+export async function requestRecognition(messages: ContextMessage[], model: string, signal: AbortSignal,
+  log: RecognitionLog, batch?: RecognitionAttempt['batch']) {
+  let received = false;
+  async function attempt(id: string) {
     signal.throwIfAborted();
-    if (!recognitionModels(catalog).some(item => item.id === model)) throw new Error('Unavailable model');
-    const reply = await llmCallAnswered(messages, undefined, model, { signal, timeoutMs: BACKGROUND_TIMEOUT_MS });
-    if (reply.model !== model) throw new Error('Unexpected model');
-    return { text: reply.text, model };
+    const update = log.begin({ messages, requested: id, batch, state: 'preparing', startedAt: Date.now(),
+      text: '', updates: 0, baseInstructions: isLocalChat(id) ? LOCAL_CHAT_INSTRUCTIONS : undefined });
+    const deadline = AbortSignal.timeout(BACKGROUND_TIMEOUT_MS);
+    const active = AbortSignal.any([signal, deadline]);
+    let resolved = id, complete = false, updates = 0, hasImages = false;
+    try {
+      if (model && !recognitionModels(await getModelsOnce()).some(item => item.id === id)) throw new Error('Unavailable model');
+      active.throwIfAborted();
+      const text = await llmCallStream(messages, (_chunk, full) => {
+        if (active.aborted) return;
+        if (full.length) received = true;
+        update({ text: full, updates: ++updates, state: full ? 'receiving' : 'waiting' });
+      }, active, undefined, {
+        onDispatch: payload => update({ messages: payload.messages, dispatchedAt: Date.now(), state: 'waiting' }),
+        // Keep labels and proposed ranges parseable, including mixed JSON
+        // and prose. Only the presentation combines text and pictures.
+        separateFigures: true,
+        onMedia: media => {
+          if (active.aborted) return;
+          hasImages = !!media.figures?.length;
+          received = true;
+          update({ ...media, state: 'receiving' });
+        },
+        onReasoning: (_, reasoning) => {
+          if (active.aborted) return;
+          received = true;
+          update({ reasoning, state: 'receiving' });
+        },
+        onModelResolved: name => { resolved = name; update({ model: name }); },
+        onRunCompleted: () => { complete = true; },
+      }, { explicitContextOnly: true, web: false, scholar: false, mcp: false }, id);
+      active.throwIfAborted();
+      if (model && resolved !== model) throw new Error('Unexpected model');
+      if (!complete || (!text.trim() && (!hasImages || batch))) throw new Error('Incomplete recognition response');
+      update({ state: 'complete', endedAt: Date.now(), text });
+      return { text, model: resolved, hasImages };
+    } catch (error) {
+      update({ endedAt: Date.now(), state: signal.aborted ? 'stopped' : deadline.aborted ? 'timeout'
+        : model && resolved !== model ? 'mismatch' : received ? 'incomplete' : 'failed' });
+      throw error;
+    }
+  }
+  try {
+    // Never combine two models' replies or retry after any partial output.
+    return model ? await attempt(model) : await tryApiModels(attempt, { signal, canRetry: () => !received });
   } catch (error) {
     signal.throwIfAborted();
     throw new RecognitionConnectionError('Recognition request failed', { cause: error });

@@ -195,7 +195,8 @@ try {
   assert.equal(await toolbar.getByRole('link',{name:'组件目录'}).count(),0);
   assert.equal(await toolbar.getByRole('heading',{name:'全局画布'}).count(),0);
   assert.equal(await toolbar.getByRole('button',{name:'重新定位'}).count(),0);
-  await readyCanvas.waitFor();
+  // A cold Storybook server transforms all scenario modules before mounting the canvas.
+  await readyCanvas.waitFor({ timeout: 90_000 });
   await inView(survey);
   await inView(node('source-first'));
   const nodes = product.locator('.react-flow__node');

@@ -18,7 +18,7 @@ import { resizeControlStyle, resizeEdges, resizeEdgeAxes, type ResizeEdge } from
 import { condenseGuard } from '../lib/condense-guard';
 import { selectionLayerPriority, useDismissableLayer } from '../lib/use-dismissable-layer';
 import { toggleNodeSelection, useCanvasEditing } from '../lib/canvas-editing';
-import { canvasObjectTarget, fittedSelectionBounds, hasSelectionModifier, isCanvasPanTarget, resolveSelectionGeometry } from '../lib/canvas-selection';
+import { canvasObjectTarget, fittedSelectionBounds, hasSelectionModifier, isCanvasPanTarget, isNodeCreationTarget, resolveSelectionGeometry } from '../lib/canvas-selection';
 import { fmt, useT } from '../i18n';
 import type { ThoughtNode } from '../types';
 import SelectionSpringPad from './SelectionSpringPad';
@@ -134,7 +134,7 @@ export default function SelectionResizeControls({ leftDragPans, onNodeContextMen
     },
     // The selection's own editing controls form one interaction boundary.
     // Additive gestures must retain the old selection until React Flow reads it.
-    ignoreOutside: event => !!gesture.current || hasSelectionModifier(event) || isCanvasPanTarget(event.target)
+    ignoreOutside: event => !!gesture.current || hasSelectionModifier(event) || isCanvasPanTarget(event.target) || isNodeCreationTarget(event.target)
       // Keep the picks until the canvas can consume the outside press.
       || (!!canvasObjectTarget(event.target) && moveRoots.some(node => !isFrameNode(node)))
       || event.target instanceof Element && !!event.target.closest('[data-selection-region-grips], [data-selection-toolbar], [data-selection-menu], [data-selection-target-control], [data-layout-quick], [data-canvas-layout-entry], [data-canvas-layout-panel], [data-node-details], [data-node-details-close]'),

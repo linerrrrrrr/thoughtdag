@@ -153,6 +153,8 @@ async function checkScrollbar(label, gutter) {
   const fill = await body.evaluate(el => getComputedStyle(el, '::-webkit-scrollbar-thumb').backgroundImage);
   assert.equal(fill, 'none', label + ' uses a solid thumb without a gradient');
   assert.equal(await sample(), 4, label + ' wakes over the header');
+  await page.mouse.move(area.x + area.width / 2, y);
+  assert.equal(await sample(), 4, label + ' stays visible over the reading area');
   await page.mouse.move(x + gutter / 2, y);
   assert.equal(await sample(), 8, label + ' expands over the thumb');
   assert.deepEqual(await geometry(), initial, label + ' keeps the reading column fixed');
@@ -168,6 +170,40 @@ async function checkScrollbar(label, gutter) {
   assert.equal(await body.evaluate(el => el.scrollTop), position);
   assert.deepEqual(await body.boundingBox(), area, label + ' drag leaves the node and camera in place');
   console.log('PASS', label, 'node scrollbar');
+}
+
+async function checkIndependentScrollbars() {
+  await page.evaluate(text => {
+    const data = { question: text, response: text, responses: [text], responseIndex: 0,
+      detailLevel: 'full', highlights: [], attachments: [], sideChatWidth: 320 };
+    const node = { id: 'scroll-test', type: 'thought', position: { x: 480, y: 110 },
+      width: 560, height: 620, dragHandle: '.drag-handle', data };
+    const nodes = [node, { ...node, id: 'side', hidden: true, data: { ...data, sideChatMember: true } }];
+    const edges = [{ id: 'thread', source: node.id, target: 'side', hidden: true, data: { sideDock: 'root', sidePlain: true } }];
+    window.__store.setState({ nodes, edges, selectedNodeId: null, selectedNodeIds: [], history: [{ nodes, edges }], historyIndex: 0 });
+  }, prose);
+  await card.locator('[data-flow-resume]').click();
+  const panes = ['.branch-log', '.conversation-split-question', '.conversation-split-answer'].map(selector => card.locator(selector));
+  await panes[0].waitFor();
+  const visible = () => Promise.all(panes.map(pane => pane.evaluate(el =>
+    getComputedStyle(el).getPropertyValue('--node-scroll-thumb').trim() !== 'transparent')));
+  for (const zoom of [1, .7]) {
+    await page.evaluate(zoom => window.__rf.setViewport({ x: 0, y: 0, zoom }), zoom);
+    await page.waitForFunction(() => !document.querySelector('[data-reading-zoom-pending]'));
+    for (const pane of panes) assert.ok(await pane.evaluate(el => el.scrollHeight > el.clientHeight));
+    const [log, question, answer] = panes;
+    for (const target of [question, log, answer, card.locator('.side-chat-head'), card.locator('.thought-node-header')]) {
+      const inChat = await target.evaluate(el => !!el.closest('.side-chat-window'));
+      await target.hover();
+      assert.deepEqual(await visible(), [inChat, !inChat, !inChat], `Only the hovered window reveals scrollbars at zoom ${zoom}`);
+    }
+    const dock = await card.locator('.side-chat-window').boundingBox();
+    const node = await card.boundingBox();
+    await page.mouse.move((dock.x + dock.width + node.x) / 2, node.y + node.height / 2);
+    assert.deepEqual(await visible(), [false, false, false], 'The gap belongs to neither window');
+  }
+  await page.evaluate(() => window.__rf.setViewport({ x: 0, y: 0, zoom: 1 }));
+  console.log('PASS node and side chat reveal their own scrollbars at both zoom levels');
 }
 
 async function checkNaturalHeight(cap) {
@@ -228,7 +264,7 @@ async function checkReaderHandoff(action) {
 }
 
 try {
-  await page.goto(url);
+  await page.goto(url, { timeout: 60000 });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf && window.__projects?.getState().activeId);
   await page.evaluate(() => {
     const ui = window.__ui.getState();
@@ -325,6 +361,7 @@ try {
   await checkScroll('Automatic note height', card.locator('.markdown-body p').first(), material());
   await checkNaturalHeight(400);
   await checkScrollbar('Markdown', 10);
+  await checkIndependentScrollbars();
   await seed('file', { attachments: [pdfFile] }, { height: null });
   await checkScroll('Automatic PDF height', card.locator('[data-pdf-page]').first(), [...file(), card.locator('.pdf-document-toolbar')]);
   await checkNaturalHeight(520);

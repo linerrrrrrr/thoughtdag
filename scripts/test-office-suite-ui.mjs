@@ -12,6 +12,7 @@ import managed from '../runtime/managed-documents.cjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 import { assertControlLayout } from './fixtures/control-layout.mjs';
 import { clickDocumentAction, openDocumentMenu } from './fixtures/node-header-actions.mjs';
+import { revealCanvasFile } from './fixtures/canvas-files.mjs';
 import { assertDocumentOutline, dropFixtureFiles } from './fixtures/original-file-browser.mjs';
 
 const directory = path.resolve(process.env.NATIVE_OFFICE_DIR || '.office-runtime/native');
@@ -368,7 +369,8 @@ try {
     const sample = report.files[format];
     await page.locator('[data-project-switcher] [data-canvas-files-entry]').click();
     const panel = page.locator('[data-canvas-files-panel]');
-    await panel.locator(`[data-tree-path="${sample.path}"]`).click();
+    const file = await revealCanvasFile(panel, sample.path);
+    await file.click();
     await panel.locator('.canvas-files-add').click();
     const alias = await page.waitForFunction(sample => window.__store.getState().nodes.find(n =>
       n.id !== sample.id && n.data.attachments?.[0]?.officeFileId === sample.attachment)?.id, sample).then(handle => handle.jsonValue());

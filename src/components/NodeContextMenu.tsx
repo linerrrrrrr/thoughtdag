@@ -55,7 +55,7 @@ export default function NodeContextMenu({ x, y, nodeId, onClose, header }: {
   const ref = useRef<HTMLDivElement>(null);
   const node = useStore((s) => s.nodes.find((n) => n.id === nodeId));
   const [sideAvailable, setSideAvailable] = useState(false);
-  const sideHostId = (header || node?.data.stepKind) && node?.data.stepKind !== 'frame' ? nodeId : undefined;
+  const sideHostId = (header || node?.data.stepKind) && node?.data.stepKind !== 'frame' && node?.data.stepKind !== 'folder' ? nodeId : undefined;
   // The point menu lives outside React Flow. Follow the owner's effective
   // detail even if editing keeps its full body visible under the open menu.
   useLayoutEffect(() => {

@@ -24,7 +24,30 @@
 }
 .overview-ruler [data-ruler-lane][data-ruler-solid] { background: var(--ruler-chapter-track); }
 .overview-ruler [data-ruler-highlight-track][data-ruler-solid] { background: var(--ruler-highlight-track); }
-.overview-ruler [data-reading-band] { position: absolute; inset: 0 0 auto var(--ruler-band-left, 0px); }
+/* Leave transparent space outside the stripe so the mask and the rail
+   clip don't each attenuate the same partially covered pixel. */
+.overview-ruler[data-ruler-reading] [data-ruler-projection] { --ruler-mask-pad: 8px; }
+.overview-ruler [data-reading-band] {
+  position: absolute;
+  inset: 0 0 auto var(--ruler-band-left, 0px);
+  margin-left: calc(-1 * var(--ruler-mask-pad));
+  padding-left: var(--ruler-mask-pad);
+  mask-origin: content-box;
+  background-origin: content-box;
+  background-clip: content-box;
+  background-position: right;
+  background-repeat: no-repeat;
+  background-size: calc(100% - var(--ruler-edge-width)) 100%;
+}
+/* A real rectangle retains fractional coverage when a hard gradient
+   stop would fall between two screen samples at low zoom. */
+.overview-ruler [data-reading-band]::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 var(--ruler-mask-pad);
+  width: var(--ruler-edge-width);
+  background: var(--ruler-edge-color);
+}
 .overview-ruler [data-ruler-span] {
   position: absolute;
   width: calc(2px * var(--ruler-drawing-scale));

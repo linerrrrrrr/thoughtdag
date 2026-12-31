@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
+import { pixel } from './fixtures/chat-media.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'tdag-turn-'));
@@ -59,6 +60,61 @@ const feed = (c, lines) => { for (const l of lines) c.feedLine(JSON.stringify(l)
 const THINK_A = 'First I should look at the parser, then check where the tokens are counted. '.repeat(20);
 const THINK_B = 'The read shows the counter; the answer is the estimate. '.repeat(10);
 const qaNodes = (built) => built.nodes.filter((n) => n.data.importSource && n.data.stepKind !== 'markdown');
+
+// Session imports may keep explicitly recorded image results. Neither the
+// textual tool attachment nor a search-only collector gets the payload.
+const image = { type: 'image', data: pixel.split(',')[1], mimeType: 'image/png' };
+const sourceImage = { type: 'image', source: { type: 'base64', data: image.data, media_type: image.mimeType } };
+const pictureReply = [{ type: 'text', text: 'Before' }, image, { type: 'text', text: 'After' }];
+for (const [Collector, records] of [
+  [ClaudeSessionCollector, failed => [
+    { type: 'user', uuid: 'u', sessionId: 'cc', message: { role: 'user', content: 'Show the figure' } },
+    { type: 'assistant', uuid: 'a', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'c', name: 'Read', input: {} }] } },
+    { type: 'user', uuid: 'r', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c', is_error: failed, content: [sourceImage] }] } },
+    { type: 'assistant', uuid: 'b', message: { role: 'assistant', content: pictureReply } },
+  ]],
+  [PiSessionCollector, failed => [
+    { type: 'session', id: 'pi', timestamp: '2026-10-27T10:00:00.000Z' },
+    { type: 'message', id: 'u', message: { role: 'user', content: 'Show the figure' } },
+    { type: 'message', id: 'a', message: { role: 'assistant', content: [{ type: 'toolCall', id: 'c', name: 'read', arguments: {} }] } },
+    { type: 'message', id: 'r', message: { role: 'toolResult', toolCallId: 'c', isError: failed, content: [image] } },
+    { type: 'message', id: 'b', message: { role: 'assistant', content: pictureReply } },
+  ]],
+  [DshSessionCollector, failed => [
+    { type: 'session', id: 'dsh', createdAt: 1 },
+    { type: 'user/message', seq: 1, data: { id: 'u', content: [{ type: 'text', text: 'Show the figure' }] } },
+    { type: 'tool/call', seq: 2, data: { callId: 'c', name: 'view_image', arguments: '{}' } },
+    { type: 'tool/result', seq: 3, data: { message: { source: { callId: 'c' }, content: [{ type: 'tool-result', isError: failed, content: [image] }] } } },
+    { type: 'assistant/message', seq: 4, data: { message: { id: 'b', content: pictureReply } } },
+  ]],
+]) {
+  const read = failed => qaNodes(feed(new Collector(), records(failed)).toConversation().build())[0].data;
+  const data = read(false);
+  const activities = data.agentActivities?.[0];
+  check(Collector.name + ' stores the tool view once, outside model context', activities?.length === 1 &&
+    activities[0].sourceType === 'imageView' && activities[0].images?.[0]?.dataUrl === pixel && !JSON.stringify(data.attachments).includes(image.data));
+  check(Collector.name + ' preserves an assistant figure in order', data.responseMedia?.[0]?.figures?.[0] === pixel &&
+    /Before\s+!\[\]\(#tdag-figure-1\)\s+After/.test(data.response) && !data.response.includes(image.data));
+  check(Collector.name + ' ignores failed tool results', !read(true).agentActivities?.[0]?.length);
+  check(Collector.name + ' omits media when collecting for search', !JSON.stringify(feed(new Collector(false), records(false)).finish()).includes(image.data));
+}
+
+// Scheduling markers can split one Codex answer into multiple native turns.
+// Each segment starts at figure 1, but the saved answer has a single namespace.
+const splitAnswer = [
+  { type: 'session_meta', payload: { id: 'split-media' } },
+  { type: 'turn_context', payload: { turn_id: 'start' } },
+  { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Compare the drawings' }] } },
+  { type: 'response_item', payload: { type: 'message', role: 'assistant', content: pictureReply } },
+  { type: 'turn_context', payload: { turn_id: 'continued' } },
+  { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_image', b64_json: image.data }] } },
+];
+const joined = qaNodes(feed(new CodexSessionCollector(), splitAnswer).toConversation().build())[0].data;
+check('Codex: inline and image-only answer segments fold without reusing a figure number',
+  joined.responseMedia?.[0]?.figures?.length === 2 && /#tdag-figure-1[\s\S]*#tdag-figure-2/.test(joined.response) &&
+  joined.agentActivities?.[0]?.at(-1)?.text?.includes('#tdag-figure-2'));
+check('Codex: search keeps just the text of the combined answer',
+  !JSON.stringify(feed(new CodexSessionCollector(false), splitAnswer).finish()).includes(image.data));
 
 // ── Claude Code: thinking counted from its text, tools arrive switched off ──
 const cc = feed(new ClaudeSessionCollector(), [

@@ -10,8 +10,11 @@
   overflow: clip;
 }
 
+.conversation-node-split-body {
+  --node-reading-limit: calc(420px + 2 * var(--conversation-reading-inset));
+}
 .conversation-node:not([data-thought-resized], [data-fit-content-height]) .conversation-node-split-body {
-  max-height: calc(420px + 2 * var(--conversation-reading-inset));
+  max-height: var(--node-reading-limit);
 }
 
 .conversation-node-split-body > .conversation-split {
@@ -19,8 +22,34 @@
   height: var(--conversation-natural-height);
 }
 
+/* The split already accounts for the question and divider. Keep short
+   runs at their natural size and shrink only the list in a full pane. */
+.conversation-split-content[data-live-timeline] {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+
+  > .agent-activity {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    margin-block-end: 0;
+  }
+  > .agent-activity > .activity-timeline {
+    min-height: 3lh;
+    max-height: none;
+  }
+  > .agent-activity > :not(.activity-timeline) { flex: none; }
+}
+
+/* A fitted card has no bounded answer pane while the stream is running. */
+.conversation-node[data-fit-content-height]:not([data-thought-resized]) [data-live-timeline] {
+  max-height: var(--node-reading-limit);
+}
+
 /* Take the reading inset inside the native scrollport. The outer split
    scrolls on short cards; the two panes scroll independently on tall ones. */
+.conversation-question-body > .conversation-standalone-question,
 .conversation-node-split-body > .conversation-split,
 .conversation-node-split-body > .conversation-split:not([data-continuous-reading]) > :is(.conversation-split-question, .conversation-split-answer) {
   margin-inline-end: calc(-1 * var(--node-inset, var(--spacing-surface-inset)));
@@ -138,16 +167,19 @@
   resize: none;
 }
 
-/* Match the question pane's right edge while keeping its actions above the divider. */
-[data-split-question-tools] > .conversation-question-actions {
-  overflow: hidden;
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
+/* Unanswered bubbles, attachments and actions share one reading viewport.
+   Keep the compact preview budget until the user sizes or fits the card. */
+.conversation-standalone-question {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
-
-/* At the end of a short scroll pane its last visible pixels should show the icons. */
-.conversation-split-question .conversation-question-actions > button {
-  align-items: flex-end;
+.conversation-node:not([data-thought-resized], [data-fit-content-height]) .conversation-standalone-question {
+  max-height: calc(180px + var(--spacing-control-gap) + 28px);
+}
+/* Measure wrapping at the width available once all content fits. */
+.conversation-node[data-measure-content-height] .conversation-standalone-question {
+  overflow: hidden;
 }
 
 /* Reserve a line of text, action clearance and the 28px actions before sharing
@@ -162,10 +194,10 @@
 [data-sized-question] > :first-child {
   margin-top: var(--question-inset, 0px);
 }
-[data-sized-question] > .conversation-question-actions {
+[data-sized-question] > .conversation-standalone-question {
   margin-bottom: var(--question-inset, 0px);
 }
-.conversation-node:not([data-measure-content-height]) [data-sized-question] > .conversation-question > .conversation-user-message {
+.conversation-node:not([data-measure-content-height]) [data-sized-question] [data-conversation-question] > .conversation-user-message {
   padding-block: min(var(--spacing-related), var(--question-space) / 4);
 }
 
@@ -176,7 +208,7 @@
   flex-direction: column;
   overflow: clip;
 }
-.conversation-question-body > :is(.conversation-question, .node-question-composer) {
+.conversation-question-body > .node-question-composer {
   min-height: 0;
 }
 .conversation-question-body > button { flex: none; }
@@ -200,7 +232,7 @@
   min-height: 1lh;
 }
 
-.conversation-question-body :is(.conversation-user-message, [data-canvas-question-editor]) {
+.conversation-question-body [data-canvas-question-editor] {
   min-height: 0;
   overscroll-behavior: contain;
 }

@@ -82,7 +82,7 @@ export function sameGraph(a: Snapshot, b: Snapshot): boolean {
   return sameById(a.nodes, b.nodes, sameNode) && sameById(a.edges, b.edges, sameEdge);
 }
 
-const QUIET: Partial<ThoughtData> = { isLoading: false, isEditing: false, isEditingResponse: false, questionEditor: undefined, responseEditor: undefined, restreaming: undefined, pendingApprovals: undefined, agentTrace: undefined, agentActivity: undefined, liveCodexThreadId: undefined, reasoning: undefined, recallProgress: undefined };
+const QUIET: Partial<ThoughtData> = { isLoading: false, isEditing: false, isEditingResponse: false, questionEditor: undefined, responseEditor: undefined, restreaming: undefined, pendingApprovals: undefined, agentTrace: undefined, agentActivity: undefined, liveCodexThreadId: undefined, liveResponseMedia: undefined, reasoning: undefined, recallProgress: undefined };
 
 function restoreData(target: ThoughtData, live: ThoughtData | undefined): ThoughtData {
   if (!live) {

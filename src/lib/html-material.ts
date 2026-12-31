@@ -7,6 +7,7 @@
 import cursorStyles from '../../runtime/design-system/cursors.css?raw';
 import documentTypography from '../design-system/typography-document.css?raw';
 import { figureLabel, rasterData } from './answer-assets';
+import { chatImageReader } from '../../runtime/chat-media.mjs';
 import { canvasTextExtensions, viewableExtensions } from '../../runtime/local-file-types.json';
 
 export interface HtmlExtraction {
@@ -397,6 +398,30 @@ function pageDoc(styles: string, bodyHtml: string, bodyClass: string | null, bod
   // normalizes the surrounding stage to the reader's page coordinates.
   const reset = 'body{margin:0;padding:0}';
   return `<!doctype html><html data-type-surface="document-frame"><head><meta charset="utf-8">${policy}<style>${reset}</style>${styles}<style>${slide ? reset : ''}\n${BASE_CSS}\n${documentTypography}</style></head><body${cls}${bst}>${bodyHtml}</body></html>`;
+}
+
+/** A passive chat preview has no working directory, links or active form
+ * controls. Apply the same offline document policy as an embedded material. */
+export async function chatHtmlDocument(source: string) {
+  const { doc } = await sanitize(source);
+  const image = chatImageReader();
+  const styles = Array.from(doc.querySelectorAll('style'), el => {
+    el.remove();
+    return el.outerHTML;
+  }).join('\n');
+  for (const el of doc.querySelectorAll('audio,video,source,track,foreignObject,animate,animateTransform,set,noscript')) el.remove();
+  for (const el of doc.querySelectorAll('*')) {
+    for (const attr of ['href', 'xlink:href', 'srcset', 'poster', 'autofocus', 'contenteditable', 'tabindex', 'target', 'download']) el.removeAttribute(attr);
+    if (el.hasAttribute('src')) {
+      const src = el.localName === 'img' && image(el.getAttribute('src'));
+      if (src) el.setAttribute('src', src);
+      else el.removeAttribute('src');
+    }
+    if (el.matches('button,input,select,textarea')) el.setAttribute('disabled', '');
+  }
+  if (!doc.body.textContent?.trim() && !doc.body.querySelector('svg,img[src],table,hr,button,input')) return;
+  const zoomCursor = cursorStyles.match(/^\[data-cursor="zoom-in"\][^{]*\{[^{}]*\}/m)?.[0] ?? '';
+  return pageDoc(styles + '<style>' + zoomCursor + '</style>', doc.body.innerHTML, doc.body.getAttribute('class'), doc.body.getAttribute('style'), true);
 }
 
 type ReadImages = (paths: string[]) => Promise<(string | null)[]>;

@@ -116,13 +116,12 @@ export function measureConversationContentHeight(root: HTMLElement | null, width
   }
 }
 
-/** A standalone question has no split. Count its
- * actual rows and clipped prose without changing either scroll position. */
+/** Count the standalone question and its actions together, including the
+ * part of the turn clipped by the current card height. */
 function readQuestionCardHeight(root: HTMLElement): number | undefined {
-  const question = root.querySelector<HTMLElement>('.conversation-question-body > [data-conversation-question]');
+  const question = root.querySelector<HTMLElement>('.conversation-question-body > [data-conversation-split-question]');
   const body = question?.parentElement;
-  const message = question?.querySelector<HTMLElement>('[data-conversation-user-message]');
-  if (!body?.offsetHeight || !question || !message || body.querySelector('[data-branch-prompt-editor]')) return;
+  if (!body?.offsetHeight || !question || body.querySelector('[data-branch-prompt-editor]')) return;
   const style = getComputedStyle(body);
   let height = root.offsetHeight - body.offsetHeight + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
   for (const child of body.children) {
@@ -130,8 +129,7 @@ function readQuestionCardHeight(root: HTMLElement): number | undefined {
     const row = getComputedStyle(child);
     height += child.offsetHeight + parseFloat(row.marginTop) + parseFloat(row.marginBottom);
   }
-  // A sent attachment can make the question row scroll as well as the bubble.
-  height += question.scrollHeight - question.clientHeight + message.scrollHeight - message.clientHeight;
+  height += question.scrollHeight - question.clientHeight;
   return Math.ceil(height);
 }
 
@@ -150,8 +148,7 @@ function readConversationContentHeight(root: HTMLElement): number | undefined {
   // than an already oversized viewport. offsetHeight stays in canvas units.
   const questionHeight = Math.max(questionContent.offsetHeight, questionContent.scrollHeight);
   const answerHeight = Math.max(answerContent.offsetHeight, answerContent.scrollHeight);
-  const questionTools = split.querySelector<HTMLElement>('[data-split-question-tools]');
-  const readingHeight = questionHeight + answerHeight + divider.offsetHeight + (questionTools?.offsetHeight ?? 0);
+  const readingHeight = questionHeight + answerHeight + divider.offsetHeight;
   let chromeHeight = root.offsetHeight - split.offsetHeight;
   // Expanded highlights may shrink before the reading area. Restore their
   // normal bounded height when computing the surrounding fixed sections.

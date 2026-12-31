@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { withInteractionApp } from './fixtures/interaction-app.mjs';
+import { pixel } from './fixtures/chat-media.mjs';
 
 // Exercise the actual canvas, reader, history and editor. No personal data or real model calls.
 const pdf = await PDFDocument.create();
@@ -18,11 +19,12 @@ async function onApi(route, path) {
     await route.fulfill({ json: { models, default: models[0].id } });
     return true;
   }
-  if (path !== '/api/claude') return false;
-  const { messages, model } = route.request().postDataJSON();
+  if (path !== '/api/claude' && path !== '/api/stream') return false;
+  const { messages, model, explicitContextOnly, webSearch, scholarSearch, mcpTools } = route.request().postDataJSON();
   const input = JSON.parse(messages.at(-1).content);
   requests.push({ messages, model, input });
-  const reply = { answer: 'Projections appear on page two.' };
+  const reply = { answer: 'Projections appear on **page two**.' };
+  if (planReply === 'media') reply.answer = '![Data](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=)\n\n~~~html\n<p>Check the data first.</p>\n~~~';
   if (input.mode === 'list') reply.proposal = { title: 'Algebra', groups: [
     { title: 'Projections', items: [{ title: 'Find a projection', file: 0, page: 2, done: true }] },
   ] };
@@ -48,7 +50,15 @@ async function onApi(route, path) {
   }
   if (planReply === 'reorder') reply.proposal = { target: { kind: 'list' },
     groups: [input.current[0], input.current[2], input.current[1]] };
-  await route.fulfill({ json: { text: JSON.stringify(reply), model } });
+  if (path === '/api/stream') {
+    assert.deepEqual([explicitContextOnly, webSearch, scholarSearch, mcpTools], [true, false, false, false]);
+    const text = JSON.stringify(reply);
+    const frames = planReply === 'media'
+      ? [{ reasoning: 'Read **labels** first.', reasoningImage: pixel }, { text: text.slice(0, 7) }, { image: pixel }, { text: text.slice(7) }]
+      : [{ text }];
+    frames.push({ model, finishReason: 'stop' });
+    await route.fulfill({ contentType: 'text/event-stream', body: frames.map(f => 'data: ' + JSON.stringify(f) + '\n\n').join('') + 'data: [DONE]\n\n' });
+  } else await route.fulfill({ json: { text: JSON.stringify(reply), model } });
   return true;
 }
 
@@ -225,6 +235,7 @@ await withInteractionApp(async (page, settle) => {
   await click('[data-todo-node] [data-model-picker-trigger]');
   await click('[data-draft-model-option="test/second"]');
   await send('Plan');
+  assert.equal(await node.locator('[data-model-answer].markdown-body strong').innerText(), 'page two');
   assert.equal((await data()).todo.draft, undefined);
   assert.equal(requests[0].input.mode, 'chat');
   assert.equal(requests[0].model, 'test/second');
@@ -268,7 +279,7 @@ await withInteractionApp(async (page, settle) => {
   assert.equal(requests[1].messages[0].content, prompt + '\n' + format);
   assert.deepEqual(requests[1].input, preview);
   assert.equal(requests[1].messages[1].content, 'Plan');
-  assert.equal(requests[1].messages[2].content, 'Projections appear on page two.');
+  assert.equal(requests[1].messages[2].content, 'Projections appear on **page two**.');
   assert.ok(!JSON.stringify(requests[1]).includes('Unsent text'));
   assert.equal(await node.locator('[data-message]').inputValue(), 'Unsent text');
   assert.equal(requests[1].input.files[0].name, file.name);
@@ -422,16 +433,20 @@ await withInteractionApp(async (page, settle) => {
     const list = { groups: [], turns, revision: 0 };
     const request = todoMessages(id, { ...data, attachments: [file] }, list, { mode: 'list' });
     const removed = todoMessages(id, { ...data, attachments: [] }, list, { mode: 'list' });
+    turns[1].versions[0].answer = 'Before ![result](data:image/png;base64,' + 'A'.repeat(64000) + ') after';
+    const pictures = todoMessages(id, { ...data, attachments: [file] }, list, { mode: 'list' });
     const payload = JSON.parse(request.messages.at(-1).content);
     return {
       first: request.messages[1].content, last: request.messages.at(-3).content,
       shortened: payload.conversationShortened, contents: payload.files[0].contents,
+      pictures: pictures.messages[4].content,
       afterRemoval: removed.messages.length,
     };
   }, initial.id);
   assert.equal(overview.first, 'Learn PCA');
   assert.equal(overview.last, 'Study OLS first');
   assert.equal(overview.shortened, true);
+  assert.equal(overview.pictures, 'Before ![result](#image) after');
   assert.equal(overview.afterRemoval, 2, 'Do not resend messages using a removed source');
   assert.equal(overview.contents[0].page, 1);
   assert.ok(overview.contents[0].text.includes('Chapter 4'));
@@ -544,11 +559,51 @@ await withInteractionApp(async (page, settle) => {
   assert.deepEqual(revised.draft.groups[1].items.slice(1), split.draft.groups[1].items.slice(1));
   await click('[data-apply-todo]');
   assert.deepEqual((await data()).todo.groups, revised.draft.groups);
-  planReply = 'initial';
+  const beforeStop = (await data()).todo;
+  await page.evaluate(image => {
+    const original = window.fetch;
+    window.fetch = async function (resource, init) {
+      if (!String(resource).endsWith('/api/stream')) return original(resource, init);
+      window.fetch = original;
+      return new Response(new ReadableStream({
+        start(controller) {
+          for (const frame of [{ reasoning: 'Compare **labels**', reasoningImage: image },
+            { text: '{"answer":"Still receiving' }, { image }]) {
+            controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(frame) + '\n\n'));
+          }
+          init.signal.addEventListener('abort', () => controller.error(init.signal.reason), { once: true });
+        },
+      }), { headers: { 'Content-Type': 'text/event-stream' } });
+    };
+  }, pixel);
+  await field.fill('Stop before the end');
+  await click('[data-send-message]');
+  await node.locator('[data-todo-stream] img').waitFor();
+  await node.locator('[data-live-reasoning] img').waitFor();
+  assert.doesNotMatch(await node.locator('[data-todo-stream]').innerText(), /answer|Still receiving|base64/);
+  await click('[data-stop-message]');
+  await node.locator('[data-todo-stream]').waitFor({ state: 'detached' });
+  assert.deepEqual((await data()).todo, beforeStop, 'A stopped image-bearing turn never changes the draft, accepted list or history');
+  assert.equal(await field.inputValue(), 'Stop before the end');
+  planReply = 'media';
   await send('Why work on the data first?');
+  const mediaAnswer = node.locator('[data-model-answer]').last();
+  assert.equal(await mediaAnswer.locator('img[alt="Data"]').evaluate(async img => { await img.decode(); return img.naturalWidth; }), 1);
+  await mediaAnswer.locator('iframe[data-chat-html]').contentFrame().getByText('Check the data first.').waitFor();
+  assert.equal(await mediaAnswer.locator('img').count(), 2, 'A separate image arriving inside the structured payload survives alongside inline Markdown');
+  const item = (await data()).todo.turns.at(-1).versions[0];
+  assert.deepEqual(item.figures, [pixel]);
+  assert.deepEqual(item.reasoningFigures, [pixel]);
+  await node.locator('[data-reasoning-toggle]').last().click();
+  assert.equal(await node.locator('[data-reasoning-body] strong').innerText(), 'labels');
+  assert.equal(await node.locator('[data-reasoning-body] img').getAttribute('src'), pixel);
+  await node.locator('[data-reasoning-toggle]').last().click();
   assert.equal((await data()).todo.draft, undefined, 'A plain answer creates no proposed changes');
   planReply = 'reorder';
   await send('Move Validation before Data');
+  assert.doesNotMatch(JSON.stringify(requests.at(-1).messages), /base64,|Read \*\*labels\*\*/);
+  console.log('PASS live and saved to-do figures, public notes, HTML, JSON integrity, stop and text-only follow-ups');
+  assert.doesNotMatch(JSON.stringify(requests.at(-1).messages), /base64|iVBOR/);
   const swapped = (await data()).todo;
   assert.equal(swapped.groups[1].title, 'Data');
   assert.equal(swapped.draft.groups[1].title, 'Validation');

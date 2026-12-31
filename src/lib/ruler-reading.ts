@@ -135,7 +135,10 @@ export function useRulerReading(ref: RefObject<HTMLDivElement | null>, design: R
         const visible = scroller.clientHeight / scroller.scrollHeight;
         band = readingBand(design, height, extent, count, pageCount, visible);
         shade.style.height = band.length + 'px';
-        shade.style.backgroundImage = bandPaint(dark ? band.dark : band.light, readingEdge(design.nodeGap).width * scale);
+        const colors = dark ? band.dark : band.light;
+        shade.style.setProperty('--ruler-edge-width', readingEdge(design.nodeGap).width * scale + 'px');
+        shade.style.setProperty('--ruler-edge-color', colors.edge);
+        shade.style.backgroundImage = bandPaint(colors);
         shade.style.maskImage = band.mask;
       }
       const position = Math.min(1, Math.max(0, scroller.scrollTop / (scroller.scrollHeight - scroller.clientHeight)));

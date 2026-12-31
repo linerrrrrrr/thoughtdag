@@ -91,6 +91,7 @@ export const controlsExamples: Record<string, Example> = {
   ApiSourcePanel: entry(models, 'API 连接选择面板', '选择提供本次回答模型的 API 连接。', inner.ApiSources),
   ManualCopy: entry(reading, '手动复制输入框', '当剪贴板不可用时，文字自动选中，供手动复制。', inner.ManualCopy),
   AgentActivityView: entry(agent, 'Agent 活动记录', '展开完成的运行，查看操作顺序、命令和输出。', feedback.Activity),
+  StreamingAnswer: entry(reading, '流式回答', '展开思考摘要，检查正在生成的正文排版。', feedback.LiveReply),
   AgentConnectionSection: entry(agent, 'Agent 连接设置', '查看模型连接状态，打开工作目录和审批设置。', dialogs.AgentsPage),
   AgentCwdChip: entry(agent, '工作目录', '查看当前画布的目录，展开添加目录表单。', dialogs.AgentsPage),
   DirectoryPath: entry(agent, '工作目录路径', '选中目录文字，查看长路径的完整内容。', dialogs.AgentsPage),

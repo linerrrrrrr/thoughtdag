@@ -195,17 +195,22 @@ try {
 
   b.data.approvals = [{ outcome: 'allowed-session', rule: 'claude:source-only' }];
   const sessions = [];
+  const media = [];
   const approvals = [];
   const send = (selectedRoute, question, nodeId = next.id) => agentCallStream([
     { role: 'assistant', content: 'already in native history' }, { role: 'user', content: question },
   ], () => {}, undefined, undefined, {
     onAgentSession: s => sessions.push(s),
+    onAgentActivity: event => media.push(event),
     onApproval: req => {
       approvals.push(req);
       runtime.answer(req.channel.runId, req.id, { confirmed: true });
     },
   }, model, selectedRoute, nodeId);
   assert.equal(await send(branch, 'follow up'), 'done');
+  assert.deepEqual(media.map(event => [event.id, event.sourceType]), [['plot', 'imageView']]);
+  assert.ok(media[0].images[0].dataUrl.length > 6000, 'a typed tool image must survive the text preview limit');
+  assert.equal(media[0].images[0].path, undefined, 'an inline read result cannot authorize a second file read');
   let trace = JSON.parse(readFileSync(traceFile));
   const option = name => trace.args[trace.args.indexOf(name) + 1];
   assert.equal(option('--resume'), originalId);

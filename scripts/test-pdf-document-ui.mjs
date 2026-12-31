@@ -410,7 +410,9 @@ try {
   check('Save writes annotation deletion to disk, and canvas undo retains the import snapshot and source text');
   await page.screenshot({ path: `${output}/canvas-pdf-annotations.png` });
 
-  await page.evaluate(() => window.__ui.getState().setReaderNodeId('pdf-original', { attachmentId: 'pdf-original-att' }));
+  assert.equal(await fileHeader.locator('[data-document-reader-open], [data-pdf-reader-open]').count(), 0);
+  const nodeMenu = await openDocumentMenu(fileHeader);
+  await nodeMenu.getByRole('menuitem', { name: '查看详情', exact: true }).click();
   await page.locator('[data-reader-body] [data-pdf-page][data-page="2"]').waitFor();
   assert.equal(await page.locator('[data-reader-edit-toggle]').count(), 0);
   const readerPdf = page.locator('[data-reader-body] [data-pdf-document]');

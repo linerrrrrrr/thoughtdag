@@ -130,14 +130,15 @@ function preserveDocxAnchors(saved: DocumentHighlight[], previous: readonly Docu
  * fills and point comments are separate Word features and have no ruler socket. */
 export async function docxReadingMetadata(source: ArrayBuffer | string, previous: readonly DocumentHighlight[] = [],
   previousChapters: readonly DocxChapter[] | null = [],
-  onStory?: (text: string, headings: readonly { start: number; end: number; depth: number }[]) => void) {
+  onStory?: (text: string, headings: readonly { start: number; end: number; depth: number }[],
+    paragraphs: readonly { blockId: string; start: number; end: number }[]) => void) {
   const { default: JSZip } = await import('jszip');
   const archive = await JSZip.loadAsync(source, { base64: typeof source === 'string' });
   const xml = await archive.file('word/document.xml')?.async('string');
   if (!xml) return { documentHighlights: [] as DocumentHighlight[], docxChapters: [], docxPaper: undefined };
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const ns = doc.documentElement.namespaceURI;
-  const depthOf = previousChapters && docxHeadingDepth(ns, await archive.file('word/styles.xml')?.async('string'));
+  const depthOf = (previousChapters || onStory) && docxHeadingDepth(ns, await archive.file('word/styles.xml')?.async('string'));
   const headings: { start: number; end: number; depth: number }[] = [];
   const collected = collectHighlights(previous);
   const pieces: string[] = [];
@@ -178,7 +179,7 @@ export async function docxReadingMetadata(source: ArrayBuffer | string, previous
   });
   const documentHighlights = preserveDocxAnchors(spans, previous, collected.length, new Set(paragraphs.map(para => para.blockId)));
   const body = onStory || documentHighlights.length || headings.length ? pieces.join('') : '';
-  onStory?.(body, headings);
+  onStory?.(body, headings, paragraphs);
   if (documentHighlights.length) {
     for (const mark of documentHighlights) {
       const from = Math.round(mark.fraction * body.length - mark.text.length / 2), to = from + mark.text.length;
@@ -186,7 +187,7 @@ export async function docxReadingMetadata(source: ArrayBuffer | string, previous
       mark.suffix = body.slice(to, to + 40);
     }
   }
-  const docxChapters = headings.length ? docxChapterIndex(body, headings, previousChapters ?? []) : [];
+  const docxChapters = headings.length && previousChapters ? docxChapterIndex(body, headings, previousChapters) : [];
   return { documentHighlights, docxChapters, docxPaper: readDocxPaper(doc) };
 }
 

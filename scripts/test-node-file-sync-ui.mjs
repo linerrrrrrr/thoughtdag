@@ -9,12 +9,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { documentBrowser } from './fixtures/original-file-browser.mjs';
 import { clickDocumentAction } from './fixtures/node-header-actions.mjs';
+import { revealCanvasFile } from './fixtures/canvas-files.mjs';
 import { createDocxFixture } from './fixtures/docx-fixture.mjs';
 import managed from '../runtime/managed-documents.cjs';
 import JSZip from 'jszip';
 import { createOfficeTestServer } from './fixtures/office-test-server.mjs';
 
 const root = await mkdtemp(path.join(tmpdir(), 'td-node-files-'));
+const attachmentsOnly = process.argv.includes('--attachments-only');
 const workspaceRoot = path.join(root, 'workspaces');
 const folderLaunches = [];
 const api = managed.createManagedDocuments(workspaceRoot, { openFolder: async dir => {
@@ -22,13 +24,13 @@ const api = managed.createManagedDocuments(workspaceRoot, { openFolder: async di
   return { ok: folderLaunches.length > 1 };
 } });
 const server = process.env.APP_URL ? null : await createOfficeTestServer({
-  output: root, cacheDir: 'node_modules/.vite-office-node-files',
+  output: root, cacheDir: 'node_modules/.vite-office-node-files', native: !attachmentsOnly,
 });
 const url = process.env.APP_URL ?? server.origin;
 const executablePath = process.env.CHROME_PATH ?? ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(existsSync);
 const { context, close } = await documentBrowser(url, { executablePath, viewport: { width: 1440, height: 960 } });
-try {
+async function verifyNodeFiles() {
   const source = (await createDocxFixture('FIRST')).buffer;
   const edited = (await createDocxFixture('SECOND')).buffer;
   const final = (await createDocxFixture('FINAL')).buffer;
@@ -51,7 +53,16 @@ try {
   });
   const page = await context.newPage();
   page.on('pageerror', e => console.error(e.message));
-  await page.goto(url);
+  if (attachmentsOnly) {
+    await page.route('**/*', route => {
+      const request = new URL(route.request().url());
+      if (request.origin !== new URL(url).origin) return route.abort();
+      if (request.pathname.startsWith('/api/')) return route.fulfill({ json: { models: [], providers: [] } });
+      return route.fallback();
+    });
+    page.setDefaultTimeout(90_000);
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+  } else await page.goto(url);
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf);
   const fixture = await page.evaluate(async base64 => {
     const { buildContentNode } = await import('/src/lib/content.ts');
@@ -80,26 +91,50 @@ try {
     await window.__rf.setViewport({ x: 100, y: 80, zoom: 1 });
     const { agentCallStream } = await import('/src/lib/agents/agent-runtime.ts');
     window.finished = agentCallStream([{ role: 'user', content: question }], () => {}, undefined, [], {}, 'codex/test', { cwd: 'test-external-project' }, asker.id);
-    return { path: one.path, previewPath: one.previewPath, revision: one.revision, other: two.path, node: left.id, label, att: left.data.attachments[0].id };
+    return { path: one.path, previewPath: one.previewPath, revision: one.revision, other: two.path, node: left.id,
+      owner: asker.id, label, otherLabel: '#' + live[1].data.nodeNumber, att: left.data.attachments[0].id };
   }, source.toString('base64'));
   assert.notEqual(fixture.path, fixture.other);
   await page.waitForFunction(() => window.agentRequest);
   const request = await page.evaluate(() => window.agentRequest);
   const expectedFolder = path.join(root, 'Canvas Files', 'My Canvas');
-  assert.equal(path.dirname(fixture.path), expectedFolder);
+  const attachmentPath = 'Attachments/' + fixture.label + '/report.docx';
+  const otherPath = 'Attachments/' + fixture.otherLabel + '/report.docx';
+  assert.equal(fixture.path, path.join(expectedFolder, attachmentPath));
+  assert.equal(fixture.other, path.join(expectedFolder, otherPath));
   assert.equal(request.cwd, path.join(expectedFolder, '.thoughtdag', 'work'));
   await writeFile(path.join(request.cwd, 'draft.md'), 'temporary working notes');
   assert.equal(request.nativePermissions, true);
   const note = request.codexHistory.items.at(-1).content[0].text;
-  const relativeFile = '../../' + path.basename(fixture.path);
+  const relativeFile = '../../' + attachmentPath;
   assert.equal(path.resolve(request.cwd, relativeFile), fixture.path);
   assert.match(note, /canvas_read_office/);
   assert.match(note, /canvas_propose_office/);
+  assert.ok(!note.includes(JSON.stringify(relativeFile)) && !note.includes(JSON.stringify('../../' + otherPath)));
+  assert.match(note, /canvas_read_paragraphs/);
+  assert.match(note, /canvas_edit_paragraph/);
   assert.ok(!note.includes(JSON.stringify(relativeFile)) && !note.includes(JSON.stringify('../../' + path.basename(fixture.other))));
   await page.evaluate(async () => {
     window.agentEvent({ runId: 'test-turn', event: { type: 'run_end', how: 'end', text: 'done' } });
     await window.finished;
   });
+  const tree = page.locator('[data-canvas-files-panel]');
+  const row = rel => tree.locator('[data-tree-path="' + rel + '"]');
+  const reveal = rel => revealCanvasFile(tree, rel);
+  if (attachmentsOnly) {
+    await page.locator('[data-canvas-files-entry]:visible').click();
+    await reveal(attachmentPath);
+    await reveal(otherPath);
+    assert.equal(await row('report.docx').count(), 0);
+    assert.equal(await row('report (2).docx').count(), 0);
+    await writeFile(fixture.path, edited);
+    await page.waitForFunction(id => window.__store.getState().nodes.find(n => n.id === id)
+      .data.attachments[0].editedText?.includes('SECOND original document'), fixture.node);
+    assert.deepEqual(await readFile(fixture.other), source);
+    assert.deepEqual(await readFile(original), source);
+    console.log('PASS same-name uploads remain independent in their node folders in the real canvas and on disk');
+    return;
+  }
   // The file host can publish a transient preview. Office agent proposals have
   // their own approval flow and never receive a direct file or preview path.
   for (const replacement of ['逐步', '逐步修改完成']) {
@@ -169,32 +204,38 @@ try {
   await page.keyboard.press('Tab');
   assert.ok(await projectBar.locator('[data-model-picker-trigger]').evaluate(button => button === document.activeElement));
   await fileEntry.click();
-  const tree = page.locator('[data-canvas-files-panel]');
   const showRoot = tree.getByRole('button', { name: /打开画布文件夹|Open canvas folder/ });
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
-  await tree.getByText(path.dirname(fixture.path), { exact: true }).waitFor();
+  const address = tree.locator('.canvas-files-location');
+  await address.getByText(expectedFolder, { exact: true }).waitFor();
   assert.equal(await tree.locator('[data-tree-path=".thoughtdag"], [data-tree-path="draft.md"]').count(), 0);
-  await tree.getByRole('button', { name: /复制文件夹路径|Copy folder path/ }).click();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), path.dirname(fixture.path));
+  const copyRoot = address.getByRole('button', { name: /复制文件夹路径|Copy folder path/ });
+  await copyRoot.click();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expectedFolder);
   await showRoot.click();
   const launchError = tree.getByRole('alert').filter({ hasText: /未能打开画布文件夹|Could not open the canvas folder/ });
-  await launchError.getByText(path.dirname(fixture.path), { exact: true }).waitFor();
-  await launchError.getByRole('button', { name: /复制文件夹路径|Copy folder path/ }).waitFor();
+  await launchError.waitFor();
+  assert.equal(await address.locator('[data-canvas-folder-path]').textContent(), expectedFolder);
+  assert.ok(await copyRoot.isVisible() && await copyRoot.isEnabled());
+  await copyRoot.click();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expectedFolder);
   await showRoot.click();
   await showRoot.and(tree.locator('[aria-busy="false"]')).waitFor();
   assert.equal(await launchError.count(), 0);
-  assert.deepEqual(folderLaunches, [path.dirname(fixture.path), path.dirname(fixture.path)]);
+  assert.deepEqual(folderLaunches, [expectedFolder, expectedFolder]);
   console.log('PASS the file panel opens the active canvas directory through its file host and supports retry after a failed launch');
-  await tree.locator('[data-tree-path="' + path.basename(fixture.path) + '"]').click({ button: 'right' });
+  await (await reveal(attachmentPath)).click({ button: 'right' });
   await page.locator('[data-canvas-file-menu] [data-command="delete"]').click();
   await tree.getByRole('alert').filter({ hasText: /未保存|unsaved changes/ }).waitFor();
   assert.equal(await page.getByRole('alertdialog').count(), 0);
   await card.locator('[data-office-dirty="true"]').waitFor();
   assert.deepEqual(await readFile(fixture.path), source);
   console.log('PASS deleting a document with unsaved edits preserves the editor, its draft and the saved file');
-  await tree.getByRole('button', { name: /新建文件夹|New folder/ }).click();
-  await tree.getByRole('textbox').fill('Working');
-  await tree.getByRole('textbox').press('Enter');
+  await tree.getByRole('tree').press('Home');
+  await tree.locator('[data-folder-command="newFolder"]').click();
+  const folderInput = tree.locator('[data-folder-edit] input');
+  await folderInput.fill('Working');
+  await folderInput.press('Enter');
   await tree.locator('[data-tree-path="Working"]').waitFor();
   await tree.getByRole('button', { name: /^(关闭|Close)$/ }).click();
   await card.locator('.material-header').click({ button: 'right' });
@@ -202,7 +243,7 @@ try {
   await tree.locator('[data-file-confirm]').waitFor();
   await tree.locator('[data-tree-path="Working"]').click();
   await tree.locator('[data-file-confirm]').click();
-  const moved = path.join(path.dirname(fixture.path), 'Working', path.basename(fixture.path));
+  const moved = path.join(expectedFolder, 'Working', path.basename(fixture.path));
   await tree.locator('[data-tree-path="Working/' + path.basename(fixture.path) + '"]').waitFor();
   await tree.getByRole('button', { name: /复制相对路径|Copy relative path/ }).click();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Working/' + path.basename(fixture.path));
@@ -211,8 +252,8 @@ try {
   assert.deepEqual(await geometry(), beforeMove);
   assert.ok(await editor.evaluate((el, prior) => el === prior, frame));
   await card.locator('[data-office-dirty="true"]').waitFor();
-  await rename(path.dirname(moved), path.join(path.dirname(fixture.path), 'Moved externally'));
-  const relocated = path.join(path.dirname(fixture.path), 'Moved externally', path.basename(fixture.path));
+  await rename(path.dirname(moved), path.join(expectedFolder, 'Moved externally'));
+  const relocated = path.join(expectedFolder, 'Moved externally', path.basename(fixture.path));
   await tree.locator('[data-tree-path="Moved externally"]').click();
   await tree.locator('[data-tree-path="Moved externally/' + path.basename(fixture.path) + '"]').waitFor();
   await tree.getByRole('button', { name: /^(关闭|Close)$/ }).click();
@@ -272,14 +313,40 @@ try {
     const state = window.__store.getState();
     state.setNodes([...state.nodes, node]);
     const file = await openNodeFile(useProjects.getState().activeId, node.id, att);
-    return { nodeId: node.id, path: file.path };
+    return { nodeId: node.id, path: file.path, relativePath: file.relativePath };
   });
-  for (const value of ['初稿已修改', '']) {
+  const externalEdit = async value => {
     await writeFile(plain.path, value);
     await page.waitForFunction(({ id, value }) => window.__store.getState().nodes.find(n => n.id === id).data.attachments[0].content === value, { id: plain.nodeId, value });
-  }
+  };
+  const originalText = '# 范围\r\n\r\n第一批还在核对。\r\n\r\n第一批的附件保持原样。\r\n';
+  await externalEdit(originalText);
+  const propose = async (before, after) => {
+    await page.evaluate(async ({ owner, id, before, after }) => {
+      const { createCanvasNodeTools } = await import('/src/lib/agents/canvas-node-tools.ts');
+      const { useProjects } = await import('/src/store/projects.ts');
+      const nodeNumber = window.__store.getState().nodes.find(n => n.id === id).data.nodeNumber;
+      const tools = createCanvasNodeTools(useProjects.getState().activeId, owner, '#' + nodeNumber, []);
+      const { revision } = await tools.execute('canvas_read_paragraphs', { nodeNumber, paragraph: 2 });
+      window.paragraphReceipt = tools.execute('canvas_edit_paragraph', {
+        nodeNumber, paragraph: 2, revision, match: 'span', before, after,
+      }).then(value => value.results[0].status, error => error.message);
+    }, { owner: fixture.owner, id: plain.nodeId, before, after });
+    await page.locator('[data-office-review]').waitFor({ timeout: 8000 });
+  };
+  await propose('第一批', '第二批');
+  await page.locator('[data-office-apply]').click();
+  assert.equal(await page.evaluate(() => window.paragraphReceipt), 'written-to-canvas');
+  assert.equal(await readFile(plain.path, 'utf8'), originalText.replace('第一批', '第二批'));
+  await propose('第二批', '第三批');
+  await externalEdit('初稿已修改');
+  await page.locator('[data-office-apply]').click();
+  assert.match(await page.evaluate(() => window.paragraphReceipt), /changed|stale/i);
+  assert.equal(await readFile(plain.path, 'utf8'), '初稿已修改');
+  await externalEdit('');
+  console.log('PASS Markdown paragraph changes preserve the other identical phrase and CRLF on disk, and reject an external edit during review');
   // A large branch stays on disk until expanded and only its viewport is mounted.
-  const directory = path.dirname(fixture.path), bulk = path.join(directory, 'Archive');
+  const directory = expectedFolder, bulk = path.join(directory, 'Archive');
   await mkdir(bulk);
   for (let group = 0; group < 10; group++) {
     await Promise.all(Array.from({ length: 120 }, (_, i) => writeFile(path.join(bulk, 'record-' + (group * 120 + i) + '.txt'), '')));
@@ -297,12 +364,12 @@ try {
   assert.equal(await tree.getByRole('treeitem', { selected: true }).getAttribute('data-tree-path'), '');
   await tree.locator('[data-tree-path="Archive"]').click();
   const geom = await geometry();
-  const sourceRow = tree.locator('[data-tree-path="notes.md"]');
+  const sourceRow = await reveal(plain.relativePath);
   await sourceRow.dragTo(tree.locator('[data-tree-path="Archive"]'));
   await page.getByRole('button', { name: /^(撤销|Undo)$/ }).last().waitFor();
   assert.equal(await readFile(path.join(bulk, 'notes.md'), 'utf8'), '');
   await page.getByRole('button', { name: /^(撤销|Undo)$/ }).last().click();
-  await page.waitForFunction(() => !!document.querySelector('[data-tree-path="notes.md"]'));
+  await sourceRow.waitFor();
   assert.equal(await readFile(plain.path, 'utf8'), '');
   assert.deepEqual(await geometry(), geom);
   // Work with a file placed in the folder by another application.
@@ -381,6 +448,10 @@ try {
   await page.waitForFunction(() => window.__store.getState().nodes.some(n => n.data.attachments?.some(a =>
     a.name === 'paper.pdf' && a.numPages === 1 && !a.isExtracting)));
   const pdfGraph = await geometry();
+  const pdfIdentity = await page.evaluate(() => {
+    const node = window.__store.getState().nodes.find(n => n.data.attachments?.some(a => a.name === 'paper.pdf'));
+    return { node:node.id, attachment:node.data.attachments.find(a => a.name === 'paper.pdf').id };
+  });
   await paper.dragTo(tree.locator('[data-tree-path=""]'));
   await tree.locator('[data-tree-path="paper.pdf"]').waitFor();
   const filed = path.join(directory, 'paper.pdf');
@@ -391,13 +462,17 @@ try {
   await tree.locator('[data-tree-path="recovered.pdf"]').click();
   await tree.locator('[data-file-confirm]').click();
   await page.waitForFunction(() => !document.querySelector('[data-file-confirm]'));
-  const pdfFile = await page.evaluate(async () => {
+  // Relinking updates a filename-derived label. Follow the original node and
+  // attachment, even if the file watcher has already applied the new name.
+  const pdfFile = await page.evaluate(async identity => {
     const { openNodeFile } = await import('/src/lib/node-files.ts');
     const { useProjects } = await import('/src/store/projects.ts');
-    const n = window.__store.getState().nodes.find(n => n.data.attachments?.some(a => a.name === 'paper.pdf'));
-    return openNodeFile(useProjects.getState().activeId, n.id, n.data.attachments[0]);
-  });
+    const n = window.__store.getState().nodes.find(n => n.id === identity.node);
+    return openNodeFile(useProjects.getState().activeId, n.id, n.data.attachments.find(a => a.id === identity.attachment));
+  },pdfIdentity);
   assert.equal(pdfFile.relativePath, 'recovered.pdf');
+  await page.waitForFunction(identity => window.__store.getState().nodes.find(n => n.id === identity.node)
+    ?.data.attachments?.some(a => a.id === identity.attachment && a.name === 'recovered.pdf'),pdfIdentity);
   assert.deepEqual(await geometry(), pdfGraph);
   const originalId = await page.evaluate(() => window.__projects.getState().activeId);
   await tree.getByRole('button', { name: '生成画布 JSON 副本' }).click();
@@ -423,6 +498,9 @@ try {
   assert.equal(await page.evaluate(id => window.__store.getState().nodes.find(n => n.id === id).data.question, editedMarkdown.id), originalQuestion);
   console.log('PASS visible and copied workspace paths, edited JSON imported into a new canvas with original preserved');
   console.log('PASS native edits, dirty DOCX move and save after external rename, stable graph and editor, real drag and undo, 1200-file virtualization, binary backup, PDF import and relink, narrow and wide entry');
+}
+try {
+  await verifyNodeFiles();
 } finally {
   await close();
   await server?.close();

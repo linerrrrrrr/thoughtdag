@@ -13,6 +13,7 @@ const { values } = parseArgs({
 })
 const config = loadEnv(values.mode || 'development', root, ['PORT', 'VITE_'])
 const port = config.PORT || '3001'
+const webPort = values.port || config.VITE_PORT || '5173'
 const apiBase = config.VITE_API_BASE || `http://localhost:${port}`
 if (!values.port && config.VITE_PORT) viteArgs.push('--port', config.VITE_PORT)
 if (config.VITE_STRICT_PORT === '1' && !viteArgs.includes('--strictPort')) viteArgs.push('--strictPort')
@@ -48,7 +49,7 @@ function start(name, args, env) {
   })
 }
 
-start('server', ['server.mjs'], { ...process.env, PORT: port })
+start('server', ['server.mjs'], { ...process.env, PORT: port, VITE_PORT: webPort })
 start('vite', ['node_modules/vite/bin/vite.js', ...viteArgs], { ...process.env, VITE_API_BASE: apiBase })
 process.on('SIGINT', () => stop(0))
 process.on('SIGTERM', () => stop(0))

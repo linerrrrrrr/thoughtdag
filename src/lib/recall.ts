@@ -6,7 +6,7 @@
 import { whyBridge } from './why-bridge';
 import { useStore } from '../store';
 import { buildContentNode } from './content';
-import { placeNewNodes } from './layout';
+import { insertionSelectionKey } from './canvas-selection';
 import { effectiveNodeGeometry } from './node-geometry';
 import { openWhyLink } from './source-navigation';
 import { toast, useUiStore } from './ui-store';
@@ -46,6 +46,7 @@ export function recallSourceLine(s: NonNullable<ThoughtData['recallSource']> & {
 export async function citeHit(hit: Pick<WhyFindHit, 'session' | 'turn' | 'open'>, targetNodeId?: string | null): Promise<string | null> {
   const bridge = whyBridge();
   if (!bridge) { toast('error', t('recall.unavailable')); return null; }
+  const initialSelection = insertionSelectionKey(useStore.getState());
   const r = await bridge.recall(hit.session, hit.turn);
   const st = useStore.getState();
   const target = targetNodeId ? st.nodes.find((n) => n.id === targetNodeId) : undefined;
@@ -60,7 +61,7 @@ export async function citeHit(hit: Pick<WhyFindHit, 'session' | 'turn' | 'open'>
   }
   node.data.recallSource = { kind: r.kind, runner: r.runner, session: r.session, turn: r.turn, title: r.title, file: r.file, ...(r.at ? { at: r.at } : {}), open: hit.open, cwd: r.cwd };
   st.pushHistory();
-  st.setNodes(placeNewNodes([...st.nodes, node], st.edges, [node.id], node.position));
+  st.insertNode(node, { findRoom: true, initialSelection });
   if (target) useStore.getState().addCrossLink(node.id, target.id);
   useStore.getState().pushHistory();
   toast('success', t(target ? 'recall.cited' : 'recall.citedLoose'), 6000);

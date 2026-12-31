@@ -94,7 +94,8 @@ export const journeys = [
   row(canvas, '工作区、平移与小地图', 'App Canvas CanvasMiniMap CanvasControls CanvasWheelZoom ContinueLastThread', {
     ...ui, type: cursorChecks('画布、缩略图与工具手势。', 'test-canvas-cursor-ui.mjs'),
     layout: covered('时间轴、小地图、继续入口、缩放和创建工具按可用画布分配位置。低窗口核对隐藏、滚动和真实命中。', 'test-node-navigation-ui.mjs', 'test-canvas-creation-ui.mjs', 'test-ui-scale-ui.mjs'),
-    layers: layer, graph, keys: partial('选区、排版和连线属性已验撤销、重做。其他面板与输入法仍按路径复核。', 'test-canvas-history-shortcuts-ui.mjs'),
+    layers: layer, graph, keys: partial('选区、排版和连线属性已验撤销、重做。单选节点时 Tab 与双击底部出线点一致，生成中复用提示词列表。其他面板与输入法仍按路径复核。',
+      'test-canvas-history-shortcuts-ui.mjs', 'test-connection-drop-ui.mjs', 'test-node-format-ui.mjs', 'test:prompt-queue'),
     scale: covered('应用缩放后的平移、落点与小地图换算，画布缩放后的可见净距与人工重叠。', 'test-ui-scale-ui.mjs', 'test-canvas-zoom-spacing.mjs'),
     perf: covered('大图平移后重返编辑，按同机基准比较。单选、多选、清空、连线和关闭深色弹窗后，局部字段更新与同一卡片的完整样式更新对照。', 'perf:canvas', 'test:canvas-motion', 'test-canvas-state-scope-ui.mjs'),
   }),
@@ -165,7 +166,7 @@ export const journeys = [
     scale: covered('缩放经过概览阈值时，正在输入的节点保留焦点和打开的模型菜单。', 'test-node-input-zoom-ui.mjs', 'test-node-model-picker-ui.mjs'),
     hosts: partial('四入口对照使用同一问答样本。', 'test:render-parity'),
   }, ['src/components/QuestionBubble.tsx']),
-  row(chat, '排队与追加指令', 'CanvasPromptQueue CanvasPromptQueues PromptQueue PromptQueueDragPreview PromptQueueRow PromptQueueSourceHandle GuidanceBubbles AgentInstructionInput', {
+  row(chat, '排队与追加指令', 'CanvasPromptQueue CanvasPromptQueues PromptQueue PromptQueueDragPreview PromptQueueRow PromptQueueMode PromptQueueSourceHandle GuidanceBubbles AgentInstructionInput', {
     ...ui, type: cursorChecks('队列列表、条目、锁定副本与排序手柄。', 'test:prompt-queue'),
     layout: partial('追加入口、长队列、搜索结果与持续生成并用，队列跨卡拖动时的极窄窗口另验。', 'test-prompt-queue-ui.mjs', 'test-search-navigation-ui.mjs'),
     layers: covered('队列、操作栏与连接线随所属节点叠放和淡化，拖动副本透传指针。', 'test:prompt-queue'),
@@ -189,21 +190,21 @@ export const journeys = [
     layers: layer, edit, run, data, read: covered('流式跟随、暂停和完成后的阅读位置。分数缩放下连续滚动不带动外层。', 'test:answer-stream-ui', 'test:conversation-split-ui', 'test-page-scroll-chain-ui.mjs'),
     perf: partial('合并更新与长文解析还需同机对照。', 'benchmark-answer-streaming.mjs'),
   }, ['src/store/streaming.ts']),
-  row(chat, '富文本、公式与来源引用', 'Anchor AnswerMarkdown CodePre DiagramPlaceholder HighlightedMarkdown Img LocalImage Markdown MermaidBlock Paragraph Pre Table', {
+  row(chat, '富文本、公式与来源引用', 'Anchor AnswerMarkdown ChatHtmlBlock CodePre DiagramPlaceholder HighlightedMarkdown Img LocalImage Markdown MermaidBlock Paragraph Pre Table SideChatQuestion SideChatAnswer', {
     ...ui, type: cursorChecks('图片放大、引用缺失、链接处理中与荧光笔覆盖。', 'test-cursor-states-ui.mjs'),
-    layers: layer, read: covered('原始 Markdown、格式化、清理和版本引用。', 'test:answer-stream-ui', 'test-web-citations-ui.mjs'),
+    layers: layer, read: covered('主聊天、详情、侧聊、阅读器和画布问答的排版、HTML 预览、流式图片与版本归属。', 'test:answer-stream-ui', 'test-web-citations-ui.mjs', 'test:side-chat', 'test:structure', 'test-canvas-chat-stream-ui.mjs', 'test-chat-media-ui.mjs', 'test-activity-images-ui.mjs', 'test-codex-visual-ui.mjs'),
     perf: partial('图形延迟排版需核对长文滚动和解析耗时。', 'benchmark-answer-streaming.mjs'),
   }, ['src/components/MarkdownViewportAnchor.tsx', 'src/lib/markdown-viewport.ts']),
   row(chat, '复制回答与切换版本', 'DeleteResponseVersion ManualCopy MessageCopyButton ResponseVersions', {
     ...ui, layers: layer, data, read: partial('已覆盖消息复制和版本切换，需核对剪贴板受限宿主。', 'test-response-actions-ui.mjs'),
   }),
-  row(chat, '选文侧聊与停靠', 'MountedSideChats ReturnToSide SideChatActions SideChatBody SideChatComposer SideChatFrame SideChatMenu SideChatPick SideChatSelection SideChatSlot SideChatTurn SideChatWidth SideDestination SideRail SideSwitch SideWindow CardWorkspace CardPanel ChatHeading FilePicker CardStudio CardStudioHost', {
+  row(chat, '选文侧聊与停靠', 'MountedSideChats ReturnToSide SideChatActions SideChatBody SideChatComposer SideChatInput SideChatQueue SideChatStop SideChatFrame SideChatMenu SideChatPick SideChatSelection SideChatSlot SideChatTurn SideChatWidth SideDestination SideRail SideSwitch SideWindow CardWorkspace CardPanel ChatHeading FilePicker CardStudio CardStudioHost', {
     ...ui, layers: layer, read: reading,
     scale: partial('检查缩放时侧聊宽度、与来源的间距和对齐。窄屏另验。', 'test:side-chat'),
-    edit: partial('切换侧聊和停靠时保留草稿。输入法与退出边界另验。', 'test:side-chat'),
+    edit: partial('核对输入框伸缩、切换与收起时保留草稿、组词保护和 Esc 逐层退出。真实输入法另验。', 'test:side-chat'),
     graph: partial('核对重复选文的来源、转为独立节点和返回。复杂分支另验。', 'test:side-chat'),
     data: partial('核对创建后的撤销与重做。跨版本恢复另验。', 'test:side-chat'),
-    run: partial('停靠不发送，明确发送时携带选文和问题。取消与失败另验。', 'test:side-chat'),
+    run: partial('核对选文、引导回执、按序发送、取消排队与停止后暂停。真实模型另验。', 'test:side-chat'),
   }, ['src/lib/side-chat.ts', 'src/lib/side-chat-graph.ts', 'src/lib/side-cards/turn.ts',
     'src/lib/side-cards/document.ts', 'src/lib/side-cards/pptx-html.ts', 'src/lib/side-cards/pptx-merge.ts', 'src/lib/side-cards/render.ts']),
   row(chat, '侧聊整理为问答', 'SideDiscussionEditor SideStudio StudioTools', {
@@ -239,7 +240,7 @@ export const journeys = [
     layout: covered('阅读栏与详情并用时独立调整，短窗口和窄讨论区的操作保持可达。', 'test-material-reader-layout-ui.mjs', 'test-toolbar-responsive-ui.mjs'),
     layers: layer, edit, graph, run, data, read: partial('讨论栏有独立的跟随状态，需核对切换后锚点。', 'test-reader-markdown-edit-ui.mjs', 'test-reader-boundaries-ui.mjs', 'test-structure-manager-ui.mjs'),
   }),
-  row(reader, '章节结构、原文映射与概览标尺', 'StructureEntry StructureHost StructureManager ChapterStatus ChapterDivider ChapterWorkspace Panel ChapterChat ChapterLabelPreview RecognitionPickers RecognitionPanel ProposalPanel ParentOptions ChapterEditor GapEditor ConfirmPanel ChapterFinder ChapterHeader RulerIcon RulerPreview RulerOptions RulerCard ChapterFlowLayer ChapterSelectionTools ChapterTree ChapterReadingTools ReadingPane ReadingRuler ChapterTextRows ChapterOriginalPage SourceContent MarkdownSource Coverage PassageHighlight ChapterMiniature ChapterOverviewPeek DocumentOverview ChapterSelectedText ChapterFooter', {
+  row(reader, '章节结构、原文映射与概览标尺', 'StructureEntry StructureHost StructureManager ChapterStatus ChapterDivider ChapterWorkspace Panel ChapterChat ChapterLabelPreview RecognitionPickers ChapterRequests RequestState ChapterElapsed ChapterRawText BatchState LiveChatAnswer ChapterStream ProposalPanel ParentOptions ChapterEditor GapEditor ConfirmPanel ChapterFinder ChapterHeader RulerIcon RulerPreview RulerOptions RulerCard ChapterFlowLayer ChapterSelectionTools ChapterTree ChapterReadingTools ReadingPane ReadingRuler ChapterTextRows ChapterOriginalPage SourceContent MarkdownSource Coverage PassageHighlight ChapterMiniature ChapterOverviewPeek DocumentOverview ChapterSelectedText ChapterFooter', {
     ...ui,
     layout: covered('分栏、窄屏切换、标尺宽度与预览尺寸。', 'test:structure'),
     layers: covered('搜索、标尺、章节编辑与确认框分层退出。', 'test:structure'),
@@ -249,7 +250,7 @@ export const journeys = [
     data: covered('应用、撤销与重做，原文变动后核对地址。同号标签分别定位，清空对话保留章节。', 'test:structure'),
     run: covered('全文和章内分开选模型，明确发送、停止与预览。侧聊复用当前范围的历史，使用固定模型响应。', 'test:structure'),
   }, ['src/lib/structure/surface.ts', 'src/lib/structure/page-bitmap.ts']),
-  row(reader, '从资料和对话生成待办清单', 'TodoNode TodoBody TodoOverview ReferencePicker TodoModel TurnEditor TodoEntry TodoBar TodoIcon TodoShortEdit TodoFiles TodoDialogue TodoList TodoSettings TodoRowMenu TodoDetailEditor', {
+  row(reader, '从资料和对话生成待办清单', 'TodoNode TodoBody TodoOverview ReferencePicker TodoModel TurnEditor TodoEntry TodoReplyProgress TodoBar TodoIcon TodoShortEdit TodoFiles TodoDialogue TodoList TodoSettings TodoRowMenu TodoDetailEditor', {
     ...ui, edit, graph, data, read: reading,
     layers: partial('检查分组和待办菜单、拖动取消及清单说明的显隐，另需复核资料选择器。', 'test:todo-ui'),
     run: covered('聊天与生成分别触发，核对实际发送范围及草稿采用前后的清单。', 'test:todo-ui'),
@@ -312,12 +313,13 @@ export const journeys = [
     ...ui, type: cursorChecks('编辑器在阅读器与画布之间转交。', 'test-office-document-ui.mjs'),
     keys: partial('核对跳转菜单、工作表标签、幻灯片缩略图的方向键及返回阅读。审阅入口、长列表和关闭确认核对初始焦点、键盘前进及返回。原生内核内部焦点另验。', 'test:office-documents-ui', 'test:office-suite-ui', 'test-design-composition-ui.mjs', 'test-office-settings-ui.mjs', 'test-desktop-close.mjs'),
     layout: partial('审阅列表和文档关闭操作已实测，系统原生窗口的全部组合需在安装环境验证。', 'test-design-composition-ui.mjs', 'test:office-suite-ui'),
-    layers: layer, edit, run, data, read: reading, hosts: partial('开发机测试不能替代干净系统离线安装、真实输入、恢复和保真验收。', 'test:office-documents-ui', 'test:office-native-desktop'),
+    layers: layer, edit, run, data, read: partial('用隔离草稿验证 DOCX 高亮定位、侧聊连续追问、返回长度及审阅凭证。真实编辑器的选区仍需实机验证。', 'test-office-reading.mjs', 'test:office-agent'),
+    hosts: partial('开发机测试不能替代干净系统离线安装、真实输入、恢复和保真验收。', 'test:office-documents-ui', 'test:office-native-desktop'),
     perf: partial('仍需真实内核与大型文档压力实测。', 'test:office-native'),
-  }, ['runtime/status-pages/office.html', 'src/lib/office-document-client.ts', 'src/lib/office-embedded.ts', 'src/lib/office-document-session.ts', 'src/lib/agents/office-package.ts', 'src/lib/office-blank.ts', 'src/lib/office-workbook.ts', 'src/lib/office-slides.ts']),
-  row(reader, '画布文件、文件菜单与本地链接', 'CanvasFileMenu CanvasFileProperties CanvasFilesPanel ConversationLink ConversationLinkMenu FilePreview', {
+  }, ['runtime/status-pages/office.html', 'src/lib/office-document-client.ts', 'src/lib/office-embedded.ts', 'src/lib/office-document-session.ts', 'src/lib/agents/office-package.ts', 'src/lib/agents/office-tools.ts', 'src/lib/agents/office-reading-query.ts', 'src/lib/office-blank.ts', 'src/lib/office-workbook.ts', 'src/lib/office-slides.ts']),
+  row(reader, '画布文件、文件夹节点、文件菜单与本地链接', 'CanvasFileMenu CanvasFileProperties CanvasFilesPanel CanvasFilesResize CanvasFileTreeControls FolderNode FolderExplorer LinkedFolderTree ConversationLink ConversationLinkMenu FilePreview', {
     ...ui, type: cursorChecks('根目录和可拖动文件行。', 'test:canvas-file-menu'),
-    layers: layer, edit, graph, read: reading, data: partial('文件身份和移动有检查，系统回收站及外部移动需实机复核。', 'test:local-files', 'test:canvas-file-menu', 'test:file-links-ui'),
+    layers: layer, edit, graph, read: reading, data: partial('文件身份、授权范围和移动有检查，系统回收站及外部移动需实机复核。', 'test:local-files', 'test:canvas-file-menu', 'test:file-links-ui', 'test-folder-node-ui.mjs'),
   }, ['runtime/canvas-file-tree.cjs', 'runtime/managed-documents.cjs']),
   row(agents, '切换来源、连接和本轮模型', 'CanvasModelList CanvasModelMenu VisionIcon AgentEffortField AgentModelCatalog AgentModelParameters AgentSourcePanel ApiModelCatalog ApiModelPanel ApiSourcePanel DraftExecutionPicker ModelPicker NodeExecutionBadge NodeExecutionPicker', {
     ...ui, type: cursorChecks('思考强度滑块按下和松开。', 'test-stopped-question-ui.mjs'),
@@ -336,7 +338,7 @@ export const journeys = [
     scale: partial('卡片缩放后重新量弹出选项与视口，系统通知的缩放另验。', 'test-codex-approval-ui.mjs'),
     keys: partial('核对选项方向键、Tab、Esc 和触发按钮的焦点。重连后的焦点恢复另验。', 'test-codex-approval-ui.mjs', 'test-node-disclosure-ui.mjs'),
   }),
-  row(agents, '活动记录、任务与等待提示', 'ActivityMedia ActivityRow AgentActivityView AnswerProgress AnswerWorkSummary AgentRerunButton AgentSessionLine AgentTrace CodexVisual HandoffLine ImageGallery StructuredDetails TerminalOutput TaskMonitor SubscriptionUsage ToolProgressLine WaitingPill', {
+  row(agents, '活动记录、任务与等待提示', 'ActivityMedia ActivityRow AgentActivityView AnswerProgress AnswerWorkSummary AgentRerunButton AgentSessionLine AgentTrace CodexVisual HandoffLine ImageGallery StreamingAnswer StructuredDetails TerminalOutput TaskMonitor SubscriptionUsage ToolProgressLine WaitingPill', {
     ...ui, type: cursorChecks('图片缩略图及其内部图片。', 'test-cursor-states-ui.mjs'),
     layout: partial('活动与审批并存、等待提示和短窗口操作已验。系统多屏位置仍需实机走查。', 'test-agent-activity-ui.mjs', 'test:waiting-popup'),
     layers: layer, run, data, read: partial('活动时间线需保持顺序、去重和独立滚动。', 'test:agent-activity-ui', 'test:agent-activity'),

@@ -1,7 +1,10 @@
 import { useEffect, useLayoutEffect, useState, type ComponentType } from 'react';
 import type { Example } from '../example-types';
 import { ReactFlow } from '@xyflow/react';
+import { createStore } from 'zustand';
 import TodoNode from '../../src/components/TodoNode';
+import { TodoReplyProgress } from '../../src/components/TodoDialogue';
+import type { StructuredReply } from '../../src/lib/answer-assets';
 import type { ThoughtNode } from '../../src/types';
 import { CodexVisual } from '../../src/components/CodexVisual';
 import { ConversationLink } from '../../src/components/ConversationLink';
@@ -196,6 +199,14 @@ function example(title: string, group: string, description: string, render: Comp
   return { title, group, description, render };
 }
 const todoTypes = { thought: TodoNode };
+function TodoProgressExample() {
+  const [progress] = useState(() => createStore<StructuredReply>(() => ({
+    reasoning: '正在核对各节的阅读进度。',
+    text: '先复习 **线性方程组**，再练习消元法。\n\n- 整理系数矩阵\n- 用初等行变换求解',
+  })));
+  return <ReadingSurface><TodoReplyProgress progress={progress} /></ReadingSurface>;
+}
+
 function TodoExample({ overview = false }: { overview?: boolean }) {
   const node = useNode();
   useLayoutEffect(() => {
@@ -212,9 +223,12 @@ function TodoExample({ overview = false }: { overview?: boolean }) {
 }
 const primary: Record<string, Example> = {
   TodoBody: entry('待办节点', reading, '在待办节点中展开对话和清单。', TodoExample),
+  TodoReplyProgress: entry('待办对话生成中', reading, '查看正在生成的回答和公开思考摘要。', TodoProgressExample),
   TodoOverview: entry('待办概览', reading, '查看清单进度和下一项任务。', () => <TodoExample overview />),
   ...focusExamples, ...documentExamples, ...readingExamples, ...videoExamples, ...researchExamples,
   CodexVisual: entry('回答中的交互预览', reading, '在回答内展开示例路线，体验沙盒文档的独立交互。', () => <CodexVisual path="walking.html" title="路线观察" html={visual} />),
+  ChatHtmlBlock: entry('聊天中的 HTML 预览', reading, '切换静态预览与源码，检查样式是否只作用于文档内部。', () =>
+    <ReadingSurface><AnswerMarkdown text={'~~~html\n<style>body{padding:12px}h2{color:teal}</style><h2>目录</h2><ol><li>基本概念</li><li>例题</li></ol>\n~~~'} /></ReadingSurface>),
   ConversationLink: entry('对话内文件链接', reading, '点击查看样例文件，或用右键打开链接操作菜单。', ReaderLink),
   ConversationSplit: entry('问答分隔与拖动', reading, '拖动问题和回答之间的分隔线，改变两段内容的可见高度。', Split),
   DiagnosticsPanel: entry('画布诊断', start, '点击诊断按钮，查看当前示例画布的检查结果。', Diagnostics),

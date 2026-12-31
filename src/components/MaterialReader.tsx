@@ -17,7 +17,7 @@ import { getNodeNameSource } from '../lib/node-display-name';
 import { markdownLabel } from '../lib/ruler-chapters';
 import { canHighlightConversation, canHighlightText, useTextHighlighter } from '../lib/use-text-highlighter';
 import { attachmentHighlights, conversationHighlights, highlightFoundIn, visibleHighlights } from '../lib/highlight-match';
-import { questionPassages } from '../lib/question-passages';
+import { instructionId, questionPassages } from '../lib/question-passages';
 import { useProjects } from '../store/projects';
 import { BookOpenText, ChevronDown, ChevronRight, Copy, Crosshair, ExternalLink, LocateFixed, Loader2, Maximize2, MessagesSquare, Minimize2, ScanText, Send, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { fileIconFor, nodeKindIcons } from '../lib/content-icons';
@@ -29,7 +29,7 @@ import { isContentKind, recognitionPageCount, recognizePdfPages, spawnContentNod
 import { effectiveNodeGeometry } from '../lib/node-geometry';
 import { isStructuralEdge } from '../lib/graph';
 import { AnswerMarkdown, Markdown } from './Markdown';
-import { AgentActivityView, AnswerWorkSummary } from './ui/AgentActivityView';
+import { AnswerWorkSummary, StreamingAnswer } from './ui/AgentActivityView';
 import { activeAgentActivity } from '../lib/agent-activity';
 import { generateId, isImeComposing } from '../utils';
 import { useT, fmt } from '../i18n';
@@ -764,7 +764,13 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
         .filter((n): n is ThoughtNode => !!n && !isContentKind(n.data.stepKind) && !isRunnableKind(n.data.stepKind));
       cur = kids.length === 1 ? kids[0] : undefined;
     }
-    return chain.map(turn => ({ ...turn, questions: questionPassages(turn.data), marks: visibleHighlights(turn.data) }));
+    return chain.map(turn => {
+      const questions = questionPassages(turn.data);
+      // The rail already displays canonical instructions as question bubbles.
+      const entries = (turn.data.isLoading ? turn.data.agentActivity ?? [] : activeAgentActivity(turn.data)).filter(entry =>
+        entry.kind !== 'user' || !questions.some(part => part.guidanceId === instructionId(entry)));
+      return { ...turn, questions, entries, marks: visibleHighlights(turn.data) };
+    });
   }, [threadId, nodes, edges]);
   useEffect(() => {
     // the thread's node can be deleted from the canvas while the rail shows it
@@ -1422,9 +1428,13 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
               {editableAttachment && !nativeOffice && !readDocumentCopy && !isViewerMode && <p className="text-control text-ink-faint mb-4">
                 {t('document.legacySource')}
               </p>}
-              {!!activity.length && !data.isLoading && <AnswerWorkSummary key={data.responseIndex} data={data} />}
-              {activity.length && data.isLoading ? (
-                <AgentActivityView entries={activity} running base={data.agentSession?.cwd ?? data.importSource?.cwd} answerData={data} />
+              {kind === 'response' && !exportBody && !data.isLoading && <AnswerWorkSummary key={data.responseIndex} data={data} />}
+              {kind === 'response' && !exportBody && data.isLoading ? (
+                <StreamingAnswer data={data}>
+                  <div className="markdown-body text-body text-ink" data-reader-highlight-content aria-busy="true">
+                    <AnswerMarkdown data={data} />
+                  </div>
+                </StreamingAnswer>
               ) : canEditMarkdown && editingMarkdown ? (
                 <div data-reader-markdown-editor={node.id} className="flex min-w-0 flex-col gap-related">
                   <textarea rows={12} value={markdownDraft.value} aria-label={t('content.editMarkdown')}
@@ -1471,7 +1481,7 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                       data-prompt-guidance-turn={s.guidanceId}>
                       {kind === 'response'
                         ? <AnswerMarkdown data={data} text={s.md} highlights={s.highlights} />
-                        : <Markdown highlights={s.highlights} preserveQuestionLayout={conversationTurn === 'question'}
+                        : <Markdown highlights={s.highlights} chat={conversationTurn === 'question'} preserveQuestionLayout={conversationTurn === 'question'}
                             preserveLineBreaks={kind === 'markdown' && data.stepKind === 'markdown'}>{s.md}</Markdown>}
                     </div>
                   </div>
@@ -1533,20 +1543,18 @@ function ReaderOverlay({ node, onLocate, dock, activeAttachment, conversationTur
                       data-turn-question={turn.id} data-prompt-guidance-turn={part.guidanceId}
                       data-highlight-turn={canHighlightConversation(turn.data) ? 'question' : undefined}
                       data-highlighter-active={(railHighlighter.active && canHighlightConversation(turn.data)) || undefined}>
-                      <Markdown base={turn.data.agentSession?.cwd ?? turn.data.importSource?.cwd} preserveQuestionLayout
+                      <Markdown chat base={turn.data.agentSession?.cwd ?? turn.data.importSource?.cwd} preserveQuestionLayout
                         highlights={conversationHighlights(turn.marks, 'question', part.guidanceId)}>{part.text}</Markdown>
                     </div>)}
-                    {turn.data.isLoading && !turn.data.response ? (
-                      <div className="flex items-center gap-2 text-control text-ink-muted py-1">
-                        <Loader2 size={13} strokeWidth={1.75} className="animate-spin text-accent" /> {t('common.thinking')}
-                      </div>
-                    ) : (
+                    {!turn.data.isLoading && <AnswerWorkSummary key={turn.data.responseIndex} data={turn.data}
+                      entries={turn.entries} compact penActive={railHighlighter.active} />}
+                    <StreamingAnswer data={turn.data} entries={turn.entries} compact>
                       <div className="conversation-answer markdown-body text-body text-ink" data-turn-answer={turn.id}
                         data-highlight-turn={canHighlightConversation(turn.data) ? 'response' : undefined}
                         data-highlighter-active={(railHighlighter.active && canHighlightConversation(turn.data)) || undefined}>
                         <AnswerMarkdown data={turn.data} highlights={conversationHighlights(turn.marks, 'response')} />
                       </div>
-                    )}
+                    </StreamingAnswer>
                   </div>
                 ))}
               </div>

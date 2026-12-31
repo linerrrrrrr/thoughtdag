@@ -71,6 +71,8 @@ export interface RunnerTurn {
   reasoningTokens?: number;
   /** Public progress and work transcript, distinct from answer context. */
   activity?: AgentActivityEntry[];
+  /** In the order of the answer's figure references. */
+  figures?: string[];
 }
 
 // Tool names → what they DID. Deterministic, runner-neutral: the same
@@ -136,11 +138,12 @@ export function toolAttachments(turn: Pick<RunnerTurn, 'tools'>): Attachment[] {
 /** A turn's work on its node: the tool steps as attachments, left out of
  *  downstream context, including file pointers, until enabled. Thinking
  *  stays on the node as a count. */
-export function seatTurnWork(node: ThoughtNode, turn: Pick<RunnerTurn, 'tools' | 'reasoningTokens' | 'activity' | 'at' | 'durationMs'>): void {
+export function seatTurnWork(node: ThoughtNode, turn: Pick<RunnerTurn, 'tools' | 'reasoningTokens' | 'activity' | 'figures' | 'at' | 'durationMs'>): void {
   node.data.attachments = toolAttachments(turn);
   node.data.excludedAttachmentIds = node.data.attachments.map((a) => a.id);
   if (turn.reasoningTokens) node.data.reasoningTokens = [turn.reasoningTokens];
   if (turn.activity?.length) node.data.agentActivities = [turn.activity];
+  if (turn.figures?.length) node.data.responseMedia = [{ figures: turn.figures }];
   let duration = validDurationMs(turn.durationMs);
   if (duration === undefined && turn.at) {
     const answer = turn.activity?.filter(entry => entry.kind === 'message' && entry.status === 'completed'

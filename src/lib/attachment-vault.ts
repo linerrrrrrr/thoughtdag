@@ -18,17 +18,22 @@ import { hasNativeOfficeSource, isOfficeDocument, officeFormat, officeMime } fro
 
 const KEY_PREFIX = 'att-content:';
 const VIDEO_PENDING = 'att-pending-video:';
-type VideoUpload = { ids: string[]; expires: number };
+const PDF_PENDING = 'att-pending-pdf:';
+type PendingUpload = { ids: string[]; expires: number };
 
-/** A browser's boot sweep can run while a different tab is importing. Reserve
- * all addresses before writing the first chunk. A crash before graph commit
+/** A browser's boot sweep can run before a file is linked to the graph.
+ * Reserve addresses before writing bytes. A crash before graph commit
  * leaves a bounded grace period, then the next sweep reclaims the orphan. */
+async function reserveUpload(prefix: string, ids: string[]) {
+  if (ids.length && diskStorageNamespace() === 'browser') {
+    const upload: PendingUpload = { ids, expires: Date.now() + 24 * 60 * 60 * 1000 };
+    await idbSet(prefix + ids[0], upload);
+  }
+}
+
 export async function allocateVideoIds(count: number): Promise<string[]> {
   const ids = Array.from({ length: count }, () => crypto.randomUUID());
-  if (ids.length && diskStorageNamespace() === 'browser') {
-    const upload: VideoUpload = { ids, expires: Date.now() + 24 * 60 * 60 * 1000 };
-    await idbSet(VIDEO_PENDING + ids[0], upload);
-  }
+  await reserveUpload(VIDEO_PENDING, ids);
   return ids;
 }
 
@@ -175,7 +180,10 @@ export async function internAttachment(att: Attachment): Promise<Attachment> {
     let id = att.contentVaultId ?? att.id;
     const existing = await idbGet<string>(vaultKey(id));
     if (existing !== undefined && existing !== att.content) id = crypto.randomUUID();
-    if (existing !== att.content) await idbSet(vaultKey(id), att.content);
+    if (existing !== att.content) {
+      if (att.type === 'application/pdf') await reserveUpload(PDF_PENDING, [id]);
+      await idbSet(vaultKey(id), att.content);
+    }
     next = { ...next, content: '', contentInVault: true, ...(id !== att.id && { contentVaultId: id }) };
   }
   if (shouldVaultRevision(att)) {
@@ -284,8 +292,8 @@ export async function gcVault(referencedIds: Set<string>, referencedDocxRevision
   const all = (await idbKeys()) as string[];
   const pending = new Set<string>();
   for (const k of all) {
-    if (typeof k !== 'string' || !k.startsWith(VIDEO_PENDING)) continue;
-    const upload = await idbGet<VideoUpload>(k);
+    if (typeof k !== 'string' || !(k.startsWith(VIDEO_PENDING) || k.startsWith(PDF_PENDING))) continue;
+    const upload = await idbGet<PendingUpload>(k);
     if (!upload || !Array.isArray(upload.ids)) continue;
     if (upload.expires > Date.now()) upload.ids.forEach(id => pending.add(id));
     else await idbDel(k);

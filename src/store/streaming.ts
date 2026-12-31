@@ -3,6 +3,7 @@ import { getContextPath, isConversationStart } from '../lib/graph';
 import { upstreamFingerprint, upstreamParts, recordParts, recordsForAgent, recordsWithTools, type MessageSource } from './context-builder';
 import { appendHighlightPrompt } from '../lib/highlight-prompt';
 import { resolveNodeNumberReferences } from '../lib/node-numbers';
+import { attachmentOfficeFormat, hasNativeOfficeSource } from '../lib/office-formats';
 import { sha256Hex, canonicalStringify } from '../lib/context-bundle';
 import { pruneHighlights, resolvedHighlights } from '../lib/highlight-match';
 import { summariesForVersions } from './node-content';
@@ -37,12 +38,14 @@ import { beginTask } from './running-tasks';
 import { publishQueueRun } from '../lib/prompt-queue/run-events';
 import type { RunObservation } from '../lib/prompt-queue/types';
 import { settleAgentActivity, upsertAgentActivity } from '../lib/agent-activity';
+import { hasGeneratedImage } from '../lib/activity-media';
 import { isInterruptedResponse, nodeExecutionKind, resolveNodeModel, supportedAgentOptions } from '../lib/node-execution';
 import { toolAttachmentsFingerprint, type CodexNativeHistory } from '../lib/agents/codex-history';
 import type { CodexVisualSnapshot } from '../lib/codex-visuals';
 import { captureCodexVisuals } from '../lib/codex-visual-host';
 import { codexThreadId, codexVersionThreadIds } from '../lib/codex-thread-link';
-import type { AgentActivityEntry } from '../types';
+import type { AgentActivityEntry, ResponseMedia } from '../types';
+import { answerWithFigures, finishResponseMedia, withoutInlineImageData } from '../lib/answer-assets';
 
 // Background summary generation — fire and forget. Display channel ONLY:
 // the human reads the summary on the map, the model always reads the full
@@ -53,7 +56,10 @@ import type { AgentActivityEntry } from '../types';
 // ruled out or decided — the lines read as one progression, not islands.
 export const SUMMARY_MIN_CHARS = 400;
 export function generateSummary(nodeId: string, question: string, response: string, setSummary: (id: string, summary: string, forResponse: string, type?: string, topic?: string, confidence?: number, conclusive?: number) => void, mapLines?: string[], ladder?: { model?: string; set: (id: string, forResponse: string, ladder: Ladder | null) => void } & LadderOptions) {
-  if (response.length < SUMMARY_MIN_CHARS || useUiStore.getState().explicitContextOnly) return Promise.resolve();
+  // The exact response still identifies the version to update. Background
+  // models and their text budgets only need the surrounding prose.
+  const prose = withoutInlineImageData(response);
+  if (prose.length < SUMMARY_MIN_CHARS || useUiStore.getState().explicitContextOnly) return Promise.resolve();
   const signal = contextSignal('automatic');
   // One rule for who summarises: the model that answered when it is an API
   // model, then the shared background order (lib/background-model.ts), which
@@ -64,7 +70,7 @@ export function generateSummary(nodeId: string, question: string, response: stri
   // no judge answers. The takeaway line is still the model's — a judge
   // does not write.
   const judged: Promise<{ kind: string; p: number; conclusive: number } | null> = judgeAvailable()
-    ? decideTakeaway(question, response, signal).then((d) => ({ kind: d.kind, p: d.p, conclusive: d.conclusive })).catch(() => null)
+    ? decideTakeaway(question, prose, signal).then((d) => ({ kind: d.kind, p: d.p, conclusive: d.conclusive })).catch(() => null)
     : Promise.resolve(null);
   // target the version this summary was computed FOR, not whichever version the user has navigated to since
   const settle = (text: string, topic: string | undefined, modelType: string) => judged.then((j) => {
@@ -79,7 +85,7 @@ export function generateSummary(nodeId: string, question: string, response: stri
     : '';
   const viaLine = () => backgroundCall([
     { role: 'user', content: question },
-    { role: 'assistant', content: response },
+    { role: 'assistant', content: prose },
     { role: 'user', content: `${mapBlock}Compress the above exchange for a map plaque. Output exactly ONE line in the format: TAG | topic | takeaway\n\nTAG classifies the epistemic move: INSIGHT (learned or confirmed something), RULEOUT (killed a hypothesis or option), DECISION (chose among options), PIVOT (reframed the question or direction), OPEN (raised a new unresolved question). Most exchanges are INSIGHT.\n\ntopic: the subject as a bare noun phrase. Hard limit: 6 characters for CJK languages, 14 characters otherwise.\n\ntakeaway: the conclusion, stated first and plainly, as one clause. Hard limit: 18 characters for CJK languages, 40 characters otherwise — it must fit whole on a small plaque, never truncated. A reader scanning many such lines should see how the thinking progressed.\n\nBoth in the same language as the question. Never use dash characters (—, –, -) inside topic or takeaway; use commas or colons instead. Output only that one line.` },
   ], { prefer, fast: true, signal }).then(({ text: raw }) => {
     // "TAG | topic | takeaway" — older models or drift may still answer
@@ -103,7 +109,7 @@ export function generateSummary(nodeId: string, question: string, response: stri
   // model at all (agent-only setups): no call, nothing to say.
   inFlight.add(nodeId);
   return (async () => {
-    const l = await buildLadder(question, response, prefer, { signal, context: ladder.context, thread: ladder.thread, parentAnswer: ladder.parentAnswer });
+    const l = await buildLadder(question, prose, prefer, { signal, context: ladder.context, thread: ladder.thread, parentAnswer: ladder.parentAnswer });
     if (signal.aborted) return;
     ladder.set(nodeId, response, l);
     if (l) await settle(levelText(l, 1), levelText(l, 0), l.move ?? 'insight');
@@ -206,7 +212,7 @@ export async function runNodeGeneration(
   set((state) => ({
     nodes: state.nodes.map((n) =>
       n.id === nodeId
-        ? { ...n, data: { ...n.data, generationFailed: undefined, reasoning: undefined, toolProgress: undefined, agentActivity: [], pendingApprovals: undefined, liveCodexThreadId: undefined, liveGeneration: undefined,
+        ? { ...n, data: { ...n.data, generationFailed: undefined, reasoning: undefined, toolProgress: undefined, agentActivity: [], pendingApprovals: undefined, liveCodexThreadId: undefined, liveGeneration: undefined, liveResponseMedia: undefined,
             codexThreadIds: codexVersionThreadIds(n.data), livePromptVersion: observed?.versionKey, liveHighlightPrompt: opts.highlightPrompt,
             highlights: resolvedHighlights(n.data),
             restreaming: n.data.response ? true : undefined } }
@@ -350,6 +356,7 @@ export async function runNodeGeneration(
           questions, responseIndex: responses.length - 1, agentActivities, promptVersions, promptGuidance: n.data.promptGuidance,
         });
         return { ...n, data: { ...n.data, ...summaries, insertedAnswers, promptVersions, graphReferenceVersions, reasoningForwarded, livePromptVersion: undefined, liveGeneration: undefined,
+          responseMedia: finishResponseMedia(n.data, keptIndices), liveResponseMedia: undefined,
           ...(priorSessions?.size && { previousAgentSessions: [...priorSessions] }),
           highlightPrompts, liveHighlightPrompt: undefined, response, responses, interruptedResponses, questions, generatedBy, gatewaySearches, generatedEfforts, reasonings, reasoningTokens, generatedAts, responseDurationsMs, editedAts, agentActivities, codexHistories, codexThreadIds, codexVisuals, liveCodexThreadId: undefined, agentActivity: undefined, reasoning: undefined, toolProgress: undefined, restreaming: undefined, pendingApprovals: undefined, agentTrace: undefined, responseIndex: responses.length - 1, isLoading: false, tokenCount, generationFailed: failed || undefined, references, priorReferences, highlights, lastContextHash: contextHash, lastContextParts: contextParts, lastGeneratedAt: now } };
       }),
@@ -472,6 +479,26 @@ export async function runNodeGeneration(
       if (messages[0].role === 'system') messages[0] = { ...messages[0], content: messages[0].content + '\n\n' + card.instruction };
       else messages.unshift({ role: 'system', content: card.instruction });
     }
+    // Only Codex canvas turns can resolve native Office nodes. Keep the exact source
+    // grant for the tool and leave explicit excerpts, card inputs and other models alone.
+    if (!card && !explicitOnly && runtimeOf(requestedModel) === 'codex' && window.desktopAgents
+      && messages.some(m => m.canvasSource?.part === 'attachment' && m.canvasSource.layer === 'material')) {
+      const docs = new Map<string, { id: string; number: number }>();
+      for (const { id, data } of get().nodes) {
+        if (data.stepKind !== 'file' || !data.nodeNumber) continue;
+        const files = data.attachments?.filter(file => !file.op);
+        if (files?.length === 1 && hasNativeOfficeSource(files[0]) && attachmentOfficeFormat(files[0]) === 'docx') {
+          docs.set(id, { id: files[0].id, number: data.nodeNumber });
+        }
+      }
+      if (docs.size) messages = messages.map(message => {
+        const source = message.canvasSource;
+        const doc = source?.nodeId && docs.get(source.nodeId);
+        if (!doc || message.role !== 'user' || source.layer !== 'material' || source.part !== 'attachment'
+          || source.attachmentId !== doc.id || source.attachmentIds) return message;
+        return { ...message, content: '[DOCX #' + doc.number + ']' };
+      });
+    }
     // Context budget: browser-configured models carry their probed window.
     // When the wired context alone clearly exceeds it, fail fast with the
     // reason (and no spend) instead of a guaranteed upstream 400. countTokens
@@ -489,7 +516,7 @@ export async function runNodeGeneration(
     // thinking most of all). Committing every frame re-renders the whole
     // canvas and locks the tab; buffer the latest text and commit at most
     // every ~100ms (leading + trailing), with a final flush after the await.
-    type StreamPatch = { response?: string; reasoning?: string; agentActivity?: AgentActivityEntry[] };
+    type StreamPatch = { response?: string; reasoning?: string; media?: ResponseMedia; agentActivity?: AgentActivityEntry[] };
     let streamLatest: StreamPatch | null = null;
     let activity: AgentActivityEntry[] = [];
     let streamTimer: number | null = null;
@@ -503,6 +530,7 @@ export async function runNodeGeneration(
             ? { ...n, data: { ...n.data,
                 ...(patch.response !== undefined ? { response: patch.response, restreaming: undefined, toolProgress: undefined } : {}),
                 ...(patch.reasoning !== undefined ? { reasoning: patch.reasoning } : {}),
+                ...(patch.media && { liveResponseMedia: patch.media }),
                 ...(patch.agentActivity !== undefined ? { agentActivity: patch.agentActivity } : {}) } }
             : n
         ),
@@ -545,7 +573,10 @@ export async function runNodeGeneration(
       }));
     };
     let toolsSettled = false;
-    const rawResponse = await llmCallStream(messages, (_chunk, fullSoFar) => {
+    // A card write consumes JSON. Display separately streamed figures now
+    // and append them only to the human reply after applying the edit.
+    let cardFigures = '';
+    const streamedText = await llmCallStream(messages, (_chunk, fullSoFar) => {
       if (!isCurrent()) return;
       if (!opts.card?.write) pushStream({ response: fullSoFar });
       if (harnessRoute && !toolsSettled) {
@@ -624,7 +655,7 @@ export async function runNodeGeneration(
         }));
       },
       onAgentActivity: (item) => {
-        if (!isCurrent()) return;
+        if (!isCurrent() || (opts.card?.write && item.kind === 'message')) return;
         activity = upsertAgentActivity(activity, item);
         pushStream({ agentActivity: activity });
       },
@@ -697,6 +728,13 @@ export async function runNodeGeneration(
       onImageFallback: recordModel,
       onModelResolved: recordModel,
       onEffortResolved: effort => showGeneration(actualModel ?? requestedModel, effort),
+      separateFigures: opts.card?.write,
+      onMedia: media => {
+        if (opts.card?.write && media.figures?.length) {
+          cardFigures = answerWithFigures({ text: '', figures: media.figures }, '');
+          pushStream({ media, response: cardFigures });
+        } else pushStream({ media });
+      },
       onReasoning: (_chunk, fullSoFar) => {
         pushStream({ reasoning: fullSoFar });
       },
@@ -705,22 +743,26 @@ export async function runNodeGeneration(
     responseDurationMs = Math.round(performance.now() - startedAt);
     flushStream();
     if (!isCurrent() || !get().nodes.some(node => node.id === nodeId)) return;
+    // The activity gallery already owns the actual file. Give an image-only
+    // version a text counterpart for history, exports and follow-up context.
+    const rawResponse = !streamedText.trim() && !card && transportCompleted && !abortController.signal.aborted && hasGeneratedImage(activity)
+      ? t('node.imageOnlyResponse') : streamedText;
     if (!rawResponse.trim()) {
       // The stream closed cleanly but the model sent nothing (upstream
       // hiccup, tool-only turn) — silent emptiness reads as a hang, so
       // surface it as a retryable failure instead.
-      writeFinal(t('node.emptyResponse'), true);
+      writeFinal(t('node.emptyResponse') + cardFigures, true);
       get().settleNode(nodeId);
       return;
     }
     if (!transportCompleted || abortController.signal.aborted) {
       // Keep a readable partial answer and the previous version. A truncated
       // stream cannot authorize deletion, memory writes or a dependent run.
-      writeFinal(opts.card?.write ? t('cards.stopped') : rawResponse, false, 'interrupted');
+      writeFinal(opts.card?.write ? t('cards.stopped') + cardFigures : rawResponse, false, 'interrupted');
       get().settleNode(nodeId);
       return;
     }
-    const response = card ? await card.finish(rawResponse) : rawResponse;
+    const response = card ? (await card.finish(rawResponse)) + cardFigures : rawResponse;
     if (!isCurrent() || !currentData()) return;
     // an agent turn is adopted from its session file BEFORE the node is marked
     // done: footprints and provenance land in the same step as the
@@ -759,7 +801,7 @@ export async function runNodeGeneration(
     if (!explicitOnly && !automaticSignal.aborted) void generateSummary(nodeId, question, response, get().setSummary, collectMapLines(nodeId, get().nodes, get().edges), { model: harnessRoute || agentRoute ? undefined : requestedModel, set: get().setLadder, ...ladderContextFor(nodeId, get().nodes, get().edges) })
       .finally(holdCanvas(get));
     if (ordinary && memorySignal && !memorySignal.aborted) {
-      judgeMemory(question, response, memorySource);
+      judgeMemory(question, withoutInlineImageData(response), memorySource);
     }
   } catch (err) {
     flushStream();

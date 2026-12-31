@@ -7,12 +7,37 @@
 - **Wheel or two-finger scroll** pans by default; scrolling inside node text still reads that text. In **Settings → Appearance & controls**, turn off **Wheel pans the canvas** to zoom with the wheel.
 - **Ctrl/⌘ + scroll or pinch** zooms around the canvas viewport center, including when the pointer is inside a node or editor. On a Magic Mouse, Control + click opens the context menu.
 - With the pan button off, **left-drag empty space** to select nodes that fit inside the box. After release, you can switch to **Links** that cross the box or **Frames** that fit inside it. Ctrl / Cmd / Shift adds to the selection, and Ctrl / Cmd + A selects all objects of the current type.
+- Select one node on the canvas and press **Tab**. This works like double-clicking the bottom output port. A connected question opens below with the cursor in the new draft. If the node is generating a response, its prompt list opens instead. Nothing is sent automatically.
+- With no selection, multiple objects selected or no available bottom output, **Tab** selects the next object. **Shift+Tab** selects the previous one. On a mind map topic, **Tab** still adds a child. Text fields keep their usual keyboard behavior.
 - **Drag a node** to change its position.
 - Select a conversation or to-do node in Full or Summary view and click its number on the top-left border. You can also right-click a node and choose **Copy node number**, including in Compact view. Paste the number, such as `#5`, into a question on the same canvas.
 
 The minimap and zoom controls provide another way to move through a large graph.
 
 <img src="../map-en.gif" alt="The canvas changes how much detail each node shows as you zoom" width="100%" loading="lazy"/>
+
+## Folder nodes and the file explorer
+
+Open **Canvas files** in the upper left of a local canvas. Each root has a gray background in the tree on the left. The canvas icon marks the canvas folder. A folder with an arrow marks each linked folder. Hover over a root to see its source and full path. Select a directory in the tree or double-click a folder in the file list to update both views. Click the icon to the left of the title to hide the tree. Drag the lower-right corner to resize the panel. Double-click that corner to expand the panel and double-click again to restore its previous size.
+
+The slider below the tree adjusts the canvas folder and all linked folders together. Hover to see the deepest visible level. Drag to preview a level, then release to apply it or press Esc to cancel. The left end shows only roots. The next position shows their direct children. Click **−** or **+** to collapse or expand one level at a time. The slider starts with five levels and extends as you open deeper folders. The two icons on the right **Expand all** and **Collapse all**. The current directory and selected files in the list stay the same.
+
+Both kinds of root show folders and files in the tree. Click a file under a linked root to show its parent folder and select the file in the list. Double-click or press Enter to open a supported file in the system default app.
+
+Click the **Manage folders** icon next to the close button to link a directory. Choose **Add folder node** to pin the current root to the canvas. From a node, **Open in canvas files** shows its current subfolder in the same panel. Deleting a node keeps the files and the folder grant. Removing a linked folder revokes access for its nodes and the panel.
+
+Use the breadcrumbs to return to a parent. The Up button stops at the authorized root. Search the current directory, sort by column, select with Ctrl or Shift, rename with F2, and drag, copy or cut items within the same root. Confirm deletion to move files to the system trash.
+
+Copy files or folders in Windows File Explorer. In the desktop app, open the destination in **Canvas files** or a folder node, click the file list, then press Ctrl + V or click **Paste**. You can also drop items onto an empty part of the list or onto a specific folder. Pasting a path as text does not import a file.
+
+Import keeps the originals and the folder structure. If any file exceeds 192 MiB, the entire batch is rejected before writing begins. A name conflict stops the import, preserving existing files and items already imported.
+
+In the panel's canvas folder, double-click a file to locate its node or add it to the canvas. You can also drag a file onto the canvas or right-click it to choose how to open it. In a linked folder or folder node, double-clicking a supported file opens the system default app, which has its own permissions.
+
+New files in the canvas folder are organized by source.
+
+- Uploading `report.docx` separately to nodes `#12` and `#13` creates independent files at `Attachments/#12/report.docx` and `Attachments/#13/report.docx`. A name collision within a node still gets a distinct filename. Existing bindings keep their paths. Placing the same existing file on the canvas from the file tree creates views of that file.
+- Local agents use the originating node number, for example `AI/#12/`. The default locations are `Deliverables` for finished work, `Drafts` for work in progress, and `Scripts` for helper scripts. An explicit destination or request to edit an original file takes precedence. Office edits still use in-app review.
 
 ## Change reading distance
 
@@ -41,6 +66,8 @@ Use search and keyboard navigation below when you know the target. Use **Continu
 ## Create documents and code from the left toolbar
 
 Hover over **Documents** or **Code** on the left toolbar to open its menu, even on an empty canvas. On a touchscreen, tap the icon. Click a creation option for automatic placement or drag it to a specific spot on the canvas.
+
+If you have nodes, frames, or connections selected, only the new node stays selected after you add it. Canceling keeps your original selection. If you select something else while a file loads, the canvas keeps your latest selection.
 
 To keep the menu open, click the icon while hovering over it. The menu briefly lights up and stays open when the pointer moves away. Click the other icon to switch menus. Click the same icon again, click outside or press Esc to close.
 
@@ -136,15 +163,15 @@ Mixed node/frame selections show counts and a **Nodes / Frames** scope switch. G
 
 ## Object format panel
 
-Left-drag on empty canvas space to fully enclose nodes. Ctrl / Cmd / Shift-click adds or removes objects, and modifier-drag adds another rectangle to the current selection. A plain marquee replaces the selection. Ctrl / Cmd+A selects all selectable nodes; Tab / Shift+Tab cycles objects while the canvas has focus. Text fields retain normal editing and form navigation.
+Left-drag on empty canvas space to fully enclose nodes. Ctrl / Cmd / Shift-click adds or removes objects, and modifier-drag adds another rectangle to the current selection. A plain marquee replaces the selection. Ctrl / Cmd+A selects all selectable nodes.
 
 Select one or more nodes to adjust their size and position in the **Selection properties** panel on the right. It can collapse without clearing the selection and reopens when the selection changes. It remains available alongside the reading panel. Choose **View details** from the node header menu or the context menu to open its reader. Each panel names its own target. Narrow windows stack them with independent scrolling.
 
-New Chat and Agent nodes start at **800 × 494.43** canvas pixels with the aspect ratio unlocked. Follow-ups keep the source node's width. Their **Full height** is about **0.618** times that width, with a minimum of **240**. For shorter answers, click **Fit** to remove extra space.
+New Chat, Agent and folder nodes start at **800 × 494.43** canvas pixels with the aspect ratio unlocked. Follow-ups keep the source node's width. Their **Full height** is about **0.618** times that width, with a minimum of **240**. For shorter answers, click **Fit** to remove extra space.
 
 Under **Size**, edit width and height in canvas pixels, independently of zoom. Enable **Lock aspect ratio** to keep each selected node's proportions when typing a dimension or dragging a border. In a multi-selection you can resize all nodes at once. Each locked node keeps its own proportions. Dimensions and locks are saved with the canvas.
 
-Choose **1.618** for a golden rectangle or **1.236** for a shape closer to a square, formed by two portrait golden rectangles side by side. If all selected nodes already use the chosen landscape preset, clicking it switches to portrait. Otherwise it sets landscape. A new Chat or Agent node already uses the landscape golden preset, so clicking **1.618** switches it to portrait. The icon shows the next orientation. All selected cards keep their individual widths, positions and minimum heights.
+Choose **1.618** for a golden rectangle or **1.236** for a shape closer to a square, formed by two portrait golden rectangles side by side. If all selected nodes already use the chosen landscape preset, clicking it switches to portrait. Otherwise it sets landscape. New Chat, Agent and folder nodes already use the landscape golden preset, so clicking **1.618** switches them to portrait. The icon shows the next orientation. All selected cards keep their individual widths, positions and minimum heights.
 
 Use the header arrow or press Space with one card selected on the canvas to switch between the summary and the conversation. Click the summary text to edit just the name and summary. Folding leaves other nodes in place.
 

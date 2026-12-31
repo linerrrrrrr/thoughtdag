@@ -16,9 +16,12 @@ export function useRevealSide(panel: RefObject<HTMLElement | null>, host: HTMLEl
       revealed.add(view);
       const { x, y, zoom } = flow.getViewport(), rect = el.getBoundingClientRect();
       const bounds = host.closest('.react-flow')?.getBoundingClientRect();
-      const left = (bounds?.left ?? 0) + (near ? 20 : 62);
+      // Reveal the whole target column, including at zoom levels where it grows past the dock inset.
+      const rail = near ? null : host.querySelector(':scope > .side-chat-rail')?.getBoundingClientRect();
+      const palette = rail && host.closest('[data-canvas-pane]')?.querySelector('[data-content-palette]')?.getBoundingClientRect();
+      const left = Math.max((bounds?.left ?? 0) + (near ? 20 : 62), (palette?.right ?? 0) + 8);
       const right = (bounds?.right ?? innerWidth) - 28;
-      const dx = rect.left < left ? left - rect.left : Math.min(0, Math.max(left - rect.left, right - rect.right));
+      const dx = Math.max(left - (rail?.left ?? rect.left), Math.min(0, right - rect.right));
       if (Math.abs(dx) > .8) void flow.setViewport({ x: x + dx, y, zoom }, { duration: motionDuration(140) });
     };
     if (near) return reveal();

@@ -36,7 +36,7 @@ export default function AgentConnectionSection({ state, add, children, initialTo
     : rules && !(rulesFile?.content ?? rules.data.question).trim() ? 'agent.rulesEmpty' : 'agent.rulesHint';
   const rulesId = useId();
   const groups = agentEffortGroups(data);
-  const [scope, setScope] = useState<'tools' | 'canvas'>('tools');
+  const [scope, setScope] = useState<'tools' | 'canvas'>(entry?.canvasFolders ? 'canvas' : 'tools');
   const [expanded, setExpanded] = useState<AgentRuntime | null>(() => initialTool ?? runtimeOf(entry?.model));
   const permissionId = useId();
   const page = useRef<HTMLDivElement>(null);

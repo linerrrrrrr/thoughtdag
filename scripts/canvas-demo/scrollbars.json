@@ -1,0 +1,13 @@
+{
+  "title": "滚动条显现范围",
+  "lighting": "light",
+  "initial": 2,
+  "variants": [
+    {
+      "name": "同时显示",
+      "css": ".react-flow__node:hover > * { --node-scroll-thumb: color-mix(in srgb, var(--color-ink-faint) 72%, transparent) !important; }"
+    },
+    { "name": "各自显示" },
+    { "name": "仅靠近滚动条", "scrollbarEdge": 24 }
+  ]
+}

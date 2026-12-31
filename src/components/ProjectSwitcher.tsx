@@ -14,6 +14,7 @@ import { useInlineEditDismiss } from '../lib/use-inline-edit-dismiss';
 import { useCanvasToolCard } from '../lib/use-canvas-tool-card';
 import { useCanvasPanelPosition } from '../lib/use-canvas-panel-position';
 import { useProjectActions } from '../lib/use-project-actions';
+import { bindProjectLibrary } from '../lib/agents/canvas-view';
 import ProjectUuid from './ProjectUuid';
 
 const CanvasLibrary = lazy(() => import('./CanvasLibrary'));
@@ -40,6 +41,7 @@ export default function ProjectSwitcher({ onSwitched, filesAction, children }: {
   const [requestedOpen, setOpen] = useState(false);
   const open = useCanvasToolCard('projects', requestedOpen, () => setOpen(false), { placement: 'left' });
   const [libraryRequested, setLibraryRequested] = useState(false);
+  useEffect(() => bindProjectLibrary(() => { setOpen(false); setLibraryRequested(true); }), []);
   const libraryOpen = useCanvasToolCard('canvas-library', libraryRequested, () => setLibraryRequested(false), { placement: 'modal' });
   const triggerRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (open) void refreshProjectIndex().catch(() => undefined); }, [open]);

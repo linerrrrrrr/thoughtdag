@@ -69,7 +69,7 @@ const outputText = async (scope, id) => {
 };
 
 try {
-  await page.goto(appUrl, { waitUntil: 'networkidle' });
+  await page.goto(appUrl, { waitUntil: 'networkidle', timeout: 90000 });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf);
   await page.evaluate(async activity => {
     const { useUiStore } = await import('/src/lib/ui-store.ts');
@@ -119,6 +119,16 @@ try {
   await row(panel, 'command-1').waitFor({ state: 'visible' });
   assert.match(await panel.textContent(), /已定位问题/);
   assert.match(await outputText(panel, 'command-1'), /Checking types[\s\S]*Types passed[\s\S]*Bundling assets/);
+  for (const id of ['reason-1', 'command-1', 'tool-1']) {
+    const activity = row(node(), id);
+    assert.equal(await activity.locator('.activity-status').count(), 0);
+    assert.equal(await activity.locator('.activity-marker svg').count(), 1);
+    assert.equal(await activity.locator('.activity-item-heading [data-disclosure-indicator]').count(), 1);
+    assert.equal(await activity.locator('.activity-item-title .sr-only').evaluate(el =>
+      el.offsetWidth <= 1 && el.offsetHeight <= 1), true);
+    assert.ok(await row(panel, id).locator('.activity-status').isVisible());
+  }
+  check('canvas activity retains the original markers and disclosures without a trailing status column');
   await screenshot('live-focus-panel');
   check('focus panel shows the same activity alongside the answer');
 
@@ -223,6 +233,32 @@ try {
     (await import('/src/lib/ui-store.ts')).useUiStore.getState().setPanelOpen(false);
   });
 
+  // Measure the visible pane, not just the scroll position inside the list.
+  // A pinned last row can otherwise still be clipped by a shorter outer pane.
+  const resizeLiveNode = height => page.evaluate(height => window.__store.setState(state => ({
+    nodes: state.nodes.map(n => n.id === 'agent-ui' ? { ...n, height } : n),
+  })), height);
+  const liveList = node().locator('[data-conversation-split="node"] .activity-scroll');
+  const liveSize = async height => {
+    await resizeLiveNode(height);
+    await page.waitForFunction(({ list, height }) => {
+      const pane = list.closest('[data-conversation-split-answer]');
+      const tail = list.getBoundingClientRect().bottom;
+      return list.closest('.conversation-node').offsetHeight === height
+        && Math.abs(tail - pane.getBoundingClientRect().bottom) <= 1
+        && Math.abs(list.scrollHeight - list.clientHeight - list.scrollTop) <= 1;
+    }, { list: await liveList.elementHandle(), height });
+    return liveList.evaluate(list => list.clientHeight);
+  };
+  const tall = await liveSize(820);
+  assert.ok(tall > 340, 'A running node uses space beyond the compact history limit');
+  const short = await liveSize(540);
+  assert.ok(short > 0 && short < 340, 'A shorter answer pane still shows the tail');
+  assert.equal(await liveSize(820), tall, 'The timeline can grow back after shrinking');
+  await liveSize(240);
+  await resizeLiveNode(undefined);
+  check('live canvas activity follows the available answer height and keeps the latest row visible');
+
   const completed = withAnswer.map(e => ({ ...e, status: 'completed', endedAt: now + 1000, ...(e.id === 'command-1' ? { exitCode: 0, durationMs: 2000, output: `${e.output}Build passed.\n` } : {}) }));
   await patch({ isLoading: false, agentActivity: null, agentActivities: [completed], response: '构建已通过，修复完成。', responses: ['构建已通过，修复完成。'], responseIndex: 0 });
   const history = node().locator('[data-activity-history]');
@@ -274,6 +310,8 @@ try {
   await row(node(), 'plan-1').locator('.activity-plan').waitFor({ state: 'visible' });
   const steps = await row(node(), 'plan-1').locator('.activity-plan li').allTextContents();
   assert.deepEqual(steps, ['检查构建日志已完成', '修复类型定义进行中', '运行验证待执行']);
+  assert.equal(await row(node(), 'plan-1').locator('.activity-plan li').evaluateAll(items => items.every(item =>
+    item.firstElementChild.getBoundingClientRect().width > 0 && item.lastElementChild.offsetWidth <= 1)), true);
   check('plan steps render their completed, running, and pending states');
   await row(node(), 'file-1').locator('.activity-files summary').press('Enter');
   assert.match(await row(node(), 'file-1').locator('.activity-diff-remove').textContent(), /const count = "1"/);
@@ -301,6 +339,7 @@ try {
   await patch({ generationFailed: true, response: '', responses: [], responseIndex: 0, agentActivity: failed, agentActivities: [] });
   await openHistory(node());
   await row(node(), 'failed-command').waitFor({ state: 'visible' });
+  assert.match(await row(node(), 'failed-command').locator('.activity-item-title').innerText(), /执行失败/);
   assert.match(await outputText(node(), 'failed-command'), /Type check failed/);
   await screenshot('failed-activity');
   check('failed runs retain command output even without a final answer');

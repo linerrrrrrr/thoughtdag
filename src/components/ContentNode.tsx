@@ -243,6 +243,9 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
   const availableHeight = configuredHeight ?? (editingMaterial ? viewHeight.height : undefined) ?? Infinity;
   // File identity and document tools need more vertical room than a Markdown node or link.
   const shortCard = availableHeight <= shortHeight;
+  // A held one-line card has no spare row for a draft notice below its text.
+  const draftNotice = canStartMarkdownEdit && hasMarkdownChanges ? t('reader.markdownDraftStatus') : undefined;
+  const draftInHeader = (configuredHeight ?? viewHeight.height ?? Infinity) <= shortHeight;
   // The page viewport has a canvas-space height even when the file header
   // and surrounding reading controls follow the conversation curve.
   const documentHeight = `calc(${DOCUMENT_BODY_MAX}px / var(--canvas-conversation-scale, 1))`;
@@ -329,13 +332,14 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
     </button>
   );
   const openReader = () => useUiStore.getState().setReaderNodeId(id, kind === 'file' && attachments[0] ? { attachmentId: attachments[0].id } : undefined);
+  const readerLabel = t(kind === 'file' && !isViewerMode ? 'ctx.openPanel' : 'reader.open');
   const readerButton = canRead && <button type="button" role={isViewerMode ? undefined : 'menuitem'}
     onClick={event => { if (isViewerMode) event.stopPropagation(); openReader(); }}
-    data-open-export-reader={id} aria-label={t('reader.open')} data-tooltip={t('reader.openHint')} aria-description={t('reader.openHint')}
+    data-open-export-reader={id} aria-label={readerLabel} data-tooltip={t('reader.openHint')} aria-description={t('reader.openHint')}
     data-document-open={kind === 'file' && attachments[0] && isEditableDocument(attachments[0]) ? attachments[0].id : undefined}
     className={isViewerMode ? 'text-ink-faint hover:text-accent rounded-control w-6 h-6 flex items-center justify-center transition-colors' : undefined}
   >
-    <PanelLeftOpen size={isViewerMode ? 13 : 16} strokeWidth={1.75} aria-hidden />{!isViewerMode && t('reader.open')}
+    <PanelLeftOpen size={isViewerMode ? 13 : 16} strokeWidth={1.75} aria-hidden />{!isViewerMode && readerLabel}
   </button>;
   const sideChat = !zoomedOut && !isViewerMode && !data.archived;
   const reading = sideChat && !agentRules && singleDocument?.type === 'application/pdf' && !singleDocument.documentFrozen;
@@ -357,10 +361,6 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
       </a>
     )}
     {singleFile && clipSourceButton}
-    {documentReader && canRead && <button type="button" data-document-reader-open data-pdf-reader-open={reading || undefined} data-export-omit="edit" onClick={openReader}
-      aria-label={t('reader.open')} data-tooltip={t('reader.openHint')} className="text-control text-ink-muted hover:bg-wash rounded-control">
-      <PanelLeftOpen size={16} strokeWidth={1.75} aria-hidden /><span>{t('reader.pdfDetails')}</span>
-    </button>}
     {!documentReader && !agentRules && !isViewerMode && (singleFile || kind === 'markdown') && <ReadingEntry nodeId={id} data={data} compact />}
     {sideChat && <SideChatActions id={id} reading={reading} cards={data.sideCards?.length} />}
     {!isViewerMode && canRead && <DocumentActionsMenu compact documentMenu={documentReader} key={onlyFile?.id} nodeReader={id} triggerRef={documentMenuButton}
@@ -377,7 +377,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
         aria-haspopup="dialog" onClick={() => setReadingHistoryOpen(true)}>
         <BookOpenText size={15} strokeWidth={1.75} />{t('reading.entry')}
       </button>}
-      {sideChat && <SideChatMenu id={id} canCreate={!data.isLoading} cards={data.sideCards?.length} />}
+      {sideChat && <SideChatMenu id={id} canCreate={!data.isLoading} canMinimize={kind !== 'file'} cards={data.sideCards?.length} />}
       {singleDocument && <DocumentFreezeButton nodeId={id} attachment={singleDocument} inMenu />}
       {fileActions}
       {onlyFile && <>
@@ -459,6 +459,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
           <div className="flex items-center gap-2 min-w-0 overflow-hidden">
             {headerIcon}
             <span className="text-control font-medium material-label truncate" data-tooltip={materialLabel} data-tooltip-overflow>{materialLabel}</span>
+            {draftNotice && draftInHeader && <span data-export-omit="edit" className="text-control text-ink-muted truncate">{draftNotice}</span>}
             {shortCard && nameLabel}
             {kind === 'link'
               ? <span className="material-domain text-control text-ink-muted truncate" data-tooltip={linkDomain} data-tooltip-overflow>{linkDomain}</span>
@@ -530,7 +531,7 @@ export default function ContentNode({ id, data, selected, width, height }: NodeP
                     : <span className="text-ink-faint italic text-body">{t(agentRules ? 'agent.rulesPlaceholder' : 'content.markdownPlaceholder')}</span>}
                 </div>
               </div>
-              {canStartMarkdownEdit && hasMarkdownChanges && <p data-type-surface="material-control" data-node-control="row" data-export-omit="edit" className="mt-2 shrink-0 text-control text-ink-muted">{t('reader.markdownDraftStatus')}</p>}
+              {draftNotice && !draftInHeader && <p data-type-surface="material-control" data-node-control="row" data-export-omit="edit" className="mt-2 shrink-0 text-control text-ink-muted">{draftNotice}</p>}
             </>
           )
         )}

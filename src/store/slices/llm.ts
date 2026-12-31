@@ -2,6 +2,7 @@ import type { StateCreator } from 'zustand';
 import type { ThoughtNode, ThoughtEdge } from '../../types';
 import { generateId } from '../../utils';
 import { placeNewNodes } from '../../lib/layout';
+import { graphAfterInsertion } from '../../lib/canvas-selection';
 import { getContextPath, getDescendantIds, isStructuralEdge, selectionSinks } from '../../lib/graph';
 import { COLORS } from '../../lib/constants';
 import { newQuestionWidth } from '../../lib/node-geometry';
@@ -135,7 +136,8 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
         } } : n)
       : get().nodes;
     const newNodes = placeNewNodes([...updatedNodes, newNode], newEdges, [id]);
-    set({ nodes: newNodes, edges: newEdges, ...(!opts.preserveSelection && { selectedNodeId: id }) });
+    set(opts.preserveSelection ? { nodes: newNodes, edges: newEdges }
+      : graphAfterInsertion(get(), id, newNodes, newEdges, { activate: true }));
     opts.onCreated?.(id);
 
     // The new turn already contains its saved files and question. Compile it
@@ -151,7 +153,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
   editQuestion: async (nodeId, question, execution, queued, card) => {
     if (condenseGuard()) return;
     const original = get().nodes.find(n => n.id === nodeId);
-    if (!original || original.data.isLoading || original.data.mindMap) return;
+    if (!original || original.data.isLoading || original.data.mindMap || original.data.stepKind === 'folder') return;
     get().pushHistory();
     get().logEvent('edit-question', nodeId, { chars: question.length });
     // Staleness seed: descendants keep answers written against the OLD
@@ -186,7 +188,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
             : {}),
           ...firstAsk,
           graphReferenceIds: refs.graphReferenceIds,
-          question, initialDraftText: undefined, askedAt: new Date().toISOString(), isEditing: false, isLoading: true,
+          question, initialDraftText: undefined, sideQueued: undefined, askedAt: new Date().toISOString(), isEditing: false, isLoading: true,
           highlights: pruneHighlights(resolvedHighlights(n.data), undefined, question),
         } } : n
       ),
@@ -207,7 +209,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
 
   regenerate: async (nodeId: string) => {
     const node = get().nodes.find((n) => n.id === nodeId);
-    if (!node || node.data.mindMap) return;
+    if (!node || node.data.mindMap || node.data.stepKind === 'folder') return;
     get().pushHistory();
 
     // Keep the usual parent and every explicit selection, including a
@@ -259,7 +261,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     if (graphReferenceIds) newNode.data.graphReferenceIds = graphReferenceIds;
 
     const newNodes = placeNewNodes([...get().nodes, newNode], newEdges, [id]);
-    set({ nodes: newNodes, edges: newEdges, selectedNodeId: id });
+    set(graphAfterInsertion(get(), id, newNodes, newEdges, { activate: true }));
 
     const regenSelf = get().nodes.find((n) => n.id === id);
     const regenCtx = buildIncomingContext(id, get().nodes, get().edges, regenSelf?.data.excludedAttachmentIds, regenSelf?.data.includedAttachmentIds, shownStaleIds(get()), useUiStore.getState().explicitContextOnly);
@@ -347,7 +349,7 @@ export const createLlmSlice: StateCreator<StoreState, [], [], LlmSlice> = (set, 
     get().pushHistory();
     const newEdges = [...edges, ...sinkIds.map(mergeEdge)];
     const newNodes = placeNewNodes([...nodes, newNode], newEdges, [id]);
-    set({ nodes: newNodes, edges: newEdges, selectedNodeId: id, selectedNodeIds: [] });
+    set(graphAfterInsertion(get(), id, newNodes, newEdges, { activate: true }));
 
     // Context arrives via the fan-in edges; the prompt is instruction only
     const ctx = buildContext(
@@ -459,7 +461,8 @@ ${intent.trim()}` : ''}` },
 
     get().pushHistory();
     const newEdges = [...edges, ...fanIn];
-    set({ nodes: placeNewNodes([...nodes, newNode], newEdges, [id]), edges: newEdges, selectedNodeId: id, selectedNodeIds: [] });
+    const newNodes = placeNewNodes([...nodes, newNode], newEdges, [id]);
+    set(graphAfterInsertion(get(), id, newNodes, newEdges, { activate: true }));
 
     // First generation feeds ONLY the marks (the whole point: human-curated
     // input). The fan-in edges carry provenance and the full upstream for

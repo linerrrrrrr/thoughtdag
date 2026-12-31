@@ -326,7 +326,7 @@ async function eventsOf(file: string, sourceId?: string): Promise<Projected | nu
   // timestamp, DSH's a numeric createdAt
   const runner: 'claude-code' | 'codex' | 'dsh' | 'pi' = meta.type === 'session_meta' ? 'codex'
     : (meta.type === 'session' && typeof meta.id === 'string') ? (typeof meta.timestamp === 'string' ? 'pi' : 'dsh') : 'claude-code';
-  const collector = runner === 'codex' ? new CodexSessionCollector(false) : runner === 'dsh' ? new DshSessionCollector() : runner === 'pi' ? new PiSessionCollector() : new ClaudeSessionCollector();
+  const collector = runner === 'codex' ? new CodexSessionCollector(false) : runner === 'dsh' ? new DshSessionCollector(false) : runner === 'pi' ? new PiSessionCollector(false) : new ClaudeSessionCollector(false);
   for await (const line of lines) collector.feedLine(line);
   const s = collector.finish();
   if (!s) return null;

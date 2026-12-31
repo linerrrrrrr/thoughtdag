@@ -246,6 +246,37 @@ export function queueScope(entry: PromptQueueEntry): QueueScope {
   return { projectId: entry.state.document.projectId, queueId: entry.state.document.id };
 }
 
+/** The details panel submits to the same queue as the node's output port.
+ * Appending must not start someone else's paused drafts or interrupt a pending receipt. */
+export function enqueuePanelPrompt(projectId: string, nodeId: string, raw: string) {
+  const text = raw.trim(), node = owner(projectId, nodeId);
+  if (!text || !active({ projectId, queueId: '' }) || !supportsPromptQueue(node)
+    || node.hidden || node.data.archived || condenseGuard()) return false;
+  const store = useStore.getState();
+  const existing = Object.values(store.queueEntries).find(entry => entry.state.document.ownerNodeId === nodeId);
+  const queueId = existing?.state.document.id ?? newId();
+  const anchor = { nodeId, side: 'bottom' as const, offsetY: 0 };
+  const dock = existing?.dock ?? { schema: 1 as const, queueId, anchor, collapsed: false,
+    rowOrigin: suggestedQueueOrigin(queueOwnerBounds(node), anchor) };
+  const previous = existing?.state ?? createQueue({ id: queueId, projectId, ownerNodeId: nodeId, epoch: newId() });
+  const { document, runtime } = previous;
+  const item = { ...blankItem(), text };
+  const hasMessages = selectNonempty(previous);
+  const state = {
+    document: { ...document, order: [...document.order, item.id], items: { ...document.items, [item.id]: item } },
+    runtime: runtime.enabled ? { ...runtime, plan: [...runtime.plan, item] } : runtime,
+  };
+  store.pushHistory();
+  useStore.setState({ queueEntries: { ...store.queueEntries, [queueId]: { state, dock } } });
+  useStore.getState().pushHistory();
+  if (!hasMessages && !runtime.enabled) setQueueEnabled({ projectId, queueId }, true);
+  return true;
+}
+
+function selectNonempty({ document }: QueueState) {
+  return document.order.some(id => document.items[id].text.trim() || document.items[id].attachments.length);
+}
+
 export function ensurePromptQueue(projectId: string, nodeId: string, anchor: QueueAnchor, bounds: QueueRect, position?: QueuePoint): string | null {
   const store = useStore.getState();
   if (!active({ projectId, queueId: '' }) || condenseGuard() || !supportsPromptQueue(owner(projectId, nodeId))) return null;
@@ -403,6 +434,9 @@ export function setQueueEnabled(scope: QueueScope, enabled: boolean) {
   void engine.start().then(() => {
     const reason = read(scope)?.runtime.reason;
     if (reason === 'steer-unsupported' || reason === 'steer-attachments-unsupported' || reason === 'guide-requires-running-target') toast('info', t('promptQueue.guidanceUnavailable'));
+    else if (reason === 'not-accepted-draft-kept') toast('info', t(queue.document.items[queue.document.order[0]]?.mode === 'guide'
+      ? 'sideChat.guideFailed' : 'promptQueue.operationFailed'));
+    else if (reason === 'admission-unknown-no-retry') toast('info', t('promptQueue.receiptUnknown'));
     else if (reason === 'run-unavailable' || reason === 'parent-did-not-complete') toast('info', t('promptQueue.runUnavailable'));
   }).catch(report).finally(release);
 }

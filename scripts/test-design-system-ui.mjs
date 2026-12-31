@@ -131,6 +131,12 @@ try {
 
   for (const language of ['zh', 'en']) {
     await choose('language', language);
+    const compact = page.locator('[data-type-role="compact-action"] > span');
+    assert.equal(await compact.locator('svg.lucide-side-card, svg.lucide-side-branch').count(), 2);
+    assert.deepEqual(await compact.locator(':scope > span:has(svg)').allTextContents(),
+      language === 'zh' ? ['制卡', '分出支线'] : ['Make card', 'Branch']);
+    // The reference page's 75% density rounds each border to a device pixel.
+    assert.equal(await compact.evaluate(el => el.clientHeight), 28);
     for (const theme of ['light', 'dark']) {
       await choose('theme', theme);
       for (const width of ['320', '380', '520']) {
@@ -189,7 +195,7 @@ try {
   }
   assert.notEqual(colors.get('light'), colors.get('dark'), 'Theme selection actually changes shared surface colors');
   for (const [role, size, line] of [['meta', 12, 18], ['metadata-value', 13, 19.5], ['inline-action', 12, 18],
-    ['control', 14, 21], ['body', 16, 28], ['title', 16, 24],
+    ['compact-action', 10, 15], ['control', 14, 21], ['body', 16, 28], ['title', 16, 24],
     ['heading', 18, 27], ['section', 20, 28], ['page', 24, 32]]) {
     await font(page.locator(`[data-type-role="${role}"]`), size, line, `reference ${role}`);
   }

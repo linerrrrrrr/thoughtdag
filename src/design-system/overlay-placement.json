@@ -57,9 +57,9 @@
         {
           "id": "canvas-files",
           "name": "画布文件",
-          "entry": "左上角文件树按钮或节点菜单中的「移至…」",
-          "natural": "左侧工具卡位，与项目工具栏左边缘对齐。",
-          "evidence": ["src/components/CanvasFilesPanel.tsx#data-canvas-files-panel"]
+          "entry": "左上角「画布文件」、文件夹节点或节点菜单中的「移至…」",
+          "natural": "左侧工具卡位，与项目工具栏左边缘对齐。目录树和文件列表共用一个可调整大小的面板。",
+          "evidence": ["src/components/CanvasFilesPanel.tsx#data-canvas-files-panel", "src/components/FolderExplorer.tsx#data-folder-explorer"]
         },
         {
           "id": "canvas-model",
@@ -309,22 +309,9 @@
           "entry": "右侧节点详情标题栏省略号",
           "natural": "详情标题栏更多按钮正下方，靠右对齐。",
           "fallback": "相对标题栏排布，当前宽度固定为 210 个界面单位，没有单独的窗口翻转逻辑。",
-          "coexistence": "菜单属于当前节点详情。选择补充指令时关闭此菜单并打开编辑框。",
+          "coexistence": "菜单属于当前节点详情。底部输入框和消息队列独立于菜单。",
           "evidence": [
             "src/components/focus-panel/HeaderActions.tsx#absolute right-0 top-full"
-          ]
-        },
-        {
-          "id": "agent-instruction",
-          "name": "运行中补充指令",
-          "entry": "节点详情的「更多操作」中选择补充指令",
-          "natural": "以详情标题栏的更多按钮为锚，编辑框贴其下方并靠右。",
-          "fallback": "打开时取按钮位置，右侧至少留 16 个界面单位，框宽受窗口限制。当前没有跟随按钮逐帧换边。",
-          "coexistence": "取代更多菜单，保留节点详情与当前运行。",
-          "evidence": [
-            "src/components/focus-panel/HeaderActions.tsx#setInstructionPosition",
-            "src/components/focus-panel/AgentInstructionInput.tsx#data-agent-instruction",
-            "src/components/focus-panel/FocusPanel.css#.agent-instruction {"
           ]
         },
         {

@@ -23,7 +23,8 @@ import { useUiStore, toast } from '../lib/ui-store';
 import QuestionComposerBar from './QuestionComposerBar';
 import { QuestionCodeBlocks } from './QuestionCodeBlocks';
 import { focusComposerBackground } from '../lib/editor-focus';
-import AnswerProgress from './ui/AnswerProgress';
+import { revealControl } from '../lib/reveal-control';
+import { readingScrollport } from '../lib/viewport-anchor';
 import { NodeExecutionBadge } from './ui/NodeExecutionPicker';
 import { AnswerMarkdown } from './Markdown';
 import { activeWebReferences } from '../lib/web-references';
@@ -61,7 +62,7 @@ import { shownGuidance } from '../lib/prompt-queue/canvas-data';
 import { animateQueuedNodeOpening, takeQueueOpening } from '../lib/prompt-queue/motion';
 import './ConversationNodeSplit.css';
 import { ApprovalCard } from './ui/ApprovalCard';
-import { AgentActivityView, AnswerWorkSummary } from './ui/AgentActivityView';
+import { AnswerWorkSummary, StreamingAnswer } from './ui/AgentActivityView';
 import { activeAgentActivity, originalQuestionBeforeInstructions } from '../lib/agent-activity';
 import { displayedAgentContinuation, isStoppedPlaceholder, recordedAnswerModel } from '../lib/node-execution';
 import { AgentRerunButton } from './ui/AgentRerunButton';
@@ -139,6 +140,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
   const metadataEditing = metadataOrigin !== null;
   const [highlightsOpen, setHighlightsOpen] = useState(false);
   const [workVersion, setWorkVersion] = useState<number | null>(null);
+  const [liveTimeline, setLiveTimeline] = useState<HTMLDivElement | null>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const { width: configuredWidth, height: configuredHeight } = useNodeShellSize(id);
   const nodeRef = useRef<HTMLDivElement>(null);
@@ -735,7 +737,7 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
           <ConversationSplit nodeId={id} surface="node" enabled={splitEnabled} questionEditing={editingQuestionHere}
             readingMode={boundedRequest ? 'continuous'
               : fixedHeight != null && !data.isLoading && !editingResponseHere && !editingQuestionHere ? 'adaptive' : 'split'}
-            hasBranches={hasBranches}
+            hasBranches={hasBranches} liveTimeline={hasOpenQuestion ? null : liveTimeline}
             answerEditor={editingResponseHere ? { ref: responseEditorRef, onBlur: responseDismiss.onBlur,
               readingHeight: fixedHeight != null ? responseReadingHeight : undefined } : undefined} question={<>
           {hasBranches && <NodeHighlightMessages nodeId={id} canvas editorRef={branchEditorRef} />}
@@ -756,23 +758,27 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
                 disabled={!editValue.trim() || filesPending || modelUnavailable} />
             </div>
           ) : (
-            // Keep the default preview compact until the user sizes the card.
             <div className="conversation-question" data-conversation-question>
               <SentQuestionAttachments nodeId={id} files={data.attachments} />
               {renderQuestionBubble({
                 text: displayedQuestion, draft: draftBubble ? { text: editValue, label: t('question.unsentDraft') } : undefined,
                 canvas: true, highlights: questionHighlights, penActive: highlighter.active,
                 base: data.agentSession?.cwd ?? data.importSource?.cwd, onDoubleClick: handleDoubleClickQuestion,
-                className: splitEnabled || (fitContentHeight && fixedHeight == null) ? undefined
-                  : sizedQuestion ? 'overflow-y-auto' : 'max-h-[180px] overflow-y-auto',
               })}
             </div>
           )}
           {!!data.promptGuidance?.length && <GuidanceBubbles nodeId={id} records={shownGuidance(data)}
             highlights={highlights} penActive={highlighter.active} base={data.agentSession?.cwd ?? data.importSource?.cwd} />}
 
-          </>} questionActions={!editingQuestionHere && (
-            <div className="conversation-question-actions flex shrink-0 flex-wrap items-center justify-end text-ink-muted">
+          {!editingQuestionHere && (
+            <div className="conversation-question-actions flex flex-wrap items-center justify-end text-ink-muted"
+              onFocus={event => {
+                // Clipboard fallback and restored focus must stay in this turn, even on short cards.
+                const target = event.target;
+                if (target instanceof HTMLTextAreaElement || target.matches(':focus-visible')) {
+                  revealControl(readingScrollport(event.currentTarget), target, { group: target.closest('.response-manual-copy') });
+                }
+              }}>
               {!isViewerMode && <button ref={questionEditButtonRef} type="button" onClick={handleDoubleClickQuestion}
                 aria-label={t(hasQuestionDraft || executionDraft.pending ? 'edit.resumeDraft' : 'actions.editQuestion')}
                 disabled={data.isLoading} data-edit-question data-export-omit="edit"
@@ -781,7 +787,8 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
               </button>}
               {bubbleText && <MessageCopyButton kind="question" text={bubbleText} />}
             </div>
-          )} answer={<>
+          )}
+          </>} answer={<>
           {!data.isLoading && splitEnabled && <AnswerWorkSummary key={`${id}:${data.responseIndex}`} data={data} compact editing={editingResponseHere}
             disclosure={disclosure(workOpen, () => setWorkVersion(value => value === data.responseIndex ? null : data.responseIndex))}
             penActive={highlighter.active} />}
@@ -791,14 +798,12 @@ export default function ThoughtNode({ id, data, selected, width, height }: NodeP
             </div>
           )}
           {isAwaitingAsk ? null : data.isLoading ? (
-            activity.length > 0 ? (
-              <AgentActivityView entries={activity} running compact base={data.agentSession?.cwd ?? data.importSource?.cwd} answerData={data} />
-            ) : data.response && !data.restreaming ? (
+            <StreamingAnswer data={data} compact timelineRef={setLiveTimeline}>
               <div ref={streamRef} data-conversation-answer data-type-surface="node-prose" aria-busy="true" onClick={handleCitationClick}
                 data-cursor="text" className="conversation-answer markdown-body text-body text-ink nopan nodrag nowheel">
                 <AnswerMarkdown data={data} diagrams="placeholder" />
               </div>
-            ) : <AnswerProgress data={data} compact />
+            </StreamingAnswer>
           ) : editingResponseHere ? (
             <textarea
               value={editResponseValue}

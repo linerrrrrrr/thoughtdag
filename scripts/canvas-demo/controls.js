@@ -32,16 +32,56 @@ function shadowValues() {
   const style = frame.contentWindow.getComputedStyle(frame.contentDocument.documentElement);
   return shadowTokens.map(key => parseFloat(style.getPropertyValue(key)));
 }
+// Optional pointer experiment. Observe the real scrollers without adding
+// hit targets or changing their gutter, scrolling or text selection.
+let stopEdgePreview;
+function watchScrollEdges(distance) {
+  const doc = frame.contentDocument;
+  const controller = new AbortController();
+  const options = { capture: true, passive: true, signal: controller.signal };
+  let current;
+  function show(next) {
+    if (current === next) return;
+    current?.removeAttribute('data-demo-scrollbar');
+    next?.setAttribute('data-demo-scrollbar', '');
+    current = next;
+  }
+  function move(event) {
+    if (event.pointerType === 'touch') return;
+    const node = event.target.closest?.('.react-flow__node');
+    for (let el = event.target; node && el && el !== node; el = el.parentElement) {
+      const vertical = el.scrollHeight > el.clientHeight;
+      const horizontal = el.scrollWidth > el.clientWidth;
+      if (!vertical && !horizontal) continue;
+      const box = el.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX >= box.right || event.clientY < box.top || event.clientY >= box.bottom) continue;
+      const style = frame.contentWindow.getComputedStyle(el);
+      if ((vertical && box.right - event.clientX <= distance && /^(auto|scroll)$/.test(style.overflowY)) ||
+          (horizontal && box.bottom - event.clientY <= distance && /^(auto|scroll)$/.test(style.overflowX))) return show(el);
+    }
+    show();
+  }
+  doc.addEventListener('pointermove', move, options);
+  doc.addEventListener('pointerover', move, options);
+  doc.documentElement.addEventListener('pointerleave', () => show(), { signal: controller.signal });
+  frame.contentWindow.addEventListener('blur', () => show(), { signal: controller.signal });
+  return () => { controller.abort(); show(); };
+}
 function apply() {
   $('snippet').hidden = true;
   $('copy').textContent = '复制方案';
   $('options').children[current].lastChild.textContent = variants[current].name;
-  const { css = '', shadow } = variants[current];
+  const { css = '', shadow, scrollbarEdge } = variants[current];
+  stopEdgePreview?.();
+  stopEdgePreview = scrollbarEdge ? watchScrollEdges(scrollbarEdge) : undefined;
   let style = '';
   if (Array.isArray(shadow)) {
     style = ':root[data-node-shadow] {--document-node-shadow:initial;' +
       shadowTokens.map((key, i) => key + ':' + shadow[i] + sliders[i].unit).join(';') + '}';
   }
+  if (scrollbarEdge) style += '@media (hover:hover) and (forced-colors:none) {' +
+    '.react-flow__node > *, .react-flow__node [data-demo-scrollbar] > * { --node-scroll-thumb: transparent !important; }' +
+    '.react-flow__node [data-demo-scrollbar] { --node-scroll-thumb: color-mix(in srgb, var(--color-ink-faint) 72%, transparent) !important; }}';
   frame.contentDocument.getElementById('variant').textContent = style + '\n' + css;
 }
 function choose(index) {
@@ -122,15 +162,20 @@ function ready(api, views) {
   }
   new MutationObserver(syncTheme).observe(html, { attributes: true, attributeFilter: ['data-theme'] });
   syncTheme();
-  const stops = { '全图': undefined, ...views, ...spec.views };
+  const stops = { '全图': undefined };
+  for (const [name, ids] of [...Object.entries(views), ...Object.entries(spec.views ?? {})]) {
+    if (Array.isArray(ids) && ids.some(api.visible)) stops[name] = ids.filter(api.visible);
+  }
   for (const [name, ids] of Object.entries(stops)) {
     const target = button(navigation, name, () => {
       mark(navigation, target);
       camera.focus(ids);
     });
   }
-  const initial = Object.hasOwn(stops, spec.start) ? spec.start : '全图';
-  const keepView = spec.savedScene?.center && !Object.hasOwn(stops, spec.start);
+  const requested = Object.hasOwn(stops, spec.start);
+  const initial = requested ? spec.start : api.start ?? '全图';
+  const keepView = spec.savedScene?.center && !requested;
+  $('source').dataset.view = keepView ? 'saved' : initial === '全图' ? 'fit' : 'group';
   mark(navigation, keepView ? null : navigation.children[Object.keys(stops).indexOf(initial)]);
   requestAnimationFrame(() => {
     if (!keepView) camera.focus(stops[initial], 0);
@@ -164,9 +209,13 @@ async function start() {
     navigation.hidden = true;
   }
   const files = await unpack('files');
-  if (live && spec.followScene) {
-    spec.savedScene = await followScene();
-    document.querySelector('header small').textContent = '实时预览 · 跟随概览画布首项';
+  if (spec.followScene) {
+    if (live) spec.savedScene = await followScene();
+    const sample = spec.scene === 'conversation' ? '内置问答' : '内置观鸟样例';
+    const label = { overview: '概览清单首项', legacy: '旧版演示画布', bundled: '项目内置概览',
+      fallback: '未读到保存记录 · ' + sample }[spec.source];
+    $('source').dataset.source = spec.source;
+    $('source').textContent = (live ? '实时预览' : '离线快照') + ' · ' + label;
   }
   renderOptions();
   if (live) {
@@ -191,7 +240,7 @@ function bootFrame(win, files, runtime) {
   // must never publish those pages back to its parent or a sibling frame.
   win.demoInput = win.frameElement?.overview ? { runtime, files: {} } : {
     runtime, files: { ...files }, scene: spec.scene,
-    canvasName: spec.canvasName, savedScene: spec.savedScene,
+    canvasName: spec.canvasName, savedScene: spec.savedScene, sideChats: spec.sideChats,
   };
   const script = win.document.createElement('script');
   script.textContent = $('offline').textContent;
@@ -220,7 +269,10 @@ async function followScene() {
   const headers = { 'X-ThoughtDAG-Scene': '1' };
   const response = await fetch(endpoint, { headers });
   if (!response.ok) throw new Error('无法读取已保存的演示画布。');
-  const { scene, revision } = await response.json();
+  const { scene, revision, source, origin } = await response.json();
+  spec.source = source;
+  $('source').dataset.revision = revision;
+  $('source').dataset.origin = origin;
   let refreshing = false;
   async function check() {
     if (refreshing || document.hidden || !camera) return;

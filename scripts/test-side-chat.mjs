@@ -36,6 +36,7 @@ const stubs = {
 const bundle = await build({
   stdin: { resolveDir: fileURLToPath(new URL('../src/', import.meta.url)), contents: `
     export * from './lib/side-chat';
+    export { publishQueueRun } from './lib/prompt-queue/run-events';
     export { structureRevision } from './lib/structure/model';
     export { project } from './store/projects';
     export { ui } from './lib/ui-store';
@@ -69,6 +70,7 @@ const bundle = await build({
   } }],
 });
 const { createSide, sideThreads, sameSidePassage, sideDraftKey, ensureSideDraft, isSideDraft, attachSide, detachSide, sendSide, structureRevision,
+  enqueueSide, queuedSideTurns, resumeSideQueue, removeQueuedSide, publishQueueRun, reorderSideQueue, setSideQueueMode,
   autoLayout, placeNewNodes, frameMembers, canvasLayoutInputKey, canvasLayoutBounds, planCanvasLayout,
   buildCanvasChat, resolveNodeNumberReferences,
   project, ui, calls, store, undoState, questionBranches, inputGraph, normalizeConversationGraph } =
@@ -285,3 +287,54 @@ console.log('PASS material and code context, page quotes, revision checks, persi
   assert.deepEqual(state().edges.filter(e => !e.hidden).map(e => e.source), [publicCard.id]);
 }
 console.log('PASS hidden side turns stay out of number references, mentions and canvas chat');
+
+{
+  const base = { nodes: [source], edges: [] };
+  store.setState({ ...base, history: [base], historyIndex: 0 });
+  const branch = createSide(source.id);
+  const pending = () => queuedSideTurns(thread(branch));
+  const count = calls.length;
+  const run = { projectId: project.activeId, nodeId: branch, versionKey: 'side-run', runId: 'first' };
+  const update = fields => store.setState({ nodes: state().nodes.map(node =>
+    node.id === branch ? { ...node, data: { ...node.data, ...fields } } : node) });
+  update({ isLoading: true, question: 'First question', livePromptVersion: run.versionKey });
+  const queued = ensureSideDraft(branch);
+  assert.notEqual(queued, branch);
+  assert.ok(enqueueSide(branch, 'Edit the card', undefined, 'original-card'));
+  assert.ok(enqueueSide(branch, 'Another question'));
+  const second = pending()[1].id;
+  const editor = ensureSideDraft(branch);
+  assert.equal(setSideQueueMode(branch, queued, 'guide'), false, 'Card edits cannot be reduced to a text instruction');
+  assert.equal(setSideQueueMode(branch, second, 'guide'), true);
+  assert.equal(reorderSideQueue(branch, [second, second]), false);
+  assert.equal(reorderSideQueue(branch, [second, editor]), false);
+  assert.ok(reorderSideQueue(branch, [second, queued]));
+  assert.equal(pending()[0].data.sideQueued, 'guide');
+  assert.deepEqual(pending()[1].data.sideQueued, { cardId: 'original-card' });
+  assert.equal(ensureSideDraft(branch), editor);
+  assert.ok(reorderSideQueue(branch, [queued, second]));
+  assert.ok(setSideQueueMode(branch, second, 'queue'));
+  assert.equal(ensureSideDraft(branch), editor);
+  assert.equal(await sendSide(branch, 'Skip the queue'), false);
+  const failed = { ...run, status: 'failed' };
+  update({ isLoading: false, livePromptVersion: undefined, promptLatestRun: failed });
+  publishQueueRun(failed);
+  await Promise.resolve();
+  assert.equal(calls.length, count);
+  assert.equal(pending().length, 2);
+  const restored = normalizeConversationGraph(JSON.parse(JSON.stringify({ nodes: state().nodes, edges: state().edges })));
+  store.setState(restored);
+  assert.deepEqual(pending().map(node => node.data.initialDraftText), ['Edit the card', 'Another question']);
+  let requested;
+  assert.equal(await resumeSideQueue(branch, (...args) => { requested = args; }), false);
+  assert.deepEqual(requested, [branch, 'Edit the card', 'original-card']);
+  assert.equal(calls.length, count, 'An unavailable card keeps the queue paused after reload');
+  assert.ok(removeQueuedSide(branch, queued));
+  const head = pending()[0];
+  assert.equal(await resumeSideQueue(branch), true);
+  assert.equal(calls.at(-1).messages.at(-1).content, 'Another question');
+  assert.equal(find(head.id).data.sideQueued, undefined);
+  assert.equal(pending().length, 0);
+  assert.equal(calls.length, count + 1);
+}
+console.log('PASS failed runs, reload and a changed card keep queued messages paused until explicit resume');

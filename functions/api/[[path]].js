@@ -11,10 +11,11 @@
 // (needs poppler; the frontend degrades gracefully), .env providers.
 // Scholarly search stays — arXiv / Semantic Scholar are free public APIs.
 
-import { streamText, generateText, tool, stepCountIs } from 'ai';
+import { generateText, tool, stepCountIs } from 'ai';
 import { z } from 'zod';
 import { apiCatalogModel, apiReasoning, parseApiConnectionModelId } from '../../runtime/api-model-sources.mjs';
-import { providerEntries, turnOptions } from '../../runtime/api-model-adapter.mjs';
+import { providerEntries, streamChat, turnOptions } from '../../runtime/api-model-adapter.mjs';
+import { chatStreamForwarder } from '../../runtime/chat-media.mjs';
 
 function resolveModel(modelId, hasImages, providers) {
   const { entries: reg, aliases } = providerEntries(providers);
@@ -275,6 +276,15 @@ async function handleStream(body) {
       const sources = [];
       let emittedChars = 0;
       let charsAtLastSearch = 0;
+      let emittedImage = false;
+      const forward = chatStreamForwarder(frame => {
+        if (frame.reasoning) return push('reasoning', frame.reasoning);
+        // Buffered prose must precede its figure, even in the same batch.
+        flushBuf();
+        if (frame.image) emittedImage = true;
+        write(frame);
+      });
+      const emitText = text => { emittedChars += text.length; push('text', text); };
       if (reroutedFrom) write({ rerouted: { from: reroutedFrom, to: actualModelId } });
       const useOnline = !explicitContextOnly && webSearch !== false && !!entry.online;
       // OpenRouter models search through the gateway's :online variant; for
@@ -299,7 +309,7 @@ async function handleStream(body) {
       }
 
       try {
-        const result = streamText({
+        const result = streamChat({
           model: useOnline ? entry.online() : entry.model(),
           abortSignal,
           system: prompt.system,
@@ -334,43 +344,35 @@ async function handleStream(body) {
               if ('<tool_call'.startsWith(buf.slice(-k))) { holdback = buf.slice(-k); buf = buf.slice(0, -k); break; }
             }
           }
-          if (buf) { emittedChars += buf.length; push('text', buf); }
+          if (buf) emitText(buf);
         };
 
         let finalPass = result;
-        for await (const part of result.fullStream) {
-          if (part.type === 'text-delta') emitFiltered(part.text);
-          else if (part.type === 'reasoning-delta' && part.text) push('reasoning', part.text);
-          else if (part.type === 'error') throw part.error instanceof Error ? part.error : new Error(String(part.errorText ?? part.error));
-        }
+        await forward(result.fullStream, emitFiltered);
         if (abortSignal.aborted) return;
-        if (holdback && !holdback.startsWith('<tool_call')) { emittedChars += holdback.length; push('text', holdback); }
+        if (holdback && !holdback.startsWith('<tool_call')) emitText(holdback);
         flushBuf();
 
         // :online sometimes closes with zero text (thinking models most of
         // all) — retry once with the plain model so the visitor always gets
         // an answer; the search just silently didn't happen this turn.
-        if (useOnline && emittedChars === 0) {
-          const retry = streamText({
+        if (useOnline && !emittedImage && emittedChars === 0) {
+          const retry = streamChat({
             model: entry.model(), system: prompt.system, messages: prompt.messages,
             providerOptions: options, abortSignal,
           });
           finalPass = retry;
-          for await (const part of retry.fullStream) {
-            if (part.type === 'text-delta') { emittedChars += part.text.length; push('text', part.text); }
-            else if (part.type === 'reasoning-delta' && part.text) push('reasoning', part.text);
-            else if (part.type === 'error') throw part.error instanceof Error ? part.error : new Error(String(part.errorText ?? part.error));
-          }
+          await forward(retry.fullStream, emitText);
           flushBuf();
         }
 
         // synthesis fallback: searched but wrote almost nothing after it
-        if (sources.length > 0 && emittedChars - charsAtLastSearch < 200) {
+        if (sources.length > 0 && !emittedImage && emittedChars - charsAtLastSearch < 200) {
           const numbered = sources
             .map((r, i) => `[${i + 1}] ${r.title}${r.authors ? ` — ${r.authors}` : ''}${r.date ? ` (${r.date})` : ''}\n${r.url ?? ''}\n${r.content}`)
             .join('\n\n');
           const lastUser = [...messages].reverse().find((m) => m.role === 'user');
-          const synth = streamText({
+          const synth = streamChat({
             model: entry.model(),
             abortSignal,
             system: prompt.system,
@@ -388,17 +390,13 @@ async function handleStream(body) {
             providerOptions: options,
           });
           finalPass = synth;
-          for await (const part of synth.fullStream) {
-            if (part.type === 'text-delta') { emittedChars += part.text.length; push('text', part.text); }
-            else if (part.type === 'reasoning-delta' && part.text) push('reasoning', part.text);
-            else if (part.type === 'error') throw part.error instanceof Error ? part.error : new Error(String(part.errorText ?? part.error));
-          }
+          await forward(synth.fullStream, emitText);
           flushBuf();
         }
 
         if (abortSignal.aborted) return;
         const finishReason = await finalPass.finishReason.catch(() => 'unknown');
-        if (emittedChars === 0) {
+        if (!emittedImage && emittedChars === 0) {
           // Still nothing after the fallback: surface WHY (finish reason is
           // the diagnosis: 'length' = token budget, 'content-filter', ...)
           write({ error: `Model produced no text (finish: ${finishReason}, model: ${actualModelId}${useOnline ? ' via :online' : ''})` });
@@ -410,7 +408,7 @@ async function handleStream(body) {
         if (abortSignal.aborted) return;
         flushBuf(); // deliver whatever was buffered before the failure
         let failure = err;
-        if (reroutedFrom && emittedChars === 0) {
+        if (reroutedFrom && !emittedImage && emittedChars === 0) {
           // the vision stand-in failed (usually a far smaller window):
           // one rescue pass with the original model, companion text only
           try {
@@ -418,18 +416,14 @@ async function handleStream(body) {
             if (original) {
               write({ imageFallback: { model: reroutedFrom } });
               const plainPrompt = toSdkPrompt(messages, undefined, explicitContextOnly);
-              const rescue = streamText({
+              const rescue = streamChat({
                 model: original.entry.model(),
                 abortSignal,
                 system: plainPrompt.system,
                 messages: plainPrompt.messages,
                 providerOptions: turnOptions(original.entry, body.effort),
               });
-              for await (const part of rescue.fullStream) {
-                if (part.type === 'text-delta') push('text', part.text);
-                else if (part.type === 'reasoning-delta' && part.text) push('reasoning', part.text);
-                else if (part.type === 'error') throw part.error instanceof Error ? part.error : new Error(String(part.errorText ?? part.error));
-              }
+              await forward(rescue.fullStream, emitText);
               flushBuf();
               const usage = await rescue.totalUsage.catch(() => null);
               const finishReason = await rescue.finishReason.catch(() => 'unknown');

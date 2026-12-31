@@ -329,7 +329,7 @@ function RulerLayer({ id, data, textSurface, reduced, marks: visible, pref, orig
     {passive && <span data-ruler-projection aria-hidden="true"
       style={{ left: columns[0].left * scale - inset, width: columns[0].width * scale,
         '--ruler-band-left': plan.progress ? -readingEdge(design.nodeGap).inset * scale + 'px' : undefined,
-        clipPath: `inset(${clipStart}px 0 ${trackHeight - clipEnd}px var(--ruler-band-left, 0px) round 3px)` } as CSSProperties}>
+        clipPath: `inset(${clipStart}px 0 ${trackHeight - clipEnd}px calc(var(--ruler-band-left, 0px) - var(--ruler-mask-pad, 0px)) round 3px)` } as CSSProperties}>
       {plan.progress && <span data-reading-band hidden />}
       {lines.length > 0 && <svg data-ruler-lines width={columns[0].width * scale} height="100%"
         viewBox={`0 0 ${columns[0].width} ${Math.max(1, trackHeight)}`} preserveAspectRatio="none">

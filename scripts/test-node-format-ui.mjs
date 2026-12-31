@@ -245,18 +245,25 @@ try {
   await page.keyboard.press('Escape');
   assert.deepEqual(await selected(), []);
   await blur();
-  await page.keyboard.press('Tab');
+  await page.keyboard.down('Tab');
   assert.deepEqual(await selected(), ['format-a']);
+  await page.keyboard.down('Tab');
+  await page.keyboard.up('Tab');
+  assert.deepEqual(await selected(), ['format-a'], 'Holding Tab after the first selection must not create a question');
+  await select(['a', 'b']);
   await page.keyboard.press('Tab');
+  assert.deepEqual(await selected(), ['format-c'], 'Tab after a multi-selection advances without creating a draft');
+  await page.keyboard.press('Shift+Tab');
   assert.deepEqual(await selected(), ['format-b']);
   await page.keyboard.press('Shift+Tab');
   assert.deepEqual(await selected(), ['format-a']);
+  assert.equal((await readNodes()).length, 3);
   await clickNode('a');
   await expandInspector();
   await field('width').focus();
   await field('width').press('Control+a');
   assert.deepEqual(await selected(), ['format-a'], 'Ctrl+A in an input does not select canvas objects');
-  check('Ctrl+A, Escape and forward/backward Tab selection apply only at canvas focus');
+  check('Ctrl+A, Escape, Tab from empty or multiple selections and Shift+Tab stay scoped to the canvas');
 
   await fixture(['a', 'b']);
   await page.evaluate(() => window.__store.setState(state => ({ nodes: state.nodes.map((node, index) => index < 2

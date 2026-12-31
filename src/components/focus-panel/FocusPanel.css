@@ -291,21 +291,31 @@
 .focus-panel-info { border-bottom: 1px solid var(--color-divider); }
 .focus-panel-inspect .panel-card { border-bottom-color: var(--color-divider); }
 
-.agent-instruction {
-  position: fixed;
-  z-index: 80;
-  width: 360px;
-  max-width: calc(100 * var(--ui-vw) - 32px);
-  max-height: calc(100 * var(--ui-dvh) - 100px);
+.focus-panel-content > .agent-instruction {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  max-height: 48%;
+  min-width: 0;
   overflow-y: auto;
-  padding: 14px;
-  border-radius: 12px;
-  background: var(--conversation-surface, var(--color-card));
-  color: var(--color-ink);
-  box-shadow: var(--shadow-lg);
+  overscroll-behavior: contain;
 }
-
-.agent-instruction-title { margin-bottom: 10px; font-size: var(--text-title); line-height: var(--text-title--line-height); font-weight: 600; }
+.agent-instruction > .side-chat-queue { max-height: min(22vh, 14rem); }
+.agent-instruction > .side-chat-queue:last-child { margin-block-end: var(--spacing-section-gap); }
+.agent-instruction:not(.side-chat-body) > .question-composer {
+  flex: none;
+  flex-direction: row;
+  align-items: flex-end;
+  margin: var(--spacing-control-gap) var(--spacing-section-gap) var(--spacing-section-gap);
+}
+.agent-instruction [data-agent-instruction-input] {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--spacing-control-size);
+  max-height: 6lh;
+  field-sizing: content;
+  resize: none;
+}
 
 @container (max-width: 420px) {
   .focus-panel-header-actions [data-model-picker-trigger] { max-width: 88px; }

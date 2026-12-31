@@ -82,6 +82,7 @@ export interface AnswerDefaults { chat: string | null; agent: string | null; mod
 export interface ConnectionEntry {
   from: 'landing' | 'node' | 'toolbar';
   lane: AnswerLane;
+  canvasFolders?: boolean;
   model?: string;
   detail?: boolean;
 }

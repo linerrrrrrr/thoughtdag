@@ -53,7 +53,7 @@ try {
   assert.equal(await node().locator('[data-file-header="doc"] input, [data-file-header="doc"] textarea').count(), 0);
   assert.equal(await node().locator('.material-header [data-office-save]').count(), 0);
   const header = node().locator('.material-header');
-  assert.ok(await header.locator('[data-document-reader-open]').isVisible());
+  assert.equal(await header.locator('[data-document-reader-open], [data-open-export-reader]').count(), 0);
   assert.equal(await header.locator('[data-office-settings-entry], [data-office-export], [data-document-freeze]').count(), 0);
   assert.equal(await node().locator('[data-node-reader="document"]').count(), 1);
   assert.equal(await node().locator('[data-attachment-remove], [data-document-open]').count(), 0);
@@ -68,7 +68,7 @@ try {
   await more.click();
   await menu.locator('[data-office-export]').waitFor();
   assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), [
-    '打开阅读器', '概览标尺', '划读与停留统计', '新建侧聊', '冻结文档', '下载文件', '办公文档设置', '从节点移除文件',
+    '查看详情', '概览标尺', '划读与停留统计', '新建侧聊', '冻结文档', '下载文件', '办公文档设置', '从节点移除文件',
   ]);
   assert.equal(await menu.locator('[data-office-close], [data-document-original]').count(), 0);
   await menu.locator('[data-document-open="doc"]').hover();
@@ -210,15 +210,29 @@ try {
     required: ['[data-office-read]', '[data-office-save]', '[data-node-header-menu]'], singleRow: 'button, .material-file-name',
   });
   assert.equal(await header.locator('[data-node-header-delete]').isVisible(), false, 'Keep deletion away from save');
+  await clickDocumentAction(node(), '[data-new-chat]');
+  const sideChat = node().locator('[data-side-placement="left"]');
+  await sideChat.locator('textarea').fill('侧聊草稿');
   const draftMenu = await openDocumentMenu(node());
   assert.ok(await draftMenu.locator('[data-document-delete-node]').isVisible());
-  assert.ok(await draftMenu.locator('[data-office-show-highlights]').isVisible());
+  assert.ok(await draftMenu.getByRole('menuitem', { name: '查看详情', exact: true }).isVisible());
+  assert.ok(await draftMenu.locator('[data-new-chat]').isVisible());
+  assert.equal(await draftMenu.locator('[data-show-side], [data-office-show-highlights], [data-office-read]').count(), 0);
   await draftMenu.locator('[data-office-export-draft]').waitFor();
   assert.equal(await draftMenu.locator('[data-office-export]').count(), 0);
   assert.equal(await draftMenu.locator('[data-office-close]').count(), 1);
   assert.equal(await draftMenu.locator('[data-document-original]').count(), 1);
+  await page.screenshot({ path: 'local-tests/file-node-layout/editing-side-chat-zh.png' });
   await page.keyboard.press('Escape');
   await draftMenu.waitFor({ state: 'detached' });
+  assert.equal(await sideChat.locator('textarea').inputValue(), '侧聊草稿');
+  const fold = node().locator('[data-flow-fold]');
+  await fold.click();
+  await sideChat.waitFor({ state: 'detached' });
+  await fold.click();
+  await fold.waitFor({ state: 'detached' });
+  await clickDocumentAction(node(), '[data-show-side]');
+  assert.equal(await sideChat.locator('textarea').inputValue(), '侧聊草稿');
   assert.ok(await node().locator('[data-office-save]').isEnabled());
   const originalPath = `local-tests/file-node-layout/${attachment.name}`;
   await writeFile(originalPath, source.buffer);
@@ -295,7 +309,7 @@ try {
   await clickNodeAction(textNode, '[data-open-export-reader]');
   await heading.locator('[data-document-more]').waitFor();
   await textNode.getByRole('button', { name: 'Node actions' }).click();
-  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['Open reader', 'Overview ruler', 'New side chat', 'Download saved file', 'Remove file from node']);
+  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['View details', 'Overview ruler', 'New side chat', 'Download saved file', 'Remove file from node']);
   await menu.locator('[data-attachment-remove]').click();
   await textNode.locator('.material-upload').waitFor();
   await heading.waitFor({ state: 'detached' });

@@ -5,8 +5,7 @@ import { ensureAgentsFresh, useModels } from '../use-models';
 import type { Chapter } from './allocation';
 import { recognitionLabel, recognitionOptions, recognitionPreference } from './recognition-model';
 
-export function useRecognitionChoice(scope?: Chapter, startInChapter = false) {
-  const [partial, choose] = useState(startInChapter);
+export function useRecognitionChoice(scope?: Chapter) {
   const [choices, setChoices] = useState(() => ({
     document: recognitionPreference('document'), chapter: recognitionPreference('chapter'),
   }));
@@ -20,18 +19,17 @@ export function useRecognitionChoice(scope?: Chapter, startInChapter = false) {
     return () => { active = false; };
   }, [data, globalModel]);
   const models = useMemo(() => recognitionOptions(data), [data]);
-  const canLimit = scope && !scope.disabled && scope.depth < 9;
-  const range = partial ? 'chapter' : 'document';
+  const range = scope ? 'chapter' : 'document';
   const model = choices[range];
   const automatic = models.find(item => item.id === first);
   const selected = model ? models.find(item => item.id === model) : automatic;
   const unavailable = !!model && !selected;
   const loading = first === undefined || (!models.length && data?.agentsPending);
-  const ready = !!selected && !(partial && !canLimit);
+  const ready = !!selected;
   const label = selected && recognitionLabel(selected);
   const details = selected?.modelId && !label?.includes(selected.modelId) ? label + '\n' + selected.modelId : label;
-  const hint = partial && !canLimit ? 'chapterChat.pickChapter' : loading && !ready ? 'structure.modelLoading' : !models.length ? 'structure.modelSetup'
-    : !ready ? 'structure.modelUnavailable' : model ? 'structure.modelOnly' : 'structure.modelFallback';
-  return { scope, canLimit, partial, choose, range, model, automatic, unavailable, ready, details,
+  const hint = ready ? undefined : loading ? 'structure.modelLoading' : !models.length ? 'structure.modelSetup'
+    : 'structure.modelUnavailable';
+  return { range, model, automatic, unavailable, ready, details,
     models, choices, setChoices, hint } as const;
 }

@@ -7,6 +7,7 @@ import { Position, ReactFlow, ReactFlowProvider, type EdgeProps, type NodeProps 
 import type { ThoughtEdge, ThoughtNode } from '../types';
 import { isRunnableKind } from '../types';
 import RunnableNode from '../components/RunnableNode';
+import FolderNode from '../components/FolderNode';
 import ThoughtNodeView from '../components/ThoughtNode';
 import ContentNode from '../components/ContentNode';
 import FrameNode from '../components/FrameNode';
@@ -267,7 +268,8 @@ function missingNativeElements(nodes: ThoughtNode[], edges: ThoughtEdge[], zoom:
     }
     const adaptive = automatic && !props.data.detailLevel;
     if (mounted && !adaptive) return null;
-    const card = isRunnableKind(step) ? <RunnableNode {...props} readOnly />
+    const card = step === 'folder' ? <FolderNode {...props} readOnly />
+      : isRunnableKind(step) ? <RunnableNode {...props} readOnly />
       : isContentKind(step) ? <ContentNode {...props} />
       : <ThoughtNodeView {...props} />;
     if (!adaptive) return card;
@@ -325,8 +327,10 @@ export async function captureNativeGraph(rawNodes: ThoughtNode[], rawEdges: Thou
   const layers = nodeLayerIndices(rawNodes);
   const copy = (el: Element) => clonePassiveElement(el, assets);
   const nodeJobs = [...(view?.querySelectorAll<HTMLElement>(nodeLayer + ' > .react-flow__node[data-id]') ?? [])].flatMap(el => {
-    if (!byId.has(el.dataset.id!)) return [];
-    if (byId.get(el.dataset.id!)?.data.mindMap?.bodyFolded || el.querySelector('[data-topic-body-editor]')) return [];
+    const node = byId.get(el.dataset.id!);
+    // Render a passive card even when mounted. Its live DOM includes private paths and filenames.
+    if (!node || node.data.stepKind === 'folder') return [];
+    if (node.data.mindMap?.bodyFolded || el.querySelector('[data-topic-body-editor]')) return [];
     visibleNodes.add(el.dataset.id!);
     return [copy(el)];
   });

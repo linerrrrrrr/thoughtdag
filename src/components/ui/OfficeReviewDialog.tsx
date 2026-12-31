@@ -26,7 +26,7 @@ function OfficeReview({ review }: { review: NonNullable<ReturnType<typeof office
             onChange={event => setSelected(current => current.map((value, i) => i === index ? event.target.checked : value))} />
           <span className="block min-w-0 [overflow-wrap:anywhere]">
             <span className="block text-title font-semibold">#{row.nodeNumber} · {row.name}</span>
-            <span className="block text-ink-muted">{row.location} · {t(row.draft ? 'officeReview.draft' : 'officeReview.file')}</span>
+            <span className="block text-ink-muted">{row.location} · {t(row.card ? 'officeReview.card' : row.draft ? 'officeReview.draft' : 'officeReview.file')}</span>
             <span className="block mt-2 whitespace-pre-wrap text-body text-ink-muted"><del>{row.before}</del></span>
             {row.result !== undefined && <span className="block text-ink-muted">{t('officeReview.cached')} {row.result}</span>}
             <span className="block whitespace-pre-wrap text-body text-accent-strong">{row.after || t('officeReview.empty')}</span>

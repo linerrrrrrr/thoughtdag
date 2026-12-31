@@ -319,6 +319,7 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
   const frameScope = fmt(t('selection.framesSelected'), { n: frames.length });
   const singleNode = contentNodes.length === 1 ? contentNodes[0] : undefined;
   const hasTopics = contentNodes.some(node => node.data.mindMap);
+  const hasFolders = contentNodes.some(node => node.data.stepKind === 'folder');
   const onlyTopics = hasTopics && contentNodes.every(node => node.data.mindMap);
   const onlyTodos = contentNodes.every(node => node.data.stepKind === 'todo');
   const summaryIds = contentNodes.filter(node => node.data.stepKind !== 'todo').map(node => node.id);
@@ -379,7 +380,7 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
       {!sharedArrangement && arrange}
       {onlyTopics && <MindMapProperties nodes={contentNodes} />}
       {onlyTodos && <TodoProperties nodes={contentNodes} />}
-      {!hasTopics && <div ref={contentEditor} onBlur={dismiss.onBlur} className="border-t border-line">
+      {!hasTopics && !hasFolders && <div ref={contentEditor} onBlur={dismiss.onBlur} className="border-t border-line">
         <div className="flex items-center gap-2 px-4 py-3 text-control text-ink-muted" data-node-format-content>
           <h3 className="text-title font-semibold text-ink">{t('format.contentActions')}</h3>
           <span className="ml-auto tabular-nums">{fmt(t('toolbar.tokens'), { n: totalTokens })}</span>
@@ -413,7 +414,7 @@ export default function SelectionToolbar({ selection, getViewportRect }: { selec
       </div>}
       <footer className="border-t border-line px-2 py-2 flex flex-wrap gap-1 [&>button]:px-2 [&>button]:gap-1.5 [&_svg]:shrink-0">
         <button type="button" onClick={() => duplicateSelection(contentIds)} className={buttonClass} ><Files size={14} strokeWidth={1.75} />{t('common.duplicate')}</button>
-        <button type="button" onClick={() => downloadMarkdown(selectionMarkdown(contentIds))} className={buttonClass} aria-label={t('toolbar.exportTitle')} data-tooltip={t('toolbar.exportTitle')}><FileDown size={14} strokeWidth={1.75} />{t('common.export')}</button>
+        {!hasFolders && <button type="button" onClick={() => downloadMarkdown(selectionMarkdown(contentIds))} className={buttonClass} aria-label={t('toolbar.exportTitle')} data-tooltip={t('toolbar.exportTitle')}><FileDown size={14} strokeWidth={1.75} />{t('common.export')}</button>}
         <button type="button" data-selection-delete-nodes onClick={() => { void confirmNodeDeletion({ nodeIds: contentIds }); }}
           className={`${buttonClass} ml-auto object-action-danger`} aria-label={t('confirm.deleteNodesTitle')}><Trash2 size={14} strokeWidth={1.75} />{t('common.delete')}</button>
       </footer>

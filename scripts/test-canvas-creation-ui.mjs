@@ -24,6 +24,15 @@ await withInteractionApp(async (page, settle) => {
   const nodes = () => page.evaluate(() => window.__store.getState().nodes.map(({ id, position, width, data }) => ({
     id, position, width, kind: data.stepKind, files: data.attachments.map(a => a.name), env: data.runnableEnvironment,
   })));
+  const expectSelection = async ids => {
+    await settle();
+    assert.deepEqual(await page.evaluate(() => {
+      const { nodes, edges, selectedNodeId, selectedNodeIds } = window.__store.getState();
+      return { active: selectedNodeId, ids: selectedNodeIds, flags: nodes.filter(n => n.selected).map(n => n.id),
+        wires: edges.filter(e => e.selected).map(e => e.id),
+        outlines: [...document.querySelectorAll('.react-flow__node.selected')].map(n => n.dataset.id) };
+    }), { active: ids.length === 1 ? ids[0] : null, ids, flags: ids, wires: [], outlines: ids });
+  };
   const focused = el => el.evaluate(element => element === document.activeElement);
   const openSettings = async type => {
     await trigger(type).click();
@@ -178,7 +187,7 @@ await withInteractionApp(async (page, settle) => {
   assert.deepEqual(first[0].files, []);
   const emptyNode = page.locator('.react-flow__node[data-id="' + first[0].id + '"]');
   await emptyNode.locator('.material-upload').waitFor();
-  await settle();
+  await expectSelection([]);
   assert.deepEqual(await viewport(), emptyView, 'The first manual insertion keeps the empty canvas scale');
   assert.equal(await emptyNode.locator('.material-label').innerText(), labels.zh.document[1]);
   await code.hover();
@@ -370,6 +379,7 @@ await withInteractionApp(async (page, settle) => {
   for (const format of ['docx', 'xlsx', 'pptx']) {
     const count = (await nodes()).length;
     const before = await viewport();
+    if (format === 'xlsx') await page.evaluate(id => window.__store.getState().setSelectedNodeId(id), first[0].id);
     await documents.hover();
     const item = menu.locator(`[data-create-office="${format}"]`);
     if (format === 'xlsx') {
@@ -392,6 +402,7 @@ await withInteractionApp(async (page, settle) => {
       const target = await page.evaluate(() => window.dropTarget);
       assert.deepEqual(node.position, { x: target.x - 200, y: target.y - 60 });
       await page.waitForTimeout(550);
+      await expectSelection([node.id]);
       assert.deepEqual(await viewport(), before, 'Asynchronous pointer drops never pull the camera');
     }
     await page.keyboard.press('Control+z');
@@ -456,6 +467,37 @@ await withInteractionApp(async (page, settle) => {
   assert.ok(box.y > 0 && box.y + box.height <= mini.y && mini.y - box.y - box.height < 24);
   assert.equal(runner.executions().length, 0);
   console.log('PASS automatic placement, aligned mixed rows, bounded scrolling and stable zoom');
+
+  const pair = latest.slice(-2).map(node => node.id);
+  await page.evaluate(ids => window.__store.getState().setSelectedNodeIds(ids), pair);
+  await code.click();
+  await expectSelection(pair);
+  await menu.locator('[data-create-runnable="python"]').hover();
+  await page.mouse.down();
+  await page.mouse.move(740, 590, { steps: 6 });
+  await page.locator('[data-palette-drag-preview]').waitFor();
+  await escape();
+  await page.mouse.up();
+  await expectSelection(pair);
+  assert.equal((await nodes()).length, latest.length);
+
+  await addCode('python');
+  const script = (await nodes()).at(-1);
+  assert.ok(!pair.includes(script.id) && script.kind === 'python');
+  await expectSelection([script.id]);
+  await documents.click();
+  await menu.locator('[data-create-markdown]').press('Enter');
+  const note = (await nodes()).at(-1);
+  assert.equal(note.kind, 'markdown');
+  await expectSelection([note.id]);
+  await palette.locator('[data-create-todo]').click();
+  const todo = (await nodes()).at(-1);
+  assert.equal(todo.kind, 'todo');
+  await expectSelection([todo.id]);
+  await page.evaluate(() => window.__store.getState().undo());
+  await expectSelection([]);
+  assert.equal((await nodes()).at(-1).id, note.id, 'One Undo removes the inserted card');
+  console.log('PASS cancelled drag preserves picks, then creation transfers the selection across code, Markdown and to-do nodes');
 }, async (route, path) => {
   if (!path.startsWith('/api/office/')) return false;
   await route.fulfill({ status: 503, json: { error: 'document_service_not_configured' } });

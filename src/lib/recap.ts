@@ -3,6 +3,7 @@ import { toast } from './ui-store';
 import { t as ti } from '../i18n';
 import { backgroundCall } from './background-model';
 import { spawnContentNode } from './content';
+import { insertionSelectionKey } from './canvas-selection';
 import { nodeRect } from './frames';
 import { formatStamp } from '../utils';
 import { isStructuralEdge } from './graph';
@@ -50,7 +51,7 @@ export async function recapToMarkdown(nodeId: string): Promise<void> {
     const day = formatStamp(new Date().toISOString()).slice(0, 10);
     const origin = nodeRect(n);
     const markdownId = spawnContentNode('markdown', { x: origin.x + origin.width + 60, y: origin.y }, {
-      findRoom: true,
+      findRoom: true, initialSelection: insertionSelectionKey(st),
       question: `**📌 ${day} · ${ti('continue.recapTag')}**\n\n${text.trim()}`,
     });
     const markdown = useStore.getState().nodes.find(item => item.id === markdownId)!;

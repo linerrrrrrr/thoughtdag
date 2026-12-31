@@ -22,6 +22,8 @@
   {"key":"RulerPreview","file":"src/components/structure/RulerCard.tsx","symbol":"RulerPreview","group":"content"},
   {"key":"RulerOptions","file":"src/components/structure/RulerCard.tsx","symbol":"RulerOptions","group":"content"},
   {"key":"ChapterLabelPreview","file":"src/components/structure/ChapterChat.tsx","symbol":"LabelPreview","group":"content"},
+  {"key":"ChapterElapsed","file":"src/components/structure/ChapterRequests.tsx","symbol":"Elapsed","group":"content"},
+  {"key":"ChapterRawText","file":"src/components/structure/ChapterRequests.tsx","symbol":"RawText","group":"content"},
   {"key":"ChapterFlowLayer","file":"src/components/structure/ChapterTree.tsx","symbol":"FlowLayer","group":"content"},
   {"key":"ChapterSelectionTools","file":"src/components/structure/ChapterTree.tsx","symbol":"SelectionTools","group":"content"},
   {"key":"ChapterReadingTools","file":"src/components/structure/ReadingPane.tsx","symbol":"ReadingTools","group":"content"},

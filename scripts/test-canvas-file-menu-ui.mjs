@@ -155,7 +155,16 @@ try {
     assert.ok(await option('paste').isDisabled());
     await escape(menu);
     await item('').click();
-    await tree.click({ button: 'right', position: { x: 68, y: 65 } });
+    // Hit the actual blank part of the managed tree, never a linked folder below it.
+    await settle();
+    const blank = await tree.evaluate(root => {
+      const box = root.getBoundingClientRect();
+      const bottom = root.querySelector('[data-tree-path=""]').getBoundingClientRect().bottom;
+      const x = box.left + box.width / 2, y = (bottom + box.bottom) / 2;
+      if (document.elementFromPoint(x, y) !== root) throw new Error('No empty area below the collapsed root');
+      return { x, y };
+    });
+    await page.mouse.click(blank.x, blank.y, { button: 'right' });
     await menu.waitFor();
     assert.deepEqual(await menu.getByRole('menuitem').evaluateAll(rows => rows.map(row => row.dataset.command)),
       ['newFolder', 'paste', 'properties']);

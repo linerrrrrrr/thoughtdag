@@ -92,9 +92,9 @@
     "file": "src/components/focus-panel/AgentInstructionInput.tsx",
     "symbol": "AgentInstructionInput",
     "group": "content",
-    "title": "追加运行指令",
+    "title": "消息队列输入框",
     "category": "节点阅读侧栏",
-    "description": "为运行中的 Agent 输入补充要求，按 Esc 取消；此例不启动 Agent。",
+    "description": "生成时从详情底部输入下一条消息，在队列中选择是否引导。本例没有连接模型。",
     "storyId": "parts-content--agent-instruction-input"
   },
   {
@@ -539,6 +539,15 @@
     "storyId": "parts-controls--backup-dialog"
   },
   {
+    "key": "BatchState",
+    "file": "src/components/structure/ChapterRequests.tsx",
+    "symbol": "BatchState",
+    "group": "content",
+    "title": "BatchState",
+    "preview": "product-page",
+    "storyId": "parts-content--batch-state"
+  },
+  {
     "key": "BranchMark",
     "file": "src/components/ResearchPanel.tsx",
     "symbol": "BranchMark",
@@ -705,6 +714,28 @@
     "category": "画布工具",
     "description": "在样例画布中整理 PDF 和文档，或打开它们在磁盘上的文件夹。",
     "storyId": "parts-canvas--canvas-files-panel"
+  },
+  {
+    "key": "CanvasFilesResize",
+    "file": "src/components/CanvasFilesResize.tsx",
+    "symbol": "CanvasFilesResize",
+    "group": "canvas",
+    "selector": ".canvas-files-resize",
+    "title": "调整画布文件窗口",
+    "category": "画布工具",
+    "description": "拖动右下角调整窗口大小，双击可最大化或还原。",
+    "storyId": "parts-canvas--canvas-files-resize"
+  },
+  {
+    "key": "CanvasFileTreeControls",
+    "file": "src/components/CanvasFileTreeControls.tsx",
+    "symbol": "CanvasFileTreeControls",
+    "group": "canvas",
+    "selector": "[data-tree-depth-menu]",
+    "title": "目录树层级",
+    "category": "画布工具",
+    "description": "悬停在全部展开或全部收起上，选择层级或逐层调整目录树。",
+    "storyId": "parts-canvas--canvas-file-tree-controls"
   },
   {
     "key": "CanvasLayoutChoices",
@@ -1001,6 +1032,16 @@
     "storyId": "parts-content--chapter-editor"
   },
   {
+    "key": "ChapterElapsed",
+    "file": "src/components/structure/ChapterRequests.tsx",
+    "symbol": "Elapsed",
+    "group": "content",
+    "title": "章节请求用时",
+    "category": "文档与附件",
+    "description": "请求结束后，用时停在完成时刻。",
+    "storyId": "parts-content--chapter-elapsed"
+  },
+  {
     "key": "ChapterFinder",
     "file": "src/components/structure/ChapterHeader.tsx",
     "symbol": "Finder",
@@ -1081,6 +1122,16 @@
     "storyId": "parts-content--chapter-overview-peek"
   },
   {
+    "key": "ChapterRawText",
+    "file": "src/components/structure/ChapterRequests.tsx",
+    "symbol": "RawText",
+    "group": "content",
+    "title": "章节原始响应",
+    "category": "文档与附件",
+    "description": "对照章节对话正文，检查表格分隔符和原始换行。",
+    "storyId": "parts-content--chapter-raw-text"
+  },
+  {
     "key": "ChapterReadingTools",
     "file": "src/components/structure/ReadingPane.tsx",
     "symbol": "ReadingTools",
@@ -1089,6 +1140,16 @@
     "category": "文档与附件",
     "description": "调整原文缩放并恢复到默认比例。",
     "storyId": "parts-content--chapter-reading-tools"
+  },
+  {
+    "key": "ChapterRequests",
+    "file": "src/components/structure/ChapterRequests.tsx",
+    "symbol": "ChapterRequests",
+    "group": "content",
+    "title": "章节请求记录",
+    "category": "文档与附件",
+    "description": "展开输入消息，对照原始回答。",
+    "storyId": "parts-content--chapter-requests"
   },
   {
     "key": "ChapterSelectedText",
@@ -1119,6 +1180,16 @@
     "category": "文档与附件",
     "description": "重新提取已有的标题，检查读取提示和停止操作。",
     "storyId": "parts-content--chapter-status"
+  },
+  {
+    "key": "ChapterStream",
+    "file": "src/components/structure/ChapterRequests.tsx",
+    "symbol": "ChapterStream",
+    "group": "content",
+    "title": "章节对话正文",
+    "category": "文档与附件",
+    "description": "缩窄侧栏，检查标题、加粗文字和表格编号。",
+    "storyId": "parts-content--chapter-stream"
   },
   {
     "key": "ChapterTextRows",
@@ -1160,6 +1231,16 @@
     "category": "画布节点",
     "description": "打开侧聊列表，选择关联的对话。",
     "storyId": "parts-canvas--chat-heading"
+  },
+  {
+    "key": "ChatHtmlBlock",
+    "file": "src/components/ChatHtmlBlock.tsx",
+    "symbol": "ChatHtmlBlock",
+    "group": "content",
+    "title": "聊天中的 HTML 预览",
+    "category": "阅读与展示",
+    "description": "切换静态预览与源码，检查样式是否只作用于文档内部。",
+    "storyId": "parts-content--chat-html-block"
   },
   {
     "key": "ChoiceStrip",
@@ -1914,6 +1995,24 @@
     "storyId": "parts-controls--fold"
   },
   {
+    "key": "FolderExplorer",
+    "file": "src/components/FolderExplorer.tsx",
+    "symbol": "FolderExplorer",
+    "group": "content",
+    "title": "FolderExplorer",
+    "preview": "product-page",
+    "storyId": "parts-content--folder-explorer"
+  },
+  {
+    "key": "FolderNode",
+    "file": "src/components/FolderNode.tsx",
+    "symbol": "FolderNode",
+    "group": "content",
+    "title": "FolderNode",
+    "preview": "product-page",
+    "storyId": "parts-content--folder-node"
+  },
+  {
     "key": "FormQuestions",
     "file": "src/components/ui/ApprovalPrompt.tsx",
     "symbol": "FormQuestions",
@@ -2402,6 +2501,25 @@
     "title": "LensSettings",
     "preview": "product-page",
     "storyId": "parts-content--lens-settings"
+  },
+  {
+    "key": "LinkedFolderTree",
+    "file": "src/components/LinkedFolderTree.tsx",
+    "symbol": "LinkedFolderTree",
+    "group": "content",
+    "title": "LinkedFolderTree",
+    "preview": "product-page",
+    "storyId": "parts-content--linked-folder-tree"
+  },
+  {
+    "key": "LiveChatAnswer",
+    "file": "src/components/structure/ChapterRequests.tsx",
+    "symbol": "LiveChatAnswer",
+    "group": "content",
+    "title": "章节识别回答",
+    "category": "文档与附件",
+    "description": "核对模型、请求进度和同一条回答的排版。",
+    "storyId": "parts-content--live-chat-answer"
   },
   {
     "key": "LocalImage",
@@ -3314,6 +3432,17 @@
     "storyId": "parts-content--prompt-queue-drag-preview"
   },
   {
+    "key": "PromptQueueMode",
+    "file": "src/components/prompt-queue/PromptQueueRow.tsx",
+    "symbol": "PromptQueueMode",
+    "group": "canvas",
+    "selector": ".prompt-queue-mode",
+    "title": "消息发送方式",
+    "category": "画布节点",
+    "description": "消息入队后，点击排队切换为引导，再次点击可切回。",
+    "storyId": "parts-canvas--prompt-queue-mode"
+  },
+  {
     "key": "PromptQueueRow",
     "file": "src/components/prompt-queue/PromptQueueRow.tsx",
     "symbol": "PromptQueueRow",
@@ -3701,16 +3830,6 @@
     "storyId": "parts-controls--recall-source-meta"
   },
   {
-    "key": "RecognitionPanel",
-    "file": "src/components/StructurePanels.tsx",
-    "symbol": "RecognitionPanel",
-    "group": "content",
-    "title": "AI 识别章节",
-    "category": "文档与附件",
-    "description": "输入划分要求，按 Esc 收起后再打开检查草稿。",
-    "storyId": "parts-content--recognition-panel"
-  },
-  {
     "key": "RecognitionPickers",
     "file": "src/components/structure/RecognitionPickers.tsx",
     "symbol": "RecognitionPickers",
@@ -3749,6 +3868,16 @@
     "category": "对话框与通知",
     "description": "浏览不同版本的变更记录并返回。",
     "storyId": "parts-controls--release-notes-dialog"
+  },
+  {
+    "key": "RequestState",
+    "file": "src/components/structure/ChapterRequests.tsx",
+    "symbol": "RequestState",
+    "group": "content",
+    "title": "章节请求状态",
+    "category": "文档与附件",
+    "description": "核对状态、用时和已接收的字符数。",
+    "storyId": "parts-content--request-state"
   },
   {
     "key": "ResearchCard",
@@ -4253,6 +4382,17 @@
     "storyId": "parts-canvas--side-chat-actions"
   },
   {
+    "key": "SideChatAnswer",
+    "file": "src/components/side-chat/SideChatMessage.tsx",
+    "symbol": "SideChatAnswer",
+    "group": "canvas",
+    "selector": "[data-side-answer]",
+    "title": "侧聊回答",
+    "category": "画布节点",
+    "description": "缩窄侧聊，查看回答换行并选中文字。",
+    "storyId": "parts-canvas--side-chat-answer"
+  },
+  {
     "key": "SideChatBody",
     "file": "src/components/side-chat/SideChatBody.tsx",
     "symbol": "SideChatBody",
@@ -4284,6 +4424,17 @@
     "storyId": "parts-content--side-chat-frame"
   },
   {
+    "key": "SideChatInput",
+    "file": "src/components/side-chat/SideChatBody.tsx",
+    "symbol": "SideChatInput",
+    "group": "canvas",
+    "selector": "[data-side-composer]",
+    "title": "侧聊追问",
+    "category": "画布节点",
+    "description": "点击发送，将消息加到输入框上方的队列末尾。",
+    "storyId": "parts-canvas--side-chat-input"
+  },
+  {
     "key": "SideChatMenu",
     "file": "src/components/side-chat/SideChatActions.tsx",
     "symbol": "SideChatMenu",
@@ -4306,6 +4457,28 @@
     "storyId": "parts-canvas--side-chat-pick"
   },
   {
+    "key": "SideChatQuestion",
+    "file": "src/components/side-chat/SideChatMessage.tsx",
+    "symbol": "SideChatQuestion",
+    "group": "canvas",
+    "selector": ".side-chat-turn .conversation-question",
+    "title": "侧聊问题",
+    "category": "画布节点",
+    "description": "查看提问气泡与上方引用的排列。",
+    "storyId": "parts-canvas--side-chat-question"
+  },
+  {
+    "key": "SideChatQueue",
+    "file": "src/components/side-chat/SideChatQueue.tsx",
+    "symbol": "SideChatQueue",
+    "group": "canvas",
+    "selector": "[data-side-queue]",
+    "title": "侧聊消息队列",
+    "category": "画布节点",
+    "description": "拖动手柄调整顺序，或移除单条消息。此示例未连接模型。",
+    "storyId": "parts-canvas--side-chat-queue"
+  },
+  {
     "key": "SideChatSelection",
     "file": "src/components/side-chat/side-chat-dom.ts",
     "symbol": "useSidePassages",
@@ -4326,6 +4499,17 @@
     "category": "画布节点",
     "description": "拖动右侧节点或缩放画布，观察侧聊与节点的间隙。",
     "storyId": "parts-canvas--side-chat-slot"
+  },
+  {
+    "key": "SideChatStop",
+    "file": "src/components/side-chat/SideChatQueue.tsx",
+    "symbol": "SideChatStop",
+    "group": "canvas",
+    "selector": ".side-chat-stop",
+    "title": "停止回答",
+    "category": "画布节点",
+    "description": "查看侧聊顶栏里的停止入口。此示例未连接模型。",
+    "storyId": "parts-canvas--side-chat-stop"
   },
   {
     "key": "SideChatTurn",
@@ -4472,6 +4656,16 @@
     "category": "应用启动",
     "description": "查看数据核对进度；样例读取完成后进入画布。",
     "storyId": "parts-workspace--startup-progress"
+  },
+  {
+    "key": "StreamingAnswer",
+    "file": "src/components/ui/AgentActivityView.tsx",
+    "symbol": "StreamingAnswer",
+    "group": "controls",
+    "title": "流式回答",
+    "category": "阅读与对话",
+    "description": "展开思考摘要，检查正在生成的正文排版。",
+    "storyId": "parts-controls--streaming-answer"
   },
   {
     "key": "StreamingFileText",
@@ -4775,6 +4969,16 @@
     "category": "画布选区与分区",
     "description": "查看已完成的待办数量，切换对话和清单的排列方式。",
     "storyId": "parts-canvas--todo-properties"
+  },
+  {
+    "key": "TodoReplyProgress",
+    "file": "src/components/TodoDialogue.tsx",
+    "symbol": "TodoReplyProgress",
+    "group": "content",
+    "title": "待办对话生成中",
+    "category": "阅读与展示",
+    "description": "查看正在生成的回答和公开思考摘要。",
+    "storyId": "parts-content--todo-reply-progress"
   },
   {
     "key": "TodoRowMenu",

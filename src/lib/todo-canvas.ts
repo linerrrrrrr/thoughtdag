@@ -56,9 +56,7 @@ export function createTodo(position?: InsertionTarget, sourceIds: string[] = [])
     node.position = { x, y };
   }
   state.pushHistory();
-  state.setNodes([...state.nodes, node]);
-  // Creation ends the source selection. Opening the inspector is a separate canvas gesture.
-  state.setSelectedNodeIds([]);
+  state.insertNode(node);
   useStore.getState().pushHistory();
   return node.id;
 }

@@ -46,7 +46,7 @@ try {
     assert.notEqual(path, '/api/claude', 'Canvas question must use the streaming endpoint');
     return route.fulfill({ json: {} });
   });
-  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}`);
+  await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}`, { timeout: 90000 });
   await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf &&
     window.__projects?.getState().activeId && !window.__projects.getState().switching);
   const sourceNumber = await page.evaluate(model => {
@@ -87,8 +87,12 @@ try {
   };
 
   await open();
-  await send('画布里的材料说明了什么？');
+  const question = '画布里的 **材料** 说明了什么？\n保留 `01`';
+  await send(question);
   const answer = await nextRequest(1);
+  assert.equal(await panel.locator('[data-chat-turn="user"] strong').innerText(), '材料');
+  assert.equal(await panel.locator('[data-chat-turn="user"] code').innerText(), '01');
+  assert.equal((await savedTurns())[0].text, question);
   assert.deepEqual(requests.map(request => request.body.model), [primary, backup]);
   assert.equal(answer.body.webSearch, false);
   assert.equal(answer.body.scholarSearch, false);
@@ -162,6 +166,122 @@ try {
   assert.equal(requests.length, 3);
   assert.deepEqual(errors, []);
   console.log('PASS dropping saved answers cannot expose or reconnect a docked side turn');
+
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  await send('请给出图和预览。');
+  const media = await nextRequest(3);
+  media.write({ reasoning: '分析样本 **尺寸**' });
+  media.write({ text: '图前\n\n' });
+  media.write({ image: png });
+  const image = activeAnswer.locator('[data-chat-answer] img');
+  await image.waitFor({ timeout: 5000 });
+  assert.equal(await image.evaluate(async el => { await el.decode(); return el.naturalWidth; }), 1);
+  media.write({ text: '图后\n\n~~~html\n<style>p { color: teal }</style><p>预览内容</p><script>parent.postMessage("unsafe", "*")</script>\n~~~\n' });
+  const frame = activeAnswer.locator('iframe[data-chat-html]');
+  await frame.contentFrame().getByText('预览内容').waitFor({ timeout: 5000 });
+  assert.equal(await frame.contentFrame().locator('script').count(), 0);
+  const mounted = await frame.elementHandle();
+  media.write({ text: '\n再补一段文字' });
+  await activeAnswer.getByText(/再补一段文字/).waitFor();
+  assert.ok(await mounted.evaluate(el => el.isConnected), 'an unrelated delta must not remount the preview');
+  media.end();
+  await activeAnswer.waitFor({ state: 'detached' });
+  await last.locator('[data-reasoning-toggle]').click();
+  await last.locator('[data-reasoning-body] strong').getByText('尺寸').waitFor();
+  const mediaRecord = (await savedTurns()).at(-1);
+  assert.ok(mediaRecord.mediaId);
+  assert.doesNotMatch(JSON.stringify(mediaRecord), /base64|分析样本/);
+  const savedMedia = await page.evaluate(async () => {
+    const { loadCanvasChat } = await window.__importLive('/src/lib/canvas-chat-history.ts');
+    return (await loadCanvasChat(window.__projects.getState().activeId)).at(-1);
+  });
+  assert.deepEqual(savedMedia.figures, [png]);
+  assert.ok(!savedMedia.text.includes('base64'));
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'detached' });
+  await open();
+  await last.locator('[data-chat-answer] img').waitFor();
+  await last.locator('iframe[data-chat-html]').contentFrame().getByText('预览内容').waitFor();
+  await send('继续');
+  const onlyImage = await nextRequest(4);
+  assert.doesNotMatch(JSON.stringify(onlyImage.body), /base64|分析样本/);
+  onlyImage.write({ image: png });
+  onlyImage.end();
+  await activeAnswer.waitFor({ state: 'detached' });
+  await last.locator('[data-chat-drop]').waitFor();
+  assert.equal(requests.length, 5, 'an image-only answer is successful');
+  const beforeReload = (await savedTurns()).at(-1);
+  assert.ok(beforeReload.mediaId && beforeReload.mediaId !== mediaRecord.mediaId);
+  await last.locator('img').waitFor();
+  await page.reload({ timeout: 90000 });
+  await page.waitForFunction(() => window.__store?.persist.hasHydrated() && window.__rf &&
+    window.__projects?.getState().activeId && !window.__projects.getState().switching);
+  assert.equal(await page.evaluate(() => window.__projects.getState().activeId), beforeReload.project);
+  assert.deepEqual((await savedTurns()).at(-1), beforeReload);
+  assert.equal(await page.evaluate(async () => {
+    const { loadCanvasChat } = await window.__importLive('/src/lib/canvas-chat-history.ts');
+    return (await loadCanvasChat(window.__projects.getState().activeId)).at(-1)?.figures?.[0];
+  }), png);
+  await page.evaluate(() => window.__ui.getState().setReleaseNotesOpen(false));
+  await open();
+  await panel.waitFor();
+  await last.waitFor();
+  await last.locator('img').waitFor();
+  assert.equal(await last.locator('img').evaluate(async el => { await el.decode(); return el.naturalWidth; }), 1);
+  await last.locator('[data-chat-drop]').click();
+  assert.equal(await page.evaluate(() => window.__store.getState().nodes.at(-1).data.responseMedia[0].figures[0]), png);
+  await panel.locator('[data-chat-clear]').click();
+  await page.waitForFunction(async () => {
+    const { keys } = await window.__importLive('/src/lib/disk-storage.ts');
+    return !(await keys()).some(key => String(key).startsWith('canvas-chat-media:'));
+  });
+  assert.equal(await savedTurns(), null);
+  assert.deepEqual(errors, []);
+  console.log('PASS canvas chat preserves streamed images, static HTML and model reasoning without sending media back');
+
+  const storage = await page.evaluate(async png => {
+    const { CANVAS_CHAT_LIMIT, appendCanvasTurn, loadCanvasChat } = await window.__importLive('/src/lib/canvas-chat-history.ts');
+    const { appSettings, keys, del } = await window.__importLive('/src/lib/disk-storage.ts');
+    const { createProject, deleteProject } = await window.__importLive('/src/store/projects.ts');
+    const project = await createProject('Media lifecycle fixture');
+    const key = 'thoughtdag.canvasChat.' + project;
+    const count = async () => (await keys()).filter(key => String(key).startsWith('canvas-chat-media:')).length;
+    const user = { id: 'legacy', role: 'user', text: '旧消息', at: new Date().toISOString() };
+    const answer = { ...user, id: 'photo', role: 'assistant', project, text: '![图](' + png + ')' };
+    appSettings.setItem(key, JSON.stringify([user]));
+    await appendCanvasTurn(project, answer, user.id);
+    const original = await loadCanvasChat(project);
+    const slim = !appSettings.getItem(key).includes('base64');
+    const storedId = JSON.parse(appSettings.getItem(key)).at(-1).mediaId;
+    await del('canvas-chat-media:' + storedId);
+    let warned = 0;
+    const readable = await loadCanvasChat(project, () => warned++);
+    const recovered = readable.length === 2 && readable[0].text === user.text && warned === 1;
+    // A pasted HTML question can carry a large embedded picture. A fast
+    // reply must still find its question while the original is being saved.
+    const question = { ...user, id: 'pasted', text: '<p>看这张图</p><img src="' + png + '">' };
+    const fast = { ...answer, id: 'fast', text: '已读' };
+    await Promise.all([appendCanvasTurn(project, question), appendCanvasTurn(project, fast, question.id)]);
+    const pasted = (await loadCanvasChat(project)).slice(-2);
+    const { buildCanvasChat } = await window.__importLive('/src/lib/canvas-chat.ts');
+    const followUp = buildCanvasChat([], [], null, '继续', pasted, 'zh').messages;
+    const pastedOk = pasted[0].text === question.text && pasted[1].id === fast.id
+      && !appSettings.getItem(key).includes('base64') && followUp.at(-3).content.includes('看这张图')
+      && !JSON.stringify(followUp).includes('base64');
+    await appendCanvasTurn(project, { ...answer, id: 'next' }, user.id);
+    for (let i = 0; i < CANVAS_CHAT_LIMIT; i++) await appendCanvasTurn(project, { ...user, id: String(i) });
+    const trimmed = (await loadCanvasChat(project)).length;
+    const evicted = await count();
+    await appendCanvasTurn(project, { ...answer, figures: [png] }, String(CANVAS_CHAT_LIMIT - 1));
+    const saved = await count();
+    await deleteProject(project);
+    await appendCanvasTurn(project, { ...answer, id: 'late' }, String(CANVAS_CHAT_LIMIT - 1));
+    return { original: original[0].id === user.id && original[1].text === answer.text, slim, recovered, pastedOk,
+      trimmed, evicted, saved, remaining: await count(), deleted: appSettings.getItem(key) === null };
+  }, png);
+  assert.deepEqual(storage, { original: true, slim: true, recovered: true, pastedOk: true, trimmed: 40, evicted: 0, saved: 1, remaining: 0, deleted: true });
+  assert.deepEqual(errors, []);
+  console.log('PASS pasted questions, instant replies, legacy chat, bounded media retention, canvas deletion and late replies');
 } finally {
   await browser?.close();
   stream.closeAllConnections();

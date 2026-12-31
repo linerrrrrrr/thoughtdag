@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
+import { setInitialCamera } from './fixtures/canvas-camera.mjs';
 
 const executablePath = process.env.CHROME_PATH ?? [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -27,8 +28,7 @@ await page.addInitScript(() => {
 });
 const fixture = (id, type, question, extra = {}) => ({
   id, type: 'thought', position: { x: 0, y: 0 }, selected: true,
-  // The new-node camera centers the waiting child. Give its parent a real
-  // card width so its center remains clear of the left creation toolbar.
+  // Leave room for the waiting child without covering its parent.
   ...(type === 'frame' ? { width: 640, height: 420 } : { width: 520 }),
   data: { question, response: '', responses: [], responseIndex: 0, summaries: [], isCollapsed: false, isEditing: false, isEditingResponse: false, isLoading: false, tokenCount: 0, highlights: [], highlightMode: 'tag', attachments: [], excludedAttachmentIds: [], includedAttachmentIds: [], roleMode: 'inherit', ...(type === 'frame' ? { stepKind: 'frame' } : {}), ...extra },
 });
@@ -38,8 +38,8 @@ const install = async (nodes, edges = []) => {
     window.__store.getState().setEdges(edges);
     window.__store.getState().setSelectedNodeId(nodes[0].id);
     window.__ui.getState().setPanelOpen(false);
-    window.__rf.setViewport({ x: 120, y: 120, zoom: 1 }, { duration: 0 });
   }, { nodes, edges });
+  await setInitialCamera(page, { x: 120, y: 120, zoom: 1 });
 };
 const node = id => page.locator(`.react-flow__node[data-id="${id}"]`);
 const current = id => page.evaluate(id => window.__store.getState().nodes.find(n => n.id === id).data, id);
@@ -80,23 +80,32 @@ try {
     window.__testRerunCount = 0;
     window.__store.setState({ rerunNode: async () => { window.__testRerunCount += 1; } });
   });
-  await node('note-test').locator('.markdown-body').dblclick();
   const markdownEditor = node('note-test').locator('[data-markdown-editor]');
   const markdownSurface = node('note-test').locator('[data-markdown-edit-surface]');
+  // The card's center can land on its header. Reopen from the actual text.
+  const markdownBody = markdownSurface.locator('.markdown-body');
+  const readingHeight = await markdownSurface.evaluate(el => el.offsetHeight);
+  await markdownBody.dblclick();
   await markdownEditor.locator('textarea').fill('Kept note draft');
   await outside();
   assert.equal((await current('note-test')).question, 'Original note');
   assert.equal(await page.evaluate(() => window.__testRerunCount), 0);
-  await markdownSurface.dblclick();
+  const status = markdownSurface.getByText('草稿未保存', { exact: true });
+  await status.waitFor({ state: 'visible' });
+  assert.ok(await status.evaluate(el => el.scrollWidth <= el.clientWidth));
+  assert.equal(await markdownSurface.evaluate(el => el.offsetHeight), readingHeight);
+  assert.ok(await markdownBody.evaluate(el => el.clientHeight > 0 && el.parentElement.clientHeight >= el.clientHeight - 1),
+    'A one-line reading surface must stay visible next to the retained draft notice');
+  await markdownBody.dblclick();
   assert.equal(await markdownEditor.locator('textarea').inputValue(), 'Kept note draft');
   await markdownEditor.locator('textarea').fill('');
   await outside();
-  await markdownSurface.dblclick();
+  await markdownBody.dblclick();
   assert.equal(await markdownEditor.locator('textarea').inputValue(), '');
   await markdownEditor.locator('textarea').press('Escape');
   assert.equal(await markdownSurface.getAttribute('aria-label'), '编辑 Markdown 节点');
   assert.equal((await current('note-test')).question, 'Original note');
-  await node('note-test').locator('.markdown-body').dblclick();
+  await markdownBody.dblclick();
   await markdownEditor.locator('textarea').fill('Saved note');
   await markdownEditor.getByRole('button', { name: '保存', exact: true }).click();
   assert.equal((await current('note-test')).question, 'Saved note');

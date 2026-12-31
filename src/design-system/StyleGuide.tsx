@@ -9,6 +9,7 @@ import { MetadataFields } from './MetadataFields';
 import { nodeShellMetrics } from '../lib/node-shell-metrics';
 import { nodeTokenBarStyle } from '../lib/node-token-bar';
 import { focusComposerBackground } from '../lib/editor-focus';
+import { SideBranchIcon, SideCardIcon, sideChatIconProps } from '../lib/ui-icons';
 
 type Language = 'zh' | 'en';
 type CopyPair = readonly [string, string];
@@ -62,7 +63,8 @@ type Translate = (key: CopyKey) => string;
 const typeRoles: { role: string; className: string; purpose: CopyPair; weight?: number }[] = [
   { role: 'meta', className: 'text-meta', purpose: ['时间、计数与补充信息', 'Timestamps, counts, supporting information'] },
   { role: 'metadata-value', className: 'text-metadata-value', purpose: ['顶栏型号与计数、节点名称与摘要的输入值', 'Header model and counts, node name and summary field values'] },
-  { role: 'inline-action', className: 'text-inline-action', weight: 500, purpose: ['名称与摘要等紧凑操作组中的小号按钮', 'Small buttons in compact action groups'] },
+  { role: 'inline-action', className: 'text-inline-action', weight: 500, purpose: ['编辑区底部的文字操作，如取消、保存', 'Text actions in editor footers, such as Cancel and Save'] },
+  { role: 'compact-action', className: 'text-compact-action', weight: 500, purpose: ['常驻工具组中确认图标含义的短标签', 'Short labels that clarify icons in persistent toolbars'] },
   { role: 'control', className: 'text-control', purpose: ['按钮、菜单与表单标签', 'Buttons, menus, field labels'] },
   { role: 'body', className: 'text-body', purpose: ['问题、回答与长文', 'Questions, answers, and prose'] },
   { role: 'title', className: 'text-title', purpose: ['面板与卡片标题', 'Panel and card titles'], weight: 600 },
@@ -318,6 +320,7 @@ function EditingSpecimen({ t }: { t: Translate }) {
 
 export function StyleGuide() {
   const [language, setLanguage] = useState<Language>('zh');
+  const messages = language === 'zh' ? zh : en;
   const [theme, setTheme] = useState('light');
   const [width, setWidth] = useState('380');
   const t: Translate = key => wording[key][language === 'zh' ? 0 : 1];
@@ -339,7 +342,27 @@ export function StyleGuide() {
       <Sample name="reader" title={t('reader')}><ReaderSpecimen t={t} /></Sample>
       <Sample name="editing" title={t('editing')}><EditingSpecimen t={t} /></Sample>
     </div></section>
-    <section className="ds-section" aria-labelledby="type-title"><h2 id="type-title">{t('typography')}</h2><p className="ds-section-note">{t('typographyNote')}</p><div className="ds-table-scroll"><table className="ds-type-table"><thead><tr><th scope="col">{t('token')}</th><th scope="col">{t('role')}</th><th scope="col">{t('specimen')}</th></tr></thead><tbody>{typeRoles.map(item => <tr key={item.role}><th scope="row"><code>--text-{item.role}</code></th><td>{item.purpose[language === 'zh' ? 0 : 1]}</td><td data-type-role={item.role} className={item.className} style={{ fontWeight: item.weight }}>{language === 'zh' ? '让思考清晰可见 Aa 0123' : 'Make thinking visible Aa 0123'}</td></tr>)}</tbody></table></div></section>
+    <section className="ds-section" aria-labelledby="type-title">
+      <h2 id="type-title">{t('typography')}</h2><p className="ds-section-note">{t('typographyNote')}</p>
+      <div className="ds-table-scroll"><table className="ds-type-table">
+        <thead><tr><th scope="col">{t('token')}</th><th scope="col">{t('role')}</th><th scope="col">{t('specimen')}</th></tr></thead>
+        <tbody>{typeRoles.map(item => <tr key={item.role}>
+          <th scope="row"><code>--text-{item.role}</code></th>
+          <td>{item.purpose[language === 'zh' ? 0 : 1]}</td>
+          <td data-type-role={item.role} className={item.className} style={{ fontWeight: item.weight }}>
+            {item.role === 'compact-action' ? <span className="inline-flex items-center rounded-content border border-line bg-card text-ink">
+              <span className="inline-flex h-7 items-center gap-control-gap px-tight">
+                <SideCardIcon {...sideChatIconProps} className="text-accent-strong" />{messages['cards.create']}
+              </span>
+              <span aria-hidden="true" className="h-control-icon w-px bg-line" />
+              <span className="inline-flex h-7 items-center gap-control-gap px-tight">
+                <SideBranchIcon {...sideChatIconProps} className="text-accent-strong" />{messages['discussion.organize']}
+              </span>
+            </span> : language === 'zh' ? '让思考清晰可见 Aa 0123' : 'Make thinking visible Aa 0123'}
+          </td>
+        </tr>)}</tbody>
+      </table></div>
+    </section>
     <section className="ds-section" aria-labelledby="colors-title"><h2 id="colors-title">{t('color')}</h2><p className="ds-section-note">{t('colorNote')}</p><div className="ds-token-grid">{colors.map(color => <figure className="ds-color-token" key={color}><div aria-hidden="true" style={{ background: `var(--color-${color})` }} /><figcaption><code>--color-{color}</code></figcaption></figure>)}</div></section>
     <section className="ds-section" aria-labelledby="geometry-title"><h2 id="geometry-title">{t('geometry')}</h2><p className="ds-section-note">{t('geometryNote')}</p><div className="ds-geometry"><div className="ds-space-list">{spaces.map(space => <figure className="ds-space-token" key={space}><span aria-hidden="true" style={{ width: `var(--spacing-${space})` }} /><figcaption><code>--spacing-{space}</code></figcaption></figure>)}</div><div className="ds-radius-grid">{radii.map(radius => <figure key={radius}><span aria-hidden="true" style={{ borderRadius: `var(--radius-${radius})` }} /><figcaption><code>--radius-{radius}</code></figcaption></figure>)}</div></div></section>
   </main>;

@@ -9,6 +9,7 @@ import { apiConnectionModelId, planModel, planModelId, planTool } from '../runti
 import { createCopilotAccounts } from '../runtime/copilot-accounts.mjs';
 import { createCopilotRuntime } from '../runtime/agents/copilot.cjs';
 import { mountPlanChat } from '../runtime/plan-chat.mjs';
+import { pixel } from './fixtures/chat-media.mjs';
 
 const directory = await mkdtemp(path.join(tmpdir(), 'td-github-'));
 const profiles = new Map();
@@ -61,11 +62,27 @@ function createClient(home) {
         async sendAndWait(message) {
           calls.push({ options, message, selected });
           if (message.prompt === 'pending') return new Promise(resolve => { stop = resolve; });
+          if (message.prompt === 'canvas') {
+            assert.match(options.systemMessage.content,/canvas_help/);
+            const [help,call] = options.tools.definitions;
+            assert.equal(help.name,'canvas_help');
+            assert.equal(call.name,'canvas_call');
+            assert.match((await help.handler({ action:'canvas_create_draft' })).textResultForLlm,/effort/);
+            const answer = await call.handler({ action:'canvas_geometry',args:{} },{toolCallId:'geometry'});
+            assert.equal(answer.resultType,'success');
+            assert.equal(JSON.parse(answer.textResultForLlm).ownerNumber,6);
+          }
           if (message.prompt === 'approve') {
             const decision = await options.permissions.onRequest({ kind: 'shell', fullCommandText: 'example' });
             assert.equal(decision.kind, 'approve-once');
             onEvent({ type: 'tool.execution_start', data: { toolCallId: '1', toolName: 'shell' } });
             onEvent({ type: 'tool.execution_complete', data: { toolCallId: '1', success: true } });
+            const picture = { type: 'image', mimeType: 'image/png', data: pixel.split(',')[1] };
+            for (const [id, success, contents] of [['2', true, [picture]], ['3', false, [picture]], ['4', true, undefined]]) {
+              onEvent({ type: 'tool.execution_start', data: { toolCallId: id, toolName: 'view' } });
+              onEvent({ type: 'tool.execution_complete', data: { toolCallId: id, success,
+                result: { content: 'PRIVATE_RESULT', contents, binaryResultsForLlm: [picture] } } });
+            }
           }
           onEvent({ type: 'assistant.message_delta', data: { deltaContent: 'Response for ' + selected.accountId } });
           onEvent({ type: 'assistant.usage', data: { inputTokens: 8, outputTokens: 1 } });
@@ -109,9 +126,10 @@ const run = async (provider, prompt) => {
   let end;
   const done = new Promise(resolve => { end = resolve; });
   const runId = await runtime.run({ cwd: path.join(directory, 'work'), model: { provider, id: 'same' },
-    permissionMode: 'ask', prompt, additionalDirectories: [directory], effort: 'high' }, payload => {
+    permissionMode: 'ask', prompt, canvasTools:prompt === 'canvas', additionalDirectories: [directory], effort: 'high' }, payload => {
     const { event } = payload;
     requests.push(event);
+    if (event.type === 'canvas_tool_call') runtime.answer(payload.runId,event.id,{success:true,text:'{"ownerNumber":6}'});
     if (event.type === 'question') runtime.answer(payload.runId, event.id, { confirmed: true });
     if (event.type === 'run_end' || event.type === 'run_error') end(event);
   });
@@ -166,8 +184,17 @@ try {
   assert.equal((await active.done).text, 'Response for github:alice');
   assert.ok(requests.some(r => r.type === 'question' && r.message === 'example'));
   assert.ok(requests.some(r => r.type === 'tool_execution_end'));
+  const completed = requests.filter(event => event.type === 'tool_execution_end');
+  assert.deepEqual(completed.map(event => event.images), [undefined, [{ dataUrl: pixel }], undefined, [{ dataUrl: pixel }]]);
+  assert.doesNotMatch(JSON.stringify(completed), /PRIVATE_RESULT/);
   assert.equal(sessions.at(-1).permissions.mode, 'manual');
   assert.deepEqual(sessions.at(-1).filesystem.additionalDirectories, [directory]);
+  assert.equal(sessions.at(-1).tools,undefined);
+  const canvas = await run(a,'canvas');
+  assert.equal((await canvas.done).text,'Response for github:alice');
+  assert.equal(requests.find(e => e.type === 'canvas_tool_call')?.tool,'canvas_geometry');
+  const closed = await sessions.at(-1).tools.definitions[1].handler({action:'canvas_geometry',args:{}});
+  assert.equal(closed.resultType,'failure');
   const stopped = await run(b, 'pending');
   for (let i = 0; i < 30 && calls.at(-1).message.prompt !== 'pending'; i++) await delay(10);
   assert.equal(calls.at(-1).message.prompt, 'pending');

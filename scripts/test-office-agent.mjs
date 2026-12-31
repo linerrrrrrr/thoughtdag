@@ -104,8 +104,19 @@ try {
     window.tools = createCanvasNodeTools(canvas, agent.id, '检查 #1 #2 #3', []);
     window.readOffice = n => window.tools.execute('canvas_read_office', { nodeNumber: n });
     window.propose = changes => { window.result = window.tools.execute('canvas_propose_office', { changes, confirmed: true }); };
+    window.paragraphs = options => window.tools.execute('canvas_read_paragraphs', options);
+    window.editParagraph = options => { window.result = window.tools.execute('canvas_edit_paragraph', options); };
   }, other);
   const read = n => page.evaluate(n => window.readOffice(n), n);
+  const waitForFields = async check => {
+    let latest;
+    for (let i = 0; i < 40; i++) {
+      await page.waitForTimeout(125);
+      latest = await read(1);
+      if (check(latest.fields)) return;
+    }
+    assert.fail('Expected draft text did not settle ' + JSON.stringify(latest.fields.map(f => f.value)));
+  };
   const propose = async changes => {
     await page.evaluate(items => window.propose(items), changes);
     await page.locator('[data-office-review]').waitFor({ timeout: 5000 });
@@ -125,6 +136,10 @@ try {
   };
   await assert.rejects(read(4), /unavailable/);
   const edits = await inspect();
+  const passage = await page.evaluate(() => window.tools.execute('canvas_read_office', { nodeNumber: 1, scope: 'focus' }));
+  assert.equal(passage.source, 'saved');
+  assert.ok(!('revision' in passage) && !('fields' in passage));
+  // The following proposal must still accept the original inspection revision.
   const disk = async id => readFile(files.get(id));
   if (native) assert.deepEqual(await disk('office-file'), original);
   await propose(edits);
@@ -153,6 +168,30 @@ try {
   await page.evaluate(() => window.__store.getState().redo());
   assert.equal((await read(2)).fields[1].value, '=A1*3');
   console.log('PASS checked DOCX and PPTX only, separate XLSX formula confirmation, re-read, canvas undo and redo');
+  const paragraphs = options => page.evaluate(options => window.paragraphs(options), options);
+  const paragraphReview = async args => {
+    await page.evaluate(options => window.editParagraph(options), args);
+    await page.locator('[data-office-review]').waitFor({ timeout: 5000 });
+  };
+  const found = await paragraphs({ nodeNumber: 1, search: 'Saving must' });
+  assert.equal(found.matches, 1);
+  assert.equal(found.rows[0].paragraph, 3);
+  const part = await paragraphs({ nodeNumber: 1, paragraph: 3, around: 2 });
+  assert.equal(part.rows[0].editable, false);
+  assert.equal(part.rows[1].text, 'Updated report');
+  const span = { nodeNumber: 1, paragraph: 3, match: 'span', before: 'Saving must', after: 'Saving should' };
+  await assert.rejects(page.evaluate(args => window.tools.execute('canvas_edit_paragraph',args),
+    { ...span, revision: found.revision }), /changed/);
+  await paragraphReview({ ...span, revision: part.revision });
+  assert.equal((await apply())[0].status, 'written-to-canvas');
+  const afterPart = await paragraphs({ nodeNumber: 1, paragraph: 3, around: 2 });
+  assert.equal(afterPart.rows[1].text, 'Updated report');
+  assert.equal(afterPart.rows[2].text, part.rows[2].text.replace('Saving must','Saving should'));
+  const packageBytes = await readCommittedOfficeDocument(page);
+  const xml = await (await JSZip.loadAsync(packageBytes)).file('word/document.xml').async('string');
+  assert.ok(xml.includes('Saving should') && xml.includes('oMath'));
+  if (native) assert.deepEqual(await disk('office-file'), packageBytes);
+  console.log('PASS targeted DOCX paragraph and unique phrase, review, sibling text, math preservation and read-back.');
   const updated = await read(1);
   await propose([{ ...edits[0], revision: updated.revision, before: updated.fields[1].value, after: 'Stale' }]);
   if (native) {
@@ -187,14 +226,35 @@ try {
     assert.deepEqual(await readCommittedOfficeDocument(page), base);
     const receipt = await apply();
     assert.equal(receipt[0].status, 'applied-to-draft', JSON.stringify(receipt));
-    await page.waitForFunction(async () => (await window.readOffice(1)).fields.some(row => /manual agenttext/i.test(row.value)));
+    await waitForFields(fields => fields.some(row => /manual agenttext/i.test(row.value)));
     assert.deepEqual(await readCommittedOfficeDocument(page), base);
-    await frame.focus();
+    await page.mouse.click(box.x + box.width * .46, box.y + box.height * .58);
     await page.keyboard.press('Control+z');
-    await page.waitForFunction(async () => (await window.readOffice(1)).fields.some(row => /manual usertext/i.test(row.value)));
+    await waitForFields(fields => fields.some(row => /manual usertext/i.test(row.value)));
     assert.deepEqual(await readCommittedOfficeDocument(page), base);
     assert.deepEqual(await disk('office-file'), base);
     console.log('PASS actual native draft selection, approved edit, editor undo, no disk commit');
+
+    const open = await paragraphs({ nodeNumber:1, paragraph:2, around:1 });
+    assert.equal(open.destination,'draft');
+    assert.equal(open.unsaved,true);
+    assert.equal(open.rows[1].text,'Updated report');
+    assert.equal(open.rows[1].editable,true);
+    assert.match(open.rows[2].text,/manual usertext/i);
+    await paragraphReview({ nodeNumber:1, paragraph:2, revision:open.revision, match:'span', before:'report', after:'评审稿' });
+    const [draftReceipt] = await apply();
+    assert.equal(draftReceipt.status,'applied-to-draft',JSON.stringify(draftReceipt));
+    await waitForFields(fields => fields[1].value === 'Updated 评审稿');
+    const modified = await paragraphs({ nodeNumber:1, paragraph:2, around:1 });
+    assert.equal(modified.rows[2].text,open.rows[2].text);
+    assert.equal(modified.count,open.count);
+    assert.deepEqual(await readCommittedOfficeDocument(page), base);
+    assert.deepEqual(await disk('office-file'),base);
+    await page.mouse.click(box.x + box.width * .46, box.y + box.height * .58);
+    await page.keyboard.press('Control+z');
+    await waitForFields(fields => fields[1].value === 'Updated report');
+    assert.equal((await paragraphs({nodeNumber:1,paragraph:3})).rows[0].text,open.rows[2].text);
+    console.log('PASS open native paragraph edit by number, existing unsaved edits preserved, draft-only changes and undo.');
 
     const handle = await frame.elementHandle();
     assert.equal(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), false);

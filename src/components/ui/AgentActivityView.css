@@ -1,7 +1,25 @@
 /* Process text uses the same renderer and rhythm as the final answer. Tool
    controls remain quiet disclosures between the original progress messages. */
 .agent-activity .activity-heading { font-weight: 500; }
-.agent-activity .activity-heading > svg:last-child { margin-left: auto; }
+.agent-activity:not([data-compact-activity]) .activity-heading > svg:last-child { margin-left: auto; }
+.agent-activity[data-compact-activity] {
+  :is([data-activity-history], .activity-item-heading):not(:hover, :focus-visible) > svg:last-child {
+    opacity: 0;
+  }
+  /* Keep the original wrapping width and full hit area. The inline arrow
+     follows the last line of the title without taking a line of its own. */
+  .activity-item-heading:has(> .activity-item-title + [data-disclosure-indicator]) {
+    --arrow-space: calc(12px + var(--spacing-related));
+    display: block;
+    padding-inline-end: var(--arrow-space);
+
+    > [data-disclosure-indicator] {
+      display: inline-block;
+      vertical-align: middle;
+      margin-inline: var(--spacing-control-gap) calc(-1 * var(--arrow-space));
+    }
+  }
+}
 .agent-activity[data-timed-answer] { margin-block: 0; }
 .answer-duration {
   display: inline-flex;

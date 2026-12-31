@@ -405,6 +405,12 @@ export interface AnswerAssets {
   linkBase?: string;
 }
 
+/** Independent image namespaces for a reply and its optional public reasoning. */
+export interface ResponseMedia {
+  figures?: AnswerAssets['figures'];
+  reasoningFigures?: AnswerAssets['figures'];
+}
+
 /** A branch owns the text around its linked passage. Strings are standalone instructions from settings or older graphs. */
 export type HighlightPromptText = { before: string; after: string };
 export type HighlightPrompt = string | HighlightPromptText;
@@ -479,6 +485,8 @@ export interface ThoughtData extends Record<string, unknown> {
   sideChatWidth?: number;
   /** A conversation turn with no canvas footprint while it lives in a side window. */
   sideChatMember?: true;
+  /** An unsent side turn, ahead of the editable draft. Reload never starts it. */
+  sideQueued?: true | 'guide' | { cardId: string | null };
   /** Saved cards belong to this surface, independently of its question or material files. */
   sideCards?: Attachment[];
   /** Scope of the adopted Q&A. Its original discussion remains a hidden branch. */
@@ -502,6 +510,8 @@ export interface ThoughtData extends Record<string, unknown> {
   responses: string[];
   /** Per-version provenance for a completed pair inserted without a model run. */
   insertedAnswers?: ({ origin: 'material' | 'assistant'; assets?: AnswerAssets } | null | undefined)[];
+  responseMedia?: (ResponseMedia | null | undefined)[];
+  liveResponseMedia?: ResponseMedia;
   /** Whole-turn interruptions, in answer version order. Older canvases may omit this. */
   interruptedResponses?: boolean[];
   /** Question wording per version, parallel to `responses` — a version is a
@@ -613,7 +623,9 @@ export interface ThoughtData extends Record<string, unknown> {
   // 'frame' = a labeled background region (spatial annotation) — no handles,
   // never in context; explicit canvas layout fits selected regions to their
   // arranged contents, while legacy autoLayout leaves them in place.
-  stepKind?: 'markdown' | 'file' | 'link' | 'frame' | 'todo' | RunnableKind;
+  stepKind?: 'markdown' | 'file' | 'folder' | 'link' | 'frame' | 'todo' | RunnableKind;
+  /** A folder card stores only the host's root identifier. Paths and listings stay local to its view. */
+  folderRootId?: string;
   /** A list owns its conversation and tasks. Its files use the ordinary attachment vault. */
   todo?: import('./lib/todo').TodoDocument;
   runResult?: RunResult;
@@ -798,7 +810,7 @@ export type CanvasOp =
   | 'highlight-add' | 'highlight-remove'
   | 'connect' | 'disconnect'
   | 'merge' | 'weave' | 'explore'
-  | 'material-add' | 'insert-qa' | 'undo' | 'redo'
+  | 'material-add' | 'insert-qa' | 'insert-draft' | 'undo' | 'redo'
   /** a request left for a model: the hash of what was sent, and which
       nodes it was built from — the alignment fact, recorded at send time */
   | 'commit';

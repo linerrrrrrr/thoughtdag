@@ -392,7 +392,7 @@ function createFrame(origin: string, mount: HTMLElement, bytes: Uint8Array<Array
       if (document.activeElement !== frame) frame.focus({ preventScroll: true });
       port1.postMessage({ type: 'topicAction', action, image });
     },
-    selection(before?: OfficeEditorSelection, text?: string, target?: Pick<OfficeEditorSelection, 'page' | 'sheet' | 'range'>) {
+    selection(before?: OfficeEditorSelection, text?: string, target?: Pick<OfficeEditorSelection, 'page' | 'sheet' | 'range'>, paragraph?: number) {
       return new Promise<OfficeEditorSelection>((resolve, reject) => {
         if (selection || destroyed) return reject(failure('editor-unavailable'));
         const id = crypto.randomUUID();
@@ -401,7 +401,8 @@ function createFrame(origin: string, mount: HTMLElement, bytes: Uint8Array<Array
           selection = undefined;
           reject(failure('selection-timeout'));
         }, 8_000);
-        port1.postMessage({ type: target ? 'navigate' : before ? 'replace' : 'selection', id, before, text, target });
+        port1.postMessage({ type: paragraph !== undefined ? 'paragraph' : target ? 'navigate' : before ? 'replace' : 'selection',
+          id, before, text, target, paragraph });
       });
     },
     export(format: string, purpose: 'reading' | 'commit' = 'commit') {
@@ -528,6 +529,12 @@ export async function createEmbeddedEditor(mount: HTMLElement, remote: OfficeRem
     },
     getSelection: () => frame.selection(),
     ...(config.editorConfig.mode === 'edit' && {
+      ...(config.document.fileType === 'docx' && !topicBody && {
+        async replaceParagraph(paragraph: number, before: string, after: string) {
+          if (revoked) throw failure('editor-closed');
+          await frame.selection({ text: before }, after, undefined, paragraph);
+        },
+      }),
       async replaceSelection(before: OfficeEditorSelection, text: string) {
         if (revoked || !before?.anchor) throw failure('selection-changed');
         await frame.selection(before, text);

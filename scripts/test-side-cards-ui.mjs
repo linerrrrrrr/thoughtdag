@@ -9,6 +9,9 @@ import { createOnlyOfficeHost } from '../runtime/onlyoffice-service.mjs';
 import { createTestServer } from './fixtures/vite-test-server.mjs';
 import { initNodePickerFixture, installNodeAgentCatalog } from './fixtures/node-picker.mjs';
 import { setInitialCamera } from './fixtures/canvas-camera.mjs';
+import { componentExpectations } from './fixtures/component-expectations.mjs';
+import { assertVisualGap, visualGap } from './fixtures/visual-spacing.mjs';
+import { pixel } from './fixtures/chat-media.mjs';
 
 const executablePath = process.env.CHROME_PATH || [chromium.executablePath(), 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium'].find(existsSync);
@@ -25,11 +28,67 @@ const model = 'fixture/chat';
 const models = [{ id: model, name: 'Chat', provider: 'fixture', vision: false }];
 const errors = [], calls = [];
 let app, assets, host, browser, page, reply;
+let pictures;
 const shot = name => page.screenshot({ path: path.join(output, name + '.png') });
 const studio = '[data-card-studio]';
 const ready = () => page.locator(studio + ' [data-office-ready="true"]').waitFor({ timeout: 45000 });
-const send = async (question, result) => {
+async function checkIcon(container, name, size) {
+  const icon = page.locator(container + ' > svg.lucide-' + name);
+  await icon.waitFor();
+  assert.deepEqual(await icon.evaluate(svg => [
+    svg.getAttribute('aria-hidden'), svg.width.baseVal.value, svg.height.baseVal.value, getComputedStyle(svg).strokeWidth,
+  ]), ['true', size, size, '2.05px'], container);
+}
+
+async function checkDestinationGroup() {
+  const group = page.locator('.side-chat-destinations');
+  for (const theme of ['dark', 'light']) {
+    const expected = componentExpectations(import.meta.url, theme);
+    const sample = await group.evaluate(async (el, theme) => {
+      const { useAppearance } = await window.__importLive('/src/lib/appearance.ts');
+      useAppearance.getState().setLighting(theme, { persist: false });
+      await document.fonts.ready;
+      await new Promise(requestAnimationFrame);
+      const frame = getComputedStyle(el);
+      const divider = getComputedStyle(el.querySelector('[data-side-organize]'), '::before');
+      return [...el.querySelectorAll('[data-open-card], [data-side-organize]')].map(button => {
+        const icon = getComputedStyle(button.querySelector('svg'));
+        const { fontSize, lineHeight, fontWeight, color } = getComputedStyle(button.querySelector('span'));
+        return {
+          typography: { fontSize, lineHeight, fontWeight }, iconSize: icon.width, buttonHeight: getComputedStyle(button).height,
+          height: frame.height, dividerWidth: divider.width, iconColor: icon.color, textColor: color,
+          backgroundColor: frame.backgroundColor, borderColor: frame.borderTopColor,
+        };
+      });
+    }, theme);
+    assert.equal(sample.length, 2);
+    for (const key of expected.keys) {
+      const property = key.split('.')[1];
+      let value = expected.read(key);
+      if (property.endsWith('Color')) value = 'rgb(' + value.slice(1).match(/../g).map(hex => parseInt(hex, 16)).join(', ') + ')';
+      for (const actual of sample) assert.deepEqual(actual[property], value, theme + ' ' + key);
+    }
+    expected.complete();
+    for (const action of ['[data-open-card]', '[data-side-organize]']) {
+      const button = group.locator(action);
+      const gap = await visualGap(button.locator('svg'), button.locator('span'), { axis: 'x', scale: 1 });
+      assertVisualGap(theme + ' ' + action + ' icon to label', gap, 5, 1);
+    }
+  }
+  await checkIcon('[data-open-card]', 'side-card', 15);
+  await checkIcon('[data-side-organize]', 'side-branch', 15);
+  console.log('PASS compact actions match the design reference in both themes');
+}
+
+async function checkSavedCard() {
+  await checkIcon('[data-rail-card][aria-pressed=true]', 'side-card', 15);
+  await checkIcon('[data-card-heading]', 'side-card', 15);
+  await shot('saved-card');
+}
+
+const send = async (question, result, media = []) => {
   reply = result;
+  pictures = media;
   const field = page.locator('[data-side-composer] textarea');
   await field.fill(question);
   await field.press('Enter');
@@ -81,7 +140,8 @@ try {
       calls.push(body);
       const message = typeof reply === 'function' ? await reply(body) : reply;
       const text = typeof message === 'string' ? message : JSON.stringify(message);
-      return route.fulfill({ contentType: 'text/event-stream', body: 'data: ' + JSON.stringify({ text }) + '\n\ndata: [DONE]\n\n' });
+      const frames = pictures?.length ? [{ text: text.slice(0, 9) }, ...pictures, { text: text.slice(9) }] : [{ text }];
+      return route.fulfill({ contentType: 'text/event-stream', body: frames.map(part => 'data: ' + JSON.stringify(part) + '\n\n').join('') + 'data: [DONE]\n\n' });
     }
     if (url.pathname === '/api/models' || url.pathname === '/api/runtime-providers') return route.fulfill({ json: { default: model, models } });
     return route.fulfill({ json: { sessions: [], items: [], providers: [], models: [] } });
@@ -107,9 +167,11 @@ try {
   await setInitialCamera(page, { x: 500, y: 90, zoom: 1 });
   await page.evaluate(() => window.sides.askSide('moon'));
   await page.locator('[data-open-card]').waitFor();
+  await checkDestinationGroup();
   await page.locator('[data-side-organize]').click();
   const branch = page.locator('[data-branch-studio]');
   await branch.locator('[data-side-composer]').waitFor();
+  await checkIcon('[data-branch-studio] .branch-heading', 'side-branch', 16);
   await branch.locator('[data-discussion-question]').fill('手写一条支线');
   await branch.locator('[data-discussion-answer]').fill('侧聊继续保留在左侧。');
   assert.equal(await branch.locator('[data-discussion-accept]').isEnabled(), true);
@@ -145,6 +207,7 @@ async function verifyMissing() {
   await page.locator(studio + ' [data-office-read]').waitFor();
   await page.locator(studio + ' [data-card-export]').waitFor();
   await page.locator(studio + ' [data-office-text-preview]').waitFor();
+  await checkIcon('[data-card-target]', 'side-card', 14);
   const current = await page.locator(studio).getAttribute('data-card-studio');
   await page.locator('[data-card-picker]').click();
   await page.keyboard.press('Escape');
@@ -161,18 +224,34 @@ async function verifyMissing() {
   assert.equal(calls.length, 1);
   assert.equal(await page.evaluate(() => !!window.owner().data.sideCards?.length), false);
   await page.locator('[data-card-close]').click();
-  await send('制作一张记忆卡片', { title: 'Rise', reply: '已完成。', slides: [slide] });
+  await send('制作一张记忆卡片', { title: 'Rise', reply: '已完成。', slides: [slide] },
+    [{ reasoning: '核对示例图' }, { reasoningImage: pixel }, { image: pixel }]);
   await page.locator(studio + ' [data-office-read]').click();
   const fallback = await page.locator(studio + ' [data-office-text-preview]').innerText();
   assert.match(fallback, /Moonrise/);
   assert.match(fallback, /词义与变形/);
+  assert.doesNotMatch(fallback, /tdag-figure|base64/);
+  const answer = page.locator(studio + ' [data-side-answer]').filter({ hasText: '已完成。' });
+  await answer.waitFor();
+  assert.equal(await answer.locator('img').count(), 1);
+  assert.equal(await answer.locator('img').getAttribute('src'), pixel);
+  assert.doesNotMatch(await answer.innerText(), /slides|section|tdag-figure|base64/);
+  await page.locator(studio + ' [data-reasoning-toggle]').last().click();
+  const note = page.locator(studio + ' [data-reasoning-body]');
+  await note.getByText('核对示例图').waitFor();
+  assert.equal(await note.locator('img').getAttribute('src'), pixel);
+  console.log('PASS separate reply and reasoning pictures survive a structured card edit without changing its instructions');
   await send('这张卡片的标题是什么？', '标题是 Moonrise。');
   await page.getByText('标题是 Moonrise。', { exact: true }).waitFor();
   assert.match(JSON.stringify(calls.at(-1)), /Moonrise/);
+  assert.ok(!JSON.stringify(calls.at(-1)).includes(pixel), 'Neither image is implicitly sent to the next card question');
   await page.locator('[data-card-save]').click();
   await page.waitForFunction(() => window.owner().data.sideCards?.length === 1);
   const saved = await page.evaluate(() => window.owner().data.sideCards[0]);
   assert.ok(saved.editedDocxRevision && !saved.content && saved.editedText.includes('Moonrise'));
+  await page.locator('[data-card-picker]').click();
+  await page.locator('[data-card-rail]').click();
+  await checkSavedCard();
   console.log('PASS unavailable service keeps the card readable, supports questions and preserves original bytes on explicit save');
   console.log('PASS manual blank card, menu Escape, title draft, service failure, retry, read-only and export affordances');
 }
@@ -240,6 +319,7 @@ async function verifyNative() {
   await picker.click();
   await page.locator('[data-card-rail]').click();
   await page.locator('[data-card-preview] [data-pdf-page] .tdag-textlayer span').first().waitFor({ timeout: 30000 });
+  await checkSavedCard();
   assert.equal(await page.locator('[data-rail-card][aria-pressed=true]').count(), 1);
   assert.equal(await page.locator(studio).count(), 0);
   assert.ok(await page.locator('[data-card-preview]').evaluate(el => {

@@ -1,0 +1,4 @@
+interface:
+  display_name: "ThoughtDAG 画布操作"
+  short_description: "创建和继续 Chat 与 Agent，设置思考强度、连线排版，按段落修改文档"
+  default_prompt: "使用 $thoughtdag-canvas 核对当前画布对象，按用户要求操作并回读结果。"

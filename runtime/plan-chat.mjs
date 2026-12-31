@@ -1,5 +1,6 @@
 import { EventSourceParserStream } from 'eventsource-parser/stream';
 import { toSdkPrompt } from './api-prompt.mjs';
+import { chatImageWriter, completedImage } from './chat-media.mjs';
 import { apiConnectionModelId, chatEffort, chatReasoning, parseApiConnectionModelId, planAccountLabel, planTool } from './api-model-sources.mjs';
 import { createCopilotAccounts } from './copilot-accounts.mjs';
 import copilotRuntime from './agents/copilot.cjs';
@@ -30,6 +31,8 @@ function responseInput(prompt) {
 async function consume(body, emit) {
   const events = body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream());
   let text = '';
+  const image = emit && chatImageWriter(emit);
+  let pictured = false;
   for await (const { data } of events) {
     if (data === '[DONE]') break;
     const event = JSON.parse(data);
@@ -39,11 +42,17 @@ async function consume(body, emit) {
         text += event.delta;
         emit?.({ text: event.delta });
         break;
+      case 'response.reasoning_summary_text.delta':
+        if (typeof event.delta === 'string' && event.delta) emit?.({ reasoning: event.delta });
+        break;
+      case 'response.output_item.done':
+        if (image?.(completedImage(event))) pictured = true;
+        break;
       case 'response.failed': throw failure(event.response?.error?.code);
       case 'error': throw failure(event.code ?? event.error?.code);
       case 'response.incomplete': throw new PlanError('incomplete');
       case 'response.completed': {
-        if (!text.trim()) throw new PlanError('incomplete');
+        if (!text.trim() && !pictured) throw new PlanError('incomplete');
         const usage = event.response?.usage;
         return { text, reportedEffort: chatEffort(event.response?.reasoning?.effort), usage: usage && {
           inputTokens: usage.input_tokens, outputTokens: usage.output_tokens, totalTokens: usage.total_tokens,

@@ -5,6 +5,7 @@ import { mkdir } from 'node:fs/promises';
 import { PDFDocument } from 'pdf-lib';
 import { documentBrowser } from './fixtures/original-file-browser.mjs';
 import { checkRulerSpacing } from './fixtures/overview-ruler-spacing.mjs';
+import { pngPixels } from './fixtures/png-pixels.mjs';
 
 const appUrl = process.env.APP_URL ?? 'http://127.0.0.1:5173';
 const executablePath = process.env.CHROME_PATH ?? [
@@ -24,6 +25,7 @@ page.setDefaultNavigationTimeout(60000);
 const errors = [], writes = [];
 page.on('pageerror', error => errors.push(error.message));
 await context.routeWebSocket('**', socket => socket.close());
+await context.route('**/__thoughtdag_storage*', route => route.fulfill({ status: 404 }));
 await context.route('**/api/**', route => {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(route.request().method())) writes.push(route.request().url());
   return route.fulfill({ json: { providers: [], models: [], topics: [], sessions: [] } });
@@ -59,6 +61,38 @@ const graph = () => page.evaluate(() => ({
   ids: window.__store.getState().nodes.map(node => node.id),
   edges: window.__rf.getEdges().map(({ id, source, target, sourceHandle }) => ({ id, source, target, sourceHandle })),
 }));
+
+// A two-unit stripe projects to less than one screen pixel. Check its
+// combined coverage across the two columns it can touch as the camera pans.
+async function checkReadingEdge(ruler) {
+  const band = ruler.locator('[data-reading-band]');
+  const saved = await page.evaluate(() => window.__rf.getViewport());
+  const zoom = .45;
+  const samples = [];
+  for (let i = 0; i < 10; i++) {
+    await page.evaluate(view => window.__rf.setViewport(view, { duration: 0 }), { zoom, x: 100 + i / 10, y: 120 });
+    await page.waitForFunction(() => !document.querySelector('[data-reading-zoom-pending]'));
+    const { right, center } = await band.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return { right: el.closest('[data-overview-ruler]').parentElement.getBoundingClientRect().right,
+        center: box.top + box.height / 2 };
+    });
+    // The default 10-unit gap includes three units for the leading edge.
+    const clip = { x: Math.floor(right + 7 * zoom), y: Math.floor(center) - 1, width: 2, height: 3 };
+    const image = pngPixels(await page.screenshot({ clip, scale: 'css' }));
+    let ink = 0;
+    for (let y = 0; y < 3; y++) for (let x = 0; x < 2; x++) {
+      const [r, , b] = image.color(x, y);
+      ink += b - r;
+    }
+    samples.push(Math.round(ink / 3));
+  }
+  await page.evaluate(view => window.__rf.setViewport(view, { duration: 0 }), saved);
+  // Sky blue has a blue-red difference of 151. The pale fill alone
+  // contributes at most 36 per column and must not pass this check.
+  assert.ok(Math.min(...samples) > 100, 'Reading edge lost during a fractional pan: ' + samples);
+  console.log('PASS reading edge coverage at 45% zoom:', samples.join(', '));
+}
 
 async function checkTrackRange(id, selector, { requireScroll = true, trackContent = false, fillRange = false } = {}) {
   const result = await card(id).locator('.overview-ruler').evaluate((ruler, selector) => {
@@ -373,6 +407,7 @@ try {
   assertHitTarget(gradientMetrics);
   assert.ok(gradientMetrics.geometry.trackWidth > initialMetrics.geometry.trackWidth);
   assert.ok(Math.abs(gradientMetrics.geometry.end - initialMetrics.geometry.end) < .1);
+  await checkReadingEdge(defaultRuler);
   await chooseRuler('number-line');
   await card('note').locator('[data-overview-ruler]:not([data-ruler-reading])').waitFor();
   assert.equal(await defaultRuler.locator('[data-reading-band]').count(), 0);

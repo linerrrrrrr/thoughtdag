@@ -1,5 +1,6 @@
 import type { ThoughtData } from '../types';
 import { countTokens } from '../utils';
+import { withoutInlineImageData } from './answer-assets';
 
 // The self-explaining chain: everything here renders information the
 // import already carries for free — no LLM calls, no new state. A turn's
@@ -75,7 +76,7 @@ export function savedThinking(data: ThoughtData): string {
 
 export function forwardedThinking(data: ThoughtData): string | undefined {
   if (data.isLoading || !data.response || data.reasoningForwarded?.[data.responseIndex] !== true) return;
-  return savedThinking(data) || undefined;
+  return withoutInlineImageData(savedThinking(data)) || undefined;
 }
 
 /** Token split of one turn — null when it carries no tool output (nothing

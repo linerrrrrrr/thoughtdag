@@ -198,7 +198,70 @@ try {
   await first.getCanvasForEditing('thoughtdag:project:canvas');
   const revisedGraph = structuredClone(graph);
   revisedGraph.state.nodes[0].data.question = 'edited in the first window';
-  await first.saveEditedCanvas('thoughtdag:project:canvas', revisedGraph);
+  const graphKey = 'thoughtdag:project:canvas';
+  if (database) {
+    const { DatabaseSync } = await import('node:sqlite');
+    const holdRead = () => {
+      const reader = new DatabaseSync(path.join(temporary, 'thoughtdag.sqlite'), { readOnly: true });
+      reader.exec('BEGIN');
+      assert.ok(reader.prepare('SELECT value FROM records WHERE key = ?').get(graphKey));
+      let open = true;
+      return () => { if (open) { reader.close(); open = false; } };
+    };
+    const alerts = [];
+    const stop = first.onDiskStorageError(conflict => alerts.push(conflict));
+    const release = holdRead();
+    const timer = setTimeout(release, 180);
+    try {
+      await first.saveEditedCanvas(graphKey, revisedGraph);
+      assert.deepEqual(alerts, [], 'a brief concurrent read does not raise a false failure');
+      assert.deepEqual(await first.get(graphKey), revisedGraph);
+    } finally {
+      clearTimeout(timer);
+      release();
+    }
+    const releaseLong = holdRead();
+    const changes = first.createIdbObjectStorage();
+    changes.setItem(graphKey, graph);
+    try {
+      await assert.rejects(first.flushPendingWrites(), /503/);
+      assert.equal(first.getLocalSaveStatus(), 'failed');
+      assert.equal(first.diskWriteIssue(), 'busy');
+      assert.deepEqual(alerts, [false]);
+      assert.equal(exitAttempt(), true);
+    } finally { releaseLong(); }
+    await first.flushLocalSaves();
+    assert.equal(first.getLocalSaveStatus(), 'saved');
+    assert.deepEqual(await first.get(graphKey), graph);
+    stop();
+    console.log('PASS SQLite concurrent read, bounded lock timeout, retained snapshot and explicit retry');
+  }
+  const savedFetch = globalThis.fetch;
+  for (const phase of ['headers', 'body']) {
+    const attempts = [];
+    globalThis.fetch = async (url, options) => {
+      const reply = await savedFetch(url, options);
+      if (JSON.parse(options.body).op === 'compareSet') {
+        attempts.push(options.body);
+        if (attempts.length === 1) {
+          await reply.body.cancel();
+          if (phase === 'headers') throw new TypeError('Lost response after successful commit');
+          return new Response(new ReadableStream({ start(stream) { stream.error(new TypeError('terminated')); } }));
+        }
+      }
+      return reply;
+    };
+    try {
+      const snapshot = structuredClone(revisedGraph);
+      if (phase === 'headers') snapshot.state.nodes[0].data.question += ' (intermediate)';
+      await first.saveEditedCanvas(graphKey, snapshot);
+      assert.equal(attempts.length, 2);
+      assert.equal(attempts[0], attempts[1]);
+      assert.equal(first.diskWriteIssue(), undefined);
+      assert.deepEqual(await first.get(graphKey), snapshot);
+    } finally { globalThis.fetch = savedFetch; }
+  }
+  console.log('PASS lost response headers and body replay the identical revision-checked snapshot once');
   await assert.rejects(otherPort.saveEditedCanvas('thoughtdag:project:canvas', graph), /another window/);
   assert.equal(otherPort.getLocalSaveStatus(), 'conflict');
   assert.equal(exitAttempt(), true);

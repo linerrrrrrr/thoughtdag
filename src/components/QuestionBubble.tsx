@@ -2,14 +2,15 @@ import type { MouseEventHandler, ReactNode, RefObject } from 'react';
 import type { Highlight } from '../types';
 import { Markdown } from './Markdown';
 
-export function renderQuestionBubble({ text, draft, branch, base, highlights, penActive, canvas, className, onDoubleClick }: {
+export function renderQuestionBubble({ text, draft, branch, base, highlights, penActive, canvas, diagrams, className, onDoubleClick }: {
   text: string;
   draft?: { text: string; label: string };
   branch?: { edgeId: string; content: ReactNode; onEdit?: () => void; buttonRef: RefObject<HTMLButtonElement | null> };
   base?: string;
-  highlights: Highlight[];
-  penActive: boolean;
+  highlights?: Highlight[];
+  penActive?: boolean;
   canvas?: boolean;
+  diagrams?: 'placeholder' | 'render';
   className?: string;
   onDoubleClick?: MouseEventHandler<HTMLDivElement>;
 }) {
@@ -30,7 +31,7 @@ export function renderQuestionBubble({ text, draft, branch, base, highlights, pe
       if (draft || !penActive) onDoubleClick?.(event);
     }}>
     {draft && <div className="text-meta text-ink-muted" data-question-draft-label>{draft.label}</div>}
-    {content && <Markdown base={base} diagrams={canvas ? 'placeholder' : 'render'} preserveQuestionLayout
+    {content && <Markdown chat base={base} diagrams={diagrams ?? (canvas ? 'placeholder' : 'render')} preserveQuestionLayout
       highlights={draft ? undefined : highlights}>{content}</Markdown>}
   </div>;
 }

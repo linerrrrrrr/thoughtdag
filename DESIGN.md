@@ -128,6 +128,10 @@ typography:
     fontSize: "0.75rem"
     fontWeight: 500
     lineHeight: 1.5
+  compact-action:
+    fontSize: "0.625rem"
+    fontWeight: 500
+    lineHeight: 1.5
   control:
     fontSize: "0.875rem"
     fontWeight: 400
@@ -197,6 +201,16 @@ components:
     hoverGap: "{spacing.control-gap}"
     relatedGap: "{spacing.related}"
     groupGap: "{spacing.section-gap}"
+  compact-action-group:
+    typography: "{typography.compact-action}"
+    iconSize: "15px"
+    buttonHeight: "28px"
+    height: "30px"
+    dividerWidth: "1px"
+    iconColor: "{colors.accent-strong}"
+    textColor: "{colors.ink}"
+    backgroundColor: "{colors.card}"
+    borderColor: "{colors.line}"
   button-primary:
     backgroundColor: "{colors.action}"
     textColor: "{colors.white}"
@@ -334,6 +348,8 @@ ThoughtDAG connects editable question-and-answer cards with directional context 
 
 This is the application design contract and its implemented token snapshot, not a completed accessibility audit or a claim that every detail was individually approved. Rounded corners are welcome when outlines, dividers, and accents join coherently.
 
+Keep the current task easy to see. Simplify busy controls by refining their silhouettes, reducing competing emphasis and grouping related actions. A single quiet surface or outline can make a group easier to find. Preserve clear targets and useful labels when reducing visual weight.
+
 ### Authority and maintenance
 
 The user's confirmed direction defines the target: the interface uses the former 75% browser-view density. Controls retain a 14px logical type role and reading text a 16px logical role at the default root size; screen-space interface surfaces display them at 10.5px and 12px respectively at 100% browser zoom. More and Selection Properties establish the tool-card language. A component's incumbent value does not become a rule merely because it exists. When implementation differs, identify the affected role and migrate it within the requested scope.
@@ -392,7 +408,7 @@ Group the title, controls and tabs in the header. The active detail tab uses the
 
 Place the material name at the leading edge and the window controls at the trailing edge. Keep the current activity visible by name. Markdown nodes accept edits directly from the reading surface, including its blank space. PDF pages offer their annotation tools, images offer clipping and zoom, links open their source, and conversations switch between the question and answer. Native document formatting stays next to the editable page. At narrow widths, the activity controls can occupy a second row.
 
-Single-file document nodes share the conversation and to-do header row. Use the control text size for the title and filename. Keep the file icon, name with its original suffix, status and actions on one line. Hide routine reading and saved labels on narrow cards before shortening important status messages. Use a left panel icon for Details, a pen for editing, a left arrow for Back to reading, a disk for Save and a horizontal ellipsis for document actions. A PDF with unsaved annotations shows Save. In the Office editor, prioritize Back to reading and Save. Keep Back to reading and highlights in the menu. Group navigation, discussion, downloads, settings and file closure separately from removal. Put Delete node below its own divider when editing or when the dedicated button no longer fits. List each available download in this menu, including unsaved drafts and the saved file.
+Single-file document nodes share the conversation and to-do header row. Use the control text size for the title and filename. Keep the file icon, name with its original suffix, status and actions on one line. Hide routine reading and saved labels on narrow cards before shortening important status messages. Use a horizontal ellipsis for document actions. Place View details first in this menu with a left panel icon. Double-clicking the header also opens the reader. Use a pen for editing, a left arrow for Back to reading and a disk for Save. A PDF with unsaved annotations shows Save. In the Office editor, keep Back to reading and Save in the header. Only the left reader offers Back to reading and highlights in its menu. Use the left rail to minimize a docked chat. Group navigation, discussion, downloads, settings and file closure separately from removal. Put Delete node below its own divider when editing or when the dedicated button no longer fits. List each available download in this menu, including unsaved drafts and the saved file.
 
 In the Office and PDF reader, keep a single row with the file switcher at the leading edge. Use the filename hint for size. In both the reader and canvas nodes, place Edit document and Continue editing at the lower right of the document viewport. Keep Back to reading and Save file in the header. Show important status, the current reading or editing actions, related questions and More document actions. Separate window controls with a divider. Move structure, history, freeze, available downloads, settings and Close file into the menu. Shorten controls to their icons on narrow layouts while preserving their accessible names. Other materials pair Copy body with the saved file download when both are available. Attachment details use one Close button at the trailing edge.
 
@@ -406,6 +422,12 @@ Only images (including screenshots), XLSX spreadsheets and PPTX slides offer Exp
 
 Keep a single conversation docked to the left of its owner. Use the same corner radius and reading surface as a full node, a muted `reading-meta` action row, and independent switches to the left. Each switch has one fill. Only its icon changes to the accent color when selected. The dock and owner share the canvas transform. Leave 8 canvas units between them, or 14 for an occupied left port. Keep the gap clear.
 
+Each 28px circular tile has a 44 × 40px click target. Stack the targets edge to edge. On hover, grow only that tile to 36px, enlarge the icon by 20% and extend the target by 4px on either side. Keep the hovered icon, hit targets and dock in place. Move the controls above and below by the change in radius. At 100% zoom the visible gap between adjacent chat tiles stays at 12px, including while the title or Delete is visible. After the shared hover delay or on keyboard navigation, `data-tooltip-reveal` shows the title on the right. Only the hovered or keyboard-focused chat expands into a pill. Keep the icon on the left, a clickable single-line title using the 12px `inline-action` role in the middle and Delete at the right end. Truncate long titles with an ellipsis. Keep the pill open while moving between these controls. Leaving the row or pressing Escape closes it without switching conversations.
+
+Keep the outlined New side chat button below the scrolling list and above the fold control. The list uses up to seven full rows. When entries overflow and at least three rows fit, show paging controls only in directions with hidden entries. Otherwise, use the full height for entries and allow native scrolling. Hide the list scrollbar so it cannot overlap the chat body.
+
+Each available direction shows a chevron on a 28px circle with two receding circular layers. The front circle grows to 34px on hover or keyboard focus. Put the hidden count, including the covered row, in the tooltip and accessible name. Use the accent color for the stack containing the active page. Pressing for 400ms starts paging, repeating every 350ms until release, pointer exit or the end. At the boundary, the first or last switch replaces the arrow in the same row. Suppress hover and repeated clicks from the paging gesture. A fresh click at the same position opens that chat. Paging alone never changes the active conversation.
+
 Fill the vertical intersection of the owner and the canvas with no viewport padding. Start at the lower of the two top edges and end at the higher of the two bottom edges. Stop shrinking at the [conversation minimum](src/lib/node-content-height.ts) of 240 canvas units, capped by the owner's own height. Keep the switches aligned with the dock.
 
 When less than that minimum remains visible, let the dock move out of the viewport with its owner. Match the owner's bottom edge on the way up and its top edge on the way down. Hold the height at the instant the dock crosses the viewport edge. Panning farther or reversing direction must preserve that height until the intersection grows beyond the minimum again. Keep both transitions continuous.
@@ -413,6 +435,10 @@ When less than that minimum remains visible, let the dock move out of the viewpo
 If the whole viewport is shorter than the minimum, center the excess across both edges while keeping the dock within the owner. Never pan the canvas vertically to fit the dock. Hide both dock and switches when the owner leaves the viewport vertically and restore the conversation and draft on return.
 
 The compact header below 320 canvas units affects only the internal layout. Changes to text, attachments and conversation length leave the dock bounds unchanged.
+
+The dock and popup are the reference for [compact action groups](#compact-action-groups). Make card and Branch use the `compact-action` role. Update Q&A keeps that label size and its edit symbol when it replaces Branch. Keep the preview title and the primary Create branch button at their normal hierarchy.
+
+Use the same stacked cards for Make card, saved card switches, the card preview heading and the current card in the composer. Use the same rising branch for the Branch command and its preview heading. Preserve the local icon sizes (15px in the action group, rail and card heading, 14px in the composer, 16px in the branch heading). Switch selection changes color. File pickers keep their format icons.
 
 Automatic width is `clamp(320px, 38.2% of owner width, 448px)` before canvas zoom. Manual widths belong to the owner and apply across its conversations. The anchored popup reuses the dock's quote, question, response and composer components. Summary and compact views omit both the dock and the switches.
 
@@ -491,7 +517,7 @@ Use the shared body family for interface and reading content; use the mono famil
 
 Follow the [Chinese mixed-text spacing rules](docs/reference/visual-spacing.md#中文与数字混排) in product UI and previews. Format localized labels once, keep source text intact and wrap at meaningful boundaries.
 
-Typography follows the purpose of the text. The source tokens are `--text-meta`, `--text-metadata-value`, `--text-inline-action`, `--text-control`, `--text-body`, `--text-title`, `--text-heading`, `--text-section`, and `--text-page` in `src/index.css`, each paired with a line height such as `--text-control--line-height`. At the default 16px root size, meta is 12px/18px, metadata-value is 13px/19.5px, inline-action is 12px/18px at weight 500, control is 14px/21px, body is 16px/28px, title is 16px/24px, heading is 18px/27px, section is 20px/28px, and page is 24px/32px. The title and heading roles use weight 600. Body and ordinary metadata use 400. Emphasized controls can use 500. The compatibility utilities `text-xs`, `text-sm` and `text-base` retain 12px, 14px and 16px respectively. Authored application UI uses the semantic roles.
+Typography follows the purpose of the text. The source tokens are `--text-meta`, `--text-metadata-value`, `--text-inline-action`, `--text-compact-action`, `--text-control`, `--text-body`, `--text-title`, `--text-heading`, `--text-section`, and `--text-page` in `src/index.css`, each paired with a line height such as `--text-control--line-height`. At the default 16px root size, meta is 12px/18px, metadata-value is 13px/19.5px, inline-action is 12px/18px at weight 500, compact-action is 10px/15px at weight 500, control is 14px/21px, body is 16px/28px, title is 16px/24px, heading is 18px/27px, section is 20px/28px, and page is 24px/32px. The title and heading roles use weight 600. Body and ordinary metadata use 400. Emphasized controls can use 500. The compatibility utilities `text-xs`, `text-sm` and `text-base` retain 12px, 14px and 16px respectively. Authored application UI uses the semantic roles.
 
 Standard buttons, menus, labels, short form fields, disclosures, and explanatory text share the control role across cards, panels, and settings. Use metadata-value for the model identifier, token and tool counts and the shared conversation name and summary editor. The name uses 500 and the summary uses 400. Field labels keep the control role. The compact action group below the summary uses inline-action. Reserve meta for short dates, counts, statuses, and technical identifiers. Questions, answers, activity prose, Markdown node content, source reading, and multiline prose editors share body, including the same text before and during editing. Compact card and panel headings use title, large dialogs use section, and page headings use page. Markdown h1/h2/h3 use page/section/heading consistently in every reading surface. Narrow layouts wrap or move secondary content rather than introduce smaller component-specific text.
 
@@ -502,6 +528,10 @@ Full and summary conversation cards show the mode or To-Do List type in primary 
 Overview names use title with weight 600, summary previews use control, compact names use control with weight 500, and file identities use meta. Reduced cards apply interface density divided by the larger of canvas zoom and the lower compensation bound (0.32 for summary, 0.22 for compact). Summary titles and previews additionally follow `max(zoom, 0.32)^summaryExponent`. The default exponent of 0 keeps summary text at interface size from 32% onward. Below the lower bound the composition shrinks with the map. Canvas typography is a local viewing preference shared across projects.
 
 Tutorial SVG diagrams and the timeline ladder register their own coordinate-dependent type scales. Original HTML, PDF and office documents retain their authored typography inside a registered reader surface.
+
+Choose the label size by how much the words need to communicate. Standard commands, menus and confirmations use `control` (14px). Paired text actions such as Cancel and Save in an editor footer use `inline-action` (12px). Only a short caption confirming a recognizable toolbar icon qualifies for `compact-action` (10px). A long translation or a narrower panel is a reason to reconsider layout.
+
+Check the result at its actual [interface density](#interface-density-and-coordinate-spaces) and canvas zoom. At default settings a 14px label in the fixed toolbar appears at 10.5px, close to a 10px caption in a full-size side conversation at 100% canvas zoom. Applying the same 10px value to the fixed toolbar would shrink it to 7.5px.
 
 ### Registering application typography
 
@@ -603,7 +633,7 @@ Only paragraph layout and document rendering may wait for motion to settle. A pe
 
 New Chat and Agent cards start at 800 × 494.43 canvas units in full view. The landscape golden preset divides the width by φ. A follow-up inherits the source card's working width, including from a material card, and uses the same calculation with a minimum height of 240. The initial height survives short answers. The aspect ratio starts unlocked.
 
-New material, runnable and to-do cards start at 800 canvas units wide, independent of the viewport and the widths of existing cards. New PPTX cards start at 800 × 800. XLSX cards use the landscape 1.236 preset at their working width. Both allow free resizing. Placement uses the resulting dimensions. Duplicating cards and importing a saved canvas preserve their recorded dimensions.
+New material, runnable and to-do cards start at 800 canvas units wide, independent of the viewport and the widths of existing cards. Folder cards start at 800 × 494.43 using the landscape golden preset. New PPTX cards start at 800 × 800. XLSX cards use the landscape 1.236 preset at their working width. All three allow free resizing. Placement uses the resulting dimensions. Duplicating cards and importing a saved canvas preserve their recorded dimensions.
 
 Semantic zoom selects the full, summary or compact representation. Within the chosen representation, compare available width and control sizes in the same coordinate space. A camera zoom and a node resize that yield the same available width, content and control scale must yield the same arrangement. Editing and active approval sessions keep their working representation. Screen-space toolbars and readers follow their own container width.
 
@@ -661,7 +691,7 @@ Selection Properties shows counts in the header and repeats them as section head
 
 Map topics and To-Do Lists share the node title, Size, Position and Arrange order. Their counts appear separately in the header. Mixed node selections keep the common dimensions. A title-only topic determines its own height, so a selection that includes one offers Width only. With an open body, Height shows the saved value or Auto. Topic appearance and map layout follow Arrange. For To-Do Lists, the corresponding section shows progress on accepted tasks and the preferred arrangement of chat and tasks. Narrow cards stack the panes automatically.
 
-Selected nodes and frames share a solid accent outline of 1.5 screen CSS pixels, including summary and compact views. Draw the entire stroke outside the rounded boundary without changing the object's bounds. Document pages and editors follow the inside corners below the header. Mind map topics leave a gap between their colored stroke and the selection outline. The outer range has a thinner line and translucent fill. Fully enclosed frames use the same object outline while drawing, resizing or moving the marquee. The frame fill shows its assigned color. Mixed selections with frames keep the surrounding content readable.
+Selected nodes, frames and the outer selection range share a solid accent stroke targeting 0.75 screen CSS pixels, including summary and compact views. Draw the entire object stroke outside the rounded boundary without changing the object's bounds. Document pages and editors follow the inside corners below the header. Mind map topics leave a gap between their colored stroke and the selection outline. The outer range retains its translucent fill. Fully enclosed frames use the same object outline while drawing, resizing or moving the marquee. The frame fill shows its assigned color. Mixed selections with frames keep the surrounding content readable.
 
 When the selection includes a node, the first plain click or tap on another canvas object clears the selection. The next click can select that object or activate its controls. The first click cannot contribute to a double-click action. Selected objects, selection tools, modifier clicks and drag gestures keep their own interactions. The reader stays on its current subject.
 
@@ -752,9 +782,9 @@ The first line of the answer pane shows the selected version’s recorded genera
 
 Live node answers use the same Markdown semantics as completed answers. Give the shared renderer the full accumulated source and let the answer pane bound the visible area. Streaming diagrams use a generation-status placeholder; completed canvas cards retain their existing reading placeholder, while the panel can draw the diagram. Live text follows its own pane until the reader scrolls upward, and returns to following only at the actual tail. The [answer rendering contract](docs/reference/answer-rendering.md) defines source ownership, versioned references, surface policies and verification.
 
-On the canvas, scrolling a question or answer keeps the editing actions and response footer in place. When a bounded reading split falls below 112 layout pixels, the question, its actions and the answer scroll together. Restore the saved split when space returns. In material cards, the right-hand scrollbar belongs to Markdown node text, web snapshot text, file preview, or document pages. Keep the node name, source and file information, document tools, and editing actions outside that viewport.
+In reading mode, the question actions follow the last message and scroll with it on the canvas and in the focus panel. This also applies to a question without an answer and to draft previews. Count the actions once in the question height. Keep the canvas response footer in place and the composer toolbar visible while editing. When a bounded reading split falls below 112 layout pixels, the question, its actions and the answer scroll together. Restore the saved split when space returns. In material cards, the right-hand scrollbar belongs to Markdown node text, web snapshot text, file preview, or document pages. Keep the node name, source and file information, document tools, and editing actions outside that viewport.
 
-On devices with hover, reveal the native reading scrollbars only inside the node under the pointer, including when the pointer is over its header. At 100% scale the solid neutral thumb is 4px wide, widens to 8px on hover and uses the accent color during a drag. Keep the drag target and reading width fixed throughout. Text fields retain the shared editor style. Preserve platform scrolling on touch devices and in forced colors.
+On devices with hover, the node card and each side chat reveal their own native reading scrollbars independently. Hovering anywhere inside a card or chat, including its header, reveals only that surface's scrollbars. At 100% scale the solid neutral thumb is 4px wide, widens to 8px on hover and uses the accent color during a drag. Keep the drag target and reading width fixed throughout. Text fields retain the shared editor style. Preserve platform scrolling on touch devices and in forced colors.
 
 The overview ruler defaults to chapter numbers and short marks. Its reading gradient is optional and follows the saved preference. Both themes use a 2px left edge where the gap permits, a fill that fades to the right and a mask that fades both ends of the band. In light mode, Sky blue (default), Celadon and Blue gray each pair the edge with a darker shade for chapter numbers, ticks and highlights on the same track. In dark mode, Ice blue (default), Mist violet and Mist silver all pair a bright edge with cool white marks. The marks return to their own colors outside the band.
 
@@ -835,6 +865,26 @@ The [five-layer guide](docs/reference/design-system-audit.md) traces a decision 
 
 Test the states that can change a boundary. Include the first frame after a change, especially with reduced motion. Check text ink, visible paint, layout bounds, hit targets and keyboard focus separately. A passing value comparison only verifies the declared bindings.
 
+### Icon design
+
+Choose a symbol by the result of the action. For an object, keep its distinctive outline and just enough detail to distinguish it from nearby objects. For a change of direction, show what continues and what branches off. The side chat card shows the front card and one tilted corner behind it. The branch arrow rises from a line that continues forward because the original answer stays in place.
+
+Prefer clear silhouettes with open spaces at the displayed size. Remove incidental marks before adding detail. A curve or slight tilt can convey movement or depth. Compare neighboring symbols at rest in both themes and match their apparent weight and optical centers. Adjust stroke weight to the density of each drawing. A stock symbol that suggests another action is a reason to draw a dedicated SVG.
+
+Reuse the drawing throughout a task, including its trigger, overflow menu, preview and saved result. Keep the host's size, state color and accessible name. Preserve distinct symbols for a different action such as editing a card or choosing a file format.
+
+Shared symbols live in [ui-icons.ts](src/lib/ui-icons.ts). The model picker uses a chip, API sources use a cable, and agent sources use a terminal. A landscape marks image input support and a lightning bolt marks Fast mode. These marks can appear together because they describe different properties.
+
+The palette and search results use the node identities in `src/lib/content-icons.ts`. A file page represents a file node, a paperclip attaches a file to a question, and a file's format can supply a more specific icon. For inline disclosures, point the chevron right when collapsed and down when expanded.
+
+### Compact action groups
+
+Use `compact-action-group` for persistent peer commands whose icons carry the meaning and whose short labels confirm it. A single card-colored surface and fine outline identify the group. Separate adjacent actions with a 1px line. At rest use the strong accent on icons and ordinary ink on labels. Preserve individual hover, focus and activation areas.
+
+The reference combines a 15px icon with a 10px label on a 15px line at weight 500. Aim for 4–6px of [visible space](docs/reference/visual-spacing.md#有框与无框) between the nearest icon stroke and the text. Keep each button 28px high and the outlined group 30px high. Allow width to follow the translation. Keep the whole target when reducing the visible label.
+
+In narrow layouts, keep a recognizable icon or a readable name for every available command. Icon-only actions expose their name on hover and keyboard focus. Check text-only states at actual size. Prefer overflow to further reductions in type or hit area. Use [small inline action groups](#small-inline-action-groups) for a quiet and a primary text action in an editor footer.
+
 ### To-Do List on the canvas
 
 Chat and To-Do List use the same conversation card shell. Share the type label, fold control, input ports, details, overflow, deletion, selection, resize and overview behavior. Put the editable title after the type. Keep the three section headings at one level. Selected materials spans the card above Chat history and Tasks. Stack the sections in narrow cards and in the reading panel. Reserve room for the composer, actions and a visible row in each open pane. If a fixed height cannot fit them, scroll the card body. Each turn keeps its own model in the discussion. Each section can fold independently. Keep the original document in the material reader.
@@ -852,10 +902,6 @@ Each inspector name should identify a visible object on its own. Define the inte
 Root the inspection hierarchy at the current page. The same containment rule serves point picking, area selection and direct-child navigation across the canvas. Every selected object has one direct parent, and selecting it again from that parent returns to the same instance. A node belongs to the unique innermost enclosing canvas frame. Where overlapping frames leave ownership ambiguous, the canvas owns the node. Each connection owns its visible route, direction arrow, label and merge-order marker. Ports belong to their node. Toolbars own their groups and controls. Treat decorative artwork, padding and layout wrappers as parts of their nearest identifiable object. Continue into same-origin embedded documents and retain the embedding surface for restricted documents.
 
 Page-level overlays belong to the page and nested overlays to their containing overlay. Each source or model menu opened on a canvas node belongs directly to that node, including the part drawn beyond the node’s border. A menu opened in the focus panel belongs to that panel. List a related opener through its control relationship with the panel. Keep the full object name available when its local role is sufficient inside the tree. Selecting a parent or child moves the outline and details to its own bounds.
-
-Use the same icon for a function wherever it appears, including compact controls and overflow menus. The model picker uses a chip, API sources use a cable, and agent sources use a terminal. A landscape marks image input support and a lightning bolt marks Fast mode. These marks can appear together because they describe different properties. Model icons are defined in `src/lib/ui-icons.ts`.
-
-The palette and search results use the node identities in `src/lib/content-icons.ts`. A file page represents a file node, a paperclip attaches a file to a question, and a file's format can supply a more specific icon. For inline disclosures, point the chevron right when collapsed and down when expanded.
 
 - **Actions and navigation:** Filled primary and destructive actions retain white text in both themes. Use the dedicated approval pair for authorization. Secondary controls use a fine border and wash hover. The embedded view switch shares the project control's height. Its active segment uses ink and card colors. Keyboard focus uses an accent outline.
 - **Pointer semantics:** Grab appears only on an enabled drag target; grabbing follows an active drag. Click actions use pointer, prose and inputs use text, inert card padding uses default, drawing a new marquee uses crosshair, and the retained marquee uses pointer across its border and fill. Material scrollers, page gaps, and noninteractive images must not inherit a text cursor; PDF text cursors belong to selectable glyphs, while document editors own their editable surface. Node handles follow actual drag availability, including read-only and preview states. Header controls must opt out of dragging; resize and connection targets keep their dedicated cursors. See the [interaction contract](docs/reference/interaction-contract.md).

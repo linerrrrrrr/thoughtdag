@@ -307,7 +307,7 @@ Codex 的状态根目录默认是 `~/.codex`，可由 `CODEX_HOME` 指定；这�
 | 画布可见目录 | `Canvas Files/<画布名称>/`，旧文件可经同名目录链接访问 | 「画布文件」提供资源管理器入口与相对路径 |
 | 画布文件 | 普通文件保存在画布可见目录，一个文件可由多个节点引用 | 在问题中引用节点编号会向 Agent 提供对应文件路径 |
 | guard | 原生节点默认沿用运行时设置 | Codex 随运行请求接收画布审批模式，Pi 与 Claude Code 通过 `<cwd>/.thoughtdag/guard.json` 读取显式设置 |
-| 画布主数据 | 源码项目默认使用 `local-data/data/thoughtdag.sqlite`，纯静态网页使用 IndexedDB | 在文件树中生成画布 JSON 副本，可以编辑后作为新画布导入 |
+| 画布主数据 | 源码项目默认使用 `local-data/data/thoughtdag.sqlite`，纯静态网页使用 IndexedDB | 在「画布文件」中选择自带目录，点击「生成 JSON 副本」保存到根目录。编辑后可作为新画布导入 |
 | PDF 等附件原件 | 本地存储库中的 `att-content:<id>` 等记录，已关联的普通文件也能从可见目录访问 | 画布 JSON 包含节点附件，单独分发未挂到节点的资料时需同时复制文件 |
 | 画布索引源记录 | `${THOUGHTDAG_HOME 或 ~/.thoughtdag}/canvases/*.thoughtdag.json`，目前桌面写入 | 这是精简可检索记录，不是完整画布备份 |
 | 历史索引、主题档案 | `${THOUGHTDAG_HOME 或 ~/.thoughtdag}/` 下 JSON/JSONL 等 | 应用管；索引可重建，人工编辑的档案不能一律当缓存删掉 |

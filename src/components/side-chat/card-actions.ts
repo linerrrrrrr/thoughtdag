@@ -126,6 +126,18 @@ export async function undoCard(view: SideView, session: OfficeDocumentSession) {
 }
 
 /** Bind a request to the exact visible thread and editor before starting asynchronous work. */
+// Store only the identity at enqueue time. Read the latest editor content
+// and check its permissions when the queued request reaches the front.
+export function queuedCardId(thread: string, text: string) {
+  const view = useSideView.getState().view;
+  if (!view || (view.current !== thread && view.child !== thread)) return;
+  if (cardIntent(text, !!view.studio)) return view.studio ?? null;
+}
+
+export function prepareQueuedCard(thread: string, text: string, cardId: string | null) {
+  if (queuedCardId(thread, text) === cardId) return captureCardTurn(thread, text);
+}
+
 export function captureCardTurn(thread: string, text: string, insert = false): CardTurn | undefined {
   const view = useSideView.getState().view;
   if (!view || (view.current !== thread && view.child !== thread)) return;

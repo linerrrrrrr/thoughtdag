@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import FocusPanel from '../../../src/components/focus-panel';
 import AgentInstructionInput from '../../../src/components/focus-panel/AgentInstructionInput';
 import AgentSessionLine from '../../../src/components/focus-panel/AgentSessionLine';
@@ -17,10 +17,11 @@ import { entry, nodeId, question, answer, recall, useNode } from './fixtures';
 
 const group = '节点阅读侧栏';
 function Instruction() {
-  const [open, setOpen] = useState(true);
-  const trigger = useRef<HTMLButtonElement>(null);
-  return <><button type="button" ref={trigger} className="rounded-control px-3 py-2 text-control" onClick={() => setOpen(true)}>追加指令</button>
-    <AgentInstructionInput nodeId={nodeId} open={open} position={{ top: 36, right: 12 }} triggerRef={trigger} onClose={() => setOpen(false)} /></>;
+  useLayoutEffect(() => {
+    useStore.setState(state => ({ nodes: state.nodes.map(node => node.id === nodeId
+      ? { ...node, data: { ...node.data, isLoading: true } } : node) }));
+  }, []);
+  return <div className="focus-panel-content"><AgentInstructionInput nodeId={nodeId} /></div>;
 }
 function Attachments() {
   const { data } = useNode();
@@ -55,7 +56,7 @@ function Recall() {
 }
 export const focusExamples = {
   FocusPanel: entry('节点详情侧栏', group, '阅读当前节点的问题、回答、附件和上游来源，切换回答版本或在栏内编辑。', Panel, 'src/components/focus-panel/index.tsx'),
-  AgentInstructionInput: entry('追加运行指令', group, '为运行中的 Agent 输入补充要求，按 Esc 取消；此例不启动 Agent。', Instruction),
+  AgentInstructionInput: entry('消息队列输入框', group, '生成时从详情底部输入下一条消息，在队列中选择是否引导。本例没有连接模型。', Instruction),
   AgentSessionLine: entry('会话来源与目录', group, '查看当前轮次的运行环境、工作目录和续接状态。', function Session() {return <AgentSessionLine data={useNode().data} />;}),
   AttachmentsSection: entry('节点附件区域', group, '展开附件，查看当前节点或上游文件，移除本例中的附件。', Attachments),
   ContextOrderSection: entry('上下文顺序', group, '用上下箭头调整两条上游对话进入此节点的顺序。', () => <ContextOrderSection nodeId={nodeId} inspect />),

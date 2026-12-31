@@ -108,27 +108,41 @@
   .side-chat-actions b { display: none; }
   .side-chat-actions button { padding-inline: var(--spacing-control-gap); }
 }
-/* Compact the header below 320 including both borders. The dock's minimum
-   height is separate. Shorter owners and popups can share a scroll area. */
+/* Compact the header below 320 including both borders. Only share a scroll
+   area when even the controls cannot fit below the header. */
 @container side-chat (height < 318px) {
   .side-chat-head { height: 38px; }
 }
-@container side-chat (max-height: 215px) {
+@container side-chat (height < 180px) {
   .side-chat-body { overflow: auto; overscroll-behavior: contain; }
   .side-chat-body .branch-log { flex: none; min-height: 40px; overflow: visible; }
 }
 
-/* One visible tile per thread, with the full hit area extending to the left. */
+/* Keep scrolling and hit testing on fixed rows. Only the painted controls move. */
 .side-chat-rail {
   --rail-offset: 0px;
+  --rail-tile: 28px;
+  --rail-growth: 4px;
+  --stack-growth: 3px;
+  --rail-motion: 120ms ease-out;
+  --rail-shift: 0px;
+  --rail-bleed: calc(6px * var(--node-interior-scale, 1));
+  --rail-hit-width: 44px;
+  --rail-hit-height: 40px;
+  --rail-halo: 4px;
+  --rail-step: calc(var(--rail-hit-height) * var(--node-interior-scale, 1));
+  --rail-rows: 7;
+  --rail-padding: calc(clamp(3px, (var(--side-head-height, 54px) - var(--rail-hit-height)) / 2, 16px) * var(--node-interior-scale, 1));
+  --rail-height: calc(var(--side-height, 100%) - var(--rail-offset));
   position: absolute;
   z-index: 3;
-  right: calc(100% + var(--spacing-related));
+  right: calc(100% + var(--port-hit-width) / 2);
   top: calc(var(--side-top, 0px) + var(--rail-offset));
-  width: calc(30px * var(--node-interior-scale, 1));
-  max-height: calc(var(--side-height, 100%) - var(--rail-offset));
+  width: calc((var(--rail-hit-width) + 2 * var(--rail-halo)) * var(--node-interior-scale, 1));
+  max-height: calc(var(--rail-height) + var(--rail-bleed));
   overflow: visible clip;
-  padding-top: calc(clamp(3px, (var(--side-head-height, 54px) - 28px) / 2, 16px) * var(--node-interior-scale, 1));
+  padding-top: var(--rail-padding);
+  padding-bottom: var(--rail-bleed);
   pointer-events: none;
   flex-direction: column;
   gap: var(--spacing-control-gap);
@@ -139,33 +153,252 @@
 [data-side-chat-open="rail"][data-side-port-space] > .side-chat-rail {
   --rail-offset: clamp(0px, 74px - var(--side-top, 0px), var(--side-height, 100%) - 80px);
 }
+/* A caption can cross the owner's left port when the dock is folded. */
+.side-chat-rail:has([data-tooltip-revealed], .side-chat-row[data-expanded]) { z-index: 14; }
 .side-chat-switches {
   position: relative;
   display: flex;
   flex-direction: column;
+  /* A vertical scroller also clips horizontally. Reserve paint space to the
+     right, but only let the individual switches receive pointer events. */
+  align-self: flex-start;
+  width: calc(320px * var(--node-interior-scale, 1));
   min-height: 0;
-  gap: 1px;
+  /* Reserve the fold control, then fit as many complete rows as possible. */
+  --room: calc(var(--rail-height) - var(--rail-padding) - var(--spacing-control-gap) - 28px * var(--node-interior-scale, 1));
+  max-height: max(var(--rail-step) * 2, round(down, var(--room), var(--rail-step)));
+  pointer-events: none;
+}
+.side-chat-pages, .side-chat-list {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  min-height: 0;
+}
+.side-chat-pages { max-height: calc(var(--rail-rows) * var(--rail-step)); }
+.side-chat-list {
   overflow: hidden auto;
   overscroll-behavior: contain;
-  scrollbar-width: none;
+  scroll-snap-type: y mandatory;
+  clip-path: inset(var(--stack-start, 0px) 0 var(--stack-end, 0px));
+}
+.side-chat-list > * { scroll-snap-align: start; }
+.side-chat-list[data-above] { --stack-start: var(--rail-step); }
+.side-chat-list[data-below] { --stack-end: var(--rail-step); }
+/* Each side makes room for the change in radius, preserving the painted gap. */
+.side-chat-list:not([data-rail-rest]) {
+  & > :has(~ :is(:hover, [data-expanded]:focus-within, [data-tooltip-revealed]:focus-visible)) { --rail-shift: calc(-1 * var(--rail-growth)); }
+  & > :is(:hover, [data-expanded]:focus-within, [data-tooltip-revealed]:focus-visible) ~ * { --rail-shift: var(--rail-growth); }
+}
+.side-chat-rail:has(.side-chat-list:not([data-rail-rest]) > :is(:hover, [data-expanded]:focus-within, [data-tooltip-revealed]:focus-visible)) {
+  & .side-chat-step[data-edge="above"] { --rail-shift: calc(-1 * var(--rail-growth)); }
+  & :is(.side-chat-step[data-edge="below"], [data-rail-new], [data-flow-fold]) { --rail-shift: var(--rail-growth); }
+}
+.side-chat-rail:has([data-rail-new]:is(:hover, [data-tooltip-revealed])) {
+  & .side-chat-pages { --rail-shift: calc(-1 * var(--rail-growth)); }
+  & [data-flow-fold] { --rail-shift: var(--rail-growth); }
+}
+.side-chat-rail:has([data-rail-stack="above"]:enabled:is(:hover, :focus-visible)) {
+  & :is(.side-chat-list, .side-chat-step[data-edge="below"], [data-rail-new], [data-flow-fold]) { --rail-shift: var(--stack-growth); }
+}
+.side-chat-rail:has([data-rail-stack="below"]:enabled:is(:hover, :focus-visible)) {
+  & :is(.side-chat-list, .side-chat-step[data-edge="above"]) { --rail-shift: calc(-1 * var(--stack-growth)); }
+  & :is([data-rail-new], [data-flow-fold]) { --rail-shift: var(--stack-growth); }
+}
+.side-chat-rail button > :is(svg, span) {
+  position: relative;
+  top: var(--rail-shift);
+  transition: top var(--rail-motion);
+}
+.side-chat-rail button {
+  width: var(--rail-hit-width);
   pointer-events: auto;
+  position: relative;
+  isolation: isolate;
+  color: var(--color-ink);
 }
-.side-chat-switches[data-below] { --end-fade: transparent; }
-.side-chat-switches[data-above] { --start-fade: transparent; }
-.side-chat-switches:is([data-below],[data-above]) {
-  mask-image: linear-gradient(to bottom, var(--start-fade,black), black 7px, black calc(100% - 7px), var(--end-fade,black));
-}
-.side-chat-rail button { width: 30px; padding-inline-start: 6px; pointer-events: auto; position: relative; isolation: isolate; color: var(--color-ink); }
-.side-chat-rail button:is([data-rail-chat],[data-rail-reading],[data-rail-new])::before {
+.side-chat-switches button::before {
   content: '';
   position: absolute;
-  inset: 2px 0 2px 6px;
+  /* Animate both edges in the same coordinate system, even on a direct row change. */
+  --tile-inset: calc((var(--rail-hit-height) - var(--tile-size)) / 2);
+  inset-block: calc(var(--tile-inset) + var(--rail-shift)) calc(var(--tile-inset) - var(--rail-shift));
+  inset-inline: calc((var(--rail-hit-width) - var(--tile-size)) / 2);
   z-index: -1;
-  border-radius: 44%;
+  border-radius: 50%;
   background: var(--color-reading-meta);
+  transition: inset var(--rail-motion);
+}
+.side-chat-switches button {
+  --tile-size: var(--rail-tile);
+  display: inline-grid;
+  margin-inline-start: var(--rail-halo);
+  height: var(--rail-hit-height);
+  border-radius: 0;
+  grid-template-columns: var(--rail-hit-width) minmax(0, 1fr);
+  justify-items: center;
+  interpolate-size: allow-keywords;
+}
+.side-chat-switches button > svg { transition: width var(--rail-motion), height var(--rail-motion), top var(--rail-motion); }
+.side-chat-switches button > span { display: none; }
+/* Suppress a stationary pointer's hover without blocking the newly exposed switch. */
+.side-chat-switches button:where(:not([data-rail-rest] *, [data-rail-delete])) {
+  &:enabled:is(:hover, [data-tooltip-revealed]:focus-visible) {
+    --tile-size: calc(var(--rail-tile) + 2 * var(--rail-growth));
+    & > svg { width: 18px; height: 18px; }
+  }
+  /* Keep a little lateral drift on the same row, short of the resize handle. */
+  &:enabled:hover::after {
+    content: '';
+    position: absolute;
+    inset: 0 calc(-1 * var(--rail-halo));
+    z-index: -1;
+  }
+  &[data-tooltip-revealed]:where(:not([data-rail-chat])) {
+    width: max-content;
+    max-width: min(100% - 2 * var(--rail-halo), var(--tooltip-room));
+    transition: width 150ms ease-out;
+    &::before {
+      border-radius: calc(var(--tile-size) / 2);
+      box-shadow: inset 0 0 0 1px var(--color-line);
+    }
+    & > span {
+      display: block;
+      justify-self: stretch;
+      margin-inline: calc(-1 * var(--rail-halo)) var(--spacing-surface-inset);
+      font-size: var(--text-inline-action);
+      line-height: var(--text-inline-action--line-height);
+      color: var(--color-ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+}
+.side-chat-switches button:focus-visible { outline: none; }
+.side-chat-switches button:focus-visible::before {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -1px;
+  box-shadow: none;
+}
+.side-chat-switches button[data-rail-new] { color: var(--color-accent-strong); }
+.side-chat-switches button[data-rail-new]::before {
+  background: var(--color-card);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+}
+.side-chat-switches button[data-rail-new]:hover::before { background: var(--color-reading-meta); }
+.side-chat-row {
+  display: flex;
+  align-items: center;
+  flex: none;
+  position: relative;
+  height: var(--rail-hit-height);
+  width: max-content;
+  max-width: min(100%, var(--rail-room, 100%));
+}
+.side-chat-row[data-expanded] {
+  pointer-events: auto;
+  padding-right: 5px;
+}
+.side-chat-row[data-expanded]:is(:hover, :focus-within) button[data-rail-chat] {
+  --tile-size: calc(var(--rail-tile) + 2 * var(--rail-growth));
+}
+.side-chat-row[data-expanded] button[data-rail-chat] {
+  width: max-content;
+  flex: 1 1 auto;
+  min-width: var(--rail-hit-width);
+  max-width: none;
+  transition: none;
+  &::before {
+    border-radius: calc(var(--tile-size) / 2);
+    box-shadow: inset 0 0 0 1px var(--color-line);
+  }
+  & > svg { width: 18px; height: 18px; }
+}
+.side-chat-row[data-expanded]:has([data-rail-delete]) button[data-rail-chat]::before { right: -31px; }
+.side-chat-row[data-expanded] button[data-rail-chat] > span {
+  display: block;
+  color: var(--color-ink);
+  justify-self: stretch;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-inline: -4px 4px;
+  font-size: var(--text-inline-action);
+  line-height: var(--text-inline-action--line-height);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .side-chat-row[data-expanded] button[data-rail-chat]::before { animation: side-chat-expand 150ms ease-out; }
+  .side-chat-row[data-expanded] button[data-rail-chat] > span { animation: side-chat-title 150ms ease-out; }
+  .side-chat-row button[data-rail-delete] { animation: side-chat-delete 90ms 60ms ease-out backwards; }
+}
+@keyframes side-chat-expand {
+  from { right: calc(100% - (var(--rail-hit-width) + var(--tile-size)) / 2); }
+}
+@keyframes side-chat-title { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes side-chat-delete { from { opacity: 0; } }
+.side-chat-row button[data-rail-delete] {
+  display: inline-flex;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  border-radius: 50%;
+  color: var(--color-ink-muted);
+  &::before { content: none; }
+  &:enabled:is(:hover, :focus-visible) { color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 10%, var(--color-card)); }
+  &:focus-visible { outline: 2px solid var(--color-danger); outline-offset: -2px; }
+  &:disabled { opacity: .45; }
+}
+/* Only a direction with more entries occupies an outer row. */
+.side-chat-step {
+  position: absolute;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  height: var(--rail-step);
+  width: calc((var(--rail-hit-width) + 2 * var(--rail-halo)) * var(--node-interior-scale, 1));
+  pointer-events: auto;
+}
+.side-chat-step[data-edge="above"] { top: 0; }
+.side-chat-step[data-edge="below"] { bottom: 0; }
+.side-chat-switches button[data-rail-stack] {
+  --stack-offset: 4px;
+  touch-action: none;
+  transition: opacity 140ms ease-out;
+}
+.side-chat-switches button[data-rail-stack="above"] { --stack-offset: -4px; }
+.side-chat-switches button[data-rail-stack]:disabled {
+  --stack-offset: 0px;
+  pointer-events: none;
+  color: var(--color-ink-muted);
+  opacity: .45;
+}
+.side-chat-switches button[data-rail-stack][data-current] { color: var(--color-accent); }
+.side-chat-switches button[data-rail-stack]::before { content: none; }
+.side-chat-switches button[data-rail-stack] > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tile-size);
+  height: var(--tile-size);
+  margin-top: calc(-1.5 * var(--stack-offset));
+  border-radius: 50%;
+  background: var(--color-reading-meta);
+  box-shadow:
+    0 0 0 1px var(--stack-ring, var(--color-line)),
+    0 0 0 2px var(--color-surface),
+    0 var(--stack-offset) 0 var(--color-line),
+    0 var(--stack-offset) 0 1px var(--color-surface),
+    0 calc(2 * var(--stack-offset)) 0 -1px color-mix(in srgb, var(--color-line) 75%, transparent);
+  transition: width var(--rail-motion), height var(--rail-motion), top var(--rail-motion), margin-top 140ms ease-out, box-shadow 140ms ease-out;
+}
+.side-chat-switches button[data-rail-stack]:enabled:is(:hover,:focus-visible) {
+  --tile-size: calc(var(--rail-tile) + 2 * var(--stack-growth));
+  --stack-ring: var(--color-accent);
 }
 .side-chat-rail button[data-flow-fold] { color: var(--color-ink-muted); }
-.side-chat-rail button:is(:hover,:focus-visible,[aria-pressed="true"]) { color: var(--color-accent); }
+.side-chat-rail button:enabled:is(:hover:where(:not([data-rail-rest] *)),:focus-visible,[aria-pressed="true"]) { color: var(--color-accent); }
 body.tdag-connecting .side-chat-rail, .react-flow[data-drawing-marquee] .side-chat-rail { visibility: hidden; }
 .side-chat-window > [data-side-width] {
   position: absolute;
@@ -176,17 +409,7 @@ body.tdag-connecting .side-chat-rail, .react-flow[data-drawing-marquee] .side-ch
   touch-action: none;
   user-select: none;
 }
-[data-side-width]:is(:hover,:focus-visible,[data-active])::before {
-  content: '';
-  position: absolute;
-  left: calc(50% - 1px);
-  top: calc(50% - 20px);
-  width: 2px;
-  height: 40px;
-  border-radius: 1px;
-  background: var(--color-accent);
-}
-[data-side-width]:is(:focus-visible,[data-active])::before { inset-block: 0; height: auto; }
+.side-chat-window > [data-side-width][data-active] { outline: none; }
 @media (pointer: coarse) { .side-chat-window > [data-side-width] { left: -8px; width: 15px; } }
 .side-chat-tip, .side-chat-ask {
   position: fixed;

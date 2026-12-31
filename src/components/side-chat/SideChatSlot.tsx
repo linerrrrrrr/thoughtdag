@@ -1,8 +1,9 @@
 import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useReactFlow } from '@xyflow/react';
-import { BookMarked, ChevronsRight, Ellipsis, GitBranch, Loader2, LocateFixed, MessagesSquare, Plus, SquarePen, X } from 'lucide-react';
-import { useT } from '../../i18n';
+import { ChevronDown, ChevronUp, ChevronsRight, Ellipsis, Loader2, LocateFixed, MessagesSquare, Plus, SquarePen, Trash2, X } from 'lucide-react';
+import { fmt, useT } from '../../i18n';
+import { SideBranchIcon, SideCardIcon, sideChatIconProps } from '../../lib/ui-icons';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { useUiStore } from '../../lib/ui-store';
 import { detachSide, sideDraftKey, sideThreads, type SideThread } from '../../lib/side-chat';
@@ -11,35 +12,61 @@ import { motionDuration } from '../../lib/motion';
 import { useStore } from '../../store';
 import { isViewerMode } from '../../lib/viewer-mode';
 import { makeCard, openCardRail } from './card-actions';
-import { askSide, closeSide, minimizeSide, showSide, sideFold, useSideView, type SideView } from './side-chat-view';
+import { askSide, closeSide, deleteSideChat, minimizeSide, showSide, sideFold, useSideView, type SideView } from './side-chat-view';
 import { canvasRect, protect, passageRange, showPassage, sideSource, useSidePassages } from './side-chat-dom';
 import { SideChatFrame } from './SideChatFrame';
 import { passageLimits, useRevealSide, useSideViewport } from './use-side-viewport';
 import SideChatBody from './SideChatBody';
+import { SideChatStop } from './SideChatQueue';
 import './SideChat.css';
 
 const CardWorkspace = lazy(() => import('./CardWorkspace'));
 
 type Mounted = { host: HTMLElement; view: SideView; threads: SideThread[] };
 
-function SideSwitch({ thread, index, active }: { thread: SideThread; index: number; active: boolean }) {
+function SideSwitch({ thread, index, active, expanded, close }: {
+  thread: SideThread; index: number; active: boolean; expanded: boolean; close: () => void;
+}) {
   const t = useT();
   const key = sideDraftKey(thread.turns.at(-1)!.node);
   const draft = useUiStore(s => s.drafts[key]?.trim());
-  const text = (thread.turns[0].node.data.question || thread.mark?.text || draft || t('sideChat.new')).replace(/\s+/g, ' ');
+  const first = thread.turns[0].node.data;
+  const text = (first.displayName?.trim() || first.question || thread.mark?.text || draft || t('sideChat.new')).replace(/\s+/g, ' ');
   const label = [t('sideChat.title') + ' ' + (index + 1), text.length > 52 ? text.slice(0, 51) + '…' : text, draft && t('sideChat.draft')].filter(Boolean).join(' · ');
-  return <button type="button" data-type-surface="node-badge" data-rail-chat={thread.id} data-open-side={thread.id} data-depth={thread.depth || undefined}
-    aria-pressed={active} aria-label={label} data-tooltip={label} onClick={() => showSide(thread.surface, thread.id)}>
-    <MessagesSquare size={15} />
-  </button>;
+  const busy = thread.turns.some(({ node }) => node.data.isLoading || node.data.archived);
+  return <div className="side-chat-row" data-rail-row="" data-type-surface="node-badge" data-expanded={expanded || undefined}
+    onPointerLeave={expanded ? close : undefined}
+    onBlur={e => { if (expanded && !e.currentTarget.contains(e.relatedTarget)) close(); }}>
+    <button type="button" data-rail-chat={thread.id} data-open-side={thread.id} data-depth={thread.depth || undefined}
+      aria-pressed={active} aria-label={label} data-tooltip-reveal="" onClick={() => { close(); showSide(thread.surface, thread.id); }}>
+      <MessagesSquare size={15} />
+      <span aria-hidden="true">{label}</span>
+    </button>
+    {expanded && !isViewerMode && <button type="button" className="object-action-danger" data-icon-only="" data-rail-delete={thread.id}
+      aria-label={t('sideChat.delete') + ' · ' + label} disabled={busy} data-tooltip={t(busy ? 'sideChat.unavailable' : 'sideChat.delete')}
+      onClick={() => { close(); void deleteSideChat(thread.surface, thread.id, label); }}>
+      <Trash2 size={15} strokeWidth={1.75} aria-hidden />
+    </button>}
+  </div>;
+}
+
+// The scroll box is in canvas units. Its children follow the live control scale.
+function railMetrics(el: HTMLElement) {
+  const row = Math.max(1, el.scrollHeight / Math.max(1, el.childElementCount));
+  const slots = Math.floor((el.clientHeight + 1) / row);
+  const max = el.scrollHeight - el.clientHeight;
+  return { row, slots, max, stacked: max > 1 && slots >= 3 };
 }
 
 function revealSwitch(button: HTMLElement) {
+  button = button.closest<HTMLElement>('.side-chat-row') ?? button;
   const el = button.parentElement;
-  if (!el) return;
-  const bottom = button.offsetTop + button.offsetHeight;
-  if (button.offsetTop < el.scrollTop) el.scrollTop = button.offsetTop;
-  else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
+  if (!el || el.scrollHeight <= el.clientHeight + 1) return;
+  const { row, stacked } = railMetrics(el);
+  const top = Array.from(el.children).indexOf(button) * row;
+  const inset = stacked ? row : 0;
+  if (top < el.scrollTop + inset - 1) el.scrollTop = top - inset;
+  else if (top + row > el.scrollTop + el.clientHeight - inset + 1) el.scrollTop = top + row + inset - el.clientHeight;
 }
 
 function SideRail({ host, view, threads, reading }: Mounted & { reading: boolean }) {
@@ -47,22 +74,53 @@ function SideRail({ host, view, threads, reading }: Mounted & { reading: boolean
   const root = useRef<HTMLDivElement>(null);
   useSideViewport(host, root, view.owner, 'rail');
   const list = useRef<HTMLDivElement>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const closePreview = useCallback(() => setPreview(null), []);
+  useDismissableLayer({ open: !!preview, refs: [list], onDismiss: closePreview, restoreFocus: false, dismissOnFocusOutside: true });
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    // Use the shared reveal delay. The row stays open when moving from its title to Delete.
+    const observer = new MutationObserver(() => {
+      const trigger = el.querySelector<HTMLElement>('[data-rail-chat][data-tooltip-revealed]');
+      if (!trigger || el.hasAttribute('data-rail-rest')) return;
+      el.style.setProperty('--rail-room', trigger.style.getPropertyValue('--tooltip-room'));
+      setPreview(trigger.dataset.railChat!);
+    });
+    observer.observe(el, { subtree: true, attributes: true, attributeFilter: ['data-tooltip-revealed', 'data-rail-rest'] });
+    return () => observer.disconnect();
+  }, []);
+  const [hidden, setHidden] = useState({ above: 0, below: 0 });
+  const [resting, setResting] = useState<{ edge: keyof typeof hidden; x: number; y: number; at: number } | null>(null);
+  const repeatTimer = useRef(0);
+  const repeated = useRef(false);
+  const stopPaging = useCallback(() => {
+    window.clearTimeout(repeatTimer.current);
+    repeatTimer.current = 0;
+  }, []);
+  useLayoutEffect(() => {
+    window.addEventListener('blur', stopPaging);
+    return () => { stopPaging(); window.removeEventListener('blur', stopPaging); };
+  }, [stopPaging, view.owner]);
   const readingOpen = !!view.reading && view.mode === 'dock';
   const activeId = view.current ?? view.card;
-  const cards = useStore(state => state.nodes.find(node => node.id === view.owner)?.data.sideCards);
+  const source = useStore(state => state.nodes.find(node => node.id === view.owner)?.data);
+  const cards = source?.sideCards;
   useDismissableLayer({ open: view.mode === 'rail', refs: [root], priority: -.75,
     onDismiss: closeSide, restoreFocus: false, dismissOnOutside: false });
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
     const update = () => {
-      const max = el.scrollHeight - el.clientHeight;
-      el.classList.toggle('nowheel', max > 1);
-      el.toggleAttribute('data-above', el.scrollTop > 1);
-      el.toggleAttribute('data-below', el.scrollTop < max - 1);
+      const { row, max, stacked } = railMetrics(el);
+      // Each visible stack covers one more entry. At the boundary that row is a real switch.
+      const count = (distance: number) => stacked && distance > 1 ? Math.ceil((distance - 1) / row) + 1 : 0;
+      const above = count(el.scrollTop), below = count(max - el.scrollTop);
+      setHidden(prev => prev.above === above && prev.below === below ? prev : { above, below });
     };
     const layout = () => {
-      const active = el.querySelector<HTMLElement>('[aria-pressed=true]');
+      el.classList.toggle('nowheel', el.scrollHeight > el.clientHeight + 1);
+      const active = el.querySelector<HTMLElement>(':focus-visible') ?? el.querySelector<HTMLElement>('[aria-pressed=true]');
       if (active) revealSwitch(active);
       update();
     };
@@ -71,7 +129,66 @@ function SideRail({ host, view, threads, reading }: Mounted & { reading: boolean
     el.addEventListener('scroll', update, { passive: true });
     layout();
     return () => { ro.disconnect(); el.removeEventListener('scroll', update); };
-  }, [activeId, readingOpen, threads.length, cards?.length]);
+  }, [activeId, reading, readingOpen, threads.length, cards?.length]);
+
+  const current = readingOpen ? 0 : (reading ? 1 : 0) + (view.card
+    ? (cards?.findIndex(card => card.id === view.card) ?? -1)
+    : (cards?.length ?? 0) + threads.findIndex(thread => thread.id === view.current));
+  const total = (reading ? 1 : 0) + (cards?.length ?? 0) + threads.length;
+  const stack = (edge: keyof typeof hidden) => {
+    const count = hidden[edge];
+    if (!count) return null;
+    const held = resting?.edge === edge;
+    const above = edge === 'above';
+    const includesCurrent = (readingOpen || !!activeId) && (above ? current < count : current >= total - count);
+    const Icon = above ? ChevronUp : ChevronDown;
+    const name = fmt(t(above ? 'sideChat.moreAbove' : 'sideChat.moreBelow'), { count });
+    const page = (pointer?: { x: number; y: number }) => {
+      const el = list.current;
+      if (!el) return false;
+      const { row, slots, max } = railMetrics(el);
+      const step = (slots - 2) * row;
+      const target = Math.max(0, Math.min(max, el.scrollTop + (above ? -step : step)));
+      const end = (above ? target : max - target) <= 1;
+      if (pointer && end) setResting({ edge, ...pointer, at: performance.now() });
+      el.scrollTop = target;
+      if (!pointer) {
+        const start = Math.round(target / row);
+        const index = above ? start + slots - 2 : start + 1;
+        const item = el.children[index];
+        const button = item instanceof HTMLButtonElement ? item : item?.querySelector<HTMLButtonElement>('[data-rail-chat]');
+        button?.focus({ preventScroll: true });
+      }
+      return !end;
+    };
+    return <div className="side-chat-step nowheel" data-edge={edge} onWheel={e => {
+      const el = list.current;
+      if (el) el.scrollTop += e.deltaY;
+    }}>
+      <button type="button" data-rail-stack={edge} data-current={includesCurrent || undefined} data-type-surface="node-badge"
+        disabled={held} aria-label={name} data-tooltip={held ? '' : name}
+        onPointerDown={e => {
+          if (e.button !== 0 || !e.isPrimary) return;
+          stopPaging();
+          repeated.current = false;
+          const button = e.currentTarget, pointer = { x: e.clientX, y: e.clientY };
+          const repeat = () => {
+            if (!button.isConnected || button.disabled) return;
+            repeated.current = true;
+            if (page(pointer)) repeatTimer.current = window.setTimeout(repeat, 350);
+          };
+          repeatTimer.current = window.setTimeout(repeat, 400);
+        }}
+        onPointerUp={stopPaging} onPointerLeave={stopPaging} onPointerCancel={stopPaging} onLostPointerCapture={stopPaging}
+        onContextMenu={e => e.preventDefault()}
+        onClick={e => {
+          if (!e.detail) page();
+          else if (!repeated.current) page({ x: e.clientX, y: e.clientY });
+        }}>
+        <span aria-hidden="true" data-count={count}><Icon size={16} strokeWidth={2} /></span>
+      </button>
+    </div>;
+  };
 
   const showReading = async () => {
     const { openPdfReview } = await import('../pdf-reading/review');
@@ -86,29 +203,54 @@ function SideRail({ host, view, threads, reading }: Mounted & { reading: boolean
       if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
       e.preventDefault();
       e.stopPropagation();
-      const buttons = [...e.currentTarget.querySelectorAll('button')];
+      const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled:not([data-rail-delete])')];
       const pos = buttons.indexOf(e.target as HTMLButtonElement);
       const index = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1
         : (pos + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
       buttons[index]?.focus({ preventScroll: true });
     }}>
-    <div className="side-chat-switches" ref={list} onFocus={e => revealSwitch(e.target)}>
-      {reading && <button type="button" data-type-surface="node-badge" data-rail-reading=""
-        aria-label={t('sideChat.reading')} data-tooltip={t('sideChat.reading')} aria-pressed={readingOpen} onClick={showReading}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path strokeWidth="1.95" d="M13.25 2.4H6.3Q4 2.4 4 4.7V19.3Q4 21.6 6.3 21.6H17.7Q20 21.6 20 19.3V9L13.25 2.4V7.7Q13.25 9 14.55 9H19.5" />
-          <path strokeWidth="2.1" d="M8 17.1V14.3M12 17.1V10.9M16 17.1V13.5" />
-        </svg>
-      </button>}
-      {cards?.map(file => <button key={file.id} type="button" data-type-surface="node-badge" data-rail-card={file.id}
-        aria-label={file.name} data-tooltip={file.name} aria-pressed={view.card === file.id} onClick={() => openCardRail(view.owner, file.id)}>
-        <BookMarked size={15} aria-hidden />
-      </button>)}
-      {threads.map((thread, i) => <SideSwitch key={thread.id} thread={thread} index={i} active={thread.id === view.current} />)}
-      {(reading || !!cards?.length) && !isViewerMode && <button type="button" data-type-surface="node-badge" data-rail-new=""
-        aria-label={t('sideChat.new')} data-tooltip={t('sideChat.new')} onClick={() => askSide(view.owner)}>
-        <Plus size={15} />
+    <div className="side-chat-switches">
+      <div className="side-chat-pages" onWheelCapture={() => { stopPaging(); setResting(null); }}
+        onPointerLeave={() => setResting(null)}
+        onPointerMove={e => {
+          if (resting && Math.hypot(e.clientX - resting.x, e.clientY - resting.y) >= 3) setResting(null);
+        }}>
+        {stack('above')}
+        <div className="side-chat-list tdag-noscrollbar" ref={list} data-rail-rest={resting?.edge} onScroll={closePreview}
+          onFocus={e => { setResting(null); revealSwitch(e.target); }}
+          onMouseDownCapture={e => { if (resting) e.preventDefault(); }}
+          onClickCapture={e => {
+            if (!resting) return;
+            // Ignore carry-over clicks, but allow a fresh click at exactly the same coordinates.
+            if (e.detail && performance.now() - resting.at < 350) {
+              e.stopPropagation();
+              setResting({ ...resting, at: performance.now() });
+            } else setResting(null);
+          }}
+          data-above={hidden.above || undefined} data-below={hidden.below || undefined}>
+          {reading && <button type="button" data-type-surface="node-badge" data-rail-reading=""
+            aria-label={t('sideChat.reading')} data-tooltip-reveal="" aria-pressed={readingOpen} onClick={showReading}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path strokeWidth="1.95" d="M13.25 2.4H6.3Q4 2.4 4 4.7V19.3Q4 21.6 6.3 21.6H17.7Q20 21.6 20 19.3V9L13.25 2.4V7.7Q13.25 9 14.55 9H19.5" />
+              <path strokeWidth="2.1" d="M8 17.1V14.3M12 17.1V10.9M16 17.1V13.5" />
+            </svg>
+            <span aria-hidden="true">{t('sideChat.reading')}</span>
+          </button>}
+          {cards?.map(file => <button key={file.id} type="button" data-type-surface="node-badge" data-rail-card={file.id}
+            aria-label={file.name} data-tooltip-reveal="" aria-pressed={view.card === file.id} onClick={() => openCardRail(view.owner, file.id)}>
+            <SideCardIcon {...sideChatIconProps} />
+            <span aria-hidden="true">{file.name}</span>
+          </button>)}
+          {threads.map((thread, i) => <SideSwitch key={thread.id} thread={thread} index={i} active={thread.id === view.current}
+            expanded={preview === thread.id} close={closePreview} />)}
+        </div>
+        {stack('below')}
+      </div>
+      {!isViewerMode && !source?.isLoading && <button type="button" data-type-surface="node-badge" data-rail-new=""
+        aria-label={t('sideChat.new')} data-tooltip-reveal="" onClick={() => askSide(view.owner)}>
+        <Plus size={17} strokeWidth={2.2} />
+        <span aria-hidden="true">{t('sideChat.new')}</span>
       </button>}
     </div>
     <button type="button" data-flow-fold="" data-type-surface="node-badge" aria-label={label} data-tooltip={label} onClick={fold.run}><ChevronsRight size={15} /></button>
@@ -239,7 +381,6 @@ function SideWindow({ host, view, threads, thread, saved, nested = false }: Moun
   };
   const closeLabel = t('sideChat.closePopup');
   const onCard = !!thread.edge.data?.sideDiscussionRoot;
-  const OrganizeIcon = onCard ? SquarePen : GitBranch;
   return <SideChatFrame {...{ host, panel, owner, saved, near, nested, answered }} branch={thread.id}>
     <SideDiscussionEditor thread={thread}>{({ begin, saved, savedRevision, canRevise, completed, busy, pending, stop }) => <>
     <div className="side-chat-head" data-type-surface="conversation" data-has-goals={canRevise && completed || undefined}>
@@ -248,24 +389,26 @@ function SideWindow({ host, view, threads, thread, saved, nested = false }: Moun
         {t('discussion.generating')}
         <button type="button" data-discussion-stop="" onClick={stop}>{t('actions.stop')}</button>
       </div> : <>
-      <div className="side-chat-destinations">
+      <div className="side-chat-destinations text-compact-action">
         {!isViewerMode && <button type="button" data-open-card="" disabled={busy} aria-label={t('cards.create')}
           data-tooltip={t('cards.create')} onClick={() => void makeCard(view, thread.id)}>
-          <BookMarked size={15} aria-hidden /><span>{t('cards.create')}</span>
+          <SideCardIcon {...sideChatIconProps} />
+          <span>{t('cards.create')}</span>
         </button>}
         {!isViewerMode && (!onCard || completed || saved) && <button type="button" data-side-organize="" disabled={busy}
           aria-label={t(onCard ? 'discussion.again' : 'discussion.organize')}
           data-has-draft={saved || undefined} data-tooltip={t(saved ? 'discussion.resume' : onCard ? 'discussion.againHint' : 'discussion.branchHint')}
           onClick={() => begin(completed || saved ? 'summary' : 'manual')}>
-          <OrganizeIcon size={15} aria-hidden />
+          {onCard ? <SquarePen size={15} strokeWidth={1.75} aria-hidden /> : <SideBranchIcon {...sideChatIconProps} />}
           <span>{t(onCard ? 'discussion.again' : 'discussion.organize')}</span>
         </button>}
         {canRevise && (completed || savedRevision) && <button type="button" disabled={busy} data-side-revise=""
           aria-label={t('discussion.acceptUpdate')} data-has-draft={savedRevision || undefined}
           data-tooltip={t(savedRevision ? 'discussion.resume' : 'discussion.updateHint')} onClick={() => begin('revise')}>
-          <SquarePen size={15} aria-hidden /><span className="sr-only">{t('discussion.acceptUpdate')}</span>
+          <SquarePen size={15} strokeWidth={1.75} aria-hidden /><span className="sr-only">{t('discussion.acceptUpdate')}</span>
         </button>}
       </div>
+      <SideChatStop thread={thread} />
       <SideDestination action={near ? 'dock' : 'float'} onClick={morph} />
       {!near && thread.mark && <button type="button" data-chat-locate="" aria-label={t('sideChat.locate')} data-tooltip={t('sideChat.locate')}
         onClick={locate}><LocateFixed size={16} /></button>}

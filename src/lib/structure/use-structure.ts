@@ -12,7 +12,8 @@ import { readStructure } from './read';
 import { readConversation, structureSource, withConversationStructure } from './conversation';
 import { identifySections } from './recognize';
 import { RecognitionConnectionError, requestRecognition } from './recognition-model';
-import type { MessageKey } from '../../i18n';
+import { RecognitionLog } from './recognition-log';
+import { useI18n, type MessageKey } from '../../i18n';
 
 interface Draft {
   index?: Structure;
@@ -48,6 +49,7 @@ export function useStructure(target: StructureTarget, file: Attachment) {
   const [past, setPast] = useState<Version[]>([]), [future, setFuture] = useState<Version[]>([]);
   const unsaved = useRef<Draft | null>(null);
   const [pending, setPending] = useState<{ job: 'read' | 'ai'; done: number; total: number }>();
+  const [recognition, setRecognition] = useState<RecognitionLog>();
   const [offer, suggest] = useState<{ source: Structure; job: 'ai' | 'read'; changes: Section[]; additions: number; models: string[] }>();
   const [message, hint] = useState<MessageKey>();
   const request = useRef<AbortController | null>(null);
@@ -114,7 +116,26 @@ export function useStructure(target: StructureTarget, file: Attachment) {
     else { setPast([...past, now]); setFuture(future.slice(0, -1)); }
     update({ ...next, editing: undefined });
   }
-  async function load(action: 'read' | { model: string; scope?: Section; instructions?: string }, reset = false, initial = false) {
+  function previewChanges(source: Structure, job: 'read' | 'ai', models: string[]) {
+    if (!index) return false;
+    const previous = new Map(index.sections.map(s => [s.id, s]));
+    const changes = source.sections.filter(s => {
+      const prior = previous.get(s.id);
+      return !prior || s.title !== prior.title || s.depth !== prior.depth || s.disabled !== prior.disabled || s.rulerLabel !== prior.rulerLabel;
+    });
+    if (!changes.length) return false;
+    suggest({ job, source, changes, additions: changes.filter(s => !previous.has(s.id)).length, models });
+    return true;
+  }
+  function reviewSections(sections: Section[], model: string, log: RecognitionLog) {
+    if (!index || !live() || stale || conflict || offer || pending) return;
+    const source = { ...index, sections: mergeHeadings(index, sections, true) };
+    if (structureProblem(source)) { hint('structure.aiError'); return; }
+    if (!previewChanges(source, 'ai', [model])) { hint('structure.noResult'); return; }
+    hint(undefined);
+    setRecognition(log);
+  }
+  async function load(action: 'read' | { model: string; scope?: Section; instructions: string }, reset = false, initial = false) {
     const job = action === 'read' ? 'read' : 'ai';
     const scope = action === 'read' ? undefined : action.scope;
     const models = new Set<string>();
@@ -130,18 +151,23 @@ export function useStructure(target: StructureTarget, file: Attachment) {
     };
     const report = (done: number, total: number) => { if (!signal.aborted) setPending({ job, done, total }); };
     hint(undefined);
+    if (job === 'ai') setRecognition(undefined);
     report(0, 0);
     try {
       let source = job === 'ai' && index && !stale ? index : fileId
-        ? await readStructure(original, project, nodeId, signal, report) : readConversation(original);
+        ? await readStructure(original, project, nodeId, signal, (done, total) => {
+          if (!signal.aborted) setPending({ job: 'read', done, total });
+        }) : readConversation(original);
       if (!valid()) return;
       if (!source.body.trim()) { hint('structure.empty'); return; }
       if (action !== 'read') {
-        const sections = await identifySections(source, action.instructions ?? draft.instructions, signal, report, async messages => {
-          const reply = await requestRecognition(messages, action.model, signal);
+        const log = new RecognitionLog();
+        setRecognition(log);
+        const sections = await identifySections(source, action.instructions, signal, report, async (messages, batch) => {
+          const reply = await requestRecognition(messages, action.model, signal, log, batch);
           models.add(reply.model);
           return reply.text;
-        }, scope);
+        }, scope, useI18n.getState().lang);
         if (!valid()) return;
         if (!sections) { hint('structure.noResult'); return; }
         source = { ...source, sections };
@@ -160,15 +186,7 @@ export function useStructure(target: StructureTarget, file: Attachment) {
       }
       if (structureProblem(source)) { hint(job === 'ai' ? 'structure.aiError' : 'structure.unresolved'); return; }
       if (!reset && !initial && !stale && index && index.body === source.body) {
-        const previous = new Map(index.sections.map(s => [s.id, s]));
-        const changes = source.sections.filter(s => {
-          const prior = previous.get(s.id);
-          return !prior || s.title !== prior.title || s.depth !== prior.depth || s.disabled !== prior.disabled || s.rulerLabel !== prior.rulerLabel;
-        });
-        if (changes.length) {
-          suggest({ job, source, changes, additions: changes.filter(s => !previous.has(s.id)).length, models: [...models] });
-          return;
-        }
+        if (previewChanges(source, job, [...models])) return;
         if (job === 'ai' || file.readingStructure || draft.dirty) {
           hint(job === 'ai' ? 'structure.noResult' : 'structure.unchanged');
           return;
@@ -244,7 +262,8 @@ export function useStructure(target: StructureTarget, file: Attachment) {
     hint('structure.applied');
     return true;
   }
-  return { index, draft, selection, options, offer, settle, pending, canApply, conflict, stale,
+  return { index, draft, selection, options, offer, settle, pending, recognition, reviewSections,
+    clearRecognition: () => setRecognition(undefined), canApply, conflict, stale,
     message: conflict ? 'structure.conflict' as const : message === 'structure.unresolved' ? message
       : stale ? 'structure.stale' as const : file.isExtracting ? 'structure.extracting' as const
         : issue ?? message ?? (streaming ? 'structure.streaming' as const : undefined),

@@ -53,12 +53,17 @@ function protectLocalData(privateDirs: string[]): Plugin {
 
 export default defineConfig(({ command, mode, isPreview }) => {
   const projectRoot = fileURLToPath(new URL('.', import.meta.url))
-  const env = { ...loadEnv(mode, projectRoot, ''), ...process.env }
+  // A browser fixture must never pick up the checkout's data directory
+  // from .env. Disk-backed tests supply their own temporary home.
+  const env = mode === 'test' ? process.env : { ...loadEnv(mode, projectRoot, ''), ...process.env }
   const localRequire = createRequire(import.meta.url)
   const { projectStorage } = localRequire(resolve(projectRoot, 'runtime/project-storage.cjs')) as {
     projectStorage: (root: string, env: NodeJS.ProcessEnv, defaultEnabled: boolean) => StorageOptions | null
   }
-  const options = projectStorage(projectRoot, env, command === 'serve' && !isPreview && mode !== 'test')
+  const home = env.THOUGHTDAG_HOME
+  const skipStorage = mode === 'test' && (!home || inside(realPath(resolve(projectRoot, 'local-data')), realPath(home)))
+  const options = skipStorage ? null
+    : projectStorage(projectRoot, env, command === 'serve' && !isPreview && mode !== 'test')
   let disposeRunner: (() => Promise<void>) | undefined
   const attachRunner = (server: import('vite').ViteDevServer | import('vite').PreviewServer) => {
     const { createNodeRunHost } = localRequire(resolve(projectRoot, 'runtime/node-run-http.cjs')) as {
@@ -94,6 +99,13 @@ export default defineConfig(({ command, mode, isPreview }) => {
     }, designRegistryGate(), ...renderingPlugins(), ...(storage && options ? [{
       name: 'thoughtdag-local-storage',
       configureServer(server: import('vite').ViteDevServer) {
+        // A synchronous hot-edit check can delay socket events past the
+        // advertised keep-alive interval. Allow a queued autosave to reach
+        // the storage handler without increasing the client's reuse window.
+        const http = server.httpServer
+        if (http && 'keepAliveTimeoutBuffer' in http) {
+          http.keepAliveTimeoutBuffer = Math.max(http.keepAliveTimeoutBuffer, 10_000)
+        }
         server.middlewares.use(storage.createBrowserStorage(options))
       },
       configurePreviewServer(server: import('vite').PreviewServer) {
@@ -113,7 +125,10 @@ export default defineConfig(({ command, mode, isPreview }) => {
         deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/local-data/**', '**/Canvas Files/**', '**/.office-runtime/**'],
       },
       watch: {
-        ignored: [normalizePath(resolve('local-tests')) + '/**', normalizePath(resolve('tmp')) + '/**', '**/local-data/**', '**/Canvas Files/**', '**/.office-runtime/**'],
+        // Packaging replaces the whole payload tree. On Windows watching that
+        // replacement can terminate the dev server that also hosts autosave.
+        ignored: [normalizePath(resolve('local-tests')) + '/**', normalizePath(resolve('tmp')) + '/**',
+          '**/desktop/payload/**', '**/local-data/**', '**/Canvas Files/**', '**/.office-runtime/**'],
       },
     },
   }

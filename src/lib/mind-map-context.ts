@@ -3,6 +3,7 @@ import { mindMapIndex } from './mind-map-layout';
 
 /** Both API conversations and agents have no stepKind. Ports are only geometry. */
 export function mindMapLinkRule(source?: ThoughtNode, target?: ThoughtNode) {
+  if (source?.data.stepKind === 'folder' || target?.data.stepKind === 'folder') return 'blocked';
   const a = source?.data.mindMap, b = target?.data.mindMap;
   if (!a && !b) return 'ordinary';
   if (!source?.data.stepKind || !target?.data.stepKind || source.data.stepKind === 'frame'
@@ -26,7 +27,7 @@ const topicEdgeFields = new Set(['mindMap', 'isBidirectional', 'isAssociation', 
  * promote an old partial connection to consent to share the entire graph. */
 export function normalizeMindMapLinks(nodes: ThoughtNode[], edges: ThoughtEdge[]): ThoughtEdge[] {
   if (!edges.length) return edges;
-  if (!nodes.some(n => n.data.mindMap) && !edges.some(e => e.data?.mindMap || e.data?.isBidirectional)) return edges;
+  if (!nodes.some(n => n.data.mindMap || n.data.stepKind === 'folder') && !edges.some(e => e.data?.mindMap || e.data?.isBidirectional)) return edges;
   const byId = new Map(nodes.map(n => [n.id, n]));
   // Each component has a single unowned root. Compress paths so checking
   // the last edge of a deep imported tree does not retrace every branch.

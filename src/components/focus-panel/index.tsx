@@ -16,6 +16,7 @@ import ResponseSection from './ResponseSection';
 import NodeHighlightsSection from '../NodeHighlightsSection';
 import { canHighlightConversation, conversationHighlightScope, hasConversationHighlightText, useConversationHighlights, useTextHighlighter } from '../../lib/use-text-highlighter';
 import HeaderActions from './HeaderActions';
+import AgentInstructionInput from './AgentInstructionInput';
 import { useDismissableLayer } from '../../lib/use-dismissable-layer';
 import { getNodeNameSource } from '../../lib/node-display-name';
 import { questionPresentation } from '../../lib/question-presentation';
@@ -26,8 +27,7 @@ import { TodoBody } from '../TodoNode';
 import { activeAgentActivity, originalQuestionBeforeInstructions } from '../../lib/agent-activity';
 import { focusPanelTabs, handleFocusPanelTabKey, type FocusPanelTab } from '../../lib/focus-panel-tabs';
 
-// The panel reads one turn. Further questions belong to a
-// new linked node, whose own question editor opens before any request runs.
+// The panel reads one turn. Its output queue is shared with the canvas.
 
 export default function FocusPanel({ nodeId, onFocusNode, snapshotNode, inactive = false }: { nodeId: string; onFocusNode?: (id: string) => void; snapshotNode?: ThoughtNode; inactive?: boolean }) {
   const {
@@ -153,6 +153,7 @@ export default function FocusPanel({ nodeId, onFocusNode, snapshotNode, inactive
               }
             />
           </div>
+          {!isViewerMode && !snapshotNode && <AgentInstructionInput key={nodeId} nodeId={nodeId} active={!inactive && tab === 'conversation'} />}
         </div>
         <div key={`materials-${nodeId}`} className="focus-panel-inspect" role="tabpanel" id={`${tabsId}-materials`}
           aria-labelledby={`${tabsId}-tab-materials`} inert={tab !== 'materials'}>

@@ -9,6 +9,9 @@ import { checkModel, openAgentConnection } from '../runtime/agents/api-connectio
 import { AGENT_API_PREFIX } from '../runtime/api-model-sources.mjs';
 
 const records = [];
+const canvasProbe = index => index
+  ? { name:'canvas_call', arguments:JSON.stringify({action:'canvas_geometry',args:{}}) }
+  : { name:'canvas_help', arguments:JSON.stringify({action:'canvas_geometry'}) };
 const model = 'gpt-5.4';
 const server = createServer(async (req, res) => {
   const chunks = [];
@@ -23,10 +26,19 @@ const server = createServer(async (req, res) => {
     const base = { id: 'resp_123', model, object: 'response', created_at: 1234 };
     const start = { type: 'message', role: 'assistant', id: 'msg_1', status: 'in_progress', content: [] };
     const text = { type: 'output_text', text: 'Loopback answer', annotations: [] };
-    const item = probe ? { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'check_connection', arguments: '{}', status: 'completed' }
+    const canvas = JSON.stringify(body.input ?? []).includes('Canvas loopback fixture.');
+    const count = canvas ? records.filter(r => r.path.endsWith('/responses') &&
+      JSON.stringify(r.body.input ?? []).includes('Canvas loopback fixture.')).length - 1 : 0;
+    const item = canvas && count < 2 ? { type:'function_call', id:'fc_probe_' + count, call_id:'call_probe_' + count,
+      ...canvasProbe(count), status:'completed' }
+      : probe ? { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'check_connection', arguments: '{}', status: 'completed' }
       : { ...start, status: 'completed', content: [text] };
     emit({ type: 'response.created', response: { ...base, status: 'in_progress', output: [] } });
-    if (!probe) {
+    if (item.type === 'function_call' && canvas) {
+      emit({ type:'response.output_item.added', output_index:0, item:{...item,arguments:'',status:'in_progress'} });
+      emit({ type:'response.function_call_arguments.delta', output_index:0, item_id:item.id, delta:item.arguments });
+      emit({ type:'response.function_call_arguments.done', output_index:0, item_id:item.id, arguments:item.arguments });
+    } else if (!probe) {
       emit({ type: 'response.output_item.added', output_index: 0, item: start });
       emit({ type: 'response.content_part.added', output_index: 0, content_index: 0, item_id: start.id, part: { ...text, text: '' } });
       emit({ type: 'response.output_text.delta', output_index: 0, content_index: 0, item_id: start.id, delta: text.text });
@@ -38,6 +50,16 @@ const server = createServer(async (req, res) => {
     res.end();
   } else {
     const frame = { model, id: 'chatcmpl-test', object: 'chat.completion.chunk', created: 1234 };
+    if (body.messages?.some(m => m.role === 'user' && JSON.stringify(m.content).includes('Canvas loopback fixture.'))) {
+      const index = body.messages.filter(m => m.role === 'tool').length;
+      if (index < 2) {
+        const command = canvasProbe(index);
+        const tool = { index:0, id:'call_' + index, type:'function', function:command };
+        emit({ ...frame, choices:[{ index:0, delta:{ role:'assistant', tool_calls:[tool] }, finish_reason:null }] });
+        emit({ ...frame, choices:[{ index:0, delta:{}, finish_reason:'tool_calls' }] });
+        return res.end('data: [DONE]\n\n');
+      }
+    }
     const tool = { index: 0, id: 'call_1', type: 'function', function: { name: 'check_connection', arguments: '{}' } };
     emit({ ...frame, choices: [{ index: 0, delta: { role: 'assistant', ...probe ? { tool_calls: [tool] } : { content: 'Loopback answer' } }, finish_reason: null }] });
     emit({ ...frame, choices: [{ index: 0, delta: {}, finish_reason: probe ? 'tool_calls' : 'stop' }] });
@@ -96,6 +118,35 @@ async function testCli(name) {
       assert.equal(auth, 'Bearer fixture-only');
       assert.equal(body.reasoning?.effort ?? body.reasoning_effort, 'high', name + ' forwarded effort via ' + protocol);
       console.log('PASS real ' + name + ' CLI + local ' + protocol + ' API, no login, correct authorization, model, effort and streamed answer');
+    }
+    {
+      const start = records.length;
+      let done;
+      const result = new Promise(resolve => { done = resolve; });
+      const timer = setTimeout(() => done({ how:'timeout' }), 30000);
+      let calls = 0;
+      const run = await runtime.run({ ...request(name === 'pi' ? 'chat' : 'responses'), cwd, prompt:'Canvas loopback fixture.', canvasTools:true,
+        permissionMode:'ask', effort:'low' }, ({runId,event}) => {
+        if (event.type === 'canvas_tool_call' && event.tool === 'canvas_geometry') {
+          calls++;
+          runtime.answer(runId, event.id, {success:true,text:'{"ownerNumber":6}'});
+        }
+        if (event.type === 'run_end' || event.type === 'run_error') done(event);
+      });
+      const end = await result;
+      clearTimeout(timer);
+      if (end.how === 'timeout') runtime.abort(run);
+      assert.equal(end.how,'end',JSON.stringify(end));
+      const wire = records.slice(start);
+      const names = wire[0].body.tools.map(t => t.function?.name ?? t.name);
+      assert.ok(names.includes('canvas_help') && names.includes('canvas_call'),JSON.stringify(names));
+      const answers = row => (row.body.messages ?? row.body.input).filter(m => m.role === 'tool' || m.type === 'function_call_output');
+      assert.equal(wire.length,3,JSON.stringify(wire.map(r => answers(r).length)));
+      assert.equal(calls,1);
+      assert.match(JSON.stringify(answers(wire[1])),/nodeNumbers/);
+      assert.match(JSON.stringify(answers(wire[2])),/ownerNumber/);
+      assert.ok(!JSON.stringify(wire).includes('THOUGHTDAG_CANVAS_TURN'));
+      console.log('PASS real ' + name + ' tool registration, lazy help, scoped renderer reply and tool feedback via loopback.');
     }
   } finally {
     runtime?.shutdown();

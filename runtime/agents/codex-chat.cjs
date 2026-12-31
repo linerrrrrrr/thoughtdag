@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { toSdkPrompt } = require('../api-prompt.mjs');
-const { chatEffort } = require('../api-model-sources.mjs');
+const { chatEffort, LOCAL_CHAT_INSTRUCTIONS } = require('../api-model-sources.mjs');
 
 // These are process-local overrides. Keep the CLI's configured provider and
 // login, without handing credentials to the renderer or changing the user's files.
@@ -50,7 +50,7 @@ async function chatSettings(send, cwd) {
   return {
     ephemeral: true, environments: [], approvalPolicy: 'never', sandbox: 'read-only',
     config: { mcp_servers: Object.fromEntries(servers) },
-    baseInstructions: 'Answer the user directly using the supplied conversation and images. Do not use tools. Ask any clarifying question in your reply.',
+    baseInstructions: LOCAL_CHAT_INSTRUCTIONS,
   };
 }
 
@@ -97,6 +97,7 @@ async function startLocalChat(req, onEvent, createRuntime, owners, closed) {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'thoughtdag-chat-'));
   let runtime;
   let finished = false;
+  const summaries = new Map();
   function release(runId) {
     if (finished) return;
     finished = true;
@@ -109,6 +110,16 @@ async function startLocalChat(req, onEvent, createRuntime, owners, closed) {
     runtime = createRuntime({ chat: { cwd, items } });
     const runId = await runtime.run({ ...request, cwd }, payload => {
       const { type } = payload.event;
+      // Only the projected, public summaries cross the text-only boundary.
+      // Keep final snapshots and deltas for the same item from duplicating it.
+      if (type === 'activity') {
+        const item = payload.event.item;
+        if (item?.kind !== 'reasoning' || item.sourceType !== 'reasoning' || !item.text || summaries.get(item.id) === item.text) return;
+        summaries.set(item.id, item.text);
+        onEvent({ runId: payload.runId, event: { type: 'message_update',
+          assistantMessageEvent: { type: 'thinking_replace', text: [...summaries.values()].join('\n\n') } } });
+        return;
+      }
       if (type === 'run_end') release(payload.runId);
       if (type === 'message_update' || type === 'run_error' || type === 'run_end') onEvent(payload);
     });

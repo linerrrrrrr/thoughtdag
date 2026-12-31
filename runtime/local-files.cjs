@@ -12,6 +12,7 @@ const VIEWABLE = new Set(viewableExtensions);
 const CANVAS_VIEWABLE = new Set([...viewableExtensions, ...canvasTextExtensions]);
 const IMAGE_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
 const viewable = p => VIEWABLE.has(path.extname(p).slice(1).toLowerCase());
+const canvasViewable = p => CANVAS_VIEWABLE.has(path.extname(p).slice(1).toLowerCase());
 
 function failure(error, reason = 'error') {
   const message = typeof error === 'string' ? error : error?.message;
@@ -82,7 +83,7 @@ function launchWindows(p, select, chooseApp = false) {
 // boundary and file identity. They are deliberately absent from /local/*.
 async function openCanvasFile(file, app) {
   const p = nativePath(file);
-  if (!p || !CANVAS_VIEWABLE.has(path.extname(p).slice(1).toLowerCase())) return false;
+  if (!p || !canvasViewable(p)) return false;
   if (app === 'choose') return process.platform === 'win32' && (await launchWindows(p, false, true)).ok;
   if (app !== 'default') return false;
   const result = process.platform === 'win32' ? await launchWindows(p, false)
@@ -212,4 +213,4 @@ function createLocalFiles({ shell, allowRemoteOrigin = false } = {}) {
   }
   return { open, reveal, read, image, codexVisual, handle };
 }
-module.exports = { createLocalFiles, nativePath, openCanvasFile, trashCanvasItem };
+module.exports = { createLocalFiles, nativePath, canvasViewable, openCanvasFile, trashCanvasItem };

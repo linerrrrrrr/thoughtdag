@@ -5,6 +5,7 @@ import { isInterruptedResponse } from './node-execution';
 import { webReferenceVersions } from './web-references';
 import { recordedTurnDurationMs } from './answer-duration';
 import { appendHighlightPrompt } from './highlight-prompt';
+import { finishResponseMedia } from './answer-assets';
 
 export { activeAgentActivity, originalQuestionBeforeInstructions } from './question-passages';
 
@@ -29,7 +30,7 @@ export function settleAgentActivity(entries: AgentActivityEntry[] | undefined | 
 export function recoverInterruptedAgentRun(data: ThoughtData, stoppedText: string, now = Date.now()): ThoughtData {
   // API streams have a version key but no native activity events. A loading
   // flag alone can also be a reservation or a replay waiting to start.
-  if (!data.isLoading || (!data.livePromptVersion && !data.agentActivity?.length)) return data;
+  if (!data.isLoading || (!data.livePromptVersion && !data.liveResponseMedia && !data.agentActivity?.length)) return data;
   const count = data.responses.length;
   const append = <T,>(values: (T | undefined | null)[] | undefined, value: T | undefined) =>
     [...Array.from({ length: count }, (_, index) => values?.[index]), value];
@@ -47,6 +48,8 @@ export function recoverInterruptedAgentRun(data: ThoughtData, stoppedText: strin
     codexThreadIds: threadIds || data.liveCodexThreadId
       ? [...Array.from({ length: count }, (_, i) => threadIds?.[i] ?? null), data.liveCodexThreadId ?? null] : undefined,
     liveCodexThreadId: undefined,
+    responseMedia: finishResponseMedia(data, data.responses.map((_, i) => i)),
+    liveResponseMedia: undefined,
     livePromptVersion: undefined,
     highlightPrompts: appendHighlightPrompt(data, data.responses.map((_, i) => i)),
     liveHighlightPrompt: undefined,

@@ -12,6 +12,15 @@
 /* Keep native scrolling and a fixed drag target. Only the paint changes
    on hover. Text fields keep the shared editor style across surfaces. */
 @media (hover: hover) and (forced-colors: none) {
+  /* Cards and side chats are siblings in one React Flow wrapper. Resize
+     handles and ports can extend into the gap between the two surfaces. */
+  .react-flow__node > * {
+    --node-scroll-thumb: transparent;
+    &:hover:not(:has(> :is(.node-resize-controls, .react-flow__handle, .overview-ruler, [data-side-width]):hover)) {
+      --node-scroll-thumb: color-mix(in srgb, var(--color-ink-faint) 72%, transparent);
+    }
+  }
+
   .react-flow__node :is(
     .nowheel, [data-content-body], [data-thought-body],
     .conversation-node-content, .conversation-question, .conversation-question-body,
@@ -20,11 +29,6 @@
     .activity-diff, .todo-scroll, .topic-body, .runnable-output-scroll, .runnable-code,
     .runnable-source-diff, .markdown-body :is(pre, code.hljs, .overflow-x-auto, .katex-display)
   ):not([data-editor], .tdag-noscrollbar, .st-scroll, [data-measure-content-height] *) {
-    --node-scroll-thumb: transparent;
-    &:is(.react-flow__node:hover *) {
-      --node-scroll-thumb: color-mix(in srgb, var(--color-ink-faint) 72%, transparent);
-    }
-
     @supports not selector(::-webkit-scrollbar) {
       scrollbar-width: thin;
       scrollbar-color: var(--node-scroll-thumb) transparent;
@@ -179,7 +183,7 @@
   & button:not([data-node-header-menu]) svg { width: 16px; height: 16px; }
   & button[aria-expanded='true']:not(.object-action-danger) { background: var(--panel-selection); color: var(--color-accent-strong); }
   & [data-pdf-save][data-idle] { display: none; }
-  & button:is([data-document-reader-open], [data-office-read]):not([data-button]) {
+  & button[data-office-read]:not([data-button]) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -197,7 +201,7 @@
 }
 @container node-header (max-width: 440px) {
   .material-file-header .node-header-actions {
-    & [data-document-reader-open] span, & [data-office-read] [data-return-full] { display: none; }
+    & [data-office-read] [data-return-full] { display: none; }
     & [data-office-read] [data-return-short] { display: inline; }
   }
 }
@@ -207,7 +211,6 @@
 }
 @container node-header (max-width: 256px) {
   .material-document-identity .node-header-identity { display: none; }
-  .material-file-header .node-header-actions button[data-document-reader-open]:not([data-button]) { display: none; }
 }
 /* Native editors and PDF pages supply their own inset. Clip only the pages
    to the inside corners, leaving ports, the ruler and resize targets free. */

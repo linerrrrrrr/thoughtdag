@@ -165,7 +165,7 @@ const overlayForCard: Record<string,string> = {
   DiagnosticsPanel:'diagnostics', TaskMonitor:'task-monitor', SelectionInspector:'selection-properties', SelectionTargetControl:'selection-target',
   AgentSourcePanel:'draft-source', ApiSourcePanel:'draft-source', ApiModelPanel:'draft-model',
   RecallChip:'recall-menu', NodeContextSources:'node-sources', ArrangeItems:'selection-align', LayerItems:'selection-layers',
-  DocumentActionsMenu:'document-actions', ReaderHighlightMenu:'reader-highlights', FocusMoreMenu:'focus-more', AgentInstructionInput:'agent-instruction',
+  DocumentActionsMenu:'document-actions', ReaderHighlightMenu:'reader-highlights', FocusMoreMenu:'focus-more',
   MaterialSwitcherMenu:'material-switcher', NodeContextMenu:'node-context', EdgeContextMenu:'edge-context',
   ConversationLinkMenu:'conversation-link', ReaderSelectionActions:'reader-selection', WorkspaceSettings:'workspace-settings',
   ConfirmDialog:'confirm', ImportChatModal:'import-chat', BackupDialog:'backup', ShareDialog:'share',

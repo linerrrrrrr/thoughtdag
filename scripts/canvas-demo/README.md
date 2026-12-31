@@ -2,7 +2,24 @@
 
 方案对比默认采用[轻量视觉探索模式](../../.agents/skills/thoughtdag-canvas-demo/SKILL.md)，优先复用已有预览，先交付可查看的效果。
 
-可直接让 AI 用 [`$thoughtdag-canvas-demo`](../../.agents/skills/thoughtdag-canvas-demo/SKILL.md) 演示，也可在项目根目录运行以下命令。成功时只输出一个地址。两种模式都挂载产品 `App`，可以平移、缩放、连线和编辑节点。切换方案只替换样式，刷新还原样例。
+可直接让 AI 用 [`$thoughtdag-canvas-demo`](../../.agents/skills/thoughtdag-canvas-demo/SKILL.md) 演示，也可在项目根目录运行以下命令。实时和离线模式成功时只输出一个地址。两种模式都挂载产品 `App`，可以平移、缩放、连线和编辑节点。切换方案只替换样式，刷新还原样例。
+
+### 先查来源，再打开和核验
+
+```sh
+npm run -s demo -- --inspect
+npm run -s demo -- --live
+npm run -s demo -- --verify "<上一条命令输出的完整地址>"
+```
+
+- 三步使用相同的方案和来源参数。`--inspect` 只输出本地诊断信息，不含标题、节点正文或附件。`--verify` 用全新的本机浏览器上下文检查实际方案、来源项目、版本、节点位置和宽度、已保存视角。需要 Chromium、Edge 或 Chrome，也可设置 `CHROME_PATH`。
+- `source` 值为 `overview` 时读取清单副本，`legacy` 为旧版保存记录，`bundled` 为项目内置概览，`explicit` 为指定样例或文件，`fallback` 为未读到编排。后者用 `reason` 区分磁盘存储已关闭、存储尚未建立、没有清单或清单已空。只使用本机保存的编排时加 `--require-saved`。
+- 要用另一份源码中的设置，三步都加 `--source-project "<来源项目根目录>"`。当前项目负责渲染，来源项目提供设置和可选的内置概览。这个参数默认要求已保存记录，检查时可查看缺失原因。勿将另一项目的目录直接设为 `THOUGHTDAG_HOME`，那会改变存储方式。
+- 需要在没有记录时补看默认问答和侧聊，可明确加 `--fallback conversation`。它沿用产品创建和定位逻辑，检查结果会给出起点宽高、后续宽度和侧聊宽度，均为画布单位。用 `--fallback wetlands` 选择内置观鸟样例。两者始终优先加载已有记录。清单损坏或首项丢失时停止，不能用样例掩盖错误。
+
+比较滚动条时，三步都加 `scripts/canvas-demo/scrollbars.json --fallback conversation`。有保存记录时仍优先使用清单首项。[对比方案](scrollbars.json)默认选中 C「仅靠近滚动条」。A 同时显示节点和侧聊的滚动条，B「各自显示」沿用产品当前行为。C 用 `"scrollbarEdge": 24`，鼠标需要进入可滚动区域，并靠近右侧或底部 24 个视口像素才显示所在区域的滚动条。只在选中 C 时监听指针，保留产品的滚动条尺寸和拖动方式。
+
+### 其他示例
 
 ```sh
 npm run -s demo -- --live

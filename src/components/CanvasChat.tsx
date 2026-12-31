@@ -1,4 +1,4 @@
-import { appSettings } from '../lib/disk-storage';
+import { appendCanvasTurn, CANVAS_CHAT_LIMIT, clearCanvasChat, loadCanvasChat } from '../lib/canvas-chat-history';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
 import { useCanvasPanelPosition } from '../lib/use-canvas-panel-position';
@@ -16,7 +16,10 @@ import { makeNode } from '../lib/import-chat';
 import { nodeRect } from '../lib/frames';
 import { nodeHeight } from '../lib/layout';
 import { getNodeNameSource } from '../lib/node-display-name';
-import { Markdown } from './Markdown';
+import { AnswerMarkdown } from './Markdown';
+import ReasoningDisclosure from './ui/ReasoningDisclosure';
+import AnswerProgress from './ui/AnswerProgress';
+import { renderQuestionBubble } from './QuestionBubble';
 import { COLORS, LAYOUT_V_GAP } from '../lib/constants';
 import type { ThoughtEdge } from '../types';
 
@@ -26,11 +29,6 @@ import type { ThoughtEdge } from '../types';
 // have is red. Turns are kept per canvas in this browser. An answer joins
 // the graph only through "drop onto the canvas": a node under the focused
 // node (or free-standing), wired by reference to every node it cited.
-
-const KEY = (projectId: string) => `thoughtdag.canvasChat.${projectId}`;
-const CAP = 40;
-const loadTurns = (projectId: string): CanvasChatTurn[] => { try { const v = JSON.parse(appSettings.getItem(KEY(projectId)) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
-const saveTurns = (projectId: string, turns: CanvasChatTurn[]) => { try { appSettings.setItem(KEY(projectId), JSON.stringify(turns.slice(-CAP))); } catch { /* the dialog still works for this page */ } };
 
 export default function CanvasChat({ open, onClose, onLocate }: { open: boolean; onClose: () => void; onLocate: (id: string) => void }) {
   const t = useT();
@@ -42,17 +40,28 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
   const edges = useStore((s) => s.edges);
   const selectedNodeId = useStore((s) => s.selectedNodeId);
   const selectedModel = useUiStore((s) => s.selectedModel);
-  const [turns, setTurns] = useState<CanvasChatTurn[]>(() => loadTurns(projectId));
+  const [history, setTurns] = useState<CanvasChatTurn[]>([]);
+  const [loaded, setLoaded] = useState<string>();
+  const turns = useMemo(() => loaded === projectId ? history : [], [loaded, projectId, history]);
+  const storageError = t('chat.storageError');
   const [draft, setDraft] = useSessionDraft(`canvas-chat:${projectId}`);
   const layerRef = useRef<HTMLDivElement>(null);
   useDismissableLayer({ open: visible, refs: [layerRef], onDismiss: onClose, dismissOnOutside: false });
   const [pending, setPending] = useState<CanvasChatTurn | null>(null);
-  const busy = pending !== null;
+  const busy = pending !== null || loaded !== projectId;
   const live = pending?.project === projectId ? pending : null;
   const [focusCleared, setFocusCleared] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const followTail = useRef(true);
-  useEffect(() => { setTurns(loadTurns(projectId)); }, [projectId]);
+  useEffect(() => {
+    if (!visible || loaded === projectId) return;
+    let active = true;
+    const warn = () => { if (active) toast('error', storageError); };
+    void loadCanvasChat(projectId, warn).catch(() => { warn(); return []; }).then(rows => {
+      if (active) { setTurns(rows); setLoaded(projectId); }
+    });
+    return () => { active = false; };
+  }, [projectId, visible, loaded, storageError]);
   const firstProject = useRef(projectId);
   useEffect(() => { if (projectId !== firstProject.current) { firstProject.current = projectId; if (open) onClose(); } }, [projectId, open, onClose]);
   useLayoutEffect(() => {
@@ -60,6 +69,16 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
     const el = list.current;
     if (el && followTail.current) el.scrollTop = el.scrollHeight;
   }, [visible, turns, live]);
+  // Images and static documents can finish layout after their last delta.
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!visible || !el) return;
+    const observer = new ResizeObserver(() => {
+      if (followTail.current) el.scrollTop = el.scrollHeight;
+    });
+    if (el.lastElementChild) observer.observe(el.lastElementChild);
+    return () => observer.disconnect();
+  }, [visible, turns, live?.id]);
   // a beacon left on by a hover must not outlive the dialog
   useEffect(() => { if (!visible) useUiStore.getState().setBeaconNodeId(null); }, [visible]);
   // the selection is the focus unless the person set it aside for this question
@@ -78,19 +97,19 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
     const user: CanvasChatTurn = { id: generateId(), role: 'user', text: q, at: new Date().toISOString(), focus: focusId, project: origin };
     const next = [...turns, user];
     followTail.current = true;
-    setTurns(next); saveTurns(origin, next); setDraft('');
+    const warn = () => toast('error', storageError);
+    setTurns(next); void appendCanvasTurn(origin, user).catch(warn); setDraft('');
     try {
       const turn = await askCanvas(nodes, edges, focusId, q, turns, lang, {
         model: selectedModel ?? undefined,
         onUpdate: turn => setPending({ ...turn, project: origin }),
       });
       turn.project = origin;
+      await appendCanvasTurn(origin, turn, user.id).catch(warn);
       if ((useProjects.getState().activeId ?? 'default') === origin) {
-        const done = [...next, turn];
-        setTurns(done); saveTurns(origin, done);
-      } else {
-        saveTurns(origin, [...loadTurns(origin), turn]);
-      }
+        setLoaded(origin);
+        setTurns([...next, turn].slice(-CANVAS_CHAT_LIMIT));
+      } else setLoaded(value => value === origin ? undefined : value);
     } finally { setPending(null); }
   };
 
@@ -112,6 +131,8 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
     const node = makeNode(question, answerForCanvas(turn.text, mapOf(turn), st.nodes, lang));
     node.position = position;
     node.data = { ...node.data, isCollapsed: false, createdAt: turn.at, lastGeneratedAt: turn.at, generatedBy: [turn.model ?? null] };
+    if (turn.reasoning) node.data.reasonings = [turn.reasoning];
+    if (turn.figures || turn.reasoningFigures) node.data.responseMedia = [{ figures: turn.figures, reasoningFigures: turn.reasoningFigures }];
     st.pushHistory();
     const newEdges: ThoughtEdge[] = [];
     const referenced = new Set(turn.context?.filter(c => c.layer === 'reference').map(c => c.node));
@@ -160,7 +181,10 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
       <div data-chat-heading className="flex items-center gap-2 px-4 py-2.5 border-b border-line shrink-0">
         <MessageCircleQuestion size={15} strokeWidth={1.75} className="text-accent" />
         <span className="text-title font-semibold text-ink flex-1">{t('chat.title')}</span>
-        <button type="button" onClick={() => { setTurns([]); saveTurns(projectId, []); }} disabled={!turns.length || busy} className="text-control text-ink-faint hover:text-ink disabled:opacity-40" data-chat-clear>{t('chat.clear')}</button>
+        <button type="button" onClick={() => {
+          setTurns([]);
+          void clearCanvasChat(projectId).catch(() => toast('error', storageError));
+        }} disabled={!turns.length || busy} className="text-control text-ink-faint hover:text-ink disabled:opacity-40" data-chat-clear>{t('chat.clear')}</button>
         <button type="button" onClick={onClose} className="text-ink-faint hover:text-ink w-7 h-7 rounded-control flex items-center justify-center hover:bg-wash" aria-label={fmt(t('common.closeNamed'), { name: t('chat.title') })}><X size={15} strokeWidth={1.75} /></button>
       </div>
       <div ref={list} className="flex-1 overflow-y-auto px-4 py-3 space-y-3 text-body" data-chat-turns
@@ -181,16 +205,21 @@ export default function CanvasChat({ open, onClose, onLocate }: { open: boolean;
         )}
         {(live ? [...turns, live] : turns).map((turn, i) => turn.role === 'user' ? (
           <div key={turn.id} className="flex flex-col items-end gap-1" data-chat-turn="user">
-            <div className="max-w-[88%] bg-accent/10 text-ink rounded-content px-3 py-2 whitespace-pre-wrap break-words">{turn.text}</div>
+            {renderQuestionBubble({ text: turn.text, canvas: true, diagrams: 'render' })}
             {turn.focus && byId.has(turn.focus) && <span className="text-control text-ink-faint">{t('chat.focus')} {chip(turn.focus, byId.get(turn.focus)!, `${turn.id}-f`)}</span>}
           </div>
         ) : (
           <div key={turn.id} className="flex flex-col items-start gap-1" data-chat-turn="assistant" aria-busy={turn === live || undefined}>
+            {turn.reasoning && <div className="max-w-[92%]">
+              {turn === live && !turn.text
+                ? <AnswerProgress data={{ reasoning: turn.reasoning, liveResponseMedia: turn }} compact />
+                : <ReasoningDisclosure text={turn.reasoning} figures={turn.reasoningFigures} />}
+            </div>}
             {turn.text && <div className="max-w-[92%] bg-wash text-ink rounded-content px-3 py-2 markdown-body text-body break-words" data-cursor="text" onClick={onAnswerClick} onMouseOver={onAnswerOver} onMouseOut={onAnswerOut} data-chat-answer>
-              <Markdown diagrams={turn === live ? 'deferred' : undefined}>{answerForCanvas(turn.text, mapOf(turn), nodes, lang, 'alias')}</Markdown>
+              <AnswerMarkdown text={answerForCanvas(turn.text, mapOf(turn), nodes, lang, 'alias')} streaming={turn === live} figures={turn.figures} />
             </div>}
             {turn.error && <div className="max-w-[92%] text-control text-danger bg-danger-wash rounded-content px-3 py-2 break-words">{turn.error}</div>}
-            {turn === live && !turn.text && <div className="flex items-center gap-1.5 text-control text-ink-faint" role="status"><Loader2 size={12} className="animate-spin" /> {t('chat.thinking')}</div>}
+            {turn === live && !turn.text && !turn.reasoning && <div className="flex items-center gap-1.5 text-control text-ink-faint" role="status"><Loader2 size={12} className="animate-spin" /> {t('chat.thinking')}</div>}
             {!turn.error && turn !== live && (
               <div className="flex items-center gap-2 text-control text-ink-faint pl-1">
                 {turn.model && <span className="font-mono">{turn.model.split('/').pop()}</span>}

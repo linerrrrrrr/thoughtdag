@@ -4,7 +4,7 @@ import { editedNodesChanged } from '../store/node-measurements';
 import { useProjects, beforeSwitchHooks } from '../store/projects';
 import { EXPORT_FORMAT_VERSION } from './canvas-export-metadata';
 import { isViewerMode } from './viewer';
-import type { ThoughtNode } from '../types';
+import type { Attachment, ThoughtNode } from '../types';
 import { savedDocxRulerEdges } from './docx-ruler-data';
 import { normalizeConversationGraph } from './normalize-graph';
 import { documentCopyText, isEditableDocument } from './document-copy';
@@ -23,15 +23,19 @@ const MATERIAL_HEAD = 4000;
 
 /** What the record keeps of an attachment: identity, kind, and the head
  *  of its text — enough to find a paper by its own words; no payload. */
-function slimNode(n: ThoughtNode): ThoughtNode {
-  const attachments = (n.data.attachments ?? []).map((a) => ({
+function slimAttachment(a: Attachment): Attachment {
+  return {
     id: a.id, name: a.name, type: a.type, size: a.size, content: '',
     ...(a.addedAt ? { addedAt: a.addedAt } : {}),
     ...(isEditableDocument(a) ? { extractedText: documentCopyText(a).slice(0, MATERIAL_HEAD) }
       : a.extractedText ? { extractedText: a.extractedText.slice(0, MATERIAL_HEAD) } : {}),
     ...(a.editedText !== undefined ? { editedText: a.editedText.slice(0, MATERIAL_HEAD) } : {}),
     ...(a.paths ? { paths: a.paths } : {}), ...(a.op ? { op: a.op } : {}),
-  }));
+  };
+}
+
+function slimNode(n: ThoughtNode): ThoughtNode {
+  const attachments = (n.data.attachments ?? []).map(slimAttachment);
   // Search/index records retain provenance, not replay payloads or image bytes.
   // Full native records remain in the persisted canvas and explicit backups.
   const slimHistory = (history: import('./agents/codex-history').CodexNativeHistory | null | undefined) => history
@@ -40,7 +44,7 @@ function slimNode(n: ThoughtNode): ThoughtNode {
     ...(n.data.mindMap && { mindMap: { ...n.data.mindMap, bodyDocument: undefined, figures: undefined } }),
     codexHistories: n.data.codexHistories?.map(slimHistory),
     codexVisuals: undefined,
-    ...activityWithoutMediaData(n.data),
+    ...activityWithoutMediaData(n.data, slimAttachment),
     insertedAnswers: insertedOrigins(n.data),
     agentSession: n.data.agentSession ? { ...n.data.agentSession, nativeHistory: slimHistory(n.data.agentSession.nativeHistory) ?? undefined } : undefined,
   } };

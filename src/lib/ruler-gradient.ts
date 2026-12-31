@@ -46,10 +46,10 @@ function bandColors({ tone, power }: RulerDesign, dark: boolean) {
   };
 }
 
-export function bandPaint(colors: ReturnType<typeof bandColors>, width: number, horizontal = false) {
+export function bandPaint(colors: ReturnType<typeof bandColors>, width = 0, horizontal = false) {
   const edge = width + 'px';
   return 'linear-gradient(' + (horizontal ? 'to bottom' : 'to right') + ', ' +
-    colors.edge + ' 0 ' + edge + ', ' + colors.near + ' ' + edge + ', ' + colors.far + ' 100%)';
+    (width ? colors.edge + ' 0 ' + edge + ', ' : '') + colors.near + ' ' + edge + ', ' + colors.far + ' 100%)';
 }
 
 const rounded: Stop[] = [[0,0],[.08,.055],[.17,.205],[.26,.475],[.34,.742],[.35,.742 + .168 / 6.5],[.405,.91],[.455,.977],

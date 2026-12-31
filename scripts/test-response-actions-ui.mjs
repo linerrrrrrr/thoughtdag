@@ -78,6 +78,18 @@ try {
   await node.screenshot({ path: `${output}/node-question-actions.png` });
   await copyQuestion.click();
   assert.equal(await page.evaluate(() => window.clipboardFixture.written), question, 'Copy preserves the question Markdown');
+  await mode('denied');
+  await copyQuestion.click();
+  const manualQuestion = node.locator('.conversation-question-actions textarea');
+  await manualQuestion.waitFor();
+  assert.ok(await manualQuestion.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return el === document.activeElement && el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  }), 'The question pane reveals the focused manual copy field');
+  await manualQuestion.press('Escape');
+  await manualQuestion.waitFor({ state: 'detached' });
+  assert.ok(await copyQuestion.evaluate(el => el === document.activeElement));
+  await mode('ok');
   await editQuestion.click();
   assert.equal(await node.locator('[data-canvas-question-editor]').inputValue(), question);
   await node.locator('[data-edit-cancel]').click();

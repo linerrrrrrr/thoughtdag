@@ -27,6 +27,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
+import { loadPackagedHarness } from './fixtures/packaged-harness.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 let failures = 0, checks = 0;
@@ -52,7 +53,9 @@ const upstream = createServer((req, res) => {
   });
 });
 await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
-// the path carries "openrouter.ai", which is how both layers recognise the gateway
+// The standalone plugin recognizes its legacy path marker. The SDK proxy
+// checks the exact HTTPS origin, so its isolated process maps that origin
+// to this same loopback server before making any requests.
 const base = `http://127.0.0.1:${upstream.address().port}/openrouter.ai/v1`;
 const providers = [{ name: 'OpenRouter', baseURL: base, apiKey: 'test', models: ['mandatory/model', 'quiet/model', 'broke/model', 'flaky/model', 'slow/model'] }];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -61,7 +64,7 @@ const post = async (url, body) => { const r = await fetch(url, { method: 'POST',
 const calls = (model) => seen.filter((s) => s.model === model);
 
 /** `quietFailures`: how many failing quiet requests make one failed attempt (the proxy's SDK retries a 503 twice) */
-async function quietSwitch(label, url, quietFailures) {
+async function quietSwitch(label, url, quietFailures, providers) {
   seen.length = 0;
   const msg = [{ role: 'user', content: 'hello' }];
   let r = await post(url, { messages: msg, model: 'mandatory/model', providers, fast: true });
@@ -100,15 +103,26 @@ const srvDir = join(tmp, 'srv');
 await import('node:fs').then((fs) => fs.mkdirSync(srvDir));
 copyFileSync(join(ROOT, 'server.mjs'), join(srvDir, 'server.mjs'));
 cpSync(join(ROOT, 'runtime'), join(srvDir, 'runtime'), { recursive: true });
-symlinkSync(join(ROOT, 'node_modules'), join(srvDir, 'node_modules'));
+symlinkSync(join(ROOT, 'node_modules'), join(srvDir, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
 const port = await freePort();
-const env = { ...process.env, PORT: String(port) };
+const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1', THOUGHTDAG_DISK_STORAGE: '0', THOUGHTDAG_HOME: tmp };
 for (const k of ['ZHIPU_API_KEY', 'DASHSCOPE_API_KEY', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'MOONSHOT_API_KEY', 'OLLAMA_MODELS']) delete env[k];
-const srv = spawn(process.execPath, [join(srvDir, 'server.mjs')], { cwd: srvDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
+const gateway = 'https://openrouter.ai/api/v1';
+const fixture = `
+  const request = globalThis.fetch;
+  globalThis.fetch = (url, options) => {
+    const target = String(url);
+    if (!target.startsWith('${gateway}/')) throw new Error('Unexpected external request');
+    if (target === '${gateway}/models') return Response.json({ data: [] });
+    return request(target.replace('${gateway}', '${base}'), options);
+  };
+`;
+const srv = spawn(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(fixture), join(srvDir, 'server.mjs')],
+  { cwd: srvDir, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
 let srvLog = ''; srv.stdout.on('data', (d) => { srvLog += d; }); srv.stderr.on('data', (d) => { srvLog += d; });
 for (let i = 0; i < 100 && !/running on/.test(srvLog); i++) await new Promise((r) => setTimeout(r, 100));
 try {
-  await quietSwitch('proxy', `http://127.0.0.1:${port}/api/claude`, 3);
+  await quietSwitch('proxy', `http://127.0.0.1:${port}/api/claude`, 3, [{ ...providers[0], baseURL: gateway }]);
 } finally { srv.kill(); }
 
 // ── 1b. the plugin, mounted on a stand-in host ──
@@ -120,12 +134,12 @@ const ctx = {
   sessionController: { modelCatalog: async () => ({ groups: [], default: null }) },
   webServer: { register: ({ path, handler }) => { if (path.endsWith('/api')) apiHandler = handler; return noop; } },
 };
-const plugin = await import(pathToFileURL(join(ROOT, 'dsh', 'lib', 'index.js')).href);
+const plugin = await loadPackagedHarness(join(tmp, 'plugin'));
 await plugin.apply(ctx, { whyTools: false, whyPrompt: false });
 const host = createServer((req, res) => apiHandler(req, res));
 await new Promise((r) => host.listen(0, '127.0.0.1', r));
 try {
-  await quietSwitch('plugin', `http://127.0.0.1:${host.address().port}/thoughtdag/api/claude`, 1);
+  await quietSwitch('plugin', `http://127.0.0.1:${host.address().port}/thoughtdag/api/claude`, 1, providers);
   const api = `http://127.0.0.1:${host.address().port}/thoughtdag/api`;
   const shared = 'same/model';
   const connections = ['alpha', 'beta'].map(id => ({ id, name: 'Shared', connectionName: id,
@@ -150,8 +164,12 @@ const hosted = await import(pathToFileURL(join(ROOT, 'functions', 'api', '[[path
 const askHosted = async (model) => (await hosted.onRequest({ request: new Request('http://x/api/claude', { method: 'POST', body: JSON.stringify({ messages: [{ role: 'user', content: 'hello' }], model, providers }) }), params: { path: ['claude'] } })).json();
 let h = await askHosted('quiet/model');
 ok('hosted: the answer names its model', h.model === 'quiet/model' && h.text === 'answer from quiet/model', JSON.stringify(h));
+h = await askHosted(undefined);
+ok('hosted: without an explicit id the fallback reports its identity', h.model === 'mandatory/model', JSON.stringify(h));
+const beforeMissing = seen.length;
 h = await askHosted('gone/model');
-ok('hosted: an unknown id answered by the fallback says so', h.model === 'mandatory/model', JSON.stringify(h));
+ok('hosted: a missing explicit model never sends the input to a different connection',
+  !!h.error && !h.text && seen.length === beforeMissing, JSON.stringify(h));
 upstream.close();
 
 // ── 2 & 3. the canvas side, bundled with stand-ins for the browser-bound modules ──
@@ -249,6 +267,9 @@ const answer = [
   '这样命中率最高，同时失效可控。',
 ].join('\n');
 const sents = bg.sentencesOf(answer);
+const pictured = bg.sentencesOf('Before the diagram.\n![](#tdag-figure-1)\n<img src="data:image/png;base64,AAAA">\nAfter the diagram.');
+ok('local and model summaries use prose without image payloads or internal figure references',
+  pictured.join(' ') === 'Before the diagram. After the diagram.', JSON.stringify(pictured));
 ok('sentences leave out headings, table rows, code and a bold line on its own', sents.length === 3 && !sents.some((s) => /一、|\||print|小结/.test(s)), JSON.stringify(sents));
 const bolded = bg.sentencesOf('**结论：先放网关层，失效用事件通知。**\n**背景**\n网关层命中率最高。\n服务层更容易控制失效。');
 ok('a conclusion written as a bold line stays, a bold title goes', bolded[0] === '结论：先放网关层，失效用事件通知。' && !bolded.includes('背景'), JSON.stringify(bolded));

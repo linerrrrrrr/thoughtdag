@@ -1,39 +1,9 @@
 // Both the live bridge and the two history readers use the same projection.
 // Keep media bytes out of terminal output, event details and text attachments.
-const MAX_MEDIA_CHARS = 8 * 1024 * 1024;
-const MAX_CAPTURE_CHARS = 32 * 1024 * 1024;
-const dataImage = /^data:image\/(?:png|jpe?g|gif|webp|avif);base64,/i;
-const dataAudio = /^data:audio\/(?:wav|x-wav|mpeg|mp3|ogg|webm|mp4|aac|flac);base64,/i;
+import { captureToolAudio, captureToolImage, mediaBudget } from '../chat-media.mjs';
+export { isActivityAudioUrl, isActivityImageUrl, mediaBudget } from '../chat-media.mjs';
+
 const string = value => typeof value === 'string' && value ? value : undefined;
-
-export function isActivityImageUrl(value) {
-  return typeof value === 'string' && value.length <= MAX_MEDIA_CHARS && dataImage.test(value);
-}
-export function isActivityAudioUrl(value) {
-  return typeof value === 'string' && value.length <= MAX_MEDIA_CHARS && dataAudio.test(value);
-}
-
-// A single rollout can be hundreds of MB. Bound the sum as well as each
-// item, and let the search index opt out of retaining binary content.
-export function mediaBudget(limit = MAX_CAPTURE_CHARS) {
-  return { remaining: limit };
-}
-
-function capture(value, budget, mime, audio = false) {
-  if (!string(value) || value.length > Math.min(budget.remaining, MAX_MEDIA_CHARS)) return;
-  let url = value;
-  if (!/^data:/i.test(url)) {
-    const type = mime || (value.startsWith('/9j/') ? 'image/jpeg' : value.startsWith('UklGR') ? 'image/webp'
-      : value.startsWith('iVBOR') ? 'image/png' : value.startsWith('R0lGOD') ? 'image/gif' : undefined);
-    if (!type) return;
-    url = `data:${type};base64,${value}`;
-  }
-  if (url.length > budget.remaining || !(audio ? isActivityAudioUrl(url) : isActivityImageUrl(url))) return;
-  // Validate the entire payload once at ingestion, not on every stream render.
-  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(url.slice(url.indexOf(',') + 1))) return;
-  budget.remaining -= url.length;
-  return url;
-}
 
 export function isImageView(name) {
   return typeof name === 'string' && /(?:^|[./]|__)(?:imageView|view_image)$/i.test(name);
@@ -50,14 +20,14 @@ export function splitToolOutput(output, budget = mediaBudget()) {
   for (const part of parts) {
     if (part?.type === 'encrypted_content' || part?.type === 'encryptedContent') continue;
     if (['input_audio', 'inputAudio', 'audio'].includes(part?.type)) {
-      audio.push(capture(part.audio_url ?? part.audioUrl ?? part.data, budget, part.mimeType, true) ?? null);
+      audio.push(captureToolAudio(part.audio_url ?? part.audioUrl ?? part.data, budget, part.mimeType) ?? null);
       continue;
     }
-    if (!['input_image', 'inputImage', 'image', 'output_image'].includes(part?.type)) {
+    if (!['input_image', 'inputImage', 'image', 'image_url', 'output_image'].includes(part?.type)) {
       cleaned.push(part);
       continue;
     }
-    const dataUrl = capture(part.image_url ?? part.imageUrl ?? part.data ?? part.url, budget, part.mimeType);
+    const dataUrl = captureToolImage(part, budget);
     images.push(dataUrl ? { dataUrl } : {});
   }
   if (cleaned.length === parts.length) return { output, images, audio };
@@ -85,7 +55,7 @@ export function projectCodexTool(item, budget = mediaBudget()) {
   if (type === 'imageGeneration') {
     const { result, ...details } = item;
     const path = string(item.savedPath);
-    const dataUrl = capture(result, budget);
+    const dataUrl = captureToolImage(result, budget);
     return { kind: 'tool', title, text: item.prompt ?? item.revisedPrompt ?? path, details, images: [{ path, dataUrl }] };
   }
   const call = type === 'mcpToolCall' || type === 'dynamicToolCall';

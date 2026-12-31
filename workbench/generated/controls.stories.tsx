@@ -136,6 +136,7 @@ export const SearchToggles = { ...componentStory('SearchToggles'), name: "搜索
 export const SettingsNavigation = { ...componentStory('SettingsNavigation'), name: "设置分类导航" };
 export const ShareDialog = { ...componentStory('ShareDialog'), name: "导出画布" };
 export const SourcePropertyDetail = { ...componentStory('SourcePropertyDetail'), name: "源函数详情" };
+export const StreamingAnswer = { ...componentStory('StreamingAnswer'), name: "流式回答" };
 export const StructuredDetails = { ...componentStory('StructuredDetails'), name: "结构化活动详情" };
 export const TerminalOutput = { ...componentStory('TerminalOutput'), name: "命令运行输出" };
 export const TimelineBar = { ...componentStory('TimelineBar'), name: "画布时间标尺" };

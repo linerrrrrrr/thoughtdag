@@ -730,7 +730,7 @@ await withInteractionApp(async (page, settle) => {
     for (const tone of [1, 2, 0]) {
       await click(`[data-ruler-tone="${tone}"] + span`);
       await settle();
-      assert.ok((await bandPaint()).includes(chips[tone]));
+      assert.equal(await band.evaluate(el => getComputedStyle(el, '::before').backgroundColor), chips[tone]);
       assert.ok(await swatch.locator('.ruler-curves-fill').evaluate((el, edge) => {
         const style = getComputedStyle(el);
         return style.backgroundImage.includes(edge) && style.backgroundImage.includes(' 2px') && style.maskImage.includes('linear-gradient');

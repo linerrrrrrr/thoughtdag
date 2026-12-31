@@ -6,17 +6,17 @@ import type { Attachment, ThoughtNode } from '../types';
 import { t } from '../i18n';
 import { canvasFiles, type CanvasFileEntry, type FileBinding } from './managed-document-file';
 import { decodeBytes, internAttachment } from './attachment-vault';
-import { placeNewNodes } from './layout';
 import { initialFileHeight } from './node-geometry';
 import type { InsertionTarget } from './canvas-insertion';
+import { insertionSelectionKey } from './canvas-selection';
 import { officeFormat, officeMime } from './office-formats';
 
 export type FileTarget = Pick<FileBinding, 'nodeId' | 'attachmentId'>;
-export interface FileClipboard extends CanvasFileEntry {
+export interface FileClipboard {
   canvasId: string;
   mode: 'cut' | 'copy';
   // Capture identity on copy/cut without blocking selection of the destination.
-  identity: Promise<string | undefined>;
+  items: (CanvasFileEntry & { identity: Promise<string | undefined> })[];
 }
 export type FileCommand = 'open' | 'reader' | 'default' | 'choose' | 'newFolder' | 'cut' | 'copy' | 'paste' | 'rename' | 'delete' | 'properties';
 export function fileShortcut(event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>): FileCommand | undefined {
@@ -33,11 +33,16 @@ export function fileShortcut(event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctr
   if (key === 'f2') return 'rename';
   if (key === 'delete') return 'delete';
 }
-export const useFilePanel = create<{ canvasId?: string; target?: FileTarget; clipboard?: FileClipboard }>(() => ({}));
-export const closeFilePanel = () => useFilePanel.setState({ canvasId: undefined, target: undefined });
+export interface FolderLocation { rootId: string; dir: string; file?: string }
+export const useFilePanel = create<{ canvasId?: string; target?: FileTarget; clipboard?: FileClipboard; location?: FolderLocation }>(() => ({}));
+export function showFolderInPanel(canvasId: string, rootId: string, dir = '') {
+  if (useProjects.getState().activeId !== canvasId || useProjects.getState().switching) return;
+  useFilePanel.setState({ canvasId, target: undefined, location: { rootId, dir } });
+}
+export const closeFilePanel = () => useFilePanel.setState({ canvasId: undefined, target: undefined, location: undefined });
 export function showFilePanel(target?: FileTarget) {
   const canvasId = useProjects.getState().activeId;
-  if (canvasId) useFilePanel.setState({ canvasId, target });
+  if (canvasId) useFilePanel.setState({ canvasId, target, location: undefined });
 }
 export const fileTreeChanged = () => window.dispatchEvent(new Event('thoughtdag:canvas-files-changed'));
 export const treeMime = 'application/x-thoughtdag-workspace-file';
@@ -54,6 +59,7 @@ export function readTreeDrag(transfer: DataTransfer, canvasId: string): TreeDrag
 export async function placeTreeFile(canvasId: string, path: string, position: InsertionTarget, options: {
   displayName?: string;
   findRoom?: boolean;
+  initialSelection?: string | null;
   assertCurrent?: () => void;
   signal?: AbortSignal;
   session?: CanvasStore;
@@ -67,6 +73,7 @@ export async function placeTreeFile(canvasId: string, path: string, position: In
     return ownsCanvas();
   }
   if (!assertActive()) return;
+  const { initialSelection = insertionSelectionKey(store.getState()) } = options;
   const [{ base64, revision }, { processFile, TEXT_EXTENSIONS, HTML_EXTENSIONS }, { buildContentNode }] = await Promise.all([
     canvasFiles(canvasId, { op: 'treeRead', path }), import('./attachments'), import('./content'),
   ]);
@@ -94,8 +101,7 @@ export async function placeTreeFile(canvasId: string, path: string, position: In
       const graph = store.getState();
       graph.pushHistory();
       if (typeof position === 'function') node.position = position(node, graph.nodes);
-      const nodes = [...graph.nodes, node];
-      graph.setNodes(options.findRoom ? placeNewNodes(nodes, graph.edges, [node.id], node.position) : nodes);
+      graph.insertNode(node, { findRoom: options.findRoom, initialSelection });
       graph.pushHistory();
       attached = store.getState().nodes.find(item => item.id === node.id);
       fileTreeChanged();

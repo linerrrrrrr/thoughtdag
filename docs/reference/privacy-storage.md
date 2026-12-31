@@ -22,7 +22,11 @@ A successful switch saves the mode in `office-mode.json` under the document data
 
 ## Find a canvas on disk
 
-Open `Canvas Files/` in a source checkout to browse by canvas name. Canvases with identical names have separate folders. The **Canvas files** panel shows the current folder path. **Open canvas folder** opens it in the system file manager. Select an entry to copy a relative path such as `Research/interview.md`.
+Open `Canvas Files/` in a source checkout to browse by canvas name. Canvases with identical names have separate folders. The bottom of **Canvas files** shows the current folder path. When browsing the canvas folder or its subfolders, **Open canvas folder** opens the root in the system file manager. Select an entry to copy a relative path such as `Research/interview.md`.
+
+The **Canvas files** panel and folder nodes share the [in-app file explorer](../guides/canvas-projects.md#folder-nodes-and-the-file-explorer). It lists the canvas folder and linked directories separately. Each operation checks the working directories saved for that canvas. Links inside a folder cannot grant access elsewhere. Folder nodes store a folder identifier and display name. HTML exports retain a static card and omit local paths and listings. The operating system controls access in the system file manager and other external apps.
+
+New node uploads go into `Attachments/#<node number>/`. Ordinary local agent runs default to `AI/#<node number>/` for deliverables, drafts and scripts. This default leaves agent permissions and previously saved materials unchanged.
 
 New canvas files live in the data root's `Canvas Files/` directory. Earlier canvases keep their files in `workspaces/`, with named links on filesystems that support them. After a rename in the app, the old and new paths open the same files.
 
@@ -30,15 +34,17 @@ Packaged desktop installs default to IndexedDB in the Electron user profile. Ena
 
 Organize files directly in your file manager, drag a file or folder onto a folder in the tree, or choose **Move to…**. The app uses filesystem identity to follow moves and preserves the associated nodes, edges and drafts. If a file leaves the folder or its identity cannot be matched, bring it back and use **Locate file**. Archiving or deleting a canvas preserves its visible folder.
 
-Right-click a file or folder to cut, copy, rename or view its properties. Cut and copy work within the current canvas. Right-click a destination folder and choose **Paste**, or right-click empty space in the tree to paste at the root. Copies get a number if the name is taken. **Open with** offers the canvas, the reader and, for supported documents, system apps.
+Right-click a file or folder to cut, copy, rename or view its properties. Cut and copy in the panel work within a single root. Right-click a destination folder and choose **Paste**, or right-click empty space in the tree to paste at the root. Copies made within the app get a number if the name is taken. **Open with** offers the canvas, the reader and, for supported documents, system apps.
+
+Dragging or pasting items from the system file manager copies the selected items without adding the source folder to the canvas’s working directories. Import stops at the first name conflict and leaves existing files intact. Pasting a path as text does not read the file.
 
 After confirmation, **Delete** moves the file or entire folder to the system trash. Linked nodes stay on the canvas. Restore the original or locate the file to resume syncing. The menu protects the canvas root from deletion.
 
 ## Share or edit the graph
 
-Use the JSON copy action in **Canvas files** to write `canvas.thoughtdag.json` into the current folder. Each subsequent copy receives a new filename. The JSON includes node text, positions, edges, node properties, events and attached files. Send it to a reader or edit it with an AI tool, then select the edited file and import it as a new canvas. Include any loose files that readers also need.
+In **Canvas files**, select the canvas folder or one of its subfolders and click **Save JSON copy**. The app writes `canvas.thoughtdag.json` at the root of the canvas folder. This action is unavailable while browsing a linked folder. Each subsequent copy receives a new filename. The JSON includes node text, positions, edges, node properties, events and attached files. Send it to a reader or edit it with an AI tool, then select the edited file and import it as a new canvas. Include any loose files that readers also need.
 
-Codex starts in the canvas's `.thoughtdag/work/` directory for drafts and intermediate files. Requested deliverables can be saved in the visible canvas folder. **Settings → Agent execution → Working directory** shows the actual working path.
+**Settings → Agent execution → Working directory** lists the canvas folder and linked folders. Local agents start in `.thoughtdag/work/` and save deliverables, drafts and scripts in separate [output folders organized by node number](../guides/canvas-projects.md#folder-nodes-and-the-file-explorer).
 
 ## Editing a canvas file by number
 

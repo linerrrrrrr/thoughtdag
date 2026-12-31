@@ -8,6 +8,7 @@ export class MissingManagedFileError extends Error {
 export interface ManagedFileKey {
   canvasId: string;
   nodeId: string;
+  nodeNumber?: number | null;
   attachmentId: string;
   name: string;
   treePath?: string;
@@ -52,6 +53,13 @@ type ProbeItem = ManagedFileKey & { knownRevision: string; knownPath?: string };
 export interface FileBinding { nodeId: string; attachmentId: string; path: string; missing?: boolean }
 export interface CanvasFileLayout { folders: string[]; bindings: FileBinding[] }
 export interface CanvasFileEntry { path: string; folder: boolean }
+export interface FolderRoot { id: string; path: string }
+export interface FolderEntry extends CanvasFileEntry {
+  identity: string;
+  modified: number;
+  size?: number;
+}
+export interface FolderListing { root: string; entries: FolderEntry[] }
 export interface CanvasFileSnapshot {
   root: string;
   version: string;
@@ -69,9 +77,7 @@ export interface CanvasFileInfo extends CanvasFileEntry {
 }
 type HtmlImageRequest = { op: 'treeHtmlImages'; nodeId: string; attachmentId: string; path: string; revision: string; paths: string[]; version?: string };
 type HtmlImages = { version: string; images: (string | null)[] };
-export type TreeOperation =
-  | { op: 'treeList'; folders: string[]; version?: string }
-  | { op: 'treeOpenRoot' }
+type FileOperation =
   | { op: 'treeInfo'; path: string; details?: boolean }
   | { op: 'treeOpen'; path: string; app: 'default' | 'choose' }
   | { op: 'treeDelete'; path: string; expectedStamp: string }
@@ -79,14 +85,22 @@ export type TreeOperation =
   | { op: 'treeCopy'; source: string; destination: string; expectedIdentity: string }
   | { op: 'treeMove'; source: string; destination: string; expectedIdentity?: string }
   | { op: 'treeMkdir'; parent: string; name: string }
+  | { op: 'treeRead'; path: string }
+  | { op: 'treeUpload'; path: string; base64: string; uniqueName?: boolean };
+export type TreeOperation =
+  | (FileOperation & { rootId?: string })
+  | { op: 'treeRoots' }
+  | { op: 'treeOutput'; rootId: 'canvas'; nodeNumber: number; type: 'deliverable' | 'draft' | 'script'; name: string; publish: boolean }
+  | { op: 'treeBrowse'; rootId: string; path: string }
+  | { op: 'treeList'; folders: string[]; version?: string }
+  | { op: 'treeOpenRoot' }
   | { op: 'treeRelink'; nodeId: string; attachmentId: string; path: string }
   | { op: 'treeBind'; nodeId: string; attachmentId: string; path: string; revision: string }
-  | { op: 'treeRead'; path: string }
   | HtmlImageRequest
-  | { op: 'treeUpload'; path: string; base64: string; uniqueName?: boolean }
   | { op: 'treeLayout' }
   | { op: 'treeRestore'; folders: string[]; canvasName?: string };
-type TreeResponse = CanvasFileSnapshot | CanvasFileLayout | CanvasFileInfo | { unchanged: true } | { path: string; identity?: string }
+type TreeResponse = CanvasFileSnapshot | CanvasFileLayout | CanvasFileInfo | FolderListing | { roots: FolderRoot[] }
+  | { unchanged: true } | { path: string; identity?: string }
   | HtmlImages
   | { base64: string; revision: string } | ({ ok: true } & OfficeOrigin) | { treeError: string };
 type DocumentRequest = (ManagedFileKey & ManagedFileOperation) | { op: 'probe'; items: ProbeItem[] } | { op: 'deleteCanvas'; canvasId: string }
@@ -130,11 +144,13 @@ export async function managedDocumentFile(key: ManagedFileKey, operation: Manage
 }
 
 type TreeResult<O extends TreeOperation> = O['op'] extends 'treeList' ? CanvasFileSnapshot | { unchanged: true } :
+  O['op'] extends 'treeRoots' ? { roots: FolderRoot[] } :
+  O['op'] extends 'treeBrowse' ? FolderListing :
   O['op'] extends 'treeInfo' ? CanvasFileInfo :
   O['op'] extends 'treeHtmlImages' ? HtmlImages | { unchanged: true } :
   O['op'] extends 'treeLayout' ? CanvasFileLayout : O['op'] extends 'treeRead' ? { base64: string; revision: string } :
   O['op'] extends 'treeMove' | 'treeRename' ? { path: string; identity: string } :
-  O['op'] extends 'treeCopy' | 'treeMkdir' | 'treeUpload' ? { path: string } : { ok: true } & OfficeOrigin;
+  O['op'] extends 'treeCopy' | 'treeMkdir' | 'treeUpload' | 'treeOutput' ? { path: string } : { ok: true } & OfficeOrigin;
 export async function canvasFiles<O extends TreeOperation>(canvasId: string, operation: O): Promise<TreeResult<O>> {
   const response = await callHost({ canvasId, ...operation });
   if (operation.op === 'treeOpenRoot' && !(response && 'ok' in response && response.ok === true)) {
@@ -145,12 +161,13 @@ export async function canvasFiles<O extends TreeOperation>(canvasId: string, ope
     switch (response.treeError) {
       case 'exists': throw new Error(t('canvasFiles.exists'));
       case 'busy': throw new Error(t('canvasFiles.busy'));
-      case 'invalid': throw new Error(t('canvasFiles.invalid'));
+      case 'invalid': throw new Error(t('rootId' in operation ? 'folder.invalid' : 'canvasFiles.invalid'));
+      case 'denied': throw new Error(t('folder.denied'));
       case 'extension': throw new Error(t('canvasFiles.extension'));
       case 'openFailed': throw new Error(t('canvasFiles.fileOpenFailed'));
       case 'trashFailed': throw new Error(t('canvasFiles.trashFailed'));
       case 'changed': throw new Error(t('canvasFiles.changed'));
-      case 'missing': throw new Error(t('canvasFiles.missing'));
+      case 'missing': throw new Error(t('rootId' in operation ? 'folder.missing' : 'canvasFiles.missing'));
       default: throw new Error(t('canvasFiles.failed'));
     }
   }

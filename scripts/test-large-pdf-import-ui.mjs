@@ -100,6 +100,14 @@ try {
         cachedImages: attachment.pageImages?.length ?? 0, rendered: rendered.length, modelCalls: modelCalls.length };
     };
     window.recognizeAndCancel = async () => {
+      // A boot sweep may run after vaulting bytes but before linking the node.
+      const { diskStorageNamespace, get, set } = await import('/src/lib/disk-storage.ts');
+      const { gcVaultAtBoot } = await import('/src/lib/attachment-vault-boot.ts');
+      if (diskStorageNamespace() !== 'browser') throw new Error('Expected isolated browser storage');
+      const orphan = 'att-content:orphan-' + crypto.randomUUID();
+      await set(orphan, 'test');
+      await gcVaultAtBoot();
+      if (await get(orphan) !== undefined) throw new Error('Boot sweep did not reclaim the orphan');
       const id = 'book-node';
       // Count recognition renders in isolation from the canvas reader.
       useStore.setState({ nodes: [{ id, type: 'thought', hidden: true, position: { x: 0, y: 0 }, data: { stepKind: 'file', question: '',

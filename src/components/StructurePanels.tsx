@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, Sparkles, Trash2, X } from 'lucide-react';
+import { Check, Trash2, X } from 'lucide-react';
 import { fmt, t as translate, useT } from '../i18n';
 import { useDismissableLayer } from '../lib/use-dismissable-layer';
-import { focusComposerBackground } from '../lib/editor-focus';
 import { assignPassage, editChapter, lineage, removeChapter, type Chapter, type ChapterTree } from '../lib/structure/allocation';
 import { structureProblem, type Passage, type Structure } from '../lib/structure/model';
 import type { StructureSession } from '../lib/structure/use-structure';
@@ -10,9 +9,7 @@ import { rangeLabel } from './structure/scene';
 import type { ReadingSurface } from '../lib/structure/surface';
 import { toast } from '../lib/ui-store';
 import { describeModel, useModels } from '../lib/use-models';
-import { recognitionLabel, rememberRecognitionModel } from '../lib/structure/recognition-model';
-import { RecognitionPickers } from './structure/RecognitionPickers';
-import { useRecognitionChoice } from '../lib/structure/use-recognition-choice';
+import { recognitionLabel } from '../lib/structure/recognition-model';
 
 interface PanelProps { session: StructureSession; close: () => void }
 interface EditorProps extends PanelProps { view: ReadingSurface; tree: ChapterTree; row: Chapter; accept: (id: string) => void }
@@ -33,36 +30,7 @@ export function Panel({ title, close, children, alert = false }: { title: string
   </div>;
 }
 
-export function RecognitionPanel({ session: s, scope, close, preset }: PanelProps & { scope?: Chapter; preset?: { instructions: string; chapter: boolean } }) {
-  const t = useT();
-  const choice = useRecognitionChoice(scope, preset?.chapter);
-  const { ready, range, model, hint } = choice;
-  const [suggestion, setSuggestion] = useState(preset?.instructions);
-  function recognize() {
-    if (!ready) return;
-    rememberRecognitionModel(range, model);
-    close();
-    void s.load({ model, instructions: suggestion, scope: range === 'chapter' ? scope : undefined });
-  }
-  const question = t(range === 'chapter' ? 'structure.aiPart' : 'structure.instructions');
-  const example = t(range === 'chapter' ? 'structure.chapterHint' : 'structure.instructionHint');
-  return <Panel title={t('structure.aiTitle')} close={close}>
-    <div className="question-composer st-compose" data-editor-frame="composer" data-cursor="text" onMouseDown={focusComposerBackground}>
-      <textarea className="question-composer-input" data-editor="embedded" data-initial-focus data-structure-instructions
-        rows={3} aria-label={question} placeholder={question + '\n' + example}
-        value={suggestion ?? s.draft.instructions} onChange={e => suggestion === undefined
-          ? s.update({ instructions: e.target.value }) : setSuggestion(e.target.value)} />
-      <div className="question-composer-bar" data-cursor="native">
-        <RecognitionPickers choice={choice} />
-        <button type="button" data-structure-recognize data-button="primary" disabled={!ready} onClick={recognize}>
-          <Sparkles size={16} aria-hidden />{t('structure.aiPreview')}</button>
-      </div>
-    </div>
-    <small id="st-model-hint" className="editor-hint" role="status">{t(hint)}</small>
-  </Panel>;
-}
-
-export function ProposalPanel({ session: s, view, accept }: { session: StructureSession; view: ReadingSurface; accept: () => void }) {
+export function ProposalPanel({ session: s, view, accept, inspect }: { session: StructureSession; view: ReadingSurface; accept: () => void; inspect: () => void }) {
   const t = useT(), offer = s.offer;
   const catalog = useModels(offer?.job === 'ai');
   if (!offer) return null;
@@ -70,7 +38,7 @@ export function ProposalPanel({ session: s, view, accept }: { session: Structure
   const added = fmt(t('structure.suggested'), { n: additions });
   const revised = fmt(t('structure.revise'), { n: changes.length - additions });
   const close = () => s.settle(false);
-  return <Panel title={t(job === 'ai' ? 'structure.previewTitle' : 'structure.read')} close={close}>
+  const content = <>
     <div className="st-suggestions">
       <p>{job === 'read' ? fmt(t('structure.restoreSummary'), { n: additions }) :
         [additions > 0 && added, changes.length > additions && revised].filter(Boolean).join(' · ')}</p>
@@ -80,6 +48,8 @@ export function ProposalPanel({ session: s, view, accept }: { session: Structure
           return item ? recognitionLabel(item) : describeModel(id);
         }).join(' / '),
       })}</div>}
+      {job === 'ai' && s.recognition && <button type="button" data-button="quiet" data-proposal-request
+        onClick={inspect}>{t('chapterRequest.title')}</button>}
       <ol>{changes.map(row => <li key={row.id}>
         <span>{row.rulerLabel && <b>{row.rulerLabel} </b>}{row.title}</span>
         <small>{row.disabled ? t('structure.check') : rangeLabel(view, { start: row.start, end: row.start + 1 }, t)}</small>
@@ -90,7 +60,9 @@ export function ProposalPanel({ session: s, view, accept }: { session: Structure
       <button type="button" data-button="primary" data-add-proposal disabled={s.conflict || s.stale}
         onClick={accept}>{t(job === 'ai' ? 'structure.addDraft' : 'structure.restoreHeadings')}</button>
     </footer>
-  </Panel>;
+  </>;
+  return job === 'ai' ? <div className="side-chat-body st-ai-review" data-ai-review>{content}</div>
+    : <Panel title={t('structure.read')} close={close}>{content}</Panel>;
 }
 
 export function ParentOptions({ tree, ids }: { tree: ChapterTree; ids: string[] }) {

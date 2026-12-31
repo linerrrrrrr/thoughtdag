@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { useStore } from '../store';
 import type { ThoughtNode } from '../types';
-import { regionCandidates, targetIds, type SelectionRegion, type SelectionTarget } from './canvas-selection';
+import { regionCandidates, targetIds, withSelection, type SelectionRegion, type SelectionTarget } from './canvas-selection';
 import { useCanvasToolCards } from './canvas-tool-card-store';
 import { selectionHits } from './selection-preview';
 
@@ -25,17 +25,6 @@ export function toggleNodeSelection(id: string) {
   leaveRegionForObjectPick(true);
   useCanvasEditing.getState().requestProperties();
   setSelectedNodeIds(ids.includes(id) ? ids.filter(selected => selected !== id) : [...ids, id]);
-}
-
-function withSelection<T extends { id: string; selected?: boolean }>(items: T[], selected: ReadonlySet<string> | null): T[] {
-  let result = items;
-  for (const [index, item] of items.entries()) {
-    const next = selected?.has(item.id) ?? false;
-    if (!!item.selected === next) continue;
-    if (result === items) result = items.slice();
-    result[index] = { ...item, selected: next };
-  }
-  return result;
 }
 
 export function applyRegionSelection(target: SelectionTarget, ids: string[]) {

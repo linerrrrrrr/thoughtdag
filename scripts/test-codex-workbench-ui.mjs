@@ -41,17 +41,17 @@ await page.addInitScript(() => {
       const runId = `run-${++window.__runs}`;
       window.__calls.push({ type: 'run', request, runId });
       setTimeout(() => {
-        window.__event({ runId, event: { type: 'session', sessionId: '00000000-1111-2222-3333-444444444444', cwd: request.cwd } });
+        window.__event({ runId, event: { type: 'session', turnId: 'turn-' + runId, sessionId: '00000000-1111-2222-3333-444444444444', cwd: request.cwd } });
         window.__event({ runId, event: { type: 'activity', item: { id: 'live-note', kind: 'commentary', text: '正在核对 [配置文件](D:/fixture/src/config.ts:12)。', status: 'completed', startedAt: Date.now() } } });
       }, 30);
       return runId;
     },
-    steer: async (runId, prompt) => {
+    guidanceCapabilities: async () => ({ version: 1, managedAttachments: false }),
+    guidanceReceipt: async lookup => ({ ...lookup, version: 1, outcome: 'unknown' }),
+    guidanceSend: async ({ nativeRunId: runId, requestId, target, prompt }) => {
       window.__calls.push({ type: 'steer', runId, prompt });
       if (window.__holdSteer) await new Promise(resolve => { window.__resolveSteer = resolve; });
-      if (window.__rejectSteer) return false;
-      window.__event({ runId, event: { type: 'activity', item: { id: `steer-${window.__calls.length}`, kind: 'user', status: 'completed', text: prompt, startedAt: Date.now() } } });
-      return true;
+      return { version: 1, requestId, target, outcome: window.__rejectSteer ? 'not-accepted' : 'accepted', receivedAt: new Date().toISOString() };
     },
     abort: async runId => { window.__calls.push({ type: 'abort', runId }); return true; },
     answer: async (runId, id, answer) => { window.__calls.push({ type: 'answer', runId, id, answer }); return true; },
@@ -66,11 +66,9 @@ const panel = () => page.locator('[data-focus-panel]');
 const node = id => page.locator(`.react-flow__node[data-id="${id}"]`);
 const instruction = () => page.locator('[data-agent-instruction]');
 const instructionInput = () => page.locator('[data-agent-instruction-input]');
-const openInstruction = async () => {
-  await panel().getByRole('button', { name: '更多操作', exact: true }).click();
-  await panel().locator('[data-agent-instruction-trigger]').click();
-  await instructionInput().waitFor();
-};
+const queue = () => instruction().locator('[data-side-queue]');
+const mode = () => queue().locator('.prompt-queue-mode');
+const sendGuide = () => queue().locator('[data-side-queue-resume]:enabled');
 const calls = type => page.evaluate(type => window.__calls.filter(call => call.type === type), type);
 try {
   await page.goto(appUrl, { waitUntil: 'networkidle' });
@@ -167,52 +165,76 @@ try {
   assert.equal(await page.evaluate(() => window.__store.getState().nodes.length), 2, 'Sending fills the draft node rather than creating a third card');
   await clickNodeAction(node(childId), '[data-node-details]');
   await panel().locator('[data-activity-id="live-note"]').waitFor();
+  await page.evaluate(async id => {
+    const { position } = window.__rf.getNode(id);
+    await window.__rf.setViewport({ x: 90 - position.x, y: 130 - position.y, zoom: 1 }, { duration: 0 });
+  }, childId);
   const geometry = await page.evaluate(id => {
     const nodes = window.__rf.getNodes();
     const source = nodes.find(node => node.id === 'source'), child = nodes.find(node => node.id === id);
     return { sourceBottom: source.position.y + (source.measured?.height ?? source.height), childTop: child.position.y };
   }, childId);
   assert.ok(geometry.childTop >= geometry.sourceBottom - 1, `Source and child cards do not overlap: ${JSON.stringify(geometry)}`);
-  assert.equal(await panel().locator('textarea, [data-panel-composer], [data-agent-composer-bar]').count(), 0);
+  await instructionInput().waitFor();
+  assert.equal(await panel().locator('textarea').count(), 1);
+  assert.equal(await panel().locator('[data-agent-instruction-trigger], .prompt-queue-mode').count(), 0);
   check('dragging a connection creates an empty child; explicit send uses the canvas workspace for an imported Codex source');
 
-  await openInstruction();
   await instructionInput().fill('尚未发送的运行指令');
   await panel().locator('[data-reading-node-name]').click();
-  await instruction().waitFor({ state: 'detached' });
   assert.equal((await calls('steer')).length, 0);
-  await openInstruction();
   assert.equal(await instructionInput().inputValue(), '尚未发送的运行指令');
-  await instructionInput().press('Escape');
-  await instruction().waitFor({ state: 'detached' });
-  await openInstruction();
-  assert.equal(await instructionInput().inputValue(), '');
-  check('supplementary instructions are explicitly opened; outside dismissal keeps drafts and Escape cancels without dispatch');
+  await instructionInput().press('Shift+Enter');
+  assert.equal(await instructionInput().inputValue(), '尚未发送的运行指令\n');
+  await instructionInput().dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  assert.equal(await queue().count(), 0);
+  check('the only send action is inline and outside clicks, IME and Shift+Enter leave the draft unsent');
 
-  await instructionInput().fill('先只检查，不要修改文件。');
+  const firstGuide = '先只检查，不要修改文件。';
+  await instructionInput().fill(firstGuide);
   await instruction().locator('[data-agent-instruction-send]').click();
-  await page.waitForFunction(() => window.__calls.some(call => call.type === 'steer'));
-  assert.equal((await calls('steer'))[0].prompt, '先只检查，不要修改文件。');
-  await instruction().waitFor({ state: 'detached' });
-  await panel().locator('[data-activity-kind="user"]').waitFor();
-  assert.equal(await panel().locator('[data-conversation-question]').innerText().then(text => text.includes('先只检查')), false,
-    'Supplementary instruction appears once in its chronological position');
+  await queue().waitFor();
+  const canvasQueue = page.locator('[data-prompt-queue]');
+  await canvasQueue.waitFor();
+  assert.equal(await canvasQueue.locator('textarea').inputValue(), firstGuide);
+  assert.equal(await mode().innerText(), '排队');
+  await mode().click();
+  assert.equal(await canvasQueue.locator('.prompt-queue-mode').innerText(), '引导');
+  assert.equal((await calls('steer')).length, 0);
+  await page.screenshot({ path: `${output}/dark-guidance.png` });
+  await sendGuide().click();
+  await queue().waitFor({ state: 'detached' });
+  assert.equal((await calls('steer'))[0].prompt, firstGuide);
+  for (const surface of [panel(), node(childId)]) {
+    const guidance = surface.locator('[data-prompt-guidance-turn]');
+    await guidance.waitFor();
+    assert.match(await guidance.innerText(), /先只检查/);
+  }
+  assert.equal(await page.evaluate(id => window.__store.getState().nodes.find(n => n.id === id).data.question, childId),
+    '请继续检查测试失败的原因。');
+  check('details and canvas share the same queue and show acknowledged guidance once');
+
   await page.evaluate(() => { window.__rejectSteer = true; });
-  await openInstruction();
-  await instructionInput().fill('保留未发送的补充要求');
-  await instruction().locator('[data-agent-instruction-send]').click();
-  await instruction().getByRole('alert').waitFor();
-  assert.equal(await instructionInput().inputValue(), '保留未发送的补充要求');
-  check('active turns accept explicit instructions; a rejected request keeps its draft');
+  const secondGuide = '补充检查边界情况';
+  await instructionInput().fill(secondGuide);
+  await instructionInput().press('Control+Enter');
+  await mode().click();
+  await sendGuide().click();
+  await page.waitForFunction(() => window.__calls.filter(call => call.type === 'steer').length === 2);
+  await sendGuide().waitFor();
+  assert.equal(await queue().locator('.side-queue-message').innerText(), secondGuide);
+  assert.equal(await mode().innerText(), '引导');
+  check('a rejected instruction stays in the queue for explicit retry');
 
   await page.evaluate(() => { window.__rejectSteer = false; window.__holdSteer = true; });
-  await instructionInput().fill('补充检查边界情况');
-  await instruction().locator('[data-agent-instruction-send]').click();
+  await sendGuide().click();
   await page.waitForFunction(() => typeof window.__resolveSteer === 'function');
   await instructionInput().fill('这是发送期间新写的草稿');
   await page.evaluate(() => window.__resolveSteer());
-  await page.waitForFunction(() => window.__store.getState().nodes.some(node => node.data.question.includes('补充检查边界情况')));
+  await queue().waitFor({ state: 'detached' });
   assert.equal(await instructionInput().inputValue(), '这是发送期间新写的草稿');
+  assert.equal(await panel().locator('[data-prompt-guidance-turn]').count(), 2);
+  await instructionInput().fill('');
   check('a delayed acknowledgement preserves newer typing');
   await page.evaluate(() => { window.__rf.setViewport({ x: 180, y: 90, zoom: .72 }, { duration: 0 }); window.__ui.setState({ toasts: [] }); });
   await page.screenshot({ path: `${output}/dark-running.png` });
@@ -222,12 +244,12 @@ try {
   await instruction().waitFor({ state: 'detached' });
   assert.equal(await panel().locator('[data-agent-instruction-input], [data-agent-stop]').count(), 0);
   const stoppedQuestion = panel().locator('[data-conversation-question] textarea');
-  assert.match(await stoppedQuestion.inputValue(), /补充检查边界情况/);
+  assert.match(await stoppedQuestion.inputValue(), /请继续检查测试失败的原因/);
   assert.equal(await panel().locator('textarea').count(), 1, 'Only the stopped question is editable');
   await panel().getByRole('button', { name: '更多操作', exact: true }).click();
   await openOriginal().click();
   assert.equal((await calls('openCodex')).length, 2, 'The interrupted turn keeps its acknowledged thread');
-  assert.ok(await panel().locator('[data-activity-kind="user"]').count(), 'Completed collapsed process retains user instructions');
+  assert.equal(await panel().locator('[data-prompt-guidance-turn]').count(), 2, 'Stopped turn retains acknowledged guidance');
   check('header Stop reaches the active runtime and removes temporary execution controls');
   await page.evaluate(async () => {
     (await import('/src/lib/appearance.ts')).useAppearance.getState().setLighting('light');

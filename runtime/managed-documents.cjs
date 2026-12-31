@@ -3,9 +3,9 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
-const { withCanvasFiles } = require('./canvas-file-tree.cjs');
+const { withCanvasFiles, runFolderCommand, fail } = require('./canvas-file-tree.cjs');
 const { withStorageLock } = require('./storage-lock.cjs');
-const { createLocalFiles, openCanvasFile, trashCanvasItem } = require('./local-files.cjs');
+const { createLocalFiles, canvasViewable, openCanvasFile, trashCanvasItem } = require('./local-files.cjs');
 const { canvasFolder } = require('./named-canvas-folders.cjs');
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -13,6 +13,8 @@ const MAX_FILE = 192 * 1024 * 1024;
 const PREVIEW_LIMIT = 256 * 1024;
 const RESERVED = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 const NAMESPACE = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
+const FOLDER_COMMANDS = new Set(['treeBrowse', 'treeOutput', 'treeInfo', 'treeOpen', 'treeRead', 'treeMkdir',
+  'treeUpload', 'treeCopy', 'treeMove', 'treeRename', 'treeDelete']);
 
 function identifier(value) {
   if (typeof value !== 'string' || !value || value.length > 512) throw new Error('Invalid document identifier');
@@ -71,6 +73,30 @@ async function ensureCanvasWorkspace(root, namespace, canvasId, canvasName, purp
   return path.join(folder.display, '.thoughtdag', 'work');
 }
 
+function absoluteWorkspace(dir) {
+  return typeof dir === 'string' && path.isAbsolute(dir) && !/[\x00-\x1f]/.test(dir)
+    && (process.platform !== 'win32' || /^(?:[a-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)/i.test(dir));
+}
+
+// Tokens identify a selection on this canvas, not an array slot or a grant.
+// Keep unavailable directories identifiable without ever creating them.
+function folderRoots(scope, canvasId, paths, directories) {
+  const key = dir => process.platform === 'win32' ? dir.toLowerCase() : dir;
+  const roots = [{ id: 'canvas', path: paths.display }];
+  const seen = new Set([key(paths.display), key(paths.external)]);
+  for (const dir of Array.isArray(directories) ? directories : []) {
+    if (!absoluteWorkspace(dir) || /^[\\/]{2}[.?][\\/]/.test(dir)
+      || (process.platform !== 'win32' && dir.includes('\\'))
+      || dir.split(/[\\/]/).some(part => part === '..' || part.toLowerCase() === '.thoughtdag')) continue;
+    const absolute = path.resolve(dir);
+    const canonical = key(absolute);
+    if (seen.has(canonical)) continue;
+    seen.add(canonical);
+    roots.push({ id: digest(JSON.stringify([scope, canvasId, canonical])), path: absolute });
+  }
+  return roots;
+}
+
 function location(root, scope, key) {
   const { canvasId, nodeId, attachmentId, name } = key;
   if (typeof name !== 'string' || !name || name.length > 1024) throw new Error('Invalid document name');
@@ -93,10 +119,7 @@ async function additionalWorkspaces(paths, canvas, cwd, reviewOffice) {
     return !path.isAbsolute(part) && part !== '..' && !part.startsWith('..' + path.sep);
   };
   for (const dir of paths) {
-    if (typeof dir !== 'string' || !path.isAbsolute(dir) || /[\x00-\x1f]/.test(dir)
-      || (process.platform === 'win32' && !/^(?:[a-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)/i.test(dir))) {
-      throw new Error('Invalid additional working directory');
-    }
+    if (!absoluteWorkspace(dir)) throw new Error('Invalid additional working directory');
     const absolute = path.resolve(dir);
     const real = await fs.realpath(absolute);
     if (!(await fs.stat(real)).isDirectory()) throw new Error('Not a working directory: ' + dir);
@@ -107,6 +130,16 @@ async function additionalWorkspaces(paths, canvas, cwd, reviewOffice) {
     roots.push(absolute);
   }
   return roots;
+}
+
+// Keep native session identity tied to the canvas cwd. Only a validated node
+// number can select an output directory, never a renderer-supplied path.
+async function prepareNodeWorkspace(folder, number) {
+  const base = 'AI/#' + number;
+  for (const name of ['Deliverables', 'Drafts', 'Scripts']) {
+    await checkParents(folder.directory, path.join(folder.directory, base, name), true);
+  }
+  return 'Use ../../' + base + '/Deliverables/, ../../' + base + '/Drafts/ and ../../' + base + '/Scripts/. Scratch in cwd. Edit only requested originals.';
 }
 
 /** Keep the canvas working directory fixed across runtimes. Preserve the
@@ -144,12 +177,26 @@ async function prepareManagedRun(root, request) {
       || !/^[a-f0-9]{24}$/.test(parts[3]) || !parts.slice(4).every(id => /^[a-f0-9]{32}$/.test(id))) throw new Error('Invalid canvas file directory');
     await checkParents(root, dir, false);
   }
-  return {
-    ...request, managedFileDirs: [...dirs].map(dir => path.resolve(dir)),
-    ...(request.additionalDirectories?.length && {
-      additionalDirectories: await additionalWorkspaces(request.additionalDirectories, folder.display, request.cwd, request.reviewOffice),
-    }),
-  };
+  const prepared = { ...request, managedFileDirs: [...dirs].map(dir => path.resolve(dir)) };
+  delete prepared.workspaceInstructions;
+  delete prepared.canvasFiles;
+  if (request.additionalDirectories?.length) {
+    prepared.additionalDirectories = await additionalWorkspaces(request.additionalDirectories, folder.display, request.cwd, request.reviewOffice);
+  }
+  const number = request.canvasFileScope?.nodeNumber;
+  if (fixed && number !== undefined && !request.codexWorkspace?.explicitContextOnly) {
+    if (!Number.isSafeInteger(number) || number < 1) throw new Error('Invalid canvas node number');
+    prepared.workspaceInstructions = request.reviewOffice
+      ? 'Office review only. No direct Office writes. Scratch in cwd.'
+      : await prepareNodeWorkspace(folder, number);
+    if (request.canvasFiles === true) {
+      prepared.canvasFiles = true;
+      prepared.workspaceInstructions = request.reviewOffice
+        ? 'Office review only. Use canvas_files only to resolve non-Office inputs. Scratch in cwd.'
+        : require('./agents/canvas-files.cjs').fileRules;
+    }
+  }
+  return prepared;
 }
 
 // Each parent must be an actual directory. An agent may replace an item in
@@ -165,7 +212,9 @@ async function checkParents(root, dir, create) {
       try { await fs.mkdir(current, { mode: 0o700 }); }
       catch (error) { if (error.code !== 'EEXIST') throw error; }
     }
-    if (!(await fs.lstat(current)).isDirectory()) throw new Error('Invalid managed document directory');
+    const info = await fs.lstat(current);
+    if (info.isSymbolicLink()) fail('denied');
+    if (!info.isDirectory()) throw new Error('Invalid managed document directory');
   }
 }
 
@@ -292,9 +341,12 @@ function createManagedDocuments(workspaceRoot, {
     } finally { await fs.rm(temp, { force: true }); }
   }
 
-  return async (request) => {
+  return async (request, directories) => {
     const scope = request?.namespace;
     if (!NAMESPACE.test(scope || '')) throw new Error('Invalid document namespace');
+    if (request.rootId !== undefined && !FOLDER_COMMANDS.has(request.op)) return { treeError: 'denied' };
+    if (request.op === 'treeBrowse' && request.rootId === undefined) return { treeError: 'denied' };
+    if (request.op === 'treeOutput' && request.rootId !== 'canvas') return { treeError: 'denied' };
     if (request.op === 'treeOpenRoot') {
       // Resolve the same physical folder as the tree on its owning host.
       const dir = await ensureCanvasWorkspace(workspaceRoot, scope, request.canvasId, request.canvasName);
@@ -317,7 +369,29 @@ function createManagedDocuments(workspaceRoot, {
     const useFiles = async (canvasId, action, version) => withCanvasFiles(workspaceRoot, await pathsFor(canvasId), checkParents, action, version);
     if (typeof request.op === 'string' && request.op.startsWith('tree')) {
       try {
-        return await useFiles(request.canvasId, files => files.command(request, { inspect, decode, openFile, trashItem }),
+        const io = { inspect, decode, openFile, trashItem };
+        if (request.op === 'treeRoots' || request.rootId !== undefined) {
+          const paths = await pathsFor(request.canvasId);
+          const roots = folderRoots(scope, request.canvasId, paths, directories);
+          if (request.op === 'treeRoots') return { roots };
+          const root = roots.find(r => r.id === request.rootId);
+          if (!root) fail('denied');
+          // A shell can treat archives as navigable folders. Do not hand off
+          // folders, shortcuts, executables, archives or arbitrary app choices.
+          if (request.op === 'treeOpen' && (request.app !== 'default'
+            || !canvasViewable(request.path) || /\.zip$/i.test(request.path))) fail('openFailed');
+          // Only the managed folder owns bindings and participates in document
+          // synchronization. Never write metadata or start a watcher in a grant.
+          if (root.id !== 'canvas') {
+            await checkParents(path.parse(root.path).root, root.path, false);
+            if (path.relative(root.path, await fs.realpath(root.path))) fail('denied');
+            const protectedRoot = await fs.realpath(path.dirname(workspaceRoot));
+            return await runFolderCommand(request, { external: root.path, protectedRoot }, checkParents, io);
+          }
+          if (request.op === 'treeBrowse') return await runFolderCommand(request, paths, checkParents, io);
+          return await withCanvasFiles(workspaceRoot, paths, checkParents, files => files.command(request, io));
+        }
+        return await useFiles(request.canvasId, files => files.command(request, io),
           request.op === 'treeList' || request.op === 'treeHtmlImages' ? request.version : undefined);
       }
       catch (error) {

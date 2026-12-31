@@ -31,10 +31,15 @@ export async function inspectOfficePackage(format: OfficeFormat, content: string
     const heading = docxHeadingDepth(ns, zip.file('word/styles.xml') ?
       new XMLSerializer().serializeToString(await xml(zip, 'word/styles.xml')) : undefined);
     const paragraphs = Array.from(doc.getElementsByTagNameNS(ns, 'p'));
+    const protectedDocument = signed(zip) || !!zip.file('word/settings.xml') &&
+      all(await xml(zip, 'word/settings.xml'), 'documentProtection').some(element =>
+        !['0', 'false', 'off'].includes(element.getAttributeNS(ns, 'enforcement') ?? '0'));
+    const protectedParts = new Set(['fldChar', 'fldSimple', 'instrText', 'p', 'oMath', 'tab', 'br', 'cr', 'pict',
+      'drawing', 'object', 'del', 'ins', 'moveFrom', 'moveTo', 'footnoteReference', 'endnoteReference', 'sdt']);
     paragraphs.slice(0, 30000).forEach((p, index) => {
       const text = Array.from(p.getElementsByTagNameNS(ns, 't')).map(t => t.textContent).join('');
       fields.push({ target: 'p:' + (index + 1), value: text, heading: heading(p) || undefined, type: 'text',
-        editable: !!text && !all(p, 'fldChar').length && !all(p, 'p').length && !all(p, 'oMath').length });
+        editable: !protectedDocument && !!text && !Array.from(p.getElementsByTagName('*')).some(e => protectedParts.has(e.localName)) });
     });
     return { fields, overview: { tables: all(doc, 'tbl').length,
       equations: all(doc, 'oMath').slice(0, 200).map(eq => eq.textContent), truncated: fields.length < paragraphs.length } };

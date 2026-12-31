@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { planFixture } from './fixtures/plan-chat.mjs';
+import { pixel } from './fixtures/chat-media.mjs';
 
 const fixture = await planFixture();
 const { accounts, post, callback, calls, grants, refreshes, revoked } = fixture;
@@ -97,6 +98,12 @@ try {
   assert.equal(revoked[0].token, 'client-a-refresh-1');
   assert.equal((await (await send(a, 'after logout')).json()).planError, 'reauthorize');
   assert.equal(calls.length, 6);
+  const pictured = await (await send(b, 'image-only')).text();
+  assert.match(pictured, /\[DONE\]/);
+  assert.doesNotMatch(pictured, /PRIVATE|planError/);
+  assert.deepEqual(pictured.split('\n').filter(line => line.startsWith('data: {'))
+    .map(line => JSON.parse(line.slice(6))).filter(frame => frame.reasoning || frame.image),
+  [{ reasoning: 'Public summary' }, { image: pixel }]);
   assert.equal(await restarted.access(second.id), 'client-b-access-0');
   const returned = await connect('client-a', first.id);
   assert.equal(returned.id, first.id);

@@ -127,8 +127,16 @@ try {
         .map(button => button.offsetTop)).size <= 1)), 'The discussion fits and its actions stay on one row');
     if (await organize.isVisible()) {
       await assertControlLayout(dock.locator('.side-chat-head'), 'Direct actions remain clickable on the same row', {
-        selector: 'button', singleRow: 'button', required: ['[data-side-revise]', '[data-side-organize]', '[data-side-options]'],
+        selector: 'button', singleRow: 'button', required: ['[data-open-card]', '[data-side-revise]', '[data-side-organize]', '[data-side-options]'],
       });
+      for (const action of [get('open-card'), organize]) {
+        const label = action.locator('span');
+        assert.ok(await label.isVisible() || await action.locator('svg').isVisible(), 'A collapsed label must leave its icon visible');
+        assert.deepEqual(await label.evaluate(el => {
+          const { fontSize, lineHeight, fontWeight } = getComputedStyle(el);
+          return [fontSize, lineHeight, fontWeight];
+        }), ['10px', '15px', '500']);
+      }
     } else if (await accept.isVisible()) {
       await assertControlLayout(panel.locator('.side-chat-head'), 'Adopt the draft in the preview header', {
         selector: 'button', singleRow: 'button', required: ['[data-discussion-back]', '[data-discussion-accept]'],
@@ -166,7 +174,7 @@ try {
   await watchRequests();
   await checkInitialSize();
   await checkControls();
-  for (const action of [revise, organize]) {
+  for (const action of [get('open-card'), revise, organize]) {
     assert.ok(await action.locator('svg[aria-hidden="true"]').isVisible());
   }
   assert.ok(await get('chat-locate').isVisible());

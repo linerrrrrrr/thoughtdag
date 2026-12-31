@@ -1,5 +1,5 @@
 {
-  "roles": ["meta", "metadata-value", "inline-action", "control", "body", "title", "heading", "section", "page"],
+  "roles": ["meta", "metadata-value", "inline-action", "compact-action", "control", "body", "title", "heading", "section", "page"],
   "modules": {
     "src/components/NodeHeaderControls.tsx": ["NodeHeaderFold", "NodeHeaderActions"],
     "src/design-system/NodeMenuIcon.tsx": ["NodeMenuIcon"],
@@ -9,7 +9,7 @@
     "src/components/TodoList.tsx": ["TodoList"],
     "src/components/TodoRowActions.tsx": ["TodoRowMenu", "TodoDetailEditor"],
     "src/components/TodoSettings.tsx": ["TodoSettings"],
-    "src/components/TodoDialogue.tsx": ["TodoModel", "TurnEditor", "TodoEntry", "TodoDialogue"],
+    "src/components/TodoDialogue.tsx": ["TodoModel", "TurnEditor", "TodoEntry", "TodoReplyProgress", "TodoDialogue"],
     "src/components/ReadingTools.tsx": ["ReadingMeter", "ReadingHistory", "ReadingEntry", "ReadingPopover"],
     "src/lib/reading/pdf-gestures.js": ["createGestureEngine"],
     "src/lib/reading/pdf-lens.js": ["createCursor"],
@@ -30,7 +30,7 @@
     "src/lib/video-storage.ts": ["preview"],
     "src/components/StructureEntry.tsx": ["RulerIcon", "StructureEntry", "StructureHost"],
     "src/components/StructureManager.tsx": ["Status", "Divider", "Workspace", "StructureManager"],
-    "src/components/StructurePanels.tsx": ["Panel", "RecognitionPanel", "ProposalPanel", "ParentOptions", "ChapterEditor", "GapEditor", "ConfirmPanel"],
+    "src/components/StructurePanels.tsx": ["Panel", "ProposalPanel", "ParentOptions", "ChapterEditor", "GapEditor", "ConfirmPanel"],
     "src/components/structure/ChapterHeader.tsx": ["Finder", "ChapterHeader"],
     "src/components/structure/RulerCard.tsx": ["RulerPreview", "RulerOptions", "RulerCard"],
     "src/components/structure/ChapterTree.tsx": ["FlowLayer", "SelectionTools", "ChapterTree"],
@@ -43,6 +43,7 @@
     "src/components/structure/DocumentOverview.tsx": ["Miniature", "OverviewPeek", "DocumentOverview"],
     "src/components/structure/RecognitionPickers.tsx": ["RecognitionPickers"],
     "src/components/structure/ChapterChat.tsx": ["LabelPreview", "ChapterChat"],
+    "src/components/structure/ChapterRequests.tsx": ["Elapsed", "RequestState", "ChapterStream", "BatchState", "LiveChatAnswer", "RawText", "ChapterRequests"],
     "src/components/structure/ChapterFooter.tsx": ["SelectedText", "ChapterFooter"],
     "src/components/MindMapTopic.tsx": ["MindMapTopic"],
     "src/components/TopicBodyTools.tsx": ["TopicBodyTools"],
@@ -61,7 +62,7 @@
       "PromptQueue"
     ],
     "src/components/prompt-queue/PromptQueueRow.tsx": [
-      "PromptQueueRow"
+      "PromptQueueRow", "PromptQueueMode"
     ],
     "src/components/prompt-queue/GuidanceBubbles.tsx": [
       "GuidanceBubbles"
@@ -84,6 +85,11 @@
     "src/components/CanvasDetailControl.tsx": ["CanvasDetailChoices", "CanvasDetailControl", "NodeDetailControls"],
     "src/components/CanvasFileMenu.tsx": ["CanvasFileMenu", "CanvasFileProperties"],
     "src/components/CanvasFilesPanel.tsx": ["CanvasFilesPanel"],
+    "src/components/CanvasFilesResize.tsx": ["CanvasFilesResize"],
+    "src/components/CanvasFileTreeControls.tsx": ["CanvasFileTreeControls"],
+    "src/components/FolderNode.tsx": ["FolderNode"],
+    "src/components/FolderExplorer.tsx": ["FolderExplorer"],
+    "src/components/LinkedFolderTree.tsx": ["LinkedFolderTree"],
     "src/components/CanvasLayoutChoices.tsx": ["CanvasLayoutChoices"],
     "src/components/CanvasLayoutPanel.tsx": ["CanvasLayoutPanel"],
     "src/components/CanvasLibrary.tsx": ["CanvasLibrary"],
@@ -101,6 +107,7 @@
     "src/components/RulerSample.tsx": ["RulerSample"],
     "src/components/CanvasSettingSwitch.tsx": ["CanvasSettingSwitch"],
     "src/components/CanvasToolbarOverflowAction.tsx": ["CanvasToolbarOverflowAction"],
+    "src/components/ChatHtmlBlock.tsx": ["ChatHtmlBlock"],
     "src/components/CodexVisual.tsx": ["CodexVisual", "previewDocument"],
     "src/components/ConnectionLayoutControls.tsx": ["ConnectionLayoutControls", "LayoutSample"],
     "src/components/ConnectionProperties.tsx": ["ConnectionForm", "ConnectionProperties"],
@@ -141,7 +148,9 @@
     "src/components/side-chat/SideChatSlot.tsx": ["SideSwitch", "SideRail", "SideDestination", "SideWindow", "MountedSideChats", "CardStudioHost", "SideChatSlot"],
     "src/components/side-chat/SideChatSelection.tsx": ["SideChatPick"],
     "src/components/side-chat/SideChatWidth.tsx": ["SideChatWidth"],
-    "src/components/side-chat/SideChatBody.tsx": ["SideChatBody", "SideChatTurn", "SideChatComposer"],
+    "src/components/side-chat/SideChatBody.tsx": ["SideChatBody", "SideChatTurn", "SideChatComposer", "SideChatInput"],
+    "src/components/side-chat/SideChatMessage.tsx": ["SideChatQuestion", "SideChatAnswer"],
+    "src/components/side-chat/SideChatQueue.tsx": ["SideChatQueue", "SideChatStop"],
     "src/components/side-chat/SideDiscussionEditor.tsx": ["SideDiscussionEditor"],
     "src/components/NodeContextSources.tsx": ["NodeContextSources"],
     "src/components/NodeDetailsButton.tsx": ["NodeDetailsButton"],
@@ -204,7 +213,7 @@
     "src/components/focus-panel/ResponseSection.tsx": ["ResponseSection"],
     "src/components/focus-panel/ReadingPanelShell.tsx": ["ReadingPanelShell"],
     "src/components/focus-panel/index.tsx": ["FocusPanel"],
-    "src/components/ui/AgentActivityView.tsx": ["ActivityRow", "AgentActivityView", "AnswerWorkSummary", "StructuredDetails", "TerminalOutput"],
+    "src/components/ui/AgentActivityView.tsx": ["ActivityRow", "AgentActivityView", "AnswerWorkSummary", "StreamingAnswer", "StructuredDetails", "TerminalOutput"],
     "src/components/ui/ActivityMedia.tsx": ["ActivityMedia", "ImageGallery"],
     "src/components/ui/AgentConnectionSection.tsx": ["AgentConnectionSection"],
     "src/components/ui/AgentCwdChip.tsx": ["AgentCwdChip", "DirectoryPath"],
@@ -312,7 +321,7 @@
     "src/lib/edge-adornments.ts": ["edgeAdornments"],
     "src/lib/export.ts": ["downloadFile"],
     "src/lib/html-highlights.ts": ["wrapHtmlRanges"],
-    "src/lib/html-material.ts": ["interactiveHtmlDocument", "pageDoc"],
+    "src/lib/html-material.ts": ["chatHtmlDocument", "interactiveHtmlDocument", "pageDoc"],
     "src/lib/pdf-region-clip.ts": ["renderPdfClip"],
     "src/lib/use-canvas-marquee.ts": ["beginMarquee"],
     "src/lib/use-region-selection.ts": ["cropRegion"],

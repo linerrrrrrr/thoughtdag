@@ -15,8 +15,7 @@ import { useT } from '../../i18n';
 import { isViewerMode } from '../../lib/viewer';
 import type { useTextHighlighter } from '../../lib/use-text-highlighter';
 import { ApprovalCard, DecisionsDisclosure } from '../ui/ApprovalCard';
-import AnswerProgress from '../ui/AnswerProgress';
-import { AgentActivityView, AnswerWorkSummary } from '../ui/AgentActivityView';
+import { AnswerWorkSummary, StreamingAnswer } from '../ui/AgentActivityView';
 import { activeAgentActivity } from '../../lib/agent-activity';
 import { isInterruptedResponse, isStoppedPlaceholder, recordedAnswerModel } from '../../lib/node-execution';
 import { AgentRerunButton } from '../ui/AgentRerunButton';
@@ -111,14 +110,12 @@ export default function ResponseSection({
       )}
       {!data.isLoading && <AnswerWorkSummary key={`${nodeId}:${data.responseIndex}`} data={data} editing={editingHere}
         penActive={highlighter.active} />}
-      {data.isLoading && activity.length > 0 ? (
-        <AgentActivityView entries={activity} running base={data.agentSession?.cwd ?? data.importSource?.cwd} answerData={data} />
-      ) : data.isLoading && (!data.response || data.restreaming) ? (
-        <AnswerProgress data={data} streamRef={streamRef} />
-      ) : data.isLoading ? (
-        <div ref={streamRef} aria-busy="true" onClick={handleCitationClick} data-cursor="text" className="focus-assistant-message markdown-body text-body text-ink">
-          <AnswerMarkdown data={data} />
-        </div>
+      {data.isLoading ? (
+        <StreamingAnswer data={data} streamRef={streamRef}>
+          <div ref={streamRef} aria-busy="true" onClick={handleCitationClick} data-cursor="text" className="focus-assistant-message markdown-body text-body text-ink">
+            <AnswerMarkdown data={data} />
+          </div>
+        </StreamingAnswer>
       ) : editingHere ? (
         <div ref={editorRef} onBlur={dismiss.onBlur} className="focus-message-editor">
           <textarea

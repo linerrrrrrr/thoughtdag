@@ -74,11 +74,18 @@ async function cardPoint(id) {
 
 async function assertSelectionPadding(ids) {
   // Read both bounds in one frame, including while React Flow updates the camera.
-  const { outline, cards } = await page.evaluate(ids => ({
-    outline: document.querySelector('[data-selection-resizer][data-selection-region-surface]')?.getBoundingClientRect().toJSON(),
-    cards: ids.map(id => document.querySelector(`.react-flow__node[data-id="${id}"]`)?.getBoundingClientRect().toJSON()),
-  }), ids);
+  const { outline, cards, stroke } = await page.evaluate(ids => {
+    const range = document.querySelector('[data-selection-resizer][data-selection-region-surface]');
+    const zoom = new DOMMatrixReadOnly(getComputedStyle(range.closest('.react-flow__viewport')).transform).a;
+    const spread = getComputedStyle(range).boxShadow.match(/[\d.]+px/g)?.at(-1);
+    return {
+      outline: range.getBoundingClientRect().toJSON(),
+      cards: ids.map(id => document.querySelector(`.react-flow__node[data-id="${id}"]`)?.getBoundingClientRect().toJSON()),
+      stroke: parseFloat(spread) * zoom,
+    };
+  }, ids);
   assert.ok(outline && cards.every(Boolean));
+  assert.ok(Math.abs(stroke - .75) < .001, `Selection range stroke: ${stroke}px`);
   near(Math.min(...cards.map(card => card.x)) - outline.x, 8, 'left selection padding');
   near(Math.min(...cards.map(card => card.y)) - outline.y, 8, 'top selection padding');
   near(outline.x + outline.width - Math.max(...cards.map(card => card.x + card.width)), 8, 'right selection padding');
@@ -227,10 +234,10 @@ async function assertObjectOutlines(ids, inactiveCards = []) {
     assert.equal(style.outer, 'none', `${id} has no competing square outline on its wrapper`);
     assert.equal(style.outline, active ? 'solid' : 'none', `${id} ${active ? 'shows' : 'clears'} its selection outline`);
     if (active) {
-      // At 50% the 1.5px stroke is exactly three canvas pixels. Other zooms
-      // can snap down to a whole canvas pixel before the camera scales it.
-      if (style.zoom === .5) assert.equal(style.width, 1.5, `${id} selection outline in screen pixels`);
-      else assert.ok(style.width > 1.5 - style.zoom && style.width <= 1.5, `${id} selection stroke: ${style.width}px`);
+      // Chromium snaps the outline to whole canvas pixels at the fixture's
+      // default device scale before the viewport projects it onto the screen.
+      const expected = Math.max(1, Math.floor(.75 / style.zoom)) * style.zoom;
+      assert.equal(style.width, expected, `${id} selection outline in screen pixels at ${style.zoom}x`);
       assert.equal(style.offset, '0px', `${id} keeps the stroke outside its contents`);
       assert.equal(style.color, style.accent);
       assert.equal(style.opacity, '1', `${id} is not dimmed by a previous selection`);

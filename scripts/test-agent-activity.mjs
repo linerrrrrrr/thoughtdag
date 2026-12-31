@@ -6,10 +6,13 @@ import { tmpdir } from 'node:os';
 import { join, dirname, resolve, basename } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { chatStreamForwarder, imageEvents } from '../runtime/chat-media.mjs';
+import { pixel as png } from './fixtures/chat-media.mjs';
+import { splitToolOutput } from '../runtime/agents/codex-tool-activity.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const temp = mkdtempSync(join(tmpdir(), 'td-activity-'));
-const uiStub = `export const useUiStore={getState:()=>({selectedModel:'codex/model',recallEnabled:false,})}; export const toast=()=>{};`;
+const uiStub = `export const useUiStore={getState:()=>({selectedModel:'codex/model',recallEnabled:false,memoryEnabled:!!globalThis.backgroundReads})}; export const toast=()=>{};`;
 const stubs = {
   './context-builder': 'export const upstreamFingerprint=()=>"hash", upstreamParts=()=>[], recordParts=x=>x, recordsForAgent=x=>x, recordsWithTools=x=>x;',
   '../lib/context-bundle': 'export const sha256Hex=async()=>"hash", canonicalStringify=JSON.stringify;',
@@ -21,11 +24,12 @@ const stubs = {
   '../lib/ui-store': uiStub,
   '../lib/use-models': 'export const getCachedModels=()=>null, availableExecutionModels=()=>[], getModelsOnce=async()=>({models:[],default:"codex/model"}), reconcileModelId=x=>x, describeModel=x=>x;',
   '../lib/runtime-providers': 'export const contextLengthFor=()=>undefined;',
-  '../lib/memory': 'export const memoryContextBlock=()=>null, judgeMemory=()=>{};',
+  '../lib/memory': 'export const memoryContextBlock=()=>null, judgeMemory=(_,answer)=>globalThis.backgroundReads?.push(["memory",answer]);',
   '../lib/recall': 'export const fetchRecallItems=async()=>({items:[],meta:{}}), recallContextBlock=()=>null;',
   '../lib/recall-cards': 'export const fillCards=()=>{};',
+  '../lib/side-cards/turn': 'export const prepareCardTurn=()=>{throw new Error("Unexpected card request")};',
   '../lib/judge': 'export const judgeAvailable=()=>false, decideTakeaway=async()=>({});',
-  '../lib/ladder': 'export const buildLadder=async()=>null, ladderPreference=()=>undefined, inFlight=new Set(), levelText=()=>"";',
+  '../lib/ladder': 'export const buildLadder=async(_,answer)=>{ globalThis.backgroundReads?.push(["summary",answer]); return null; }, ladderPreference=()=>undefined, inFlight=new Set(), levelText=()=>"";',
   '../lib/background-model': 'export const backgroundCall=async()=>({text:""}); export class BackgroundCallError extends Error{}',
   '../lib/ladder-context': 'export const ladderContextFor=()=>({});',
   '../i18n': 'export const t=x=>x, fmt=x=>x;',
@@ -37,7 +41,9 @@ const stubs = {
 try {
   const bundle = join(temp, 'activity.mjs');
   await build({
-    stdin: { contents: `export * from './lib/agent-activity'; export * from './lib/codex-visuals'; export {captureImportedCodexVisuals} from './lib/codex-visual-host'; export {agentCallStream} from './lib/agents/agent-runtime'; export {installAgentsHttpBridge} from './lib/agents/http-bridge'; export {runNodeGeneration} from './store/streaming'; export {visibleHighlights} from './lib/highlight-match';`, resolveDir: join(root, 'src'), loader: 'ts' },
+    stdin: { contents: `export * from './lib/agent-activity'; export * from './lib/codex-visuals'; export {captureImportedCodexVisuals} from './lib/codex-visual-host'; export {agentCallStream} from './lib/agents/agent-runtime'; export {installAgentsHttpBridge} from './lib/agents/http-bridge'; export {runNodeGeneration} from './store/streaming'; export {visibleHighlights} from './lib/highlight-match';
+      export {chatStream} from './lib/chat-stream'; export {mediaAfterResponseEdit} from './lib/answer-assets';
+      export {activityWithoutMediaData} from './lib/activity-media';`, resolveDir: join(root, 'src'), loader: 'ts' },
     bundle: true, platform: 'node', format: 'esm', outfile: bundle, logLevel: 'silent',
     define: { 'import.meta.env.VITE_API_BASE': '""', 'import.meta.env.DEV': 'false' },
     plugins: [{ name: 'isolated-host', setup(b) {
@@ -127,6 +133,111 @@ try {
     return () => state.nodes[0].data;
   }
   globalThis.notices = [];
+  {
+    const { chatStream, mediaAfterResponseEdit, activityWithoutMediaData } = await import(pathToFileURL(bundle));
+    const file = { mediaType: 'image/png', base64: png.split(',')[1] };
+    const forwarded = [];
+    const forward = chatStreamForwarder(frame => forwarded.push(frame));
+    await forward([{ type: 'reasoning-delta', text: 'Checking' }, { type: 'reasoning-file', file },
+      { type: 'text-delta', text: 'Before' }, { type: 'file', file },
+      { type: 'file', file: { ...file, mediaType: 'image/svg+xml' } },
+      { type: 'text-delta', text: 'After' }], text => forwarded.push({ text }));
+    assert.deepEqual(forwarded, [{ reasoning: 'Checking' }, { reasoningImage: png }, { text: 'Before' }, { image: png }, { text: 'After' }]);
+    await assert.rejects(forward([{ type: 'error', error: new Error('provider disconnected') }], () => {}), /disconnected/);
+    const message = { type: 'image_url', image_url: { url: png } };
+    for (const [content, fields, error] of [
+      [[message], { tool_calls: [{}] }], [[message], { role: 'user' }], [[message], {}, { message: 'provider error' }],
+      [[message, { type: 'unknown' }], {}], [[{ type: 'text', text: 17 }, message], {}],
+    ]) {
+      const event = { choices: [{ delta: { content, ...fields } }], error };
+      const rejection = { type: 'error', error: { name: 'AI_TypeValidationError', value: event } };
+      const parts = ReadableStream.from([{ type: 'raw', rawValue: event }, rejection]).pipeThrough(imageEvents());
+      assert.deepEqual(await Array.fromAsync(parts), [rejection], 'Never swallow malformed messages, tools or gateway errors');
+    }
+    assert.deepEqual(splitToolOutput([message]).images, [{ dataUrl: png }]);
+    const nativeBlock = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: file.base64 } };
+    const imageParts = [message, nativeBlock, { type: 'output_image', b64_json: file.base64 }];
+    const normalized = chatStream(() => {}, { onMedia: () => {} });
+    normalized.push({ content: imageParts });
+    assert.equal(normalized.text.match(/tdag-figure/g)?.length, 3);
+    assert.deepEqual(splitToolOutput(imageParts).images, imageParts.map(() => ({ dataUrl: png })));
+    await forward([{ type: 'file', file: { mediaType: 'application/pdf', get base64() {
+      throw new Error('Do not read the contents of a non-image file');
+    } } }], () => {});
+    const many = chatStream(() => {}, { onMedia: () => {} });
+    many.push({ images: Array(100).fill(png) });
+    assert.equal(many.text.match(/tdag-figure/g).length, 64);
+    const tools = [];
+    const bridge = chatStream(() => {}, { onAgentActivity: item => tools.push(item) });
+    bridge.toolImages({ id: 'view', name: 'view_image', images: [png, 'file:///not-read.png', 'https://private.invalid'] });
+    bridge.toolImages({ id: 'bad', name: 'view', images: [{ path: 'file:///not-read.png' }] });
+    assert.equal(bridge.text, '');
+    assert.equal(tools.length, 1);
+    assert.equal(tools[0].sourceType, 'imageView');
+    assert.deepEqual(tools[0].images, [{ dataUrl: png }]);
+    const direct = [];
+    const stream = chatStream(() => {}, { onMedia: snapshot => direct.push(snapshot) });
+    for (const image of ['file:///example.png', 'https://example.org/no.png', 'data:image/svg+xml;base64,PHN2Zy8+',
+      'data:image/png;base64,AAAAAAAAAAAAAAAA', png + 'A'.repeat(8 * 1024 * 1024)]) stream.push({ image });
+    assert.equal(stream.answered, false);
+    stream.push({ content: [{ type: 'text', text: 'A' }, message, { type: 'output_text', text: 'B' }], images: [message] });
+    assert.deepEqual(direct, [{ figures: [png] }, { figures: [png, png] }], 'each snapshot keeps its original order');
+    assert.equal(stream.text.trim(), 'A\n\n![](#tdag-figure-1)\n\nB\n\n![](#tdag-figure-2)');
+    const initial = stateFor();
+    Object.assign(initial.nodes[0].data, { responseIndex: 0, responses: ['Old'], response: 'Old',
+      responseMedia: [{ figures: ['old'] }], liveResponseMedia: { figures: ['stale'] } });
+    const final = await generate(async (_messages, onChunk, _signal, _images, cb) => {
+      const reply = chatStream(onChunk, cb);
+      forwarded.forEach(reply.push);
+      cb.onRunCompleted();
+      return reply.text;
+    }, initial, { versionMode: 'append' });
+    const data = final();
+    assert.deepEqual(data.responseMedia, [{ figures: ['old'] }, { reasoningFigures: [png], figures: [png] }]);
+    assert.equal(data.liveResponseMedia, undefined);
+    assert.equal(data.response, 'Before\n\n![](#tdag-figure-1)\n\nAfter');
+    assert.equal(data.reasonings[1].trim(), 'Checking\n\n![](#tdag-figure-1)');
+    assert.deepEqual(mediaAfterResponseEdit(data, 'After')[1], { figures: [null], reasoningFigures: [png] });
+    const interrupted = recoverInterruptedAgentRun({ ...data, isLoading: true, response: 'Partial',
+      liveResponseMedia: { figures: [png] } }, 'stopped');
+    assert.equal(interrupted.responseIndex, 2);
+    assert.deepEqual(interrupted.responseMedia[2], { figures: [png] });
+    assert.equal(interrupted.liveResponseMedia, undefined);
+    assert.doesNotMatch(JSON.stringify({ ...interrupted, ...activityWithoutMediaData(interrupted) }), /base64/);
+    const embedded = 'Before ![test](' + png + ') after';
+    const slim = activityWithoutMediaData({ ...data, question: embedded, questions: [embedded], response: embedded, responses: [embedded],
+      todo: { turns: [{ versions: [{ question: embedded, answer: embedded }] }] },
+      promptGuidance: [{ text: embedded, attachments: [{ content: png }] }],
+      source: { question: embedded, response: embedded }, reasoning: embedded, reasonings: [null, embedded],
+      agentActivity: [{ kind: 'message', text: embedded }, { kind: 'tool', output: embedded }] });
+    assert.doesNotMatch(JSON.stringify(slim), /base64|iVBOR/);
+    assert.equal(slim.response, 'Before ![test](#image) after');
+    assert.equal(slim.questions[0], slim.response);
+    assert.equal(slim.promptGuidance[0].text, slim.response);
+    const longAnswer = embedded + ' Meaningful text.'.repeat(40);
+    globalThis.backgroundReads = [];
+    const original = await generate(async (_messages, _chunk, _signal, _images, callbacks) => {
+      callbacks.onRunCompleted();
+      return longAnswer;
+    });
+    assert.equal(original().response, longAnswer);
+    assert.deepEqual(globalThis.backgroundReads.map(([name]) => name).sort(), ['memory', 'summary']);
+    for (const [, text] of globalThis.backgroundReads) assert.equal(text, longAnswer.replace(png, '#image'));
+    delete globalThis.backgroundReads;
+    for (const [sourceType, status, successful] of [
+      ['imageGeneration', 'completed', true], ['imageView', 'completed', false], ['imageGeneration', 'failed', false],
+    ]) {
+      const only = await generate(async (_messages, _chunk, _signal, _images, callbacks) => {
+        callbacks.onAgentActivity(item('picture', { kind: 'tool', status, sourceType, images: [{ dataUrl: png }] }));
+        callbacks.onRunCompleted();
+        return '';
+      });
+      assert.equal(!!only().generationFailed, !successful, sourceType + ' ' + status);
+      assert.equal(only().agentActivities[0][0].images[0].dataUrl, png);
+      assert.ok(only().response.length && !only().response.includes('base64'));
+    }
+    console.log('PASS proxy, direct, and tool images are bounded, versioned, and separate from prompts, edits and search records');
+  }
   const rulesProject = { id: 'canvas', agentRulesNodeId: 'rules' };
   globalThis.testProjects = [rulesProject];
   globalThis.readRules = async id => id + ' AGENTS.md rules';

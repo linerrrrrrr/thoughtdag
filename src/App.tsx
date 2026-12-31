@@ -1,4 +1,5 @@
 import { appSettings } from './lib/disk-storage';
+import { bindCanvasView } from './lib/agents/canvas-view';
 import { currentHighlights } from './lib/question-passages';
 import { createPortal } from 'react-dom';
 import { useContextMenuPosition } from './lib/anchored-menu';
@@ -65,6 +66,7 @@ import ThoughtEdgeView from './components/ThoughtEdgeView';
 import SelectionInspector from './components/SelectionInspector';
 import CanvasLayoutPanel, { type CanvasLayoutPanelHandle } from './components/CanvasLayoutPanel';
 import CanvasFilesPanel from './components/CanvasFilesPanel';
+import FolderNode from './components/FolderNode';
 import { FolderTree } from 'lucide-react';
 import { closeFilePanel, placeTreeFile, readTreeDrag, showFilePanel, treeMime, useFilePanel } from './lib/canvas-files';
 import { hasCanvasFileHost } from './lib/canvas-file-layout';
@@ -188,6 +190,7 @@ const NodeDispatch = memo(function NodeDispatch(props: Parameters<typeof Thought
   const projectId = useProjects(s => s.activeId);
   if (props.data?.mindMap) return <MindMapTopic key={projectId} {...props} />;
   if (props.data?.stepKind === 'frame') return <FrameNode key={projectId} {...props} />;
+  if (props.data?.stepKind === 'folder') return <FolderNode key={projectId} {...props} />;
   if (props.data?.stepKind === 'todo') return <TodoNode key={projectId} {...props} />;
   if (isRunnableKind(props.data?.stepKind)) return <RunnableNode key={projectId} {...props} />;
   if (isContentKind(props.data?.stepKind)) return <ContentNode key={projectId} {...props} />;
@@ -196,9 +199,10 @@ const NodeDispatch = memo(function NodeDispatch(props: Parameters<typeof Thought
 const nodeTypes = { thought: NodeDispatch };
 const canvasSnapGrid: [number, number] = [22, 22];
 const canvasClipboardType = 'application/x-thoughtdag-canvas-selection';
+const outputPortSelector = '[data-connection-role="source"].connectablestart';
 function hasReadingPanel(node: ThoughtNodeType) {
   const kind = node.data.stepKind;
-  return kind !== 'frame' && !isContentKind(kind);
+  return kind !== 'frame' && kind !== 'folder' && !isContentKind(kind);
 }
 // Overrides the built-in smoothstep so persisted edges need no migration
 const edgeTypes = { smoothstep: memo(ThoughtEdgeView) };
@@ -414,6 +418,9 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
     const visibleRight = panelBounds ? Math.min(canvasBounds.right, panelBounds.left) : canvasBounds.right;
     return { x: -viewport.x / viewport.zoom, y: -viewport.y / viewport.zoom, width: Math.max(0, visibleRight - canvasBounds.left) / viewport.zoom, height: canvas.clientHeight / viewport.zoom };
   }, []);
+  useLayoutEffect(() => {
+    if (activeProjectId) return bindCanvasView({ id: activeProjectId, flow: () => rfInstance.current, rect: getViewportRect });
+  }, [activeProjectId, getViewportRect]);
   // Arrival focus, runtime lane: a harvest appends to the LIVE canvas (no
   // remount, so onInit never fires) — consume the one-shot here instead.
   const arrivalFocus = useUiStore((s) => s.arrivalFocusNodeId);
@@ -423,6 +430,25 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
     if (!n) return;
     useUiStore.getState().setArrivalFocusNodeId(null);
     window.setTimeout(() => {
+      const canvas = canvasRef.current;
+      const files = document.querySelector<HTMLElement>('[data-canvas-files-panel]');
+      const bounds = files && canvasLayoutBounds([n]);
+      if (canvas && files && bounds) {
+        // A file link should reveal its node beside the directory the user is browsing.
+        const area = canvas.getBoundingClientRect();
+        const gap = uiToScreen(16);
+        const panel = files.getBoundingClientRect();
+        const right = panel.right - area.left + gap;
+        const top = panel.top - area.top;
+        const width = area.width - right - gap;
+        if (width >= uiToScreen(240)) {
+          void rfInstance.current?.setViewport(layoutViewport(bounds, {
+            x: right, y: top, width, height: area.height - top - gap,
+          }), { duration: motionDuration(400) });
+          return;
+        }
+        closeFilePanel();
+      }
       rfInstance.current?.setCenter(n.position.x + 260, n.position.y + 140, { zoom: screenZoom(0.9), duration: motionDuration(400) });
     }, 150);
   }, [arrivalFocus]);
@@ -1021,23 +1047,25 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
     if (queueId) setQueueReveal(previous => ({ queueId, sequence: (previous?.sequence ?? 0) + 1 }));
   }, []);
 
-  const onOutputDoubleClick = useCallback((event: React.MouseEvent) => {
-    if (event.button !== 0 || isViewerMode || layoutPreview) return;
-    const port = event.target instanceof Element
-      ? event.target.closest<HTMLElement>('[data-connection-role="source"].connectablestart') : null;
-    const parentId = port?.dataset.nodeid;
-    const sourceHandle = port?.dataset.handleid;
+  const activateOutput = useCallback((port: HTMLElement) => {
+    const { nodeid: parentId, handleid: sourceHandle } = port.dataset;
     const side = handleSide(sourceHandle);
-    if (!parentId || !side) return;
+    if (isViewerMode || useCanvasEditing.getState().layoutPreview || !parentId || !side) return;
     const project = useProjects.getState();
     const parent = useStore.getState().nodes.find(node => node.id === parentId);
-    if (!project.activeId || project.switching || !parent) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (parent.data.mindMap) return;
+    if (!project.activeId || project.switching || !parent || parent.data.mindMap) return;
     if (supportsPromptQueue(parent) && parent.data.isLoading) revealPromptQueue(project.activeId, parentId);
     else createQuestionDraft({ parentId, sourceHandle, extensionSide: side });
-  }, [layoutPreview, revealPromptQueue]);
+  }, [revealPromptQueue]);
+
+  const onOutputDoubleClick = useCallback((event: React.MouseEvent) => {
+    if (event.button !== 0 || !(event.target instanceof Element)) return;
+    const port = event.target.closest<HTMLElement>(outputPortSelector);
+    if (!port) return;
+    event.preventDefault();
+    event.stopPropagation();
+    activateOutput(port);
+  }, [activateOutput]);
 
   // Wire-drag must never start a text selection in the cards it crosses
   const onConnectStart = useCallback<NonNullable<React.ComponentProps<typeof ReactFlow>['onConnectStart']>>((event, start) => {
@@ -1297,11 +1325,21 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
         editing.requestProperties();
         return;
       }
-      // Only canvas focus cycles objects. Tab within controls keeps its usual
-      // form navigation, including the format inspector's edit boundary.
-      if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey
-        && (target === document.body || target.matches('.react-flow, .react-flow__pane, .react-flow__node, .react-flow__nodesselection-rect'))) {
+      // Controls keep native Tab navigation. Only an enabled bottom output
+      // on the sole selected object takes precedence over canvas navigation.
+      if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey && !inField && !hasModalDismissableLayer()
+        && (target === document.body || (canvasRef.current?.contains(target)
+          && target.matches('.react-flow, .react-flow__pane, .react-flow__node, .react-flow__nodesselection-rect')))) {
         const st = useStore.getState();
+        if (!e.shiftKey && st.selectedNodeId && st.selectedNodeIds.length === 1 && !st.edges.some(edge => edge.selected)) {
+          const port = canvasRef.current?.querySelector<HTMLElement>(
+            `${outputPortSelector}[data-nodeid="${CSS.escape(st.selectedNodeId)}"][data-connection-side="bottom"]`);
+          if (port) {
+            e.preventDefault();
+            if (!e.repeat && !useCanvasGeometry.getState().session && !document.body.classList.contains('tdag-connecting')) activateOutput(port);
+            return;
+          }
+        }
         const selectable = (rfInstance.current?.getNodes() ?? st.nodes).filter(node => !node.hidden && node.selectable !== false);
         if (selectable.length) {
           e.preventDefault();
@@ -1337,7 +1375,7 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
           && !e.metaKey && !e.ctrlKey && !e.altKey) {
           const { nodes: ns, edges: es } = useStore.getState();
           // R: regenerate in place (same semantic as the UI button)
-          if ((e.key === 'r' || e.key === 'R') && !isRunnableKind(activeNode.data.stepKind)) {
+          if ((e.key === 'r' || e.key === 'R') && activeNode.data.stepKind !== 'folder' && !isRunnableKind(activeNode.data.stepKind)) {
             e.preventDefault();
             void useStore.getState().rerunNode(selectedNodeId);
             return;
@@ -1399,7 +1437,7 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [undo, redo, selectedNodeId, selectedNodeIds, setSelectedNodeId, setSelectedNodeIds, edges, wires, deleteEdges, centerNode]);
+  }, [undo, redo, selectedNodeId, selectedNodeIds, setSelectedNodeId, setSelectedNodeIds, edges, wires, deleteEdges, centerNode, activateOutput]);
 
   const handleSubmit = (execution?: AddQuestionOptions['execution']) => {
     const attachments = landingAttachmentsRef.current;
@@ -1891,7 +1929,7 @@ function Canvas({ initialViewport }: { initialViewport?: Viewport }) {
             if (topic) return topic.color;
             const sk = data.stepKind as string | undefined;
             if (sk === 'markdown') return '#D97706';
-            if (sk === 'file' || sk === 'link') return '#64748B';
+            if (sk === 'file' || sk === 'folder' || sk === 'link') return '#64748B';
             return isConversationStart(node.id, edges) ? themePalette.accent : minimapColors.ordinary;
           }}
           maskColor={minimapColors.mask}

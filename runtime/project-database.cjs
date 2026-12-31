@@ -26,6 +26,9 @@ function readProjectStringSetting(dataRoot, key) {
 function openProjectDatabase(dataRoot) {
   const db = new DatabaseSync(path.join(dataRoot, 'thoughtdag.sqlite'));
   try {
+    // External readers do not participate in the application's storage lock.
+    // Keep the synchronous wait short. Longer retries yield to the host loop.
+    db.exec('PRAGMA busy_timeout = 35');
     db.exec(`
       CREATE TABLE IF NOT EXISTS library (
         id INTEGER PRIMARY KEY CHECK (id = 1),

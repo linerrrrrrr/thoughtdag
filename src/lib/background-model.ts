@@ -24,7 +24,7 @@ import { isLocalChat, parseApiConnectionModelId, planAccountLabel, planModelId }
 // first interface for agent answers; and one failure was final and silent.
 // On 2026-10-22 every Claude Code answer on a canvas went without a plaque
 // because the first interface model refused the fast call's reasoning switch.
-import { llmCallAnswered, llmCallStream, type ContextMessage, type ImageAttachment } from './api';
+import { llmCallAnswered, llmCallStream, type ContextMessage, type ImageAttachment, type StreamCallbacks } from './api';
 import { getModelsOnce } from './use-models';
 import { isAgentModel } from './agents/agent-runtime';
 import { isHarnessAgentModel } from './agents/harness-bridge';
@@ -104,7 +104,8 @@ export async function backgroundCall(
 }
 
 /** Ask about the canvas with the same API model preferences and fallback order. */
-export async function streamApiAnswer(messages: ContextMessage[], prefer: string | undefined, onText: (text: string) => void): Promise<{ text: string; model: string }> {
+export async function streamApiAnswer(messages: ContextMessage[], prefer: string | undefined, onText: (text: string) => void,
+  callbacks?: Pick<StreamCallbacks, 'onMedia' | 'onReasoning'>): Promise<{ text: string; model: string }> {
   // Once the answer is visible, keep its text if the connection fails.
   let hasVisibleText = false;
   return tryApiModels(async model => {
@@ -114,14 +115,15 @@ export async function streamApiAnswer(messages: ContextMessage[], prefer: string
       hasVisibleText = true;
       onText(full);
     }, AbortSignal.timeout(BACKGROUND_TIMEOUT_MS), undefined, {
+      ...callbacks,
       onModelResolved: id => { answeredBy = id; },
     }, { web: false, scholar: false, mcp: false }, model);
     return { text, model: answeredBy };
   }, { prefer: [prefer], canRetry: () => !hasVisibleText });
 }
 
-async function tryApiModels(
-  ask: (model: string) => Promise<{ text: string; model: string | undefined }>,
+export async function tryApiModels(
+  ask: (model: string) => Promise<{ text: string; model: string | undefined; hasImages?: boolean }>,
   { prefer, signal, canRetry }: { prefer?: (string | null | undefined)[]; signal?: AbortSignal; canRetry?: () => boolean },
 ): Promise<{ text: string; model: string }> {
   signal?.throwIfAborted();
@@ -132,7 +134,7 @@ async function tryApiModels(
     try {
       const r = await ask(model);
       signal?.throwIfAborted();
-      if (!r.text?.trim()) throw new Error('empty answer');
+      if (!r.text?.trim() && !r.hasImages) throw new Error('empty answer');
       failedAt.delete(model);
       return { text: r.text, model: r.model ?? model };
     } catch (e) {

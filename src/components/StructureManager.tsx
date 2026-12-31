@@ -13,18 +13,19 @@ import { boundary, clamp, lineNear, searchStructure } from '../lib/structure/sur
 import { railWidth, visibleOwner } from '../lib/structure/tree-layout';
 import ChapterHeader, { type Frame } from './structure/ChapterHeader';
 import ChapterChat from './structure/ChapterChat';
+import { ChapterRequests } from './structure/ChapterRequests';
 import ChapterTree from './structure/ChapterTree';
 import ChapterFooter from './structure/ChapterFooter';
 import ReadingPane from './structure/ReadingPane';
 import { useReading, type Reading } from './structure/use-reading';
 import { previewCut } from '../lib/structure/preview';
 import { expandPath, initialBranches, sceneFor } from './structure/scene';
-import { ChapterEditor, GapEditor, RecognitionPanel, ProposalPanel } from './StructurePanels';
+import { ChapterEditor, GapEditor, ProposalPanel } from './StructurePanels';
 import './StructureManager.css';
 
 interface ManagerProps { target: StructureTarget; file: Attachment }
 interface SurfaceProps extends ManagerProps { session: StructureSession; frame: Frame }
-type Panel = { kind: 'ai'; preset?: { instructions: string; chapter: boolean } } | { kind: 'edit'; id: string } | { kind: 'gap'; range: Passage };
+type Panel = { kind: 'edit'; id: string } | { kind: 'gap'; range: Passage };
 
 function Status({ session: s, file, preview }: Pick<SurfaceProps, 'session' | 'file'> & { preview?: Reading['preview'] }) {
   const t = useT(), { message, pending } = s;
@@ -40,10 +41,9 @@ function Status({ session: s, file, preview }: Pick<SurfaceProps, 'session' | 'f
       </>}
     </div>;
   }
-  const text = pending ? t(pending.job === 'ai' ? 'structure.recognizing' : 'structure.reading')
-    : message ? t(message) : t('structure.reading');
+  if (pending?.job === 'ai') return null;
   return <div className="st-status" role="status">
-    <span>{text}</span>
+    <span>{t(pending ? 'structure.reading' : message ?? 'structure.reading')}</span>
     {pending ? <>
       {!!pending.total && <><progress max={pending.total} value={pending.done} /><output>{pending.done} / {pending.total}</output></>}
       <button type="button" className="st-btn" data-structure-stop onClick={s.stop}>{t('structure.stop')}</button>
@@ -87,6 +87,8 @@ function Workspace({ file, target, session: s, frame, index, chat, openChat }: S
   const [size, measure] = useState({ width: 1100, height: 650 }), [split, resize] = useState(.515);
   const [showPaper, show] = useState(!!s.draft.cut);
   const [panel, display] = useState<Panel>();
+  const [requests, showRequests] = useState(false);
+  const inspect = () => showRequests(true);
   const [picking, arm] = useState(false);
   const [search, find] = useState({ query: '', slot: 0 });
   const [hot, highlight] = useState<string>();
@@ -102,7 +104,7 @@ function Workspace({ file, target, session: s, frame, index, chat, openChat }: S
   const [open, expand] = useState(() => initialBranches(tree, selection));
   const armed = picking || !!cut;
   const selected = selection ? tree.nodes.get(selection) : undefined;
-  const busy = !!s.pending || s.conflict || !!file.isExtracting;
+  const busy = !!s.pending || !!s.offer || s.conflict || !!file.isExtracting;
   const preview = useMemo(() => previewCut(tree, cut), [tree, cut]);
   const scene = useMemo(() => sceneFor(preview, open, cut), [preview, open, cut]);
   const reading = useReading(target, file, index, Math.max(1, right - mapWidth), height, cut?.start ?? selected?.start);
@@ -227,15 +229,19 @@ function Workspace({ file, target, session: s, frame, index, chat, openChat }: S
     return () => clearTimeout(timer);
   }, [tree, owner, armed, scroll]);
 
+  const proposal = s.offer && <ProposalPanel session={s} view={view} inspect={inspect} accept={() => {
+      const initial = s.offer!.changes[0];
+      expand(current => expandPath(chapterTree(s.offer!.source), current, initial.id, true));
+      focus({ id: initial.id });
+      seekText(initial.start, height * .25);
+      s.settle(true);
+    }} />;
   return <>
-    {chat && <ChapterChat {...{ target, tree, selected }} session={s} disabled={locked || armed} close={() => openChat(false)}
-      recognize={(instructions, scope) => {
-        if (scope) select(scope.id, false);
-        display({ kind: 'ai', preset: { instructions, chapter: !!scope } });
-      }} />}
+    {chat && <ChapterChat {...{ target, tree, selected }} session={s} disabled={locked || armed}
+      selectScope={id => select(id, false)} close={() => openChat(false)}
+      proposal={s.offer?.job === 'ai' ? proposal : undefined} />}
     <section className={chat ? 'st-chapter-card card-sheet' : 'st-chapter-card'} aria-labelledby={target.id + '-title'}>
       <ChapterHeader {...{ target, file, session: s, frame, showPaper }} switchView={small ? () => show(!showPaper) : undefined}
-        chat={{ open: chat, toggle: () => openChat(!chat) }}
         search={{ ...search, count: results.length, onQuery: term => locate(term, 0), step: n => locate(search.query, search.slot + n) }} />
       <div className="st-deck" ref={area} data-display={small ? showPaper ? 'source' : 'tree' : 'both'}>
         <ChapterTree tree={tree} scene={scene} view={view} width={left} height={height} scroll={scroll}
@@ -254,7 +260,7 @@ function Workspace({ file, target, session: s, frame, index, chat, openChat }: S
             <button type="button" className="st-tool" data-structure-read disabled={busy} data-tooltip={t('structure.readHint')}
               onClick={() => void s.load('read')}><FileText size={16} />{t('structure.read')}</button>
             <button type="button" className="st-tool st-ai" data-structure-ai disabled={locked}
-              onClick={() => display({ kind: 'ai' })}><Sparkles size={16} />{t('structure.ai')}</button>
+              aria-expanded={chat} onClick={() => openChat(!chat)}><Sparkles size={16} />{t('structure.ai')}</button>
           </>}
         </div>
         <Status file={file} session={s} preview={reading.preview} />
@@ -264,14 +270,8 @@ function Workspace({ file, target, session: s, frame, index, chat, openChat }: S
         onGap={() => openGap(tree.gaps[0])} accept={() => { if (cut && preview !== tree) accept(preview.index, cut.id); }}
         apply={() => { if (s.apply()) { toast('success', t('structure.applied')); s.close(); } }} />
     </section>
-    {panel?.kind === 'ai' && <RecognitionPanel session={s} scope={selected} preset={panel.preset} close={() => display(undefined)} />}
-    {s.offer && <ProposalPanel session={s} view={view} accept={() => {
-      const initial = s.offer!.changes[0];
-      expand(current => expandPath(chapterTree(s.offer!.source), current, initial.id, true));
-      focus({ id: initial.id });
-      seekText(initial.start, height * .25);
-      s.settle(true);
-    }} />}
+    {s.offer?.job === 'read' && proposal}
+    {s.recognition && requests && <ChapterRequests log={s.recognition} close={() => showRequests(false)} />}
     {editor && <ChapterEditor view={view} tree={tree} row={editor} session={s} accept={review} close={() => display(undefined)} />}
     {panel?.kind === 'gap' && <GapEditor tree={tree} gap={panel.range} session={s} close={() => display(undefined)}
       create={() => setCut(generateId(), panel.range)} />}

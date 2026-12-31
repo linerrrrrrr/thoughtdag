@@ -1,6 +1,7 @@
 # ThoughtDAG
 
 - 用中文与用户交流，代码标识符和注释用英文。
+- 接续任务或协调并行改动时，先看 [Agent 留言板](docs/.agents/board.md)，再核对当前工作区。交接时更新对应条目。
 - `main` 是唯一活动分支，开发、验证和发布均以它为准。仅按用户明确要求创建长期并行分支。`archive/2026-12-12/` 标签仅供追溯，未经明确授权不得合并、恢复旧实现或用于构建、发布。
 - 保护[用户数据与凭证](docs/zh/reference/privacy-storage.md)。测试用隔离数据，未经授权不读取、外发或清理私人材料。不得提交用户数据、密钥或构建产物，不把本机路径写入产品。
 - 按需查[开发环境](CONTRIBUTING_ZH.md#开发环境)和[模型连接](docs/setup_ZH.md)。提交前[按改动选择验收](CONTRIBUTING_ZH.md#按改动选择验收)。
@@ -24,11 +25,12 @@
 
 ## 按任务查阅
 
+- 在当前画布创建 Chat 或 Agent、设置推理强度、连线、排版、发送与追问、按段落改文档时使用 [thoughtdag-canvas](.agents/skills/thoughtdag-canvas/SKILL.md)。运行中的画布 Agent 通过 `canvas_help` 和 `canvas_call` 操作。开发代码和演示不需要操作用户的真实画布。
 - 排查反复返工、评估模块边界或做架构重构时使用 [thoughtdag-architecture](.agents/skills/thoughtdag-architecture/SKILL.md)。仅要求评估时保持只读。
 - 新增、调整或审查应用 UI 时使用 [thoughtdag-design-system](.agents/skills/thoughtdag-design-system/SKILL.md)。按需查[可见间距](docs/reference/visual-spacing.md)、[字号与缩放](DESIGN.md#registering-application-typography)、[光标](DESIGN.md#cursor-registration)、[设置页间距](docs/reference/settings-spacing.md)。修改共享样式入口或画布缩放逻辑时做[跨入口验证](CONTRIBUTING_ZH.md#验证不同入口的呈现)。
 - 设计间距一律按[可见边缘](docs/reference/visual-spacing.md#有框与无框)验收。两端各自判断，有框或有底量外缘，无框无底量笔画。命中区、布局框另验。更换测量方式时，先固定原界面的像素基准，按原效果校准，未经明确要求不改变疏密。回归基准独立于运行时样式和注册表。
 - UI 文案同步中英文，包括提示、通知和占位符。第三方品牌仅用于环境变量、导入格式身份、实际数据源等功能标识。示例和推荐用通称或扩展名。
-- 画布演示、方案对比默认用 [thoughtdag-canvas-demo](.agents/skills/thoughtdag-canvas-demo/SKILL.md) 的轻量视觉探索模式。[本机历史回放](scripts/canvas-demo/README.md)须用户明确要求，勿分享地址或窗口。
+- 画布演示、方案对比用 [thoughtdag-canvas-demo](.agents/skills/thoughtdag-canvas-demo/SKILL.md)。先用 `npm run -s demo -- --inspect` 核对来源，再用同一方案和来源运行 `--live`、`--verify`。保留已存尺寸，临时新建节点走产品创建逻辑。[本机历史回放](scripts/canvas-demo/README.md)须用户明确要求，勿分享地址或窗口。
 - [自动排版](docs/zh/guides/canvas-projects.md#整理布局)遵守上下文箭头，同链纵向同列向下、横向同行向右。手动对齐与分布按实际选区执行，允许同链错位、逆序和重叠。[批量改尺寸](docs/zh/guides/canvas-projects.md#对象格式面板)保留各节点位置。
 - [排线](docs/reference/edge-routing.md)只改显示，不从端口位置推断连接用途。区分自动规则、本机偏好和仅影响预览的示例布局。设置按可见效果命名，行为变更同步双语文案、[交互标准](docs/reference/interaction-contract.md)、[设计验收](docs/reference/design-acceptance.md)和[实际画布测试](scripts/test-edge-port-routing-ui.mjs)。
 - 性能或交互优化前写明完整操作、预期改善和可能转移的开销。沿同一路径复测主指标、受影响步骤和交互约定。改动平移、可见节点渲染或返回编辑时，在同环境、同样本下对照[画布基准](docs/reference/optimization-checks.md#普通画布基准)，保留已认可的基准。记录可复现退化的操作、幅度和取舍。

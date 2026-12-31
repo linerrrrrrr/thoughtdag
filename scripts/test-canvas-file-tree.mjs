@@ -35,6 +35,47 @@ try {
   const other = await api({ op: 'ensure', ...key2, base64: encoded('independent file') });
   assert.equal(other.relativePath, '报告 (2).pdf');
   assert.notEqual(other.previewPath, first.previewPath);
+  assert.equal((await api({ op: 'ensure', ...key2, nodeNumber: 2, base64: encoded('independent file') })).path,
+    other.path, 'existing root bindings stay put after a client upgrade');
+
+  const numbered = request => api({ canvasId: 'attachments', ...request });
+  const upload = (nodeId, nodeNumber, extra) => numbered({ op: 'ensure', nodeId, nodeNumber,
+    attachmentId: 'document', name: key.name, base64: encoded('shared original'), ...extra });
+  const [left, right] = await Promise.all([upload('left', 12), upload('right', 13)]);
+  assert.equal(left.relativePath, 'Attachments/#12/' + key.name);
+  assert.equal(right.relativePath, 'Attachments/#13/' + key.name);
+  assert.equal((await upload('left', 12)).path, left.path, 'reopening the same attachment never makes a second file');
+  const leftChange = await numbered({ op: 'write', nodeId: 'left', attachmentId: 'document', name: key.name,
+    expectedRevision: left.revision, base64: encoded('independent edit') });
+  assert.notEqual(leftChange.revision, right.revision);
+  assert.equal(await readFile(right.path, 'utf8'), 'shared original');
+  const sibling = await upload('left', 99, { attachmentId: 'sibling', name: 'notes.txt' });
+  assert.equal(sibling.relativePath, 'Attachments/#12/notes.txt');
+  const collision = await upload('other-node', 12);
+  assert.match(collision.relativePath, /^Attachments\/#12-[\da-f]{12}\/报告\.pdf$/);
+  assert.equal((await upload('other-node', 14, { attachmentId: 'second', name: 'another.pdf' })).relativePath,
+    path.posix.dirname(collision.relativePath) + '/another.pdf');
+  const anonymous = await upload('..\\external', null);
+  assert.match(anonymous.relativePath, /^Attachments\/Node-[\da-f]{12}\/报告\.pdf$/);
+  const manual = await upload('manual', 20, { treePath: 'Chosen/record.pdf' });
+  assert.equal(manual.relativePath, 'Chosen/record.pdf');
+  assert.equal((await upload('another-view', 21, { treePath: manual.relativePath })).path, manual.path);
+  await numbered({ op: 'treeMove', source: left.relativePath, destination: 'Chosen' });
+  assert.equal((await upload('left', 12)).relativePath, 'Chosen/' + key.name);
+  assert.equal((await upload('left', 12, { attachmentId: 'new', name: 'extra.txt' })).relativePath, 'Attachments/#12/extra.txt');
+  await numbered({ op: 'treeMkdir', parent: 'Attachments', name: '#22' });
+  assert.match((await upload('new-node', 22)).relativePath, /^Attachments\/#22-[\da-f]{12}\/报告\.pdf$/);
+  const assigned = await numbered({ op: 'treeList', folders: [] });
+  assert.ok(assigned.entries.every(item => item.folder), 'automatic attachments leave the canvas root free of loose files');
+  const blocked = path.join(temporary, 'blocked-attachment-target');
+  await mkdir(blocked);
+  const junction = path.join(assigned.root, 'Attachments', '#23');
+  await symlink(blocked, junction, process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(upload('blocked', 23), { treeCode: 'denied' });
+  await assert.rejects(readFile(path.join(blocked, key.name)), { code: 'ENOENT' });
+  await rm(junction);
+  assert.equal((await upload('blocked', 23)).relativePath, 'Attachments/#23/' + key.name);
+  console.log('PASS independent numbered attachments, stable fallback directories, preserved manual and legacy locations, blocked junctions');
 
   await api({ op: 'treeRestore', folders: ['Working', 'Papers/Empty'] });
   let tree = await api({ op: 'treeList', folders: [] });

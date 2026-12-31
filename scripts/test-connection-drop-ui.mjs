@@ -139,17 +139,25 @@ try {
       console.log(`PASS ${checks.at(-1)}`);
     }
   }
-  for (const { side, layout, zoom = 1 } of [
+  const bottomExtensions = new Map();
+  for (const { side, layout, zoom = 1, keyboard = false } of [
     { side: 'bottom' }, { side: 'right' }, { side: 'left', zoom: 0.65 }, { side: 'top' },
     { side: 'right', layout: 'sidebar' }, { side: 'bottom', layout: 'top' },
+    { side: 'bottom', keyboard: true }, { side: 'bottom', layout: 'top', keyboard: true },
   ]) {
     await fixture(zoom, zoom < 1 ? 'dark' : 'light', 'plain', layout);
     const source = page.locator('.react-flow__node[data-id="source"]');
     const port = source.locator(`[data-connection-role="source"][data-connection-side="${side}"]`);
-    await source.hover();
-    await port.click();
-    assert.equal(await page.evaluate(() => window.__store.getState().nodes.length), 1, 'A single click leaves the graph alone');
-    await port.dblclick();
+    if (keyboard) {
+      await source.locator('.drag-handle').first().click({ position: { x: 175, y: 14 } });
+      assert.deepEqual(await page.evaluate(() => window.__store.getState().selectedNodeIds), ['source']);
+      await page.keyboard.press('Tab');
+    } else {
+      await source.hover();
+      await port.click();
+      assert.equal(await page.evaluate(() => window.__store.getState().nodes.length), 1, 'A single click leaves the graph alone');
+      await port.dblclick();
+    }
     await page.waitForFunction(() => window.__store.getState().nodes.length === 2 && window.__rf.getEdges().length === 1);
     await page.waitForFunction(() => !!document.querySelector('.react-flow__edge-path'));
     const extension = await page.evaluate(() => {
@@ -166,11 +174,18 @@ try {
     assert.equal(extension.targetHandle, `in-${opposite}`);
     assert.deepEqual([extension.crossLink, extension.editing, extension.question, extension.response], [false, true, '', '']);
     const { sourceBox, targetBox } = extension;
-    assert.equal(targetBox.width, sourceBox.width, 'Double-clicking an output keeps both cards equally wide');
+    assert.equal(targetBox.width, sourceBox.width, 'Extending an output keeps both cards equally wide');
     const clearance = { bottom: targetBox.y - sourceBox.y - sourceBox.height, right: targetBox.x - sourceBox.x - sourceBox.width,
       left: sourceBox.x - targetBox.x - targetBox.width, top: sourceBox.y - targetBox.y - targetBox.height }[side];
     assert.ok(clearance > 0, 'The draft is beyond the clicked side of the node');
-    if (side === 'bottom' && !layout) {
+    if (keyboard) {
+      assert.deepEqual(extension, bottomExtensions.get(layout), 'Tab matches the bottom double-click placement, ports and draft');
+      await page.waitForFunction(() => document.activeElement instanceof HTMLTextAreaElement
+        && document.activeElement.closest('.react-flow__node')?.dataset.id === window.__store.getState().edges[0].target);
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(() => window.__store.getState().nodes.length), 2, 'Tab in the draft never extends the graph');
+    } else if (side === 'bottom') bottomExtensions.set(layout, extension);
+    if (side === 'bottom' && !layout && !keyboard) {
       await page.waitForTimeout(600);
       await source.hover();
       // The first press clears the draft selection. Its click cannot also
@@ -199,7 +214,7 @@ try {
     await page.evaluate(() => window.__store.getState().undo());
     assert.deepEqual(await page.evaluate(() => ({ nodes: window.__store.getState().nodes.map(node => node.id), edges: window.__store.getState().edges.length })),
       { nodes: ['source'], edges: 0 }, 'One undo removes the shortcut draft and its wire');
-    checks.push(`${layout ?? 'auto'} ${side} double-click at ${zoom}`);
+    checks.push(`${layout ?? 'auto'} ${side} ${keyboard ? 'Tab' : 'double-click'} at ${zoom}`);
     console.log(`PASS ${checks.at(-1)}`);
   }
   await fixture(1, 'dark', 'plain');

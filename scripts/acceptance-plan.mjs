@@ -26,6 +26,14 @@ export function uniqueChecks(checks) {
   return [...selected].filter(name => !included.has(name) && !bundled.has(command(name)));
 }
 
+const chatMarkdown = /^src\/components\/(?:Markdown|QuestionBubble|ChatHtmlBlock)\.tsx$/;
+const sideChatMessage = /^src\/components\/side-chat\/(?:SideChatMessage\.tsx|SideChatBody\.css)$/;
+const chatMedia = [
+  /^runtime\/(?:chat-media|agents\/codex-tool-activity)\./,
+  /^src\/lib\/(?:answer-assets|activity-media|chat-stream|agents\/agent-runtime)\.ts$/,
+  /^src\/components\/ui\/(?:ActivityMedia|AgentActivityView|AnswerProgress|ReasoningDisclosure)\./,
+];
+
 // These tests need both a mounted product and the interactions around it.
 // Keep each file's triggers with its browser registration, including changes
 // to its fixtures. A change to the test itself must run that test as well.
@@ -41,6 +49,12 @@ const surfaceChecks = {
   'test-agent-activity-ui.mjs': [
     /^src\/components\/(?:ThoughtNode|ConversationSplit|ConversationNodeSplit|ConversationSurface|ui\/(?:AgentActivityView|AgentTrace|ApprovalCard|ApprovalPrompt))\./,
   ],
+  'test-chat-media-ui.mjs': [
+    ...chatMedia, chatMarkdown, sideChatMessage,
+    /^src\/(?:components\/(?:MaterialReader|side-chat\/SideChatBody|focus-panel\/ResponseSection|ThoughtNode)|lib\/(?:html-material|canvas-html-content|canvas-record|viewer|export))\./,
+  ],
+  'test-activity-images-ui.mjs': [...chatMedia, chatMarkdown, /^src\/components\/(?:AttachmentMenu|QuestionAttachmentDialog)\./],
+  'test-codex-visual-ui.mjs': [chatMarkdown, /^src\/(?:lib\/codex-visual|components\/CodexVisual)/],
   'test-node-content-height-ui.mjs': [
     /^src\/components\/(?:ThoughtNode|ConversationSplit|ConversationNodeSplit|ConversationSurface|NodeResizeControls)\./,
     /^src\/lib\/(?:node-(?:content-height|measurement|geometry)|use-stable-node-view-height)\.ts$/,
@@ -179,12 +193,26 @@ export const sharedServer = new Set([
 
 // These journeys create their own servers but still follow fixture imports.
 const isolatedChecks = {
+  'test:background': [/^src\/lib\/ladder(?:-core|-context)?\.ts$/, /^runtime\/(?:chat-media|api-model-adapter)\.mjs$/],
+  'test:plan-chat': [/^runtime\/(?:chat-media|plan-chat(?:-accounts)?)\.mjs$/, /^runtime\/agents\/plan-codex\.cjs$/],
+  'test:agent-activity': [
+    ...chatMedia, /^src\/(?:store\/streaming|lib\/(?:agent-activity|api|direct-llm))\.ts$/, /^server\.mjs$/,
+  ],
+  'test:codex-chat': [/^runtime\/agents\/codex-chat\.cjs$/, /^src\/lib\/agents\/agent-runtime\.ts$/],
+  'test:claude-fork': [/^runtime\/agents\/claude\.cjs$/, /^src\/lib\/agents\/agent-runtime\.ts$/, /^scripts\/fixtures\/claude-fork-cli\.cjs$/],
+  'test-canvas-chat-stream-ui.mjs': [
+    chatMarkdown, ...chatMedia, /^src\/(?:components\/CanvasChat\.tsx|lib\/(?:canvas-chat(?:-history)?|background-model|api|direct-llm)\.ts)$/,
+  ],
   'test:side-cards': [
+    sideChatMessage,
+    /^DESIGN\.md$/, /^scripts\/(?:design-recipes|check-design-system|fixtures\/component-expectations)\.mjs$/,
+    /^src\/lib\/ui-icons\.ts$/, /^src\/components\/side-chat\/(?:SideChat\.css|SideDiscussionEditor\.)/,
     /^src\/lib\/side-cards\//, /^src\/components\/side-chat\/(?:CardWorkspace|card-actions|SideStudio|SideChatBody|SideChatSlot)\./,
     /^src\/lib\/office-document-(?:session|client)\.ts$/, /^runtime\/onlyoffice-service\.mjs$/,
     /^scripts\/test-side-cards-ui\.mjs$/,
   ],
   'test:side-chat': [
+    chatMarkdown,
     /^src\/components\/(?:side-chat\/|(?:ThoughtNode|NodeContextMenu)\.tsx$)/, /^src\/lib\/side-(?:chat|discussion)(?:-[\w-]+)?\.ts$/,
     /^scripts\/preview-side-discussion\.mjs$/,
   ],
@@ -262,10 +290,11 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
     /^scripts\/.*canvas-library/, /^scripts\/fixtures\/(?:visual-spacing|png-pixels)\.mjs$/,
     /^\.github\/workflows\/canvas-library\.yml/);
   const localFiles = tooling || hit(
-    /^runtime\/(?:local-file|canvas-file-tree|managed-documents|agents\/(?:canvas-tools|codex))/,
+    /^runtime\/(?:local-file|canvas-file-tree|managed-documents|agents\/(?:canvas-|pi-canvas|pi-files|codex|claude|copilot|pi\.cjs))/,
+    /^\.agents\/skills\/thoughtdag-canvas\//,
     /^src\/(?:lib\/(?:local-|agents\/|canvas-files|node-files|managed-document-file|remark-file-citations)|components\/(?:CanvasFile|ConversationLink|Markdown|ui\/AgentActivityView)|desktop-bridge)/,
     /^desktop\/(?:main|preload)\.js/,
-    /^scripts\/fixtures\/react-root/, /^scripts\/test-(?:local-|named-canvas-folders|file-links|canvas-file-tree|agent-canvas-nodes)/,
+    /^scripts\/fixtures\/react-root/, /^scripts\/test-(?:local-|named-canvas-folders|file-links|canvas-file-tree|agent-canvas-)/,
     /^\.github\/workflows\/local-files\.yml/);
   const workbench = hit(/^(?:\.storybook\/|workbench\/|scripts\/(?:workbench-|test-(?:workbench|storybook|component-workbench)))/);
   const parity = canvas || workbench || hit(
@@ -308,7 +337,12 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
     /^scripts\/(?:test-overview-ruler-ui|fixtures\/overview-ruler-spacing)\.mjs$/),
     'test-overview-ruler-ui.mjs');
   add(liveZoom || hit(/^src\/lib\/(?:function-|design-rule-catalog)/, /^scripts\/function-.*\.test\.ts$/), 'test:node-display');
-  add(magnetic || hit(/^src\/lib\/(?:reading\/(?:sources|model)|video)\.ts$/, /^src\/components\/Todo/, /^src\/lib\/(?:use-)?todo[.-]/,
+  // These compound suites also exercise a structured reply or its export.
+  // Their fixture dependencies are not individual browser check entries.
+  const replyMedia = hit(/^(?:runtime|scripts\/fixtures)\/chat-media\.mjs$/, /^src\/lib\/(?:answer-assets|chat-stream)\.ts$/);
+  add(replyMedia, 'test:side-cards', 'test:structure');
+  add(replyMedia || hit(/^src\/lib\/export\.ts$/), 'test:edge-routing');
+  add(replyMedia || magnetic || hit(chatMarkdown, /^src\/lib\/(?:reading\/(?:sources|model)|video)\.ts$/, /^src\/components\/Todo/, /^src\/lib\/(?:use-)?todo[.-]/,
     /^scripts\/(?:test-todo-node-ui|fixtures\/interaction-app)\.mjs$/), 'test:todo-ui');
   // Keep data integrity and the interaction contracts independent of feature suites.
   add(!ci && hit(/^scripts\/(?:acceptance-plan|run-acceptance)/, /^\.github\/workflows\/acceptance\.yml$/), 'test:acceptance');
@@ -351,7 +385,7 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
       add(files.some(file => dependencies.get(check)?.has(file)), check);
     }
   }
-  add(hit(/^src\/(?:lib|components)\/structure\//, /^src\/components\/(?:Structure\w+|OverviewRuler|PdfLayerPicker|MaterialReader)\./,
+  add(hit(chatMarkdown, sideChatMessage, /^src\/(?:lib|components)\/structure\//, /^src\/components\/(?:Structure\w+|OverviewRuler|PdfLayerPicker|MaterialReader)\./,
     /^src\/lib\/(?:overview-ruler|ruler-chapters|ruler-heading-navigation)\.ts$/, /^scripts\/test-structure(?:-manager-ui)?\.mjs$/), 'test:structure');
   const materialViews = hit(/^src\/components\/(?:ContentNode|MaterialReader|CanvasReading)\.(?:tsx|css)$/,
     /^src\/lib\/(?:attachment-vault(?:-boot)?|node-file-material)\.ts$/);
@@ -370,6 +404,7 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
     /^src\/components\/TodoList\.tsx$/), 'test-video-material-ui.mjs');
   add(hit(/^runtime\/(?:project|browser)-storage/, /^src\/lib\/disk-storage/, /^scripts\/test-project-storage-entry/, /^vite\.config\.ts$/),
     'test-project-storage-entry.mjs');
+  add(hit(/^scripts\/(?:test-)?dev-vite-server\.mjs$/, /^server\.mjs$/, /^runtime\/plan-chat\.mjs$/), 'test:dev-vite-server');
   const storageBackend = hit(/^runtime\/(?:browser-storage|project-database|storage-library|storage-lock|merge-legacy-storage)\.cjs$/);
   add(storageBackend || hit(/^src\/lib\/(?:disk-storage|persistence)\.ts$/, /^scripts\/test-disk-migration\.mjs$/),
     'test:disk-migration');
@@ -496,10 +531,13 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
     /^runtime\/(?:api-model-|plan-chat|copilot-accounts|agents\/(?:api-connection|copilot|plan-codex|pi|codex|http))/,
     /^scripts\/test-(?:agent-api-connection|copilot-connections|model-connections|agent-effort)/);
   add(connections, 'test-agent-api-connection.mjs', 'test-copilot-connections.mjs', 'test-agent-effort.mjs');
+  add(hit(/^runtime\/chat-media\.mjs$/, /^scripts\/fixtures\/chat-media\.mjs$/), 'test-copilot-connections.mjs');
   add(settings || connections, 'test-model-connections-ui.mjs');
   add(hit(/^src\/(?:components\/ui\/OverviewCanvas|lib\/(?:overview-canvases|overview-export|visual-|viewer-mode|magnetic-sort\/|canvas-library-preview)|visual-entry\.)/,
     /^scripts\/(?:test-overview-(?:canvases-ui|export)|overview-canvases\.test)\.mjs$/, /^scripts\/canvas-demo\/scene-store/),
     'test:overview-canvases', 'test-overview-canvases-ui.mjs');
+  add(hit(/^scripts\/canvas-demo\/(?:app\.jsx|conversation\.js|controls\.js|scrollbars\.json|shell\.html|(?:live|render|scene-store|verify)\.mjs)$/,
+    /^scripts\/test-canvas-demo-ui\.mjs$/), 'test-canvas-demo-ui.mjs');
   add(settings || hit(/^src\/(?:components\/(?:ui\/Visual(?:Preferences|Workspace)|CanvasPreferences)\.|lib\/visual-|visual-entry\.)/,
     /^scripts\/test-visual-preview-ui\.mjs$/), 'test-visual-preview-ui.mjs');
   add(canvas || hit(/^(?:src\/components\/(?:Question|NodeConnection)|scripts\/test-node-input-region)/), 'test-node-input-region-ui.mjs');
@@ -574,6 +612,8 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
     /^runtime\/agents\/canvas-tools\.cjs$/, /^scripts\/(?:test-)?topic-research[.-]/, /^scripts\/fixtures\/research-tools\.mjs$/);
   add(research || topicActions || hit(/^src\/lib\/normalize-graph\.ts$/), 'test:topic-research', 'test:topic-research-ui');
   add(research && !ci, 'test:agent-canvas-nodes');
+  add(hit(/^src\/lib\/agents\/(?:canvas-paragraphs|office-)/, /^scripts\/test-office-agent\.mjs$/,
+    /^runtime\/status-pages\/native-office-bridge\.js$/), 'test:office-agent');
   add(cursor || topicActions || hit(/^src\/lib\/mind-map/), 'test-mind-map-cursor-ui.mjs');
   add(topicActions || hit(/^src\/(?:App\.tsx|store\/slices\/nodes\.ts)$/, /^scripts\/test-mind-map-gestures-ui/),
     'test-mind-map-gestures-ui.mjs');
@@ -584,7 +624,17 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
     /^scripts\/test-mind-map-body-ui/), 'test-mind-map-body-ui.mjs');
   add(cursor || hit(/^src\/components\/(?:ConversationLink|Markdown|ui\/ActivityMedia|EdgeInspector|PdfDocument|QuestionBubble)/), 'test-cursor-states-ui.mjs');
   add(cursorRules || hit(/^src\/components\/OverviewRuler/, /^scripts\/test-overview-ruler-navigation/), 'test-overview-ruler-navigation-ui.mjs');
-  add(cursorRules || hit(/^src\/components\/CanvasFilesPanel/, /^scripts\/test-canvas-file-menu/), 'test:canvas-file-menu');
+  const fileMenu = hit(/^src\/components\/(?:CanvasFilesPanel|CanvasFileMenu)/, /^src\/lib\/use-explorer-paste\./);
+  add(cursorRules || fileMenu || hit(/^scripts\/test-canvas-file-menu/), 'test:canvas-file-menu');
+  add(fileMenu || hit(/^src\/components\/(?:FolderNode|FolderExplorer|LinkedFolderTree|CanvasFilesResize|CanvasFileTreeControls)/,
+    /^src\/lib\/(?:folder-actions|canvas-files|clipboard-files|explorer-import|managed-document-file|agents\/canvas-settings)/,
+    /^runtime\/(?:browser-storage|canvas-file-tree|managed-documents|local-files)\.cjs$/, /^scripts\/test-folder-node-ui/), 'test-folder-node-ui.mjs');
+  add(hit(/^runtime\/agents\/(?:canvas-files|pi-files|pi|claude|copilot|codex)\./, /^scripts\/test-agent-workspaces/,
+    /^src\/lib\/agents\/(?:canvas-file-tools|canvas-node-tools|agent-runtime|node-file-context)\./), 'test-agent-workspaces.mjs');
+  add(hit(/^runtime\/agents\/(?:canvas-files|pi-files)\./, /^src\/lib\/agents\/canvas-file-tools\./),
+    'test-folder-node-ui.mjs', 'test:explicit-context');
+  add(hit(/^scripts\/test-folder-roots\.mjs$/), 'test-browser-storage.mjs');
+  add(!ci && hit(/^desktop\/(?:main|preload)\.js$/, /^scripts\/test-folder-preload\.mjs$/), 'test-folder-preload.mjs');
   add(cursorRules || hit(/^src\/components\/(?:ui\/ModelPicker|QuestionCodeBlocks\.)/, /^scripts\/test-stopped-question/), 'test-stopped-question-ui.mjs');
   add(cursorRules || hit(/^src\/components\/Conversation(?:Split|NodeSplit|Surface)/, /^scripts\/test-conversation-split/), 'test:conversation-split-ui');
   add(cursorRules || canvas || hit(/^(?:src\/(?:lib\/canvas-html|components\/(?:Html|Markdown))|scripts\/test-canvas-html)/), 'test-canvas-html-ui.mjs');
@@ -592,8 +642,9 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
   add(hit(/^src\/(?:components\/Html(?:AppPreview|MaterialView)|lib\/html-material)/,
     /^scripts\/test-html-report/), 'test-html-report-ui.mjs');
   add(hit(/^src\/(?:lib\/(?:context-|agents\/|node-execution)|store\/(?:context-builder|streaming|slices\/(?:llm|replay)))/,
-    /^(?:server\.mjs|runtime\/api-model-sources|dsh\/lib\/index|functions\/api\/|scripts\/fixtures\/packaged-harness)/,
-    /^scripts\/test-(?:explicit-context|harness-routing|codex-native-history|api-model-sources)/), 'test:explicit-context');
+    /^(?:server\.mjs|runtime\/(?:api-model-(?:sources|adapter)|chat-media)|dsh\/lib\/index|functions\/api\/|scripts\/fixtures\/(?:packaged-harness|chat-media))/,
+    /^src\/lib\/adapters\/(?:shared|turn-media|(?:claude-code|codex|pi|dsh)-session)\.ts$/,
+    /^scripts\/test-(?:turn-context|explicit-context|harness-routing|codex-native-history|api-model-sources)/), 'test:explicit-context');
   add(hit(/^src\/(?:lib\/node-execution|components\/(?:focus-panel\/QuestionSection|NodeInputRegion)|store\/slices\/(?:llm|replay))/,
     /^scripts\/test-question-revision-execution/), 'test-question-revision-execution-ui.mjs');
   add(cursorRules || hit(/^src\/(?:components\/Selection|lib\/(?:canvas-selection|canvas-tool-layout|selection-pad-placement|use-canvas-(?:state-attribute|marquee)|use-node-selection-click))/,
@@ -629,6 +680,9 @@ export function planChecks(paths, { all = false, ci = false } = {}) {
   add(!ci && localFiles, 'test:local-files', 'test:file-links-ui', 'test:agent-canvas-nodes');
   add(!ci && library, 'test:library-organization', 'test:library-geometry', 'test:hierarchy-ui', 'test:library-magnetic-ui');
   add(!ci && office, 'test:office-documents', 'test:office-deployment', 'test:office-documents-ui');
+  add(!ci && hit(/^src\/lib\/agents\/(?:office-(?:tools|reading-query)|canvas-node-tools)\.ts$/, /^runtime\/agents\/canvas-tools\.cjs$/,
+    /^src\/lib\/(?:document-highlights|office-document-highlights)\.ts$/, /^scripts\/test-office-(?:agent|reading)\.mjs$/),
+    'test-office-reading.mjs', 'test:office-agent');
   add(!ci && documents, 'test-office-highlight-index.mjs');
   add(!ci && documents, 'test-document-viewport-ui.mjs', 'test-pdf-document-ui.mjs', 'test-pdf-freeze-ui.mjs', 'test-document-zoom-pan.mjs');
   add(!ci && parity, 'test:source-build', 'test:canvas-motion');

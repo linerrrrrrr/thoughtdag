@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { BookMarked, Check, ChevronDown, FileText, MessagesSquare, PanelLeftOpen,
+import { Check, ChevronDown, FileText, MessagesSquare, PanelLeftOpen,
   Plus, Presentation, SquarePen, Trash2, Undo2 } from 'lucide-react';
 import { fmt, useT } from '../../i18n';
+import { SideCardIcon, sideChatIconProps } from '../../lib/ui-icons';
 import { useStore } from '../../store';
 import { useProjects } from '../../store/projects';
 import type { Attachment } from '../../types';
@@ -21,6 +22,7 @@ import { SideChatFrame } from './SideChatFrame';
 import { SideStudio, StudioTools } from './SideStudio';
 import { useRevealSide } from './use-side-viewport';
 import SideChatBody from './SideChatBody';
+import { SideChatStop } from './SideChatQueue';
 
 interface Props {
   host?: HTMLElement;
@@ -40,7 +42,7 @@ function CardPanel({ view, host, saved, file, projectId }: Props & { host: HTMLE
     onDismiss: () => minimizeSide(view.owner) });
   return <SideChatFrame {...{ host, saved, panel }} owner={view.owner} label={t('cards.preview')}>
     <div className="side-chat-head" data-type-surface="conversation" data-card-heading="">
-      <BookMarked size={15} aria-hidden />
+      <SideCardIcon {...sideChatIconProps} />
       <strong data-tooltip={file.name}>{cardTitle(file.name)}</strong>
       {!isViewerMode && <button type="button" data-card-edit="" aria-label={t('cards.open')} data-tooltip={t('cards.open')}
         onClick={open}><SquarePen size={15} aria-hidden /></button>}
@@ -76,6 +78,7 @@ function ChatHeading({ view, current, threads }: { view: SideView; current: Side
       </div>}
     </div>
     <span className="card-turn-count">{fmt(t('cards.turns'), { count })}</span>
+    <SideChatStop thread={current} />
     <button type="button" data-button="quiet" data-icon-only data-card-new-chat="" aria-label={t('cards.newChat')}
       data-tooltip={t('cards.newChat')} onClick={() => choose(createSide(view.owner))}><Plus size={16} aria-hidden /></button>
   </header>;

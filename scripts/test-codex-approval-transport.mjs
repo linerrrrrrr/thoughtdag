@@ -17,8 +17,9 @@ const requests = [
   { method: 'item/commandExecution/requestApproval', params: { command: ['powershell', '-NoProfile', 'Write-Output hi'], reason: 'Need to inspect the file.' } },
   { method: 'item/fileChange/requestApproval', params: { grantRoot: 'D:/fixture/output', reason: 'Need to change the file.' } },
   { method: 'item/permissions/requestApproval', params: { permissions: { network: { enabled: true } }, reason: 'Need the network.' } },
-  { method: 'item/tool/call', params: { callId: 'edit-6', tool: 'canvas_edit_node', arguments: { nodeNumber: 6, revision: 'from-read', source: 'print(2)' } } },
-  { method: 'item/tool/call', params: { callId: 'wrong-turn', turnId: 'old-turn', tool: 'canvas_create_node', arguments: {} } },
+  { method: 'item/tool/call', params: { callId: 'edit-6', tool: 'canvas_call', arguments: { action: 'canvas_edit_node', args: { nodeNumber: 6, revision: 'from-read', source: 'print(2)' } } } },
+  { method: 'item/tool/call', params: { callId: 'wrong-turn', turnId: 'old-turn', tool: 'canvas_call', arguments: {} } },
+  { method: 'item/tool/call', params: { callId: 'draft-help', tool: 'canvas_help', arguments: { action: 'canvas_create_draft' } } },
 ];
 const receive = data => client.stdout.emit('data', Buffer.from(JSON.stringify(data) + '\n'));
 const request = index => receive({ id: 701 + index, ...requests[index], params: { threadId: 'approval-thread', turnId: 'approval-turn', ...requests[index].params } });
@@ -86,6 +87,9 @@ assert.equal(questions[1].message, 'D:/fixture/output');
 assert.equal(questions[1].reason, 'Need to change the file.');
 assert.equal(questions[2].message, JSON.stringify({ network: { enabled: true } }));
 assert.equal(questions[2].reason, 'Need the network.');
+const help = responses.pop();
+assert.equal(help.success, true);
+assert.equal(JSON.parse(help.contentItems[0].text).example.args.kind, 'chat');
 assert.deepEqual(responses, [
   { decision: 'acceptForSession' },
   { decision: 'decline' },
